@@ -257,6 +257,28 @@ public sealed class WorkspaceViewTests
         Texts("ext:import").Should().Contain("outside the workspace");
         map.NodeFor("prj_na")!.Classes.Should().Contain("sys-service");
 
+        // the card's outline (style.css .anode): one 1 px Border line with its kind's colour as its 3 px left edge,
+        // nothing drawn by the button itself
+        object? Brush(string key) => map.FindResource(map.ActualThemeVariant, key);
+        NodeFrame Frame(string id) => (NodeFrame)map.NodeFor(id)!.Content!;
+        map.NodeFor("prj_na")!.BorderThickness.Should().Be(new Thickness(0));
+        Frame("prj_na").Edge.Should().Be(Brush("Border"));
+        Frame("prj_na").Ring.Should().BeNull();
+        Frame("prj_na").Stripe.Should().Be(Brush("Accent"));
+        Frame("ext:import").Stripe.Should().Be(Brush("Gold"));
+        Frame("brk:kafka").Stripe.Should().Be(Brush("CConvention"));
+        using (var frame = window.CaptureRenderedFrame()!)
+        {
+            var card = map.NodeFor("prj_na")!;
+            var edge = card.TranslatePoint(new Point(0, card.Bounds.Height / 2), window)!.Value;
+            if (edge.Y < window.Bounds.Height)
+            {
+                // narrow, the card is below the captured window
+                Ui.Pixel(frame, (int)edge.X + 1, (int)edge.Y).Should().Be(((ISolidColorBrush)Brush("Accent")!).Color);
+                Ui.Pixel(frame, (int)edge.X + 5, (int)edge.Y).Should().Be(((ISolidColorBrush)Brush("Surface")!).Color);
+            }
+        }
+
         // lines by kind: gRPC solid Accent, HTTP dashed Gold, messaging dotted, all quiet while nothing is selected
         Color Tone(string key) => ((ISolidColorBrush)map.FindResource(map.ActualThemeVariant, key)!).Color;
         var drawn = map.Drawn.ToDictionary(d => (d.Line.From, d.Line.To));
@@ -290,6 +312,15 @@ public sealed class WorkspaceViewTests
         map.NodeFor("prj_na")!.Classes.Should().Contain("sel");
         map.NodeFor("prj_evp")!.Classes.Should().Contain("rel-in");
         map.NodeFor("ext:import")!.Classes.Should().Contain("rel-out");
+        // outlined as style.css .anode: Ink with a 1 px ring, what calls it Gold, what it calls Accent; the kind's left
+        // edge stays (style.css .anode.sys-* come after .sel/.rel-*)
+        Frame("prj_na").Edge.Should().Be(Brush("Ink"));
+        Frame("prj_na").Ring.Should().Be(Brush("Ink"));
+        Frame("prj_na").Stripe.Should().Be(Brush("Accent"));
+        Frame("prj_evp").Edge.Should().Be(Brush("Gold"));
+        Frame("prj_evp").Stripe.Should().Be(Brush("Accent"));
+        Frame("ext:import").Edge.Should().Be(Brush("Accent"));
+        Frame("ext:import").Stripe.Should().Be(Brush("Gold"));
         map.NodeFor("prj_ns")!.Opacity.Should().Be(0.4);
         map.NodeFor("brk:kafka")!.Opacity.Should().Be(0.4);
         s.SelectedName.Should().Be("NavAdmin-WebAPI");

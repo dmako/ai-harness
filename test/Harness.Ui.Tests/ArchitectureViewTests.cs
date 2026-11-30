@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
 using AwesomeAssertions;
@@ -356,6 +357,7 @@ public sealed class ArchitectureViewTests
             Rows = [new GraphRow("first", [.. roles.Keys.Select(role => new GraphNode(role, role, Meta: role == "model" ? "type" : null, Role: role))], true),
                     new GraphRow("second", [new GraphNode("other", "other")]),
                     new GraphRow("third", [new GraphNode("last", "last")], true)],
+            Edges = [new GraphEdge("other", "last")],
         };
         var window = Ui.Show(graph, width, 800);
         foreach (var theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
@@ -369,30 +371,75 @@ public sealed class ArchitectureViewTests
             var first = graph.NodeFor("model")!;
             var second = graph.NodeFor("base")!;
             first.Bounds.Height.Should().Be(second.Bounds.Height);
-            var meta = ((StackPanel)((Border)first.Content!).Child!).Children.OfType<StackPanel>().Single();
+            var meta = ((StackPanel)Frame(first).Child!).Children.OfType<StackPanel>().Single();
             meta.Children.OfType<TextBlock>().Single().Classes.Should().Contain("muted");
             var row = roles.Keys.Select(role => graph.NodeFor(role)!).Where(node => Math.Abs(node.Bounds.Y - first.Bounds.Y) < 0.1).ToArray();
             var left = row.Min(node => node.Bounds.Left);
             var right = row.Max(node => node.Bounds.Right);
             (left - LayerGraph.LabelWidth).Should().BeApproximately(graph.Bounds.Width - right, 1);
-            graph.TryFindResource("Border", theme, out var neutral).Should().BeTrue();
-            first.BorderBrush.Should().Be(neutral);
+            // style.css .anode: one 1 px Border line, its role's colour as its 3 px left edge (Axis without a role);
+            // the button itself draws no border of its own
+            object? Token(string key) => graph.TryFindResource(key, theme, out var value) ? value : throw new InvalidOperationException(key);
+            var neutral = Token("Border");
+            first.BorderThickness.Should().Be(new Thickness(0));
+            Frame(first).Edge.Should().Be(neutral);
+            Frame(first).Ring.Should().BeNull();
+            Frame(first).Background.Should().Be(Token("Surface"));
+            Frame(graph.NodeFor("other")!).Stripe.Should().Be(Token("Axis"), "a node without a role has the grey edge");
             graph.TryFindResource("Surface2", theme, out var background).Should().BeTrue();
             bands.Should().OnlyContain(band => band.Background == background);
             foreach (var (role, token) in roles)
             {
-                graph.TryFindResource(token, theme, out var brush).Should().BeTrue();
-                ((Border)graph.NodeFor(role)!.Content!).BorderBrush.Should().Be(brush);
+                Frame(graph.NodeFor(role)!).Stripe.Should().Be(Token(token));
+                Frame(graph.NodeFor(role)!).Edge.Should().Be(neutral);
             }
-            graph.Selected = "model";
+            // drawn: the left edge is the role's colour from the node's very edge, the inside its Surface
+            using (var frame = window.CaptureRenderedFrame()!)
+            {
+                var test = graph.NodeFor("test")!;
+                var at = test.TranslatePoint(default, window)!.Value;
+                var middle = (int)(at.Y + (test.Bounds.Height / 2));
+                Ui.Pixel(frame, (int)at.X, middle).Should().Be(((ISolidColorBrush)Token("CWarning")!).Color);
+                Ui.Pixel(frame, (int)at.X + 2, middle).Should().Be(((ISolidColorBrush)Token("CWarning")!).Color);
+                Ui.Pixel(frame, (int)at.X + 5, middle).Should().Be(((ISolidColorBrush)Token("Surface")!).Color);
+            }
+            // the selected node outlined all round in Ink with a 1 px ring; what it references Accent, what references it
+            // Gold (style.css .sel/.rel-out/.rel-in come after the role rules); the rest faded
+            graph.Selected = "other";
             Ui.Settle();
-            graph.TryFindResource("Accent", theme, out var selected).Should().BeTrue();
-            graph.NodeFor("model")!.BorderBrush.Should().Be(selected, "selection overrides the role outline");
+            Frame(graph.NodeFor("other")!).Edge.Should().Be(Token("Ink"));
+            Frame(graph.NodeFor("other")!).Stripe.Should().Be(Token("Ink"));
+            Frame(graph.NodeFor("other")!).Ring.Should().Be(Token("Ink"));
+            Frame(graph.NodeFor("last")!).Edge.Should().Be(Token("Accent"));
+            Frame(graph.NodeFor("last")!).Stripe.Should().Be(Token("Accent"));
+            graph.NodeFor("model")!.Opacity.Should().Be(0.4);
+            graph.Selected = "last";
+            Ui.Settle();
+            Frame(graph.NodeFor("other")!).Edge.Should().Be(Token("Gold"));
+            Frame(graph.NodeFor("other")!).Stripe.Should().Be(Token("Gold"));
+            Frame(graph.NodeFor("last")!).Ring.Should().Be(Token("Ink"));
+            graph.Selected = null;
+            Ui.Settle();
+            Frame(graph.NodeFor("other")!).Ring.Should().BeNull();
+            graph.NodeFor("model")!.Opacity.Should().Be(1);
+            // hovering outlines it in Accent; a role keeps its edge (style.css .anode:hover comes before the roles)
+            Point Centre(Button node) => node.TranslatePoint(new Point(node.Bounds.Width / 2, node.Bounds.Height / 2), window)!.Value;
+            window.MouseMove(Centre(graph.NodeFor("test")!));
+            Ui.Settle();
+            Frame(graph.NodeFor("test")!).Edge.Should().Be(Token("Accent"));
+            Frame(graph.NodeFor("test")!).Stripe.Should().Be(Token("CWarning"));
+            window.MouseMove(Centre(graph.NodeFor("other")!));
+            Ui.Settle();
+            Frame(graph.NodeFor("other")!).Stripe.Should().Be(Token("Accent"));
+            window.MouseMove(new Point(1, 1));
+            Ui.Settle();
         }
         window.Close();
         Application.Current!.RequestedThemeVariant = ThemeVariant.Default;
         return Task.CompletedTask;
     });
+
+    private static NodeFrame Frame(Button node) => (NodeFrame)node.Content!;
 
     [Theory]
     [InlineData(390)]

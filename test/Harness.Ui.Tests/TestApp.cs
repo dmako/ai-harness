@@ -141,6 +141,16 @@ internal static class Ui
         return window;
     }
 
+    /// <summary>The colour of one pixel of a captured frame (the headless frames are RGBA).</summary>
+    public static Avalonia.Media.Color Pixel(Avalonia.Media.Imaging.WriteableBitmap frame, int x, int y)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+        using var buffer = frame.Lock();
+        var bytes = new byte[4];
+        System.Runtime.InteropServices.Marshal.Copy(buffer.Address + (y * buffer.RowBytes) + (x * 4), bytes, 0, 4);
+        return Avalonia.Media.Color.FromArgb(bytes[3], bytes[0], bytes[1], bytes[2]);
+    }
+
     /// <summary>Runs the UI thread's jobs and a render tick: what changed is laid out.</summary>
     public static void Settle()
     {

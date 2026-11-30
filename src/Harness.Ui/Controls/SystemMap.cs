@@ -227,13 +227,9 @@ public sealed class SystemMap : Panel
             }
             body.Children.Add(chips);
         }
-        // the card's left edge in its kind's colour (style.css .anode.sys-*: service, front-end, outside, broker)
-        var card = new DockPanel();
-        var strip = new Border { Classes = { "sysstrip" } };
-        DockPanel.SetDock(strip, Dock.Left);
-        card.Children.Add(strip);
-        body.Margin = new Thickness(10, 7, 12, 8);
-        card.Children.Add(body);
+        // its outline (style.css .anode.sys-*): a 1 px line with its kind's colour (service, front-end, outside,
+        // broker) as its 3 px left edge
+        var card = new NodeFrame { Child = body };
         var button = new Button { Content = card, Classes = { "syscard", "sys-" + node.Kind }, Tag = node.Id };
         button.Classes.Set("hub", node.Hub);
         ToolTip.SetTip(button, node.Tip);

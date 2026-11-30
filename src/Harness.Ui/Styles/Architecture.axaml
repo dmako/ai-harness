@@ -133,53 +133,68 @@
   <Style Selector="Button.package-vuln.severe">
     <Setter Property="Foreground" Value="{DynamicResource Critical}" />
   </Style>
+  <!-- a layer graph node (style.css .anode): one 1 px Border line with its role's colour (Axis without one) as its 3 px
+       left edge, drawn by NodeFrame; the button itself draws nothing. The rules follow style.css's order, as the later
+       one wins in both: hovering outlines it in Accent but keeps the role's edge; the selected node, what it references
+       and what references it are outlined all round (Ink with a 1 px ring, Accent, Gold); the rest fade to 0.4. -->
   <Style Selector="Button.anode">
     <Setter Property="Padding" Value="0" />
-    <Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="VerticalContentAlignment" Value="Stretch" />
     <Setter Property="CornerRadius" Value="{StaticResource RadiusMd}" />
   </Style>
-  <Style Selector="Border.node-accent">
-    <Setter Property="BorderThickness" Value="3,0,0,0" />
-    <Setter Property="Padding" Value="7,6,10,6" />
+  <Style Selector="Button.anode /template/ ContentPresenter#PART_ContentPresenter, Button.anode:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.anode:pressed /template/ ContentPresenter#PART_ContentPresenter, Button.syscard /template/ ContentPresenter#PART_ContentPresenter, Button.syscard:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.syscard:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
   </Style>
-  <Style Selector="Button.anode.role-model Border.node-accent, Button.anode.role-base Border.node-accent">
-    <Setter Property="BorderBrush" Value="{DynamicResource CFact}" />
+  <Style Selector="Button.anode c|NodeFrame">
+    <Setter Property="Background" Value="{DynamicResource Surface}" />
+    <Setter Property="Edge" Value="{DynamicResource Border}" />
+    <Setter Property="Stripe" Value="{DynamicResource Axis}" />
+    <Setter Property="Padding" Value="8,6,10,6" />
   </Style>
-  <Style Selector="Button.anode.role-data Border.node-accent">
-    <Setter Property="BorderBrush" Value="{DynamicResource CConstraint}" />
+  <Style Selector="Button.anode:pointerover c|NodeFrame">
+    <Setter Property="Edge" Value="{DynamicResource Accent}" />
+    <Setter Property="Stripe" Value="{DynamicResource Accent}" />
   </Style>
-  <Style Selector="Button.anode.role-logic Border.node-accent, Button.anode.role-feature Border.node-accent">
-    <Setter Property="BorderBrush" Value="{DynamicResource CDecision}" />
+  <Style Selector="Button.anode.role-model c|NodeFrame, Button.anode.role-base c|NodeFrame">
+    <Setter Property="Stripe" Value="{DynamicResource CFact}" />
   </Style>
-  <Style Selector="Button.anode.role-api Border.node-accent, Button.anode.role-page Border.node-accent">
-    <Setter Property="BorderBrush" Value="{DynamicResource CConvention}" />
+  <Style Selector="Button.anode.role-data c|NodeFrame">
+    <Setter Property="Stripe" Value="{DynamicResource CConstraint}" />
   </Style>
-  <Style Selector="Button.anode.role-test Border.node-accent">
-    <Setter Property="BorderBrush" Value="{DynamicResource CWarning}" />
+  <Style Selector="Button.anode.role-logic c|NodeFrame, Button.anode.role-feature c|NodeFrame">
+    <Setter Property="Stripe" Value="{DynamicResource CDecision}" />
   </Style>
-  <Style Selector="Button.anode.role-hooks Border.node-accent">
-    <Setter Property="BorderBrush" Value="{DynamicResource COpenQuestion}" />
+  <Style Selector="Button.anode.role-api c|NodeFrame, Button.anode.role-page c|NodeFrame">
+    <Setter Property="Stripe" Value="{DynamicResource CConvention}" />
   </Style>
-  <Style Selector="Button.anode.role-ui Border.node-accent">
-    <Setter Property="BorderBrush" Value="{DynamicResource CGoal}" />
+  <Style Selector="Button.anode.role-test c|NodeFrame">
+    <Setter Property="Stripe" Value="{DynamicResource CWarning}" />
   </Style>
-  <Style Selector="Button.anode.sel">
-    <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
-    <Setter Property="BorderThickness" Value="2" />
-    <Setter Property="Background" Value="{DynamicResource Selected}" />
+  <Style Selector="Button.anode.role-hooks c|NodeFrame">
+    <Setter Property="Stripe" Value="{DynamicResource COpenQuestion}" />
   </Style>
-  <Style Selector="Button.anode.rel-out">
-    <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+  <Style Selector="Button.anode.role-ui c|NodeFrame">
+    <Setter Property="Stripe" Value="{DynamicResource CGoal}" />
   </Style>
-  <Style Selector="Button.anode.rel-in">
-    <Setter Property="BorderBrush" Value="{DynamicResource CConvention}" />
+  <Style Selector="Button.anode.sel c|NodeFrame">
+    <Setter Property="Edge" Value="{DynamicResource Ink}" />
+    <Setter Property="Stripe" Value="{DynamicResource Ink}" />
+    <Setter Property="Ring" Value="{DynamicResource Ink}" />
+  </Style>
+  <Style Selector="Button.anode.rel-out c|NodeFrame">
+    <Setter Property="Edge" Value="{DynamicResource Accent}" />
+    <Setter Property="Stripe" Value="{DynamicResource Accent}" />
+  </Style>
+  <Style Selector="Button.anode.rel-in c|NodeFrame">
+    <Setter Property="Edge" Value="{DynamicResource Gold}" />
+    <Setter Property="Stripe" Value="{DynamicResource Gold}" />
   </Style>
   <Style Selector="Button.anode.dim">
-    <Setter Property="Background" Value="{DynamicResource Page}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource Border}" />
-  </Style>
-  <Style Selector="Button.anode.dim TextBlock">
-    <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+    <Setter Property="Opacity" Value="0.4" />
   </Style>
 
   <Style Selector="Border.smell">
@@ -320,53 +335,61 @@
   <Style Selector="Border.sysband.row TextBlock.syslabel">
     <Setter Property="Margin" Value="12,0,0,0" />
   </Style>
+  <!-- a service card: the same outline (NodeFrame, style.css .anode/.syscard), but its kind's left edge stays in every
+       state (style.css's .anode.sys-* rules come after .sel/.rel-*); a hub gets a 1 px Accent ring -->
   <Style Selector="Button.syscard">
     <Setter Property="Padding" Value="0" />
     <Setter Property="MinWidth" Value="160" />
     <Setter Property="MaxWidth" Value="300" />
     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     <Setter Property="VerticalContentAlignment" Value="Stretch" />
-    <Setter Property="Background" Value="{DynamicResource Surface}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource Border}" />
-    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
     <Setter Property="CornerRadius" Value="{StaticResource RadiusMd}" />
-    <Setter Property="ClipToBounds" Value="True" />
   </Style>
-  <Style Selector="Button.syscard:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.syscard:pressed /template/ ContentPresenter#PART_ContentPresenter">
+  <Style Selector="Button.syscard c|NodeFrame">
     <Setter Property="Background" Value="{DynamicResource Surface}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+    <Setter Property="Edge" Value="{DynamicResource Border}" />
+    <Setter Property="Stripe" Value="{DynamicResource Axis}" />
+    <Setter Property="Padding" Value="11,7,12,8" />
   </Style>
-  <Style Selector="Button.syscard.hub /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+  <Style Selector="Button.syscard:pointerover c|NodeFrame">
+    <Setter Property="Edge" Value="{DynamicResource Accent}" />
+    <Setter Property="Stripe" Value="{DynamicResource Accent}" />
   </Style>
-  <Style Selector="Button.syscard.rel-out /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+  <Style Selector="Button.syscard.sel c|NodeFrame">
+    <Setter Property="Edge" Value="{DynamicResource Ink}" />
+    <Setter Property="Stripe" Value="{DynamicResource Ink}" />
+    <Setter Property="Ring" Value="{DynamicResource Ink}" />
   </Style>
-  <Style Selector="Button.syscard.rel-in /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="BorderBrush" Value="{DynamicResource Gold}" />
+  <Style Selector="Button.syscard.rel-out c|NodeFrame">
+    <Setter Property="Edge" Value="{DynamicResource Accent}" />
+    <Setter Property="Stripe" Value="{DynamicResource Accent}" />
   </Style>
-  <Style Selector="Button.syscard.sel /template/ ContentPresenter#PART_ContentPresenter, Button.syscard.sel:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="BorderBrush" Value="{DynamicResource Ink}" />
-    <Setter Property="BorderThickness" Value="2" />
+  <Style Selector="Button.syscard.rel-in c|NodeFrame">
+    <Setter Property="Edge" Value="{DynamicResource Gold}" />
+    <Setter Property="Stripe" Value="{DynamicResource Gold}" />
   </Style>
   <Style Selector="Button.syscard.dim">
     <Setter Property="Opacity" Value="0.4" />
   </Style>
-  <Style Selector="Button.syscard Border.sysstrip">
-    <Setter Property="Width" Value="3" />
-    <Setter Property="Background" Value="{DynamicResource Axis}" />
+  <Style Selector="Button.syscard.sys-service c|NodeFrame">
+    <Setter Property="Stripe" Value="{DynamicResource Accent}" />
   </Style>
-  <Style Selector="Button.syscard.sys-service Border.sysstrip">
-    <Setter Property="Background" Value="{DynamicResource Accent}" />
+  <Style Selector="Button.syscard.sys-frontend c|NodeFrame">
+    <Setter Property="Stripe" Value="{DynamicResource CGoal}" />
   </Style>
-  <Style Selector="Button.syscard.sys-frontend Border.sysstrip">
-    <Setter Property="Background" Value="{DynamicResource CGoal}" />
+  <Style Selector="Button.syscard.sys-external c|NodeFrame">
+    <Setter Property="Stripe" Value="{DynamicResource Gold}" />
   </Style>
-  <Style Selector="Button.syscard.sys-external Border.sysstrip">
-    <Setter Property="Background" Value="{DynamicResource Gold}" />
+  <Style Selector="Button.syscard.sys-broker c|NodeFrame">
+    <Setter Property="Stripe" Value="{DynamicResource CConvention}" />
   </Style>
-  <Style Selector="Button.syscard.sys-broker Border.sysstrip">
-    <Setter Property="Background" Value="{DynamicResource CConvention}" />
+  <Style Selector="Button.syscard.sys-database c|NodeFrame">
+    <Setter Property="Stripe" Value="{DynamicResource Axis}" />
+  </Style>
+  <Style Selector="Button.syscard.hub c|NodeFrame">
+    <Setter Property="Ring" Value="{DynamicResource Accent}" />
   </Style>
   <Style Selector="TextBlock.sysname">
     <Setter Property="FontSize" Value="{StaticResource TextSm}" />

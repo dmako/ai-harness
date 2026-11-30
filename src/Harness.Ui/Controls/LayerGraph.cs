@@ -118,7 +118,7 @@ public sealed class LayerGraph : Panel
             var buttons = new List<Button>();
             foreach (var node in row.Nodes)
             {
-                var text = new StackPanel { Spacing = 1 };
+                var text = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
                 text.Children.Add(new TextBlock { Text = node.Label, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
                 if (node.Meta is { Length: > 0 } || node.Badge is { Length: > 0 })
                 {
@@ -133,8 +133,9 @@ public sealed class LayerGraph : Panel
                     }
                     text.Children.Add(meta);
                 }
-                var accent = new Border { Classes = { "node-accent" }, Child = text };
-                var button = new Button { Content = accent, Classes = { "anode" }, MaxWidth = 220, MinHeight = 60, Tag = node.Id };
+                // its outline (style.css .anode): a 1 px line with the role's colour as its 3 px left edge
+                var frame = new NodeFrame { Child = text };
+                var button = new Button { Content = frame, Classes = { "anode" }, MaxWidth = 220, MinHeight = 60, Tag = node.Id };
                 if (node.Role is "model" or "base" or "data" or "logic" or "feature" or "api" or "page" or "test" or "hooks" or "ui")
                 {
                     button.Classes.Add("role-" + node.Role);
