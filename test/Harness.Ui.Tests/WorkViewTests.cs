@@ -1,5 +1,7 @@
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -8,6 +10,7 @@ using Avalonia.Styling;
 using Avalonia.VisualTree;
 using AwesomeAssertions;
 using Harness.Ui.Api;
+using Harness.Ui.Controls;
 using Harness.Ui.Services;
 using Harness.Ui.ViewModels;
 using Harness.Ui.Views;
@@ -720,6 +723,109 @@ public sealed class WorkViewTests
         await Ui.UntilAsync(() => api.Posts.Count > 0);
         api.Posts.Should().ContainSingle().Which.Body.Should().Be("""{"order":["BP-008","BP-009"]}""");
     });
+
+    [Fact]
+    public Task DraggingABlueprintCardMarksWhereItLands() => Ui.RunAsync(async () =>
+    {
+        var (window, api, model) = await OpenAsync("blueprints", height: 1800);
+        Work(model).Plan.CardChips.Single(c => c.Key == "all").On = true;
+        Ui.Settle();
+        var cards = window.GetVisualDescendants().OfType<Border>().Where(b => b.Classes.Contains("bpcard")).ToArray();
+        var bp8 = cards.Single(c => ((BlueprintCard)c.DataContext!).Id == "BP-008");
+        var bp9 = cards.Single(c => ((BlueprintCard)c.DataContext!).Id == "BP-009");
+        var from = Center(bp8, window) + new Point(0, -bp8.Bounds.Height / 4);
+        var bounds = bp9.Bounds;
+
+        window.MouseDown(from, MouseButton.Left);
+        window.MouseMove(from + new Point(-20, 0));
+        Markers(cards).Should().BeEmpty("the dragged blueprint itself is no place to land");
+
+        window.MouseMove(At(bp9, 0.25, window));
+        Ui.Settle();
+        var before = Markers(cards).Should().ContainSingle().Which;
+        before.Target.Should().BeSameAs(bp9);
+        before.Marker.After.Should().BeFalse("the upper half places it before");
+        before.Marker.Bounds.Height.Should().Be(DropMarker.Thickness);
+        before.Marker.Background.Should().BeSameAs(
+            window.TryFindResource("Accent", window.ActualThemeVariant, out var accent) ? accent : null, "the bar is Accent");
+        var top = before.Marker.TranslatePoint(new Point(), window)!.Value.Y;
+        top.Should().BeLessThan(bp9.TranslatePoint(new Point(), window)!.Value.Y, "the bar sits in the gap above the card");
+        bp9.Bounds.Should().Be(bounds, "marking a target does not move the layout");
+
+        window.MouseMove(At(bp9, 0.75, window));
+        Ui.Settle();
+        var after = Markers(cards).Should().ContainSingle().Which;
+        after.Target.Should().BeSameAs(bp9);
+        after.Marker.After.Should().BeTrue("the lower half places it after");
+        after.Marker.TranslatePoint(new Point(), window)!.Value.Y
+            .Should().BeGreaterThan(bp9.TranslatePoint(new Point(0, bp9.Bounds.Height), window)!.Value.Y, "below the card");
+
+        window.MouseMove(new Point(1, 1));
+        Markers(cards).Should().BeEmpty("off every blueprint nothing is marked");
+
+        window.MouseMove(At(bp9, 0.75, window));
+        window.MouseUp(At(bp9, 0.75, window), MouseButton.Left);
+        Markers(cards).Should().BeEmpty("the drop clears the mark");
+        await Ui.UntilAsync(() => api.Posts.Count > 0);
+        Order(api.Posts.Should().ContainSingle().Which.Body).Should().ContainInOrder("BP-009", "BP-008");
+    });
+
+    [Fact]
+    public Task DraggingATaskGroupMarksWhereItLands() => Ui.RunAsync(async () =>
+    {
+        var (window, api, model) = await OpenAsync("tasks", height: 1800);
+        // with the done tasks shown, BP-009 and BP-008 both have a group
+        Work(model).Plan.StatusChips.Single(c => c.Key == "done").On = true;
+        Ui.Settle();
+        var groups = window.GetVisualDescendants().OfType<Border>()
+            .Where(b => b.Classes.Contains("group") && b.DataContext is TaskGroup { Movable: true }).ToArray();
+        groups.Should().HaveCountGreaterThan(1);
+        var (first, second) = (groups[0], groups[1]);
+        var header = second.GetVisualDescendants().OfType<DockPanel>().First(d => d.Classes.Contains("drag-blueprint"));
+        var title = header.GetVisualDescendants().OfType<TextBlock>().First(t => t.IsEffectivelyVisible);
+        var from = Center(title, window);
+
+        window.MouseDown(from, MouseButton.Left);
+        window.MouseMove(from + new Point(0, -20));
+        window.MouseMove(At(first, 0.75, window));
+        Ui.Settle();
+        Markers(groups).Should().ContainSingle().Which.Should().Match<(Border Target, DropMarker Marker)>(m => m.Target == first && m.Marker.After);
+        window.MouseMove(At(first, 0.1, window));
+        Ui.Settle();
+        Markers(groups).Should().ContainSingle().Which.Should().Match<(Border Target, DropMarker Marker)>(m => m.Target == first && !m.Marker.After);
+
+        window.MouseUp(At(first, 0.1, window), MouseButton.Left);
+        Markers(groups).Should().BeEmpty();
+        await Ui.UntilAsync(() => api.Posts.Count > 0);
+        Order(api.Posts.Should().ContainSingle().Which.Body)
+            .Should().ContainInOrder(((TaskGroup)second.DataContext!).Id, ((TaskGroup)first.DataContext!).Id);
+    });
+
+    [Fact]
+    public Task DraggingATaskMarksNoBlueprintPlace() => Ui.RunAsync(async () =>
+    {
+        var (window, _, _) = await OpenAsync("tasks");
+        var view = window.GetVisualDescendants().OfType<WorkView>().Single();
+        var row = view.GetVisualDescendants().OfType<Border>().First(b => b.Classes.Contains("drag-task") && b.DataContext is TaskRow { Id: "TASK-0001" });
+        var from = Center(row, window);
+
+        window.MouseDown(from, MouseButton.Left);
+        window.MouseMove(from + new Point(0, 20));
+        Ui.Settle();
+        var target = view.GetVisualDescendants().OfType<Border>().First(b => b.Classes.Contains("drop-blueprint") && b.DataContext is TaskGroup { Id: "BP-008" } && b.IsEffectivelyVisible);
+        window.MouseMove(At(target, 0.25, window));
+        Markers(view.GetVisualDescendants().OfType<Border>()).Should().BeEmpty("a task moves into a blueprint, not between them");
+        window.MouseUp(At(target, 0.25, window), MouseButton.Left);
+    });
+
+    private static Point At(Control control, double height, Window window) =>
+        control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height * height), window)!.Value;
+
+    private static (Border Target, DropMarker Marker)[] Markers(IEnumerable<Border> targets) =>
+        [.. targets.Select(t => (t, AdornerLayer.GetAdorner(t) as DropMarker)).Where(m => m.Item2 is not null).Select(m => (m.t, m.Item2!))];
+
+    private static string[] Order(string body) =>
+        [.. JsonElement.Parse(body).GetProperty("order").EnumerateArray().Select(x => x.GetString()!)];
 
     [Theory]
     [InlineData(390)]

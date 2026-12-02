@@ -41,6 +41,11 @@
   <Style Selector="StackPanel.dragging Border.drop-blueprint">
     <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
   </Style>
+  <!-- while a blueprint is dragged: where it lands, a bar above or below the blueprint under the pointer -->
+  <Style Selector="c|DropMarker">
+    <Setter Property="Background" Value="{DynamicResource Accent}" />
+    <Setter Property="CornerRadius" Value="{StaticResource RadiusPill}" />
+  </Style>
   <Style Selector="Border.callout">
     <Setter Property="Background" Value="{DynamicResource Surface2}" />
     <Setter Property="BorderBrush" Value="{DynamicResource Warning}" />
