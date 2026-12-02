@@ -19,6 +19,9 @@ public interface ILiveSection
 
     IReadOnlyList<string> Kinds { get; }
 
+    /// <summary>Loading for the first time: its content is not there yet.</summary>
+    bool Loading => false;
+
     /// <summary>Loads again; <paramref name="force"/> after the page's own write (a form open in it goes too).</summary>
     Task RefreshAsync(bool force);
 }
@@ -66,6 +69,9 @@ public sealed partial class LiveUpdates : ObservableObject, IDisposable
 
     /// <summary>Agent events bypass change coalescing and are delivered in stream order, including while dialogs are open.</summary>
     public event EventHandler<AgentBatchEventArgs>? AgentReceived;
+
+    /// <summary>Whether a section on the page is still loading for the first time (the browser's splash waits for it).</summary>
+    public bool Loading => _sections.Exists(s => s.Loading);
 
     /// <summary>Follows <paramref name="section"/> until the returned handle is disposed.</summary>
     public IDisposable Register(ILiveSection section)

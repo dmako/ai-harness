@@ -194,6 +194,83 @@ public sealed class UiServerTests : IDisposable
         window.Close();
     });
 
+    [Fact]
+    public Task ReadyWaitsForTheFirstViewsSections() => Ui.RunAsync(async () =>
+    {
+        var api = new FixtureApi();
+        api.Delays["/api/activity"] = TimeSpan.FromMilliseconds(400);
+        using var http = new HttpClient(api) { BaseAddress = Ui.Server };
+        var told = new List<string?>();
+        ViewModels.MainViewModel? model = null;
+        bool? activityLoading = null;
+        var startup = new UiStartup
+        {
+            Api = new Api.HarnessApi(http),
+            Host = new ViewModels.UiHostContext { Server = Ui.Server },
+            Ready = error =>
+            {
+                told.Add(error);
+                activityLoading = (model?.Page as ViewModels.HomePage)?.Activity?.Loading;
+            },
+        };
+        var host = new ContentControl();
+        var window = Ui.Show(host, 1280, 800);
+
+        var shown = App.ShowAsync(startup, host);
+        model = (ViewModels.MainViewModel)((MainView)host.Content!).DataContext!;
+        await shown;
+
+        told.Should().ContainSingle("told once").Which.Should().BeNull("without an error");
+        activityLoading.Should().BeFalse("the Home's activity had loaded when the page was told");
+        window.Close();
+    });
+
+    [Fact]
+    public Task ReadyDoesNotWaitForASlowSectionPastTheCap() => Ui.RunAsync(async () =>
+    {
+        var api = new FixtureApi();
+        api.Delays["/api/activity"] = UiStartup.ReadyCap + TimeSpan.FromSeconds(5);
+        using var http = new HttpClient(api) { BaseAddress = Ui.Server };
+        var told = new List<string?>();
+        var startup = new UiStartup
+        {
+            Api = new Api.HarnessApi(http),
+            Host = new ViewModels.UiHostContext { Server = Ui.Server },
+            Ready = told.Add,
+        };
+        var host = new ContentControl();
+        var window = Ui.Show(host, 1280, 800);
+
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        await App.ShowAsync(startup, host);
+
+        told.Should().ContainSingle().Which.Should().BeNull();
+        waited.Elapsed.Should().BeLessThan(UiStartup.ReadyCap + TimeSpan.FromSeconds(2), "a slow section shows its own loading line");
+        window.Close();
+    });
+
+    [Fact]
+    public Task ReadySaysWhyTheFirstLoadFailed() => Ui.RunAsync(async () =>
+    {
+        var api = new FixtureApi();
+        api.Failures["/api/projects"] = HttpStatusCode.InternalServerError;
+        using var http = new HttpClient(api) { BaseAddress = Ui.Server };
+        var told = new List<string?>();
+        var startup = new UiStartup
+        {
+            Api = new Api.HarnessApi(http),
+            Host = new ViewModels.UiHostContext { Server = Ui.Server },
+            Ready = told.Add,
+        };
+        var host = new ContentControl();
+        var window = Ui.Show(host, 1280, 800);
+
+        await App.ShowAsync(startup, host);
+
+        told.Should().ContainSingle().Which.Should().Contain("fixture failure 500");
+        window.Close();
+    });
+
     private static HttpResponseMessage Projects() =>
         new(HttpStatusCode.OK) { Content = new StringContent("""{"projects":[]}""", Encoding.UTF8, "application/json") };
 

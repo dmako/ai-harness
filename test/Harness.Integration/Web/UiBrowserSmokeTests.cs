@@ -35,6 +35,14 @@ public sealed class UiBrowserSmokeTests(SharedBrowser browser)
           }
         });
         watchStartup.observe(document, {childList: true, subtree: true});
+        // the splash still covers the page when Avalonia's canvas first appears (no empty shell under nothing)
+        const watchCanvas = new MutationObserver(() => {
+          if (document.querySelector("#out canvas")) {
+            window.__startupAtCanvas = !!document.getElementById("startup");
+            watchCanvas.disconnect();
+          }
+        });
+        watchCanvas.observe(document, {childList: true, subtree: true});
         """;
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -63,6 +71,10 @@ public sealed class UiBrowserSmokeTests(SharedBrowser browser)
         await page.WaitAsync("globalThis.harnessTimings?.board > 0");
         await page.WaitAsync("!document.getElementById('startup')");
         (await ValueAsync(page, "window.__startupSeen === true")).GetBoolean().Should().BeTrue("the splash appeared before the UI");
+        (await ValueAsync(page, "window.__startupAtCanvas === true")).GetBoolean()
+            .Should().BeTrue("the splash stays over the canvas until the first view has loaded");
+        (await ValueAsync(page, "harnessTimings.ready > harnessTimings.runtimeReady")).GetBoolean()
+            .Should().BeTrue("the shell said its first view was loaded before the splash went");
         (await ValueAsync(page, "harnessTimings.board")).GetDouble().Should().BeLessThan(20_000, "the Board is drawn within 20 s");
 
         // The browser shortcut is intercepted for the Avalonia find bar, and the canvas remains in the AX tree.

@@ -48,6 +48,8 @@ internal static partial class Program
                 BoardShown = () => Location.Mark("board"),
                 LiveReloaded = () => Location.Count("liveReloads"),
             },
+            // the page's splash (index.html #startup) stays until the first view has loaded, or says why it could not
+            Ready = Location.Ready,
         };
         return AppBuilder.Configure<App>().WithInterFont().StartBrowserAppAsync("out");
     }
@@ -152,4 +154,7 @@ internal static partial class Location
 
     [JSImport("globalThis.harnessLocation.count")]
     internal static partial void Count(string name);
+
+    [JSImport("globalThis.harnessLocation.ready")]
+    internal static partial void Ready(string? error);
 }

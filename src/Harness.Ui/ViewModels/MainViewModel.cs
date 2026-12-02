@@ -76,6 +76,21 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _ = Services.Live.FollowAsync(Services.Api, token);
     }
 
+    /// <summary>
+    /// Waits, after <see cref="StartAsync"/>, until the first view has loaded: the sections the shown page registered
+    /// have their content (or their error), at most <paramref name="cap"/>, after which a slow section shows its own
+    /// loading line. The page's sections start loading as its views are built, so the dispatcher runs first.
+    /// </summary>
+    public async Task SettleAsync(TimeSpan cap, CancellationToken token)
+    {
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, Avalonia.Threading.DispatcherPriority.Background, token);
+        while (Services.Live.Loading && waited.Elapsed < cap)
+        {
+            await Task.Delay(50, token);
+        }
+    }
+
     /// <summary>A new workspace (app.js workspaceWizard): its names and projects, reviewed before it is created.</summary>
     [RelayCommand]
     private Task<string?> NewWorkspaceAsync() =>

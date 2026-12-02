@@ -1,18 +1,16 @@
 // first-load timing for measurements: from navigation start to the first Board (window.harnessTimings)
 globalThis.harnessTimings = { scriptStart: performance.now() };
 
-// The splash is separate from Avalonia's host so it cannot be hidden underneath the canvas.
+// The splash is separate from Avalonia's host so it cannot be hidden underneath the canvas. It is in index.html, so it
+// shows with the page's first paint, and it stays over the canvas until the shell says its first view has loaded
+// (harnessLocation.ready): no empty shell and no sections' loading lines in between.
 const splash = document.getElementById("startup");
-const host = document.getElementById("out");
 let startupFailed = false;
-const ready = () => {
-  if (!host.querySelector("canvas")) return;
-  observer.disconnect();
-  requestAnimationFrame(() => requestAnimationFrame(() => { if (!startupFailed) splash?.remove(); }));
+const fail = (message) => {
+  startupFailed = true;
+  document.getElementById("startup-message").textContent = message + " Reload the page to try again.";
+  document.querySelector(".spinner")?.remove();
 };
-const observer = new MutationObserver(ready);
-observer.observe(host, { childList: true, subtree: true });
-ready();
 
 // what Program.cs imports through JSImport: the page's address and its history (the hash is the shell's route)
 globalThis.harnessLocation = {
@@ -27,6 +25,16 @@ globalThis.harnessLocation = {
   },
   shown: (href) => { globalThis.harnessTimings.route = href; },
   count: (name) => { globalThis.harnessTimings[name] = (globalThis.harnessTimings[name] || 0) + 1; },
+  // the first view has loaded (no error) or could not (why): the splash goes once that view is painted, or says why
+  ready: (error) => {
+    if (startupFailed) return;
+    if (error) {
+      fail(`Harness could not load: ${String(error).replace(/\.$/, "")}.`);
+      return;
+    }
+    globalThis.harnessTimings.ready ??= performance.now();
+    requestAnimationFrame(() => requestAnimationFrame(() => splash?.remove()));
+  },
 };
 
 // what BrowserPreferences imports: localStorage, which a private window may refuse
@@ -54,9 +62,6 @@ try {
 
   await runtime.runMain();
 } catch (error) {
-  startupFailed = true;
-  observer.disconnect();
-  document.getElementById("startup-message").textContent = "Harness could not start. Reload the page to try again.";
-  document.querySelector(".spinner")?.remove();
+  fail("Harness could not start.");
   console.error(error);
 }

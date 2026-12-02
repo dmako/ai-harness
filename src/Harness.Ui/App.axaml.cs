@@ -26,6 +26,15 @@ public sealed class UiStartup
     /// loaded its lists, or "failed: " and why it could not connect.
     /// </summary>
     public Action<string>? Reached { get; init; }
+
+    /// <summary>
+    /// Told once the first view has loaded (null), or why it could not (the message): the browser page keeps its
+    /// splash until then. The wait for the page's sections is capped at <see cref="ReadyCap"/>.
+    /// </summary>
+    public Action<string?>? Ready { get; init; }
+
+    /// <summary>How long <see cref="Ready"/> waits for the first view's sections before a slow one shows its own loading line.</summary>
+    public static TimeSpan ReadyCap { get; } = TimeSpan.FromSeconds(3);
 }
 
 /// <summary>harness ui's Avalonia application: resources, styles and the main view, the same for every host.</summary>
@@ -87,7 +96,29 @@ public sealed partial class App : Application
         }
         var model = new MainViewModel(new UiServices(startup.Api, startup.Host));
         host.Content = new MainView { DataContext = model };
-        await model.StartAsync(CancellationToken.None);
-        startup.Reached?.Invoke("ui");
+        if (startup.Ready is not { } ready)
+        {
+            await model.StartAsync(CancellationToken.None);
+            startup.Reached?.Invoke("ui");
+            return;
+        }
+        try
+        {
+            await model.StartAsync(CancellationToken.None);
+            startup.Reached?.Invoke("ui");
+            if (model.Error is { } error)
+            {
+                ready(error);
+                return;
+            }
+            await model.SettleAsync(UiStartup.ReadyCap, CancellationToken.None);
+            ready(null);
+        }
+        catch (Exception exception)
+        {
+            // nothing else would end the splash: say why, then let it surface as before
+            ready(exception.Message);
+            throw;
+        }
     }
 }
