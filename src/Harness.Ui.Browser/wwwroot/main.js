@@ -24,6 +24,7 @@ globalThis.harnessLocation = {
     globalThis.harnessTimings[name] ??= performance.now();
   },
   shown: (href) => { globalThis.harnessTimings.route = href; },
+  reducedMotion: () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true,
   count: (name) => { globalThis.harnessTimings[name] = (globalThis.harnessTimings[name] || 0) + 1; },
   // the first view has loaded (no error) or could not (why): the splash goes once that view is painted, or says why
   ready: (error) => {

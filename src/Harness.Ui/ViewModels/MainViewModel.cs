@@ -403,6 +403,23 @@ public sealed class UiHostContext
     /// <summary>What the page remembers for its life (app.js state): the Work section last shown.</summary>
     public Dictionary<string, string> Remembered { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>Whether the user asked for reduced motion (the browser's prefers-reduced-motion); null: not known.</summary>
+    public Func<bool>? ReducedMotion { get; init; }
+
+    private readonly TaskCompletionSource _shown = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>
+    /// The host covers the UI with its own startup screen until <see cref="Uncover"/> (the browser's splash), so
+    /// motion meant to be seen (the rings' fill) waits for <see cref="Shown"/>. Other hosts show the UI at once.
+    /// </summary>
+    public bool Covered { get; init; }
+
+    /// <summary>Completes once the UI can be seen: at once, or when a covering host takes its screen away.</summary>
+    public Task Shown => Covered ? _shown.Task : Task.CompletedTask;
+
+    /// <summary>The covering startup screen is going away: what waited to be seen may start.</summary>
+    public void Uncover() => _shown.TrySetResult();
+
     /// <summary>The window, in days, of the reports and trends (app.js state.days; the JavaScript UI sets it).</summary>
     public int Days =>
         int.TryParse(Preferences.Get("days"), System.Globalization.CultureInfo.InvariantCulture, out var days) && days > 0 ? days : 30;

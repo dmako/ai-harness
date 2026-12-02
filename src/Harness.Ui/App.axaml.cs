@@ -113,6 +113,7 @@ public sealed partial class App : Application
             }
             await model.SettleAsync(UiStartup.ReadyCap, CancellationToken.None);
             ready(null);
+            startup.Host.Uncover();
         }
         catch (Exception exception)
         {

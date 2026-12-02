@@ -47,6 +47,9 @@ internal static partial class Program
                 Preferences = new BrowserPreferences(),
                 BoardShown = () => Location.Mark("board"),
                 LiveReloaded = () => Location.Count("liveReloads"),
+                ReducedMotion = Location.ReducedMotion,
+                // index.html's splash covers the UI until Ready: the rings fill once it has gone
+                Covered = true,
             },
             // the page's splash (index.html #startup) stays until the first view has loaded, or says why it could not
             Ready = Location.Ready,
@@ -154,6 +157,9 @@ internal static partial class Location
 
     [JSImport("globalThis.harnessLocation.count")]
     internal static partial void Count(string name);
+
+    [JSImport("globalThis.harnessLocation.reducedMotion")]
+    internal static partial bool ReducedMotion();
 
     [JSImport("globalThis.harnessLocation.ready")]
     internal static partial void Ready(string? error);

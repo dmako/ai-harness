@@ -1,5 +1,11 @@
 using Avalonia;
+using Avalonia.Animation;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using Harness.Ui.Controls;
+using Harness.Ui.ViewModels;
 
 namespace Harness.Ui.Views;
 
@@ -17,11 +23,59 @@ public sealed partial class OverviewView : UserControl
     public const double Medium = 640;
 
     private int _arranged = -1;
+    private int _highlight = -1;
 
     public OverviewView()
     {
         InitializeComponent();
         SeeActivity.Click += (_, _) => ActivitySection.BringIntoView();
+        // a ring and its legend row light up together, from either side (app.js rings(): .ringcard[data-hl])
+        Rings.HoveredChanged += (_, e) => Highlight(e.Ring);
+        RingLegend.AddHandler(PointerMovedEvent, (_, e) => Highlight(LegendRow(e.Source)), RoutingStrategies.Bubble, handledEventsToo: true);
+        RingLegend.PointerExited += (_, _) => Highlight(-1);
+        // a row a live reload replaced comes back as dim as its neighbours; a ring that went away is not highlighted
+        RingLegend.ContainerPrepared += (_, e) => Dim(e.Container, e.Index);
+        RingLegend.Items.CollectionChanged += (_, _) =>
+        {
+            if (_highlight >= RingLegend.ItemCount)
+            {
+                Highlight(-1);
+            }
+        };
+    }
+
+    /// <summary>The ring highlighted with its legend row, or -1.</summary>
+    public int Highlighted => _highlight;
+
+    /// <summary>The legend row (its index) <paramref name="source"/> is in, or -1 between rows.</summary>
+    private int LegendRow(object? source) =>
+        source is Visual visual
+        && visual.GetSelfAndVisualAncestors().OfType<AppLink>().FirstOrDefault()?.DataContext is RingRow row
+            ? RingLegend.Items.IndexOf(row)
+            : -1;
+
+    private void Highlight(int ring)
+    {
+        if (ring == _highlight)
+        {
+            return;
+        }
+        _highlight = ring;
+        Rings.Highlight = ring;
+        for (var i = 0; i < RingLegend.ItemCount; i++)
+        {
+            if (RingLegend.ContainerFromIndex(i) is { } row)
+            {
+                Dim(row, i);
+            }
+        }
+    }
+
+    /// <summary>A legend row steps back, as its ring does, while another ring is highlighted.</summary>
+    private void Dim(Control row, int index)
+    {
+        row.Transitions ??= [new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromSeconds(0.15) }];
+        row.Opacity = _highlight >= 0 && index != _highlight ? Controls.Rings.Faded : 1;
     }
 
     protected override Size MeasureOverride(Size availableSize)

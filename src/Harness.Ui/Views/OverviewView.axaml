@@ -24,7 +24,8 @@
           ColumnSpacing="12" RowSpacing="12" Margin="0,0,0,4">
       <Border Name="RingCard" Classes="card" Padding="16,12">
         <WrapPanel ItemSpacing="20" LineSpacing="12" HorizontalAlignment="Center">
-          <c:Rings Name="Rings" Values="{Binding RingValues}" VerticalAlignment="Center" />
+          <!-- a ring and its legend row light up together (OverviewView.axaml.cs); the others step back -->
+          <c:Rings Name="Rings" Values="{Binding RingValues}" Animate="{Binding AnimateRings}" VerticalAlignment="Center" />
           <ItemsControl Name="RingLegend" ItemsSource="{Binding Rings}" VerticalAlignment="Center">
             <ItemsControl.ItemTemplate>
               <DataTemplate DataType="vm:RingRow">

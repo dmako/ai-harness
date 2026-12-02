@@ -1,15 +1,21 @@
 using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Rendering;
+using Avalonia.Styling;
 
 namespace Harness.Ui.Controls;
 
-/// <summary>A rate shown as a ring: its colour token and how far it has come (null: nothing to show yet).</summary>
-public sealed record RingValue(string Brush, double? Value);
+/// <summary>
+/// A rate shown as a ring: its colour token, how far it has come (null: nothing to show yet) and what hovering it says
+/// (app.js: the ring's title, "label: text").
+/// </summary>
+public sealed record RingValue(string Brush, double? Value, string? Tip = null);
 
 /// <summary>
 /// A day of the activity strip: its agents' calls, the failed ones among them, and what hovering its bar says (app.js:
@@ -46,25 +52,205 @@ public abstract class Chart : Control
     }
 }
 
+/// <summary>The ring under the pointer (its index, or -1 when the pointer left the rings).</summary>
+public sealed class RingHoverEventArgs(int ring) : EventArgs
+{
+    public int Ring { get; } = ring;
+}
+
 /// <summary>
 /// Up to three rates as concentric rings, the outer first (app.js rings()): a track each, and an arc from the top,
-/// clockwise, as far as the rate. The legend beside them says the same in words.
+/// clockwise, as far as the rate. The legend beside them says the same in words. A ring answers the pointer on its
+/// band: its tooltip says "label: text" and <see cref="HoveredChanged"/> tells the view, which highlights the ring and
+/// its legend row together (<see cref="Highlight"/>: the others step back to 30 %, in 0.15 s). With
+/// <see cref="Animate"/> the arcs fill from nothing the first time they have values: 1 s each, eased, the inner ones
+/// 0.12 s after the one outside them (style.css ringfill).
 /// </summary>
-public sealed class Rings : Chart
+public sealed class Rings : Chart, ICustomHitTest
 {
     public static readonly StyledProperty<IReadOnlyList<RingValue>?> ValuesProperty = AvaloniaProperty.Register<
         Rings,
         IReadOnlyList<RingValue>?
     >(nameof(Values));
 
+    /// <summary>The highlighted ring's index, or -1.</summary>
+    public static readonly StyledProperty<int> HighlightProperty = AvaloniaProperty.Register<Rings, int>(
+        nameof(Highlight),
+        -1
+    );
+
+    /// <summary>Fill the arcs from nothing the first time there are values (the page decides once per project).</summary>
+    public static readonly StyledProperty<bool> AnimateProperty = AvaloniaProperty.Register<Rings, bool>(nameof(Animate));
+
+    /// <summary>How far the fill has come, in seconds of <see cref="FillTime"/> (animated; at its end when idle).</summary>
+    public static readonly StyledProperty<double> FillProperty = AvaloniaProperty.Register<Rings, double>(
+        nameof(Fill),
+        FillTime
+    );
+
+    /// <summary>How far the others have stepped back: 0 none highlighted, 1 fully (animated over 0.15 s).</summary>
+    public static readonly StyledProperty<double> DimProperty = AvaloniaProperty.Register<Rings, double>(nameof(Dim));
+
+    /// <summary>A ring's fill time, in seconds.</summary>
+    public const double RingFill = 1;
+
+    /// <summary>How much later each inner ring starts filling, in seconds.</summary>
+    public const double Stagger = 0.12;
+
+    /// <summary>The whole fill: the innermost ring's start plus its own time.</summary>
+    public const double FillTime = RingFill + 2 * Stagger;
+
+    /// <summary>What the rings that are not highlighted step back to.</summary>
+    public const double Faded = 0.3;
+
+    /// <summary>The rings' stroke.</summary>
+    public const double Stroke = 11;
+
+    /// <summary>The rings' radii, outer first.</summary>
     private static readonly double[] Radii = [52, 38, 24];
 
-    static Rings() => AffectsRender<Rings>(ValuesProperty);
+    private static readonly SplineEasing Ease = new(0.2, 0.8, 0.2, 1);
+    private bool _filled;
+    private int _hovered = -1;
+    private int _shown = -1;
+
+    static Rings() => AffectsRender<Rings>(ValuesProperty, HighlightProperty, FillProperty, DimProperty);
+
+    public Rings()
+    {
+        Transitions = [new DoubleTransition { Property = DimProperty, Duration = TimeSpan.FromSeconds(0.15) }];
+    }
 
     public IReadOnlyList<RingValue>? Values
     {
         get => GetValue(ValuesProperty);
         set => SetValue(ValuesProperty, value);
+    }
+
+    public int Highlight
+    {
+        get => GetValue(HighlightProperty);
+        set => SetValue(HighlightProperty, value);
+    }
+
+    public bool Animate
+    {
+        get => GetValue(AnimateProperty);
+        set => SetValue(AnimateProperty, value);
+    }
+
+    public double Fill
+    {
+        get => GetValue(FillProperty);
+        set => SetValue(FillProperty, value);
+    }
+
+    public double Dim
+    {
+        get => GetValue(DimProperty);
+        set => SetValue(DimProperty, value);
+    }
+
+    /// <summary>The ring under the pointer changed (its index, or -1 when it left them).</summary>
+    public event EventHandler<RingHoverEventArgs>? HoveredChanged;
+
+    /// <summary>The centre of ring <paramref name="index"/>'s band straight above the middle (the control's coordinates).</summary>
+    public static Point Top(int index) => new(64, 64 - Radii[index]);
+
+    /// <summary>The ring whose band holds <paramref name="point"/> (the control's coordinates), or -1.</summary>
+    public int RingAt(Point point)
+    {
+        var count = Math.Min(3, Values?.Count ?? 0);
+        var distance = Math.Sqrt(Math.Pow(point.X - 64, 2) + Math.Pow(point.Y - 64, 2));
+        for (var i = 0; i < count; i++)
+        {
+            if (Math.Abs(distance - Radii[i]) <= Stroke / 2 + 1)
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /// <summary>How far ring <paramref name="index"/> is drawn at fill time <paramref name="fill"/>: 0 to 1, eased.</summary>
+    public static double FillOf(int index, double fill) =>
+        Ease.Ease(Math.Clamp((fill - index * Stagger) / RingFill, 0, 1));
+
+    // only the rings' bands answer the pointer: the middle and the corners belong to the card
+    bool ICustomHitTest.HitTest(Point point) => RingAt(point) >= 0;
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == ValuesProperty)
+        {
+            // a tip from the start, so the tooltip service opens one; the ring under the pointer replaces it
+            ToolTip.SetTip(this, Values is { Count: > 0 } values ? values[Math.Max(0, _hovered)].Tip : null);
+        }
+        if (change.Property == HighlightProperty)
+        {
+            if (Highlight >= 0)
+            {
+                _shown = Highlight;
+            }
+            Dim = Highlight >= 0 ? 1 : 0;
+        }
+        if (change.Property == ValuesProperty || change.Property == AnimateProperty)
+        {
+            StartFill();
+        }
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        StartFill();
+    }
+
+    /// <summary>Fills the arcs from nothing, once, the first time there are values to show and <see cref="Animate"/> asks.</summary>
+    private void StartFill()
+    {
+        if (_filled || Values is not { Count: > 0 } || !Animate || VisualRoot is null)
+        {
+            return;
+        }
+        _filled = true;
+        var fill = new Animation
+        {
+            Duration = TimeSpan.FromSeconds(FillTime),
+            Children =
+            {
+                new KeyFrame { Cue = new Cue(0), Setters = { new Setter(FillProperty, 0d) } },
+                new KeyFrame { Cue = new Cue(1), Setters = { new Setter(FillProperty, FillTime) } },
+            },
+        };
+        _ = fill.RunAsync(this);
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        Hover(RingAt(e.GetPosition(this)));
+    }
+
+    protected override void OnPointerExited(PointerEventArgs e)
+    {
+        base.OnPointerExited(e);
+        Hover(-1);
+    }
+
+    private void Hover(int ring)
+    {
+        if (ring >= 0 && Values is { } values && ring < values.Count)
+        {
+            ToolTip.SetTip(this, values[ring].Tip);
+        }
+        if (ring == _hovered)
+        {
+            return;
+        }
+        _hovered = ring;
+        HoveredChanged?.Invoke(this, new RingHoverEventArgs(ring));
     }
 
     protected override Size MeasureOverride(Size availableSize) => new(128, 128);
@@ -74,35 +260,44 @@ public sealed class Rings : Chart
         var track = Brush("Grid");
         foreach (var (ring, i) in (Values ?? []).Take(3).Select((r, i) => (r, i)))
         {
-            var radius = Radii[i];
-            context.DrawEllipse(null, new Pen(track, 11), new Point(64, 64), radius, radius);
-            var value = Math.Clamp(ring.Value ?? 0, 0, 1);
-            if (value <= 0)
+            // the highlighted ring stays, the others step back (the last one highlighted while they come back)
+            using (context.PushOpacity(i == _shown ? 1 : 1 - (1 - Faded) * Dim))
             {
-                continue;
+                DrawRing(context, track, ring, i);
             }
-            var pen = new Pen(Brush(ring.Brush), 11, lineCap: PenLineCap.Round);
-            if (value >= 0.999)
-            {
-                context.DrawEllipse(null, pen, new Point(64, 64), radius, radius);
-                continue;
-            }
-            var end = (value * 360 - 90) * Math.PI / 180;
-            var geometry = new StreamGeometry();
-            using (var g = geometry.Open())
-            {
-                g.BeginFigure(new Point(64, 64 - radius), false);
-                g.ArcTo(
-                    new Point(64 + radius * Math.Cos(end), 64 + radius * Math.Sin(end)),
-                    new Size(radius, radius),
-                    0,
-                    value > 0.5,
-                    SweepDirection.Clockwise
-                );
-                g.EndFigure(false);
-            }
-            context.DrawGeometry(null, pen, geometry);
         }
+    }
+
+    private void DrawRing(DrawingContext context, IBrush track, RingValue ring, int i)
+    {
+        var radius = Radii[i];
+        context.DrawEllipse(null, new Pen(track, Stroke), new Point(64, 64), radius, radius);
+        var value = Math.Clamp(ring.Value ?? 0, 0, 1) * FillOf(i, Fill);
+        if (value <= 0)
+        {
+            return;
+        }
+        var pen = new Pen(Brush(ring.Brush), Stroke, lineCap: PenLineCap.Round);
+        if (value >= 0.999)
+        {
+            context.DrawEllipse(null, pen, new Point(64, 64), radius, radius);
+            return;
+        }
+        var end = (value * 360 - 90) * Math.PI / 180;
+        var geometry = new StreamGeometry();
+        using (var g = geometry.Open())
+        {
+            g.BeginFigure(new Point(64, 64 - radius), false);
+            g.ArcTo(
+                new Point(64 + radius * Math.Cos(end), 64 + radius * Math.Sin(end)),
+                new Size(radius, radius),
+                0,
+                value > 0.5,
+                SweepDirection.Clockwise
+            );
+            g.EndFigure(false);
+        }
+        context.DrawGeometry(null, pen, geometry);
     }
 }
 

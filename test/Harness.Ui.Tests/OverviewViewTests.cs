@@ -1,5 +1,7 @@
 using System.Globalization;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.VisualTree;
 using AwesomeAssertions;
 using Harness.Ui.Controls;
@@ -277,6 +279,139 @@ public sealed class OverviewViewTests
                 return (await OpenAsync(width, height, api)).Window;
             })
         );
+
+    [Fact]
+    public Task HoveringARingShowsItsTipAndLightsItsLegendRow() => Ui.RunAsync(async () =>
+    {
+        var (window, _, model) = await OpenAsync(1280, 800);
+        var (view, rings, legend) = RingParts(window);
+        var summary = Overview(model).Summary;
+        rings.RingAt(Rings.Top(0)).Should().Be(0);
+        rings.RingAt(Rings.Top(2)).Should().Be(2);
+        rings.RingAt(new Point(64, 64)).Should().Be(-1, "the middle is no ring");
+        rings.RingAt(new Point(2, 2)).Should().Be(-1, "nor are the corners");
+
+        window.MouseMove(rings.TranslatePoint(Rings.Top(1), window)!.Value);
+        Ui.Settle();
+
+        ToolTip.GetTip(rings).Should().Be(summary.Rings[1].AccessibleName).And.Be($"{summary.Rings[1].Label}: {summary.Rings[1].Text}");
+        view.Highlighted.Should().Be(1);
+        rings.Highlight.Should().Be(1);
+        await Ui.UntilAsync(() => rings.Dim > 0.99 && legend.ContainerFromIndex(0)!.Opacity < Rings.Faded + 0.01);
+        legend.ContainerFromIndex(1)!.Opacity.Should().Be(1, "the hovered ring's own row stays");
+        legend.ContainerFromIndex(2)!.Opacity.Should().BeApproximately(Rings.Faded, 0.01);
+
+        window.MouseMove(rings.TranslatePoint(new Point(64, 64), window)!.Value);
+        Ui.Settle();
+        view.Highlighted.Should().Be(-1, "the middle of the rings lights nothing");
+        await Ui.UntilAsync(() => rings.Dim < 0.01 && legend.ContainerFromIndex(0)!.Opacity > 0.99);
+    });
+
+    [Fact]
+    public Task TheHighlightSurvivesALiveReload() => Ui.RunAsync(async () =>
+    {
+        var (window, api, model) = await OpenAsync(1280, 800);
+        var (view, rings, legend) = RingParts(window);
+        var summary = Overview(model).Summary;
+        window.MouseMove(rings.TranslatePoint(Rings.Top(1), window)!.Value);
+        Ui.Settle();
+        var before = summary.Rings.ToArray();
+
+        // the context ring's words change: its row is replaced, the others are kept
+        api.Answers[Root + "/report"] = Fixtures.Report(scored: true);
+        await summary.RefreshAsync(force: false);
+        Ui.Settle();
+
+        summary.Rings[1].Should().NotBe(before[1], "the reload replaced the context ring's row");
+        view.Highlighted.Should().Be(1);
+        rings.Highlight.Should().Be(1);
+        // the kept rows stay dimmed
+        await Ui.UntilAsync(() =>
+            legend.ContainerFromIndex(0)!.Opacity < Rings.Faded + 0.01 && legend.ContainerFromIndex(2)!.Opacity < Rings.Faded + 0.01
+        );
+        legend.ContainerFromIndex(1)!.Opacity.Should().Be(1, "the new row of the highlighted ring is lit");
+        ToolTip.GetTip(rings).Should().Be(summary.Rings[1].AccessibleName);
+    });
+
+    [Fact]
+    public Task HoveringALegendRowLightsItsRing() => Ui.RunAsync(async () =>
+    {
+        var (window, _, _) = await OpenAsync(1280, 800);
+        var (view, rings, legend) = RingParts(window);
+        var row = legend.ContainerFromIndex(2)!;
+
+        window.MouseMove(row.TranslatePoint(new Point(row.Bounds.Width / 2, row.Bounds.Height / 2), window)!.Value);
+        Ui.Settle();
+
+        view.Highlighted.Should().Be(2);
+        rings.Highlight.Should().Be(2);
+        await Ui.UntilAsync(() => legend.ContainerFromIndex(0)!.Opacity < Rings.Faded + 0.01 && rings.Dim > 0.99);
+        row.Opacity.Should().Be(1);
+
+        window.MouseMove(new Point(1, 1));
+        Ui.Settle();
+        view.Highlighted.Should().Be(-1);
+        rings.Highlight.Should().Be(-1);
+    });
+
+    [Fact]
+    public Task TheRingsFillOnlyOnAProjectsFirstVisit() => Ui.RunAsync(async () =>
+    {
+        var (window, _, model) = await OpenAsync(1280, 800);
+        var (_, rings, _) = RingParts(window);
+        Overview(model).Summary.AnimateRings.Should().BeTrue("the first visit in this page's life");
+        rings.Animate.Should().BeTrue();
+        Ui.Settle();
+        rings.Fill.Should().BeLessThan(Rings.FillTime, "the arcs are still filling");
+        await Ui.UntilAsync(() => rings.Fill >= Rings.FillTime - 1e-9);
+
+        model.Navigate($"#/p/{Fixtures.ProjectId}/board");
+        await Ui.UntilAsync(() => model.Board is { Loading: false });
+        model.Navigate(Address);
+        await Ui.UntilAsync(() => model.Page is ProjectPage { Body: OverviewViewModel { Summary.HasContent: true } });
+        Ui.Settle();
+        var (_, again, _) = RingParts(window);
+        Overview(model).Summary.AnimateRings.Should().BeFalse("a revisit does not fill them again");
+        again.Animate.Should().BeFalse();
+        again.Fill.Should().Be(Rings.FillTime, "drawn full at once");
+    });
+
+    [Fact]
+    public Task TheRingsDoNotFillWhenMotionIsReduced() => Ui.RunAsync(async () =>
+    {
+        var (_, api, model) = await OpenAsync(1280, 800);
+        using var http = new HttpClient(api) { BaseAddress = Ui.Server };
+        var host = new UiHostContext { Server = Ui.Server, ReducedMotion = () => true };
+        using var services = new UiServices(new Harness.Ui.Api.HarnessApi(http), host);
+
+        using var summary = new OverviewSummary(services, ((ProjectPage)model.Page!).Project);
+        summary.AnimateRings.Should().BeFalse("reduced motion draws the rings full at once");
+        Rings.FillOf(0, 0).Should().Be(0);
+        Rings.FillOf(2, Rings.Stagger * 2).Should().Be(0, "the innermost ring starts 0.24 s in");
+        Rings.FillOf(2, Rings.FillTime).Should().Be(1);
+    });
+
+    [Fact]
+    public Task UnderAStartupScreenTheRingsFillOnceItGoes() => Ui.RunAsync(async () =>
+    {
+        var (_, api, model) = await OpenAsync(1280, 800);
+        using var http = new HttpClient(api) { BaseAddress = Ui.Server };
+        var host = new UiHostContext { Server = Ui.Server, Covered = true };
+        using var services = new UiServices(new Harness.Ui.Api.HarnessApi(http), host);
+
+        using var summary = new OverviewSummary(services, ((ProjectPage)model.Page!).Project);
+        Ui.Settle();
+        summary.AnimateRings.Should().BeFalse("the browser's splash still covers the page");
+
+        host.Uncover();
+        await Ui.UntilAsync(() => summary.AnimateRings);
+    });
+
+    private static (OverviewView View, Rings Rings, ItemsControl Legend) RingParts(Window window)
+    {
+        var view = window.GetVisualDescendants().OfType<OverviewView>().Single();
+        return (view, view.FindControl<Rings>("Rings")!, view.FindControl<ItemsControl>("RingLegend")!);
+    }
 
     private static async Task<(Window Window, FixtureApi Api, MainViewModel Model)> OpenAsync(
         int width,

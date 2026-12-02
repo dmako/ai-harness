@@ -252,6 +252,32 @@ public sealed partial class OverviewSummary : SectionViewModel
         _services = services;
         _project = project;
         Hint = "What waits for a person in this project, most urgent first.";
+        // app.js ringsSeen: the rings fill the first time this page shows the project, never on a revisit or reload
+        var seen = "rings.seen." + project.Id;
+        var first = !services.Host.Remembered.ContainsKey(seen) && services.Host.ReducedMotion?.Invoke() is not true;
+        services.Host.Remembered[seen] = "1";
+        if (first)
+        {
+            // where a startup screen still covers the page, the fill starts as it goes, to be seen
+            _ = FillWhenShownAsync(services.Host.Shown);
+        }
+    }
+
+    /// <summary>
+    /// Whether the rings fill from nothing: the first time in this page's life, unless motion is reduced, once the page
+    /// can be seen.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool AnimateRings { get; private set; }
+
+    private async Task FillWhenShownAsync(Task shown)
+    {
+        if (!shown.IsCompleted)
+        {
+            await shown;
+            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { });
+        }
+        AnimateRings = true;
     }
 
     public ObservableCollection<RingRow> Rings { get; } = [];
@@ -386,7 +412,7 @@ public sealed partial class OverviewSummary : SectionViewModel
             ),
         ];
         Lists.Sync(Rings, rings);
-        RingValues = [.. rings.Select(r => new RingValue(r.Brush, r.Value))];
+        RingValues = [.. rings.Select(r => new RingValue(r.Brush, r.Value, r.AccessibleName))];
         RingsName = string.Join("; ", rings.Select(r => r.AccessibleName));
         ShowNow(all);
         ShowProposals();
