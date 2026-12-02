@@ -72,7 +72,7 @@ public sealed class UiBrowserSmokeTests(SharedBrowser browser)
         var roles = accessibility.GetProperty("nodes").EnumerateArray()
             .Select(node => node.GetProperty("role").GetProperty("value").GetString()).ToArray();
         roles.Should().Contain("Canvas");
-        roles.Should().NotContain("button", "Avalonia 12.1.6 does not expose the Board's buttons to the browser tree");
+        roles.Should().NotContain("button", "Avalonia 12.2.1 does not expose the Board's buttons to the browser tree");
 
         // a change to the project redraws the Board without reloading the page
         await page.EvaluateAsync("window.__stayed = true");

@@ -7,9 +7,9 @@
    cost, not a blocker. Parity needs its own in-app search, and harness needs to watch Avalonia's browser
    accessibility work.
 2. **SkiaSharp is pinned past what Avalonia asks for.** .NET 11's WebAssembly toolchain cannot link the SkiaSharp
-   and HarfBuzzSharp versions Avalonia 12.1.6 depends on. Newer releases (SkiaSharp 4.156.0, HarfBuzzSharp
-   14.4.0.100) link and run, but Avalonia does not list them as supported. Each Avalonia or SkiaSharp upgrade has to
-   be checked against this.
+   and HarfBuzzSharp versions Avalonia depends on (still so in 12.2.1). Newer releases (SkiaSharp 4.159.0,
+   HarfBuzzSharp 15.0.0.100 since TASK-0221) link and run, but Avalonia does not list them as supported. Each
+   Avalonia or SkiaSharp upgrade has to be checked against this.
 3. **Building the browser host needs the `wasm-tools` workload**, both locally and in the release pipeline.
 
 What it gives in return:
@@ -47,10 +47,10 @@ The release serves the bundle from embedded resources in the executable.
 
 | Item | Finding |
 | --- | --- |
-| Avalonia | **12.1.6** (Avalonia, Avalonia.Browser, Avalonia.Themes.Fluent, Avalonia.Fonts.Inter, Avalonia.Headless, Avalonia.Skia). Its packages carry `net10.0` and `net10.0-browser1.0` assets and nothing for net11.0. They work from `net11.0` and `net11.0-browser` through framework compatibility. |
+| Avalonia | **12.2.1** since TASK-0221; the spike used 12.1.6 (Avalonia, Avalonia.Browser, Avalonia.Themes.Fluent, Avalonia.Fonts.Inter, Avalonia.Headless, Avalonia.Skia). Its packages carry `net10.0` and `net10.0-browser1.0` assets and nothing for net11.0. They work from `net11.0` and `net11.0-browser` through framework compatibility. |
 | .NET | SDK 11.0.100 (pinned by `global.json`). The browser host targets `net11.0-browser`. |
 | Workload | **`wasm-tools`** (11.0.100). SkiaSharp's targets set `WasmBuildNative=true`, so every build of the browser host relinks `dotnet.native.wasm` with Emscripten. Without the workload it cannot build. |
-| **Blocker found and worked around** | SkiaSharp 3.119.4 and HarfBuzzSharp 8.3.1.3 (what Avalonia 12.1.6 asks for) ship WebAssembly libraries built for Emscripten 3.1.56 (.NET 9/10). .NET 11 links with **Emscripten 6.0.2** and the new WebAssembly exceptions, so the link fails with `undefined symbol: saveSetjmp / testSetjmp`. **SkiaSharp 4.156.0 and HarfBuzzSharp 14.4.0.100** add `6.0.2` builds selected for `net11.0`. `Directory.Packages.props` pins them, together with their native asset packages, through central transitive pinning. Avalonia.Skia 12.1.6 runs with them in the browser and on the Windows headless platform. |
+| **Blocker found and worked around** | SkiaSharp 3.119.4 and HarfBuzzSharp 8.3.1.3 (what Avalonia 12.1.6 asks for) ship WebAssembly libraries built for Emscripten 3.1.56 (.NET 9/10). .NET 11 links with **Emscripten 6.0.2** and the new WebAssembly exceptions, so the link fails with `undefined symbol: saveSetjmp / testSetjmp`. **SkiaSharp 4.156.0 and HarfBuzzSharp 14.4.0.100** add `6.0.2` builds selected for `net11.0`. `Directory.Packages.props` pins them, together with their native asset packages, through central transitive pinning. Avalonia.Skia 12.1.6 runs with them in the browser and on the Windows headless platform. Avalonia 12.2.1's Avalonia.Skia and Avalonia.HarfBuzz still ask for 3.119.4 / 8.3.1.3 (only Avalonia.Browser moved to 4.151.2 / 14.2.1.200), so TASK-0221 keeps the pin and raises it to SkiaSharp 4.159.0 and HarfBuzzSharp 15.0.0.100. |
 | Solution | `Harness.Ui` and `Harness.Ui.Tests` build with the solution. `Harness.Ui.Browser` is in `Harness.slnx` with `<Build Project="false" />`, so `dotnet build/test Harness.slnx` (CI, no workload) is unaffected. It is built with `dotnet publish`. |
 | Dependency rules | `Directory.Build.targets`: `Harness.Ui` references no harness project; `Harness.Ui.Browser` references only `Harness.Ui`; no other rule-checked project may reference either. A forbidden reference fails the build ("Harness.Ui has forbidden project references"). |
 | Static web assets | The WebAssembly SDK needs them: the browser host sets `StaticWebAssetsEnabled=true`, overriding the repository default. |

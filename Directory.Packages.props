@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <NetSdkVersion>11.0.0</NetSdkVersion>
-    <AvaloniaVersion>12.1.6</AvaloniaVersion>
+    <AvaloniaVersion>12.2.1</AvaloniaVersion>
   </PropertyGroup>
   <ItemGroup Label="Avalonia UI (TASK-0144 spike)">
     <PackageVersion Include="Avalonia" Version="$(AvaloniaVersion)" />
@@ -14,19 +14,22 @@
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageVersion Include="MarkView.Avalonia" Version="12.4.1" />
     <PackageVersion Include="MarkView.Avalonia.Mermaid" Version="12.4.1" />
-    <!-- Avalonia 12.1.6 asks for SkiaSharp 3.119.4 / HarfBuzzSharp 8.3.1.3, whose WebAssembly libraries are built for
-         Emscripten 3.1.56 (.NET 9/10): .NET 11's Emscripten 6.0.2 link fails on them (saveSetjmp/testSetjmp). These
-         releases add Emscripten 6.0.2 builds; pinned transitively for every Avalonia project. -->
-    <PackageVersion Include="SkiaSharp" Version="4.156.0" />
-    <PackageVersion Include="SkiaSharp.NativeAssets.WebAssembly" Version="4.156.0" />
-    <PackageVersion Include="SkiaSharp.NativeAssets.Linux" Version="4.156.0" />
-    <PackageVersion Include="SkiaSharp.NativeAssets.Win32" Version="4.156.0" />
-    <PackageVersion Include="SkiaSharp.NativeAssets.macOS" Version="4.156.0" />
-    <PackageVersion Include="HarfBuzzSharp" Version="14.4.0.100" />
-    <PackageVersion Include="HarfBuzzSharp.NativeAssets.WebAssembly" Version="14.4.0.100" />
-    <PackageVersion Include="HarfBuzzSharp.NativeAssets.Linux" Version="14.4.0.100" />
-    <PackageVersion Include="HarfBuzzSharp.NativeAssets.Win32" Version="14.4.0.100" />
-    <PackageVersion Include="HarfBuzzSharp.NativeAssets.macOS" Version="14.4.0.100" />
+    <!-- MarkView.Avalonia.Mermaid brings the Avalonia 12.0 build; pinned transitively to the one for Avalonia 12.2. -->
+    <PackageVersion Include="Svg.Controls.Skia.Avalonia" Version="12.2.0" />
+    <!-- Avalonia 12.2.1's Avalonia.Skia and Avalonia.HarfBuzz still ask for SkiaSharp 3.119.4 / HarfBuzzSharp 8.3.1.3
+         (only Avalonia.Browser moved to 4.151.2 / 14.2.1.200), whose WebAssembly libraries are built for Emscripten
+         3.1.56 (.NET 9/10): .NET 11's Emscripten 6.0.2 link fails on them (saveSetjmp/testSetjmp). These releases add
+         Emscripten 6.0.2 builds; pinned transitively for every Avalonia project. -->
+    <PackageVersion Include="SkiaSharp" Version="4.159.0" />
+    <PackageVersion Include="SkiaSharp.NativeAssets.WebAssembly" Version="4.159.0" />
+    <PackageVersion Include="SkiaSharp.NativeAssets.Linux" Version="4.159.0" />
+    <PackageVersion Include="SkiaSharp.NativeAssets.Win32" Version="4.159.0" />
+    <PackageVersion Include="SkiaSharp.NativeAssets.macOS" Version="4.159.0" />
+    <PackageVersion Include="HarfBuzzSharp" Version="15.0.0.100" />
+    <PackageVersion Include="HarfBuzzSharp.NativeAssets.WebAssembly" Version="15.0.0.100" />
+    <PackageVersion Include="HarfBuzzSharp.NativeAssets.Linux" Version="15.0.0.100" />
+    <PackageVersion Include="HarfBuzzSharp.NativeAssets.Win32" Version="15.0.0.100" />
+    <PackageVersion Include="HarfBuzzSharp.NativeAssets.macOS" Version="15.0.0.100" />
   </ItemGroup>
   <ItemGroup>
     <PackageVersion Include="Microsoft.AspNetCore.Authorization" Version="$(NetSdkVersion)" />

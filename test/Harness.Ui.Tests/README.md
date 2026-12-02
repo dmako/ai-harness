@@ -46,7 +46,7 @@ and copy what a test needs into `Fixtures/`.
 
 ## Two traps
 
-- **Avalonia.Headless.XUnit does not work here.** Version 12.1.6 is built against xunit.v3 3.2. Under this
+- **Avalonia.Headless.XUnit does not work here.** Version 12.2.1 is still built against xunit.v3 3.2. Under this
   repository's xunit.v3 4.x, test discovery fails with `MissingMethodException`
   (`TestIntrospectionHelper.GetTestCaseDetails`). So tests use plain `[Fact]`/`[Theory]`, and `Ui` starts one
   `HeadlessUnitTestSession` itself.
