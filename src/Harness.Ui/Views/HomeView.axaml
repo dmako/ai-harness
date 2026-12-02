@@ -73,7 +73,7 @@
                     <DataTemplate x:DataType="vm:NavProject">
                       <c:AppLink Classes="nav" Href="{Binding Href}" Margin="0" AutomationProperties.Name="{Binding Name}">
                         <StackPanel>
-                        <DockPanel>
+                        <DockPanel Margin="2">
                           <Border DockPanel.Dock="Right" Classes="badge" IsVisible="{Binding HasWaiting}"><TextBlock Text="{Binding Waiting}" /></Border>
                           <c:Icon DockPanel.Dock="Right" Classes="state" Classes.g-ok="{Binding StateKind, Converter={x:Static c:Converters.Is}, ConverterParameter=ok}"
                                   Classes.g-stale="{Binding StateKind, Converter={x:Static c:Converters.Is}, ConverterParameter=stale}"
@@ -83,9 +83,9 @@
                           <Grid ColumnDefinitions="Auto,*"><Border Classes="project-mark" Classes.pc0="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=0}" Classes.pc1="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=1}" Classes.pc2="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=2}" Classes.pc3="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=3}" Classes.pc4="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=4}" Classes.pc5="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=5}" Classes.pc6="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=6}" Classes.pc7="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=7}"><TextBlock Text="{Binding Mark}" /></Border><TextBlock Grid.Column="1" Margin="8,0,0,0" Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" VerticalAlignment="Center" /></Grid>
                         </DockPanel>
                         <Border Classes="pill" HorizontalAlignment="Left" IsVisible="{Binding HasLanguage}"><TextBlock Text="{Binding Language}" /></Border>
-                        <TextBlock Classes="muted small" Text="Language: N/A" IsVisible="{Binding !HasLanguage}" />
-                        <TextBlock Classes="muted small" Text="{Binding ContextLine}" />
-                        <TextBlock Classes="muted small" Text="{Binding AgentLine}" />
+                        <TextBlock Classes="muted small" Text="Language: N/A" IsVisible="{Binding !HasLanguage}" Padding="2" />
+                        <TextBlock Classes="muted small" Text="{Binding ContextLine}" Padding="2" />
+                        <TextBlock Classes="muted small" Text="{Binding AgentLine}" Padding="2" />
                         </StackPanel>
                       </c:AppLink>
                     </DataTemplate>
