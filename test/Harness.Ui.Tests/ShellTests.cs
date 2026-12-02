@@ -53,6 +53,35 @@ public sealed class ShellTests
     });
 
     [Fact]
+    public Task AStackAnswerFillsOnlyItsBadgeAndKeepsHomesCards() => Ui.RunAsync(async () =>
+    {
+        var api = new FixtureApi();
+        api.Delays[$"/api/projects/{Fixtures.ProjectId}/stack"] = TimeSpan.FromMilliseconds(400);
+        var (window, _, model) = await Ui.OpenMainAsync(1280, 800, api: api, address: "#/");
+        var home = (HomePage)model.Page!;
+        await Ui.UntilAsync(() => home.WorkspaceCards.Count > 0 && home.Outside.Count > 0);
+        Ui.Settle();
+        var view = window.GetVisualDescendants().OfType<HomeView>().Single();
+        var cards = view.FindControl<ItemsControl>("WorkspaceCards")!;
+        var card = home.WorkspaceCards[0];
+        var member = card.Members[0];
+        var control = cards.ContainerFromIndex(0)!;
+        var outside = view.FindControl<ItemsControl>("OutsideCards")!.ContainerFromIndex(0)!;
+        member.HasLanguage.Should().BeFalse("its stack has not answered yet");
+
+        await Ui.UntilAsync(() => member.HasLanguage);
+        Ui.Settle();
+
+        member.Language.Should().Be("C# · .NET 10");
+        home.WorkspaceCards[0].Should().BeSameAs(card, "the workspace card's record was kept");
+        cards.ContainerFromIndex(0).Should().BeSameAs(control, "and so were its controls: only the badge changed");
+        control.GetVisualDescendants().OfType<TextBlock>().Should().Contain(t => t.Text == "C# · .NET 10" && t.IsEffectivelyVisible);
+        view.FindControl<ItemsControl>("OutsideCards")!.ContainerFromIndex(0).Should().BeSameAs(outside);
+        home.Outside[0].HasLanguage.Should().BeFalse("another project's answer does not reach its card");
+        window.Close();
+    });
+
+    [Fact]
     public Task ProjectHeaderShowsIdentityHealthAndStack() => Ui.RunAsync(async () =>
     {
         var (window, _, model) = await Ui.OpenMainAsync(1280, 800, address: "#/p/prj_fixture/architecture");

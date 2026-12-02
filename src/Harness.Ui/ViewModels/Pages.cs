@@ -13,8 +13,12 @@ public sealed record NavProject(string Id, string Name, string Href, string Stat
 {
     public string ContextLine { get; init; } = "Context hits: N/A";
     public string AgentLine { get; init; } = "Agents: N/A";
-    public string Language { get; init; } = "";
-    public bool HasLanguage => Language.Length > 0;
+
+    /// <summary>The project's language badge on Home; the same object for the project's whole life on the page.</summary>
+    public ProjectLanguage Lang { get; init; } = ProjectLanguage.None;
+
+    public string Language => Lang.Text;
+    public bool HasLanguage => Lang.HasText;
     public string Mark => ProjectInfo.MarkFor(Name);
     public string MarkColor => ProjectInfo.MarkColorFor(Id);
     public bool HasWaiting => Waiting > 0;
@@ -35,6 +39,23 @@ public sealed record NavProject(string Id, string Name, string Href, string Stat
             ContextLine = p.Live.ContextAnswers30d > 0 ? $"{Overview.Pct(p.Live.ContextHitRate30d)} context hits" : "Context hits: N/A",
             AgentLine = p.LastMcp is { Length: > 0 } at ? "Agents " + Shell.Ago(at) : "Agents: N/A",
         };
+}
+
+/// <summary>
+/// A project's language badge on Home (its stack's badge or language), filled in when the stack answers. One per
+/// project, shared by the project's cards: the answer reaches only the badge's binding, so the card records stay equal
+/// and Lists.Sync keeps their controls (a new language once replaced whole workspace cards, TASK-0225).
+/// </summary>
+public sealed partial class ProjectLanguage : ObservableObject
+{
+    /// <summary>No language known (the sidebar and other places that never show one).</summary>
+    public static ProjectLanguage None { get; } = new();
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasText))]
+    public partial string Text { get; set; } = "";
+
+    public bool HasText => Text.Length > 0;
 }
 
 /// <summary>
@@ -127,12 +148,10 @@ public sealed class PlaceholderPage(string title, string task, Uri current) : Pa
 public sealed partial class HomePage : PageViewModel
 {
     private readonly UiServices? _services;
-    private readonly Dictionary<string, string> _languages = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ProjectLanguage> _languages = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _asked = new(StringComparer.Ordinal);
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2213:Disposable fields should be disposed", Justification = "Outstanding stack reads release this gate after the page closes.")]
     private readonly SemaphoreSlim _stackGate = new(4);
-    private IReadOnlyList<ProjectInfo> _projects = [];
-    private IReadOnlyList<WorkspaceInfo> _workspaces = [];
-    private Route _route = Route.Home;
     private bool _disposed;
 
     public HomePage(UiServices? services = null)
@@ -165,9 +184,6 @@ public sealed partial class HomePage : PageViewModel
 
     public void Update(IReadOnlyList<ProjectInfo> projects, IReadOnlyList<WorkspaceInfo> workspaces, Route route)
     {
-        _projects = projects;
-        _workspaces = workspaces;
-        _route = route;
         var inWorkspace = workspaces.SelectMany(w => w.Members.Select(m => m.ProjectId)).ToHashSet(StringComparer.Ordinal);
         var knowledge = projects.Sum(p => p.Live.KnowledgeWaiting);
         var work = projects.Sum(p => p.Live.WorkProposals);
@@ -211,10 +227,10 @@ public sealed partial class HomePage : PageViewModel
         Lists.Sync(Outside, outside.Select(p => WithLanguage(NavProject.Of(p, route, ""))));
         if (_services is not null)
         {
-            foreach (var id in projects.Where(p => p.Live.State == "ok" && !_languages.ContainsKey(p.Id)).Select(p => p.Id))
+            // each project's stack once: Add is false for a project already asked
+            foreach (var id in projects.Where(p => p.Live.State == "ok" && _asked.Add(p.Id)).Select(p => p.Id))
             {
-                _languages[id] = "";
-                _ = LoadLanguageAsync(id);
+                _ = LoadLanguageAsync(id, LanguageOf(id));
             }
         }
         OutsideTitle = HasWorkspaces ? "Projects outside workspaces" : "Projects";
@@ -229,17 +245,28 @@ public sealed partial class HomePage : PageViewModel
 
     private static string Text(int n) => n.ToString(CultureInfo.InvariantCulture);
 
-    private NavProject WithLanguage(NavProject project) => project with { Language = _languages.GetValueOrDefault(project.Id, "") };
+    private NavProject WithLanguage(NavProject project) => project with { Lang = LanguageOf(project.Id) };
 
-    private async Task LoadLanguageAsync(string id)
+    /// <summary>The project's badge, the same object every time, so the cards holding it stay equal across updates.</summary>
+    private ProjectLanguage LanguageOf(string id)
+    {
+        if (!_languages.TryGetValue(id, out var language))
+        {
+            language = new ProjectLanguage();
+            _languages[id] = language;
+        }
+        return language;
+    }
+
+    /// <summary>Reads the project's stack (a few at a time) and fills its badge alone: no card is rebuilt.</summary>
+    private async Task LoadLanguageAsync(string id, ProjectLanguage language)
     {
         await _stackGate.WaitAsync();
         try
         {
             if (_disposed) { return; }
             var stack = (await _services!.Api.StackAsync(id, CancellationToken.None)).Stack;
-            _languages[id] = stack?.Badge ?? stack?.Language ?? "";
-            if (!_disposed) { Update(_projects, _workspaces, _route); }
+            language.Text = stack?.Badge ?? stack?.Language ?? "";
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {

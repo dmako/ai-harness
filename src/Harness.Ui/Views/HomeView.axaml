@@ -82,8 +82,8 @@
                                   Kind="{Binding StateIcon}" Margin="6,0" ToolTip.Tip="{Binding StateWords}" />
                           <Grid ColumnDefinitions="Auto,*"><Border Classes="project-mark" Classes.pc0="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=0}" Classes.pc1="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=1}" Classes.pc2="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=2}" Classes.pc3="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=3}" Classes.pc4="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=4}" Classes.pc5="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=5}" Classes.pc6="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=6}" Classes.pc7="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=7}"><TextBlock Text="{Binding Mark}" /></Border><TextBlock Grid.Column="1" Margin="8,0,0,0" Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" VerticalAlignment="Center" /></Grid>
                         </DockPanel>
-                        <Border Classes="pill" HorizontalAlignment="Left" IsVisible="{Binding HasLanguage}"><TextBlock Text="{Binding Language}" /></Border>
-                        <TextBlock Classes="muted small" Text="Language: N/A" IsVisible="{Binding !HasLanguage}" Padding="2" />
+                        <Border Classes="pill" HorizontalAlignment="Left" IsVisible="{Binding Lang.HasText}"><TextBlock Text="{Binding Lang.Text}" /></Border>
+                        <TextBlock Classes="muted small" Text="Language: N/A" IsVisible="{Binding !Lang.HasText}" Padding="2" />
                         <TextBlock Classes="muted small" Text="{Binding ContextLine}" Padding="2" />
                         <TextBlock Classes="muted small" Text="{Binding AgentLine}" Padding="2" />
                         </StackPanel>
@@ -121,8 +121,8 @@
                             Kind="{Binding StateIcon}" Margin="6,0" ToolTip.Tip="{Binding StateWords}" />
                     <Grid ColumnDefinitions="Auto,*"><Border Classes="project-mark" Classes.pc0="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=0}" Classes.pc1="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=1}" Classes.pc2="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=2}" Classes.pc3="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=3}" Classes.pc4="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=4}" Classes.pc5="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=5}" Classes.pc6="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=6}" Classes.pc7="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=7}"><TextBlock Text="{Binding Mark}" /></Border><TextBlock Grid.Column="1" Margin="8,0,0,0" Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" VerticalAlignment="Center" /></Grid>
                   </DockPanel>
-                  <Border Classes="pill" HorizontalAlignment="Left" IsVisible="{Binding HasLanguage}"><TextBlock Text="{Binding Language}" /></Border>
-                  <TextBlock Classes="muted small" Text="Language: N/A" IsVisible="{Binding !HasLanguage}" />
+                  <Border Classes="pill" HorizontalAlignment="Left" IsVisible="{Binding Lang.HasText}"><TextBlock Text="{Binding Lang.Text}" /></Border>
+                  <TextBlock Classes="muted small" Text="Language: N/A" IsVisible="{Binding !Lang.HasText}" />
                   <TextBlock Classes="muted small" Text="{Binding ContextLine}" />
                   <TextBlock Classes="muted small" Text="{Binding AgentLine}" />
                   <StackPanel Orientation="Horizontal" Spacing="6">
