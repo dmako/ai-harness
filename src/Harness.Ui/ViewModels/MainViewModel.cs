@@ -319,6 +319,23 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 break;
         }
         OnPropertyChanged(nameof(Board));
+        if (Services.Host.PageSettled is { } settled)
+        {
+            _ = ReportSettledAsync(route.Href, settled);
+        }
+    }
+
+    /// <summary>How long a page's sections are given to load before it is reported settled anyway (measurements).</summary>
+    public static readonly TimeSpan SettleCap = TimeSpan.FromSeconds(15);
+
+    /// <summary>Tells the host once the page shown for <paramref name="href"/> has loaded, if it is still shown.</summary>
+    private async Task ReportSettledAsync(string href, Action<string> settled)
+    {
+        await SettleAsync(SettleCap, CancellationToken.None);
+        if (Route.Href == href)
+        {
+            settled(href);
+        }
     }
 
     private void Replace(PageViewModel page)
@@ -432,6 +449,12 @@ public sealed class UiHostContext
 
     /// <summary>Called after each reload a live change caused.</summary>
     public Action? LiveReloaded { get; init; }
+
+    /// <summary>
+    /// Called with a page's address once it is shown and its sections have finished their first load (the browser's
+    /// per-page timing, TASK-0226); null: nobody measures.
+    /// </summary>
+    public Action<string>? PageSettled { get; init; }
 
     /// <summary>Called once a project's Board has been loaded and drawn (first-load timing).</summary>
     public Action? BoardShown { get; init; }

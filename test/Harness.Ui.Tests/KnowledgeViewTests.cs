@@ -1,4 +1,6 @@
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.VisualTree;
 using AwesomeAssertions;
 using Harness.Ui.Services;
 using Harness.Ui.ViewModels;
@@ -328,6 +330,76 @@ public sealed class KnowledgeViewTests
         api ??= new FixtureApi();
         api.Answers.TryAdd(Root + "/memories?shared=removed", """{"memories":[]}""");
         return api;
+    }
+
+    [Fact]
+    public Task AMemoryListBuildsOnlyTheCardsInView() => Ui.RunAsync(async () =>
+    {
+        var api = new FixtureApi();
+        var memories = Enumerable.Range(1, 80).Select(i =>
+            $$"""{"id":"mem_{{i:D4}}","type":"decision","content":"Decision number {{i}}","scope":"project","source_type":"agent","source_ref":"TASK-0226","recorded_by":"test","created_at":"2026-11-13T09:00:00Z","shared":""}""");
+        api.Answers["/api/projects/prj_fixture/memories"] = $$"""{"memories":[{{string.Join(",", memories)}}]}""";
+        var (window, _, model) = await OpenAsync("knowledge", api);
+        Knowledge(model).Memories.Groups.Sum(g => g.Cards.Count).Should().Be(80);
+
+        var built = window.GetVisualDescendants().OfType<Harness.Ui.Views.MemoryCardView>().ToArray();
+        built.Should().NotBeEmpty();
+        built.Length.Should().BeLessThan(40, "only the cards in and near the view are built (a card costs ~0.3 s in the browser)");
+        built.Should().NotContain(card => ((MemoryCard)card.DataContext!).Memory.Id == "mem_0080");
+
+        var scroller = built[0].GetVisualAncestors().OfType<ScrollViewer>().First();
+        await Ui.UntilAsync(() =>
+            // the unbuilt cards' heights are estimated, so the end moves as cards are built: keep going to it
+            Scrolled(scroller) && window.GetVisualDescendants().OfType<Harness.Ui.Views.MemoryCardView>()
+                .Any(card => card.IsEffectivelyVisible && ((MemoryCard)card.DataContext!).Memory.Id == "mem_0080")
+        );
+        window.GetVisualDescendants().OfType<Harness.Ui.Views.MemoryCardView>().Count().Should().BeLessThan(40, "scrolled-away cards are recycled");
+    });
+
+    [Fact]
+    public Task TabReachesEveryMemoryOfAVirtualizedList() => Ui.RunAsync(async () =>
+    {
+        var api = new FixtureApi();
+        var memories = Enumerable.Range(1, 40).Select(i =>
+            $$"""{"id":"mem_{{i:D4}}","type":"decision","content":"Decision number {{i}}","scope":"project","source_type":"agent","source_ref":"TASK-0226","recorded_by":"test","created_at":"2026-11-13T09:00:00Z","shared":""}""");
+        api.Answers["/api/projects/prj_fixture/memories"] = $$"""{"memories":[{{string.Join(",", memories)}}]}""";
+        var (window, _, _) = await OpenAsync("knowledge", api);
+        var stops = new HashSet<(string, string?)>();
+
+        // the cards are built as focus reaches them: Tab goes on through the whole list, every action of every card
+        for (var i = 0; i < 600 && !stops.Contains(("mem_0040", "History")); i++)
+        {
+            window.KeyPress(Avalonia.Input.Key.Tab, Avalonia.Input.RawInputModifiers.None, Avalonia.Input.PhysicalKey.Tab, null);
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            if (window.FocusManager?.GetFocusedElement() is Control { DataContext: MemoryCard card } focused)
+            {
+                stops.Add((card.Memory.Id, Avalonia.Automation.AutomationProperties.GetName(focused)));
+            }
+        }
+
+        foreach (var id in Enumerable.Range(1, 40).Select(i => $"mem_{i:D4}"))
+        {
+            stops.Should().Contain([(id, "Correct"), (id, "Retire"), (id, "History")], $"Tab stops at each of {id}'s actions");
+        }
+
+        // and back with Shift+Tab
+        var back = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < 600 && !back.Contains("mem_0001"); i++)
+        {
+            window.KeyPress(Avalonia.Input.Key.Tab, Avalonia.Input.RawInputModifiers.Shift, Avalonia.Input.PhysicalKey.Tab, null);
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            if (window.FocusManager?.GetFocusedElement() is Control { DataContext: MemoryCard card })
+            {
+                back.Add(card.Memory.Id);
+            }
+        }
+        back.Should().Contain(Enumerable.Range(1, 39).Select(i => $"mem_{i:D4}"), "Shift+Tab goes back through every memory before the last");
+    });
+
+    private static bool Scrolled(ScrollViewer scroller)
+    {
+        scroller.ScrollToEnd();
+        return true;
     }
 
     private static async Task<(Window Window, FixtureApi Api, MainViewModel Model)> OpenAsync(string view, FixtureApi? api = null)

@@ -48,6 +48,8 @@ internal static partial class Program
                 BoardShown = () => Location.Mark("board"),
                 LiveReloaded = () => Location.Count("liveReloads"),
                 ReducedMotion = Location.ReducedMotion,
+                // per-page timing (harnessTimings.pages): when a page has loaded, and how many visuals it took
+                PageSettled = href => Location.PageReady(href, Visuals()),
                 // index.html's splash covers the UI until Ready: the rings fill once it has gone
                 Covered = true,
             },
@@ -56,6 +58,12 @@ internal static partial class Program
         };
         return AppBuilder.Configure<App>().WithInterFont().StartBrowserAppAsync("out");
     }
+
+    /// <summary>How many visuals the UI is made of now (a page's cost to lay out, for the per-page timing).</summary>
+    private static int Visuals() =>
+        Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.ISingleViewApplicationLifetime { MainView: { } view }
+            ? Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(view).Count()
+            : 0;
 }
 
 /// <summary>
@@ -157,6 +165,9 @@ internal static partial class Location
 
     [JSImport("globalThis.harnessLocation.count")]
     internal static partial void Count(string name);
+
+    [JSImport("globalThis.harnessLocation.pageReady")]
+    internal static partial void PageReady(string href, int visuals);
 
     [JSImport("globalThis.harnessLocation.reducedMotion")]
     internal static partial bool ReducedMotion();

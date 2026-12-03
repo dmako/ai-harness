@@ -109,7 +109,10 @@ public sealed class AccessibilityTests
                 break;
             }
         }
-        foreach (var control in controls)
+        // A virtualized list (Knowledge's memories) recycles its rows as focus moves: a control may leave the tree or come
+        // back standing for another row, so following controls by identity does not work there. Its Tab order is checked
+        // row by row in KnowledgeViewTests.TabReachesEveryMemoryOfAVirtualizedList.
+        foreach (var control in controls.Where(c => !c.GetVisualAncestors().OfType<MemoryCardView>().Any()))
         {
             visited.Should().Contain(control, $"{route}: {control.GetType().Name} {control.Name} must be reachable with Tab");
         }

@@ -87,6 +87,41 @@ Set `HARNESS_UI_NATIVE_EXECUTABLE` to run the browser smoke against an extracted
 release executable with its embedded bundle instead. The release workflow does
 this on Linux x64 after building the package.
 
+#### Per-page timing
+
+`UiPageTimingTests` times every page in a real browser. It is opt-in and never
+runs in CI. Set `HARNESS_UI_PAGE_TIMING` to the Markdown file it writes, and
+`HARNESS_UI_BROWSER`. Each page is opened twice, each time in a fresh browser
+context:
+
+- **Opened first.** The page is the one the browser opens. The table gives
+  navigation to `runtimeReady`, then `runtimeReady` to the page's settled mark.
+- **From Home.** The address changes from a settled Home. The table gives the
+  change to the settled mark, and the longest main-thread stall meanwhile.
+
+Both also report main-thread stalls over 100 ms in the 2.5 s after the page
+settled, and the visuals the UI held then. The settled mark is the shell's
+(`UiHostContext.PageSettled`: the page's sections finished their first load), in
+`harnessTimings.pages`.
+
+With `HARNESS_UI_PAGE_TIMING_URL` it measures that running `harness ui`, with its
+own data and its own bundle. Without it, it measures a seeded fixture served with
+the published bundle. To measure your own data with a new bundle, put the
+bundle's `wwwroot` beside a built `harness` as `ui/` and start `harness ui` from
+there. More variables:
+
+- `HARNESS_UI_PAGE_TIMING_PROJECT` and `HARNESS_UI_PAGE_TIMING_WORKSPACE` choose the project and workspace (else the first);
+- `HARNESS_UI_PAGE_TIMING_ROUTES` keeps only the routes containing one of its comma-separated words.
+
+```powershell
+$env:HARNESS_UI_BROWSER = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+$env:HARNESS_UI_PAGE_TIMING = 'artifacts/ui-timing.md'
+$env:HARNESS_UI_PAGE_TIMING_URL = 'http://127.0.0.1:17477/'
+dotnet test --project test/Harness.Integration -- --filter-class Harness.Integration.Web.UiPageTimingTests
+```
+
+[ui-performance.md](architecture/ui-performance.md) keeps the measurements and what they found.
+
 The `ui` job of `tests.yml` does all of this on Linux with Chrome, in order:
 
 1. installs the workload;

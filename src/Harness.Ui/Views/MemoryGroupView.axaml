@@ -16,13 +16,15 @@
       <TextBlock Classes="count" Text="{Binding Count}" />
     </StackPanel>
     <TextBlock Classes="empty small" Text="none" IsVisible="{Binding !Count}" />
-    <ItemsControl ItemsSource="{Binding Cards}">
+    <!-- virtualized (TASK-0226): a card costs about 0.3 s to build in the browser, and a project can list a hundred;
+         the panel follows the page's scroll viewer (its effective viewport) and builds only the cards in view -->
+    <ItemsControl Name="Cards" ItemsSource="{Binding Cards}">
       <ItemsControl.ItemsPanel>
-        <ItemsPanelTemplate><StackPanel Spacing="6" /></ItemsPanelTemplate>
+        <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
       </ItemsControl.ItemsPanel>
       <ItemsControl.ItemTemplate>
         <DataTemplate x:DataType="vm:MemoryCard">
-          <views:MemoryCardView />
+          <views:MemoryCardView Margin="0,0,0,6" />
         </DataTemplate>
       </ItemsControl.ItemTemplate>
     </ItemsControl>

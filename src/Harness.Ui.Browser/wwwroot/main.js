@@ -24,6 +24,11 @@ globalThis.harnessLocation = {
     globalThis.harnessTimings[name] ??= performance.now();
   },
   shown: (href) => { globalThis.harnessTimings.route = href; },
+  // a page has loaded (per-page timing, TASK-0226): the first time each address settles, and its visual count
+  pageReady: (href, visuals) => {
+    const pages = (globalThis.harnessTimings.pages ??= {});
+    pages[href] ??= { at: performance.now(), visuals };
+  },
   reducedMotion: () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true,
   count: (name) => { globalThis.harnessTimings[name] = (globalThis.harnessTimings[name] || 0) + 1; },
   // the first view has loaded (no error) or could not (why): the splash goes once that view is painted, or says why

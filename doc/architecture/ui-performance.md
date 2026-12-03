@@ -1,0 +1,141 @@
+# harness ui performance in the browser
+
+The Avalonia UI runs in the browser on the .NET WebAssembly **interpreter**. There is
+no AOT compilation, so building and laying out controls is expensive. On the
+development machine, a first measure costs about 1–2.5 ms per visual, and a
+control built from a large template (a memory card with its Markdown viewer) costs
+about 0.3 s. What a page builds therefore decides how long it takes to open, much
+more than what the server answers. Measure with `UiPageTimingTests` (see
+[testing](../testing.md#per-page-timing)).
+
+## Targets
+
+Agreed in TASK-0226, on the development machine with a warm server:
+
+1. Every page opens in at most 3 s when opened first, and at most 2 s from Home.
+2. No page holds more than about 1,000 visuals.
+3. No main-thread stall over 200 ms after a page has settled.
+
+Two pages miss the time targets, both waiting on the server: Architecture from Home
+and Workspace Overview opened first (see below).
+
+## Rules
+
+- **Keep the controls a list already has.** A live update or a late detail must not
+  replace a record whose controls could stay. `Lists.Sync` replaces an item that is
+  not equal, and rebuilds everything inside it.
+  - A detail that arrives later goes through a shared observable that the records
+    hold by reference. Home's `ProjectLanguage` does this (TASK-0225).
+  - Before that, every project's language rebuilt its whole workspace card. That
+    cost a 330–930 ms stall per batch of answers, five in a row.
+- **Long lists are virtualized.** Use a `VirtualizingStackPanel` as the
+  `ItemsPanel`. It follows the effective viewport, so it builds only the visible
+  items even inside the page's own `ScrollViewer`.
+  - Knowledge's memory groups do this. Project Knowledge went from 12,706 visuals and
+    31.6 s to 873 visuals and 2.5 s (TASK-0226).
+  - Pin it with a headless test: fewer items built than listed, and the last item
+    built after scrolling to the end.
+  - **Keep it reachable by keyboard.** The rows out of view do not exist, and the
+    panel's children are not in list order once recycled, so Tab alone stops after
+    the rows that happen to be built. `MemoryGroupView` handles Tab itself: from a
+    card's last control, it brings the next card into view and focuses its first
+    control; Shift+Tab does the reverse. A test tabs through every action of a
+    40-card list (`KnowledgeViewTests.TabReachesEveryMemoryOfAVirtualizedList`).
+    Controls are recycled, so follow focus by the row's data, not by control
+    identity.
+- **Not inside a horizontal scroller (yet).** A `VirtualizingStackPanel` in a
+  Board column built only one card and did not follow its column's scrolling
+  (Avalonia 12.2.1 in headless and in the browser). The Board columns sit in
+  `BoardScroller`, so they stay non-virtualized. Check any new virtualized list with
+  a scroll test before trusting it.
+- **Hidden is not free.** A control with `IsVisible="False"` is still built. A
+  part shown only on request, such as a memory card's history, still costs its
+  visuals until it is created only when shown.
+
+## Measurements
+
+The development machine (DAVID-NTB25), with Edge headless, unthrottled, and a warm
+`harness ui` serving 21 projects in 2 workspaces. The project measured is
+ai-harness-cs, the workspace RubiCor Projects. Times are milliseconds. "First" means
+the page opened first, from `runtimeReady` to its settled mark. "From Home" means
+the address change from a settled Home, to the settled mark.
+
+| Page | Before: first | Before: from Home | Before: visuals | After: first | After: from Home | After: visuals |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Home | 3170 | – | 679 | 2618 | – | 679 |
+| Project Overview | 2953 | 2121 | 627 | 2463 | 1791 | 627 |
+| Project Architecture | 4640 | 3081 | 663 | 3003 | 2784 | 663 |
+| **Project Knowledge** | **31638** | **> 25000** | **12706** | **2529** | **1927** | **873** |
+| Project Work | 2347 | 1671 | 472 | 2077 | 1539 | 472 |
+| Project Board | 3437 | 2636 | 978 | 2485 | 1891 | 978 |
+| Project Agents | 2481 | 1708 | 469 | 2054 | 1422 | 469 |
+| Project Health | 2344 | 1767 | 624 | 2029 | 1215 | 624 |
+| Workspace Overview | 7131 | 1173 | 344 | 3852 | 917 | 344 |
+| Workspace Architecture | 2352 | 1772 | 483 | 2006 | 1285 | 483 |
+| Workspace Knowledge | 2177 | 1410 | 540 | 1770 | 968 | 444 |
+| Workspace Issues | 2213 | 1501 | 480 | 1942 | 1172 | 480 |
+| Workspace Members | 1984 | 834 | 381 | 1589 | 646 | 381 |
+| Machine | 2229 | 1675 | 643 | 2033 | 1375 | 643 |
+| Search | 1506 | 407 | 251 | 1596 | 369 | 251 |
+| Docs | 1592 | 523 | 203 | 1322 | 351 | 203 |
+
+Navigation to `runtimeReady` was 370–660 ms in both runs. Only the Knowledge pages
+changed in code (virtualized memory groups). The other differences are run-to-run
+variation, about 10–20 %; the second run had a warmer server. Some pages wait on
+the server:
+
+- Architecture's settled mark waits for `/complexity`, about 1.25 s on the server,
+  and `/coupling`, about 0.33 s.
+- Workspace Overview opened first waits for the workspace's system view, 0.6 s or
+  more.
+
+Both are server work (see BP-003), not layout.
+
+## Where a first open goes
+
+The shell's own start, timed on Search, the lightest page (milliseconds after
+navigation, three runs):
+
+| Step | ms |
+| --- | ---: |
+| `runtimeReady` → `Program.Main` | ~80 |
+| Avalonia platform setup | ~80 |
+| `App.Initialize`: loading the styles (515 of harness's, Fluent, MarkView) | 225–275 |
+| Framework initialization (Skia, fonts) | 120–150 |
+| Building `MainView` | ~100 |
+| First layout of the shell (sidebar, top bar), overlapping the list fetch | 290–350 |
+| The lists arriving and deserialized (the server answers in ~4 ms) | 430–600 |
+| `MainViewModel.Show` (sidebar and the page's view models) | 65–130 |
+| The page settling (Search) | 500–700 |
+
+No single step dominates. It is the interpreter's cost for first-time work. These
+would reduce it:
+
+- **Fewer styles at start.** Load a page's style file when the page is first shown,
+  instead of all 20 in `App.axaml`.
+- **Fetching the lists before Avalonia starts.** Overlapping the network with
+  startup gains little locally, because the single thread still has to deserialize.
+  It gains more for a remote server.
+- **Lighter templates.** Rows with fewer visuals, and parts built only when shown.
+- **AOT.** It halves per-frame costs, but see below.
+
+## AOT
+
+`RunAOTCompilation=true` does not build as is: the Mono AOT compiler of .NET 11
+asserts in `sgen-alloc.c` on `SkiaSharp.dll` and `HarfBuzzSharp.dll`. Forcing those
+two to stay interpreted makes it build. List them in the SDK's internal
+`_AOT_InternalForceInterpretAssemblies` item, for example through
+`CustomAfterMicrosoftCommonTargets`. The result, measured in TASK-0225:
+
+| | Interpreter | AOT |
+| --- | --- | --- |
+| Home's first measure | 0.9 s | 0.42–0.53 s |
+| Home's first frame | 1.8 s | 0.95 s |
+| `runtimeReady` | ~0.8 s | ~1.5 s |
+| Brotli payload | 7.7 MB | 15.5 MB |
+| Publish time | ~1 min | ~10 min |
+| Navigation to ready | 4.6–5.1 s | 4.6–5.1 s |
+
+Per-frame costs about halve, but the larger download and runtime start take the
+gain back, so from opening the page to Home being ready is unchanged. Re-evaluate
+when the AOT compiler handles SkiaSharp and HarfBuzzSharp itself.
