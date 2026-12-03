@@ -50,7 +50,7 @@
             <TextBlock Classes="tlabel" Text="NOTES" />
             <SelectableTextBlock Classes="muted" Text="{Binding Task.Notes}" TextWrapping="Wrap" />
           </StackPanel>
-            <StackPanel Name="Sessions" Spacing="4">
+            <StackPanel Name="Sessions" Spacing="8">
               <TextBlock Classes="tlabel" Text="AGENT SESSIONS" />
               <TextBlock Classes="small" Text="{Binding SessionsUsage}" TextWrapping="Wrap"
                          IsVisible="{Binding HasSessionsUsage}" />
@@ -58,10 +58,13 @@
                          IsVisible="{Binding SessionsNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
               <TextBlock Classes="error" Text="{Binding AgentSessions.Error}" TextWrapping="Wrap" />
               <ItemsControl ItemsSource="{Binding Sessions}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><StackPanel Spacing="14" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:SessionRow">
-                    <StackPanel Margin="0,2">
-                      <WrapPanel ItemSpacing="8">
+                    <StackPanel Spacing="6">
+                      <WrapPanel ItemSpacing="8" LineSpacing="2">
                         <TextBlock FontWeight="SemiBold" Text="{Binding Client}" />
                         <SelectableTextBlock Classes="mono small" Text="{Binding FullId}" VerticalAlignment="Center"
                                              TextWrapping="Wrap" />
@@ -70,12 +73,27 @@
                                    VerticalAlignment="Center" />
                       </WrapPanel>
                       <TextBlock Classes="muted small" Text="{Binding Usage}" TextWrapping="Wrap" />
-                      <Button Classes="ghost" Content="Show transcript" AutomationProperties.Name="Show transcript"
-                              Command="{Binding ShowTranscriptCommand}"
+                      <!-- A toggle: each show reads the transcript again into the one text below, hide drops it -->
+                      <Button Name="TranscriptToggle" Classes="ghost" Content="{Binding TranscriptLabel}"
+                              AutomationProperties.Name="{Binding TranscriptLabel}"
+                              Command="{Binding ToggleTranscriptCommand}"
                               IsVisible="{Binding CanShowTranscript}" HorizontalAlignment="Left" />
-                      <SelectableTextBlock Text="{Binding Transcript}" TextWrapping="Wrap"
-                                           IsVisible="{Binding Transcript, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                      <StackPanel IsVisible="{Binding CanResume}" Spacing="4">
+                      <!-- the transcript in a darker well (Well), apart from the session's own lines -->
+                      <Border Name="TranscriptWell" Classes="transcript" IsVisible="{Binding TranscriptShown}">
+                        <StackPanel>
+                          <!-- Ink2, not Muted: Muted is under AA on the light Well -->
+                          <TextBlock Classes="small" Foreground="{DynamicResource Ink2}" Text="Loading the transcript…"
+                                     IsVisible="{Binding TranscriptLoading}" />
+                          <!-- DangerInk: Critical is under AA in dark (DesignSystemTests) -->
+                          <TextBlock Name="TranscriptError" Foreground="{DynamicResource DangerInk}" TextWrapping="Wrap"
+                                     Text="{Binding Transcript}" IsVisible="{Binding TranscriptFailed}" />
+                          <SelectableTextBlock Name="Transcript" Text="{Binding Transcript}" TextWrapping="Wrap"
+                                               IsVisible="{Binding TranscriptRead}" />
+                        </StackPanel>
+                      </Border>
+                      <TextBlock Classes="error" Text="{Binding ResumeError}" TextWrapping="Wrap"
+                                 IsVisible="{Binding ResumeError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                      <StackPanel IsVisible="{Binding CanResume}" Spacing="6">
                         <TextBox Text="{Binding ResumePrompt}" AutomationProperties.Name="Prompt to resume with"
                                  AcceptsReturn="True" TextWrapping="Wrap" />
                         <Button Content="Resume" AutomationProperties.Name="Resume" Command="{Binding ResumeCommand}"
@@ -159,7 +177,7 @@
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
             </StackPanel>
-            <StackPanel Name="Trail" Spacing="4">
+            <StackPanel Name="Trail" Spacing="6">
               <Button Name="ShowTrail" Classes="ghost" Content="Show audit trail"
                       AutomationProperties.Name="Show audit trail" Command="{Binding ShowTrailCommand}"
                       IsVisible="{Binding !TrailShown}" HorizontalAlignment="Left" />

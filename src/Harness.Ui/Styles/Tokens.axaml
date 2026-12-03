@@ -95,6 +95,8 @@
       <SolidColorBrush x:Key="Opt.Warning.Hover" Color="#e1bb7d" />
       <!-- the hover fill one step past Surface 2 (an Expander header under the pointer) -->
       <SolidColorBrush x:Key="Surface3" Color="#eceef0" />
+      <!-- a well sunk below the surface it sits on, for read-only text such as an agent's transcript -->
+      <SolidColorBrush x:Key="Well" Color="#e6e9eb" />
       <!-- a ghost danger button (style.css .ghost.danger): its words 80 % Critical into Ink (AA on Surface 2 too), its
            outline 45 % Critical into Border -->
       <SolidColorBrush x:Key="DangerInk" Color="#a53a35" />
@@ -226,6 +228,7 @@
       <SolidColorBrush x:Key="Opt.Warning.Wash" Color="#443721" />
       <SolidColorBrush x:Key="Opt.Warning.Hover" Color="#9c7536" />
       <SolidColorBrush x:Key="Surface3" Color="#2e2e2b" />
+      <SolidColorBrush x:Key="Well" Color="#141413" />
       <SolidColorBrush x:Key="DangerInk" Color="#e47c75" />
       <SolidColorBrush x:Key="DangerEdge" Color="#844a46" />
       <SolidColorBrush x:Key="GoodWash" Color="#262fb36a" />
