@@ -16,6 +16,13 @@ public sealed class HookProcessTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
+    /// <summary>
+    /// How long a whole hook process may take: its own 3 s budget plus a cold <c>dotnet</c> start, rollback and exit,
+    /// which on a loaded CI runner (Windows with Defender scanning) has taken over 3 s by itself. A hook that ignores
+    /// its budget runs far longer or hangs.
+    /// </summary>
+    private static readonly TimeSpan HookBound = TimeSpan.FromSeconds(10);
+
     [Fact]
     public async Task ClientHooksInstallAllScopesAndUninstallPreservesOtherSettings()
     {
@@ -253,7 +260,7 @@ public sealed class HookProcessTests
         using var fixture = await SetupFixture.CreateAsync();
         var clock = Stopwatch.StartNew();
         var result = await fixture.RunAsync(["hook", "event"], holdInput: true, debug: true);
-        clock.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(6));
+        clock.Elapsed.Should().BeLessThan(HookBound);
         result.Code.Should().Be(0);
         result.Output.Should().BeEmpty();
         result.Error.Should().Contain("time budget exceeded");
@@ -263,7 +270,7 @@ public sealed class HookProcessTests
         var payload = JsonSerializer.Serialize(new { cwd = fixture.Repository.Root, tool_name = "Read" });
         clock.Restart();
         var locked = await fixture.RunAsync(["hook", "event"], payload, debug: true);
-        clock.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(6));
+        clock.Elapsed.Should().BeLessThan(HookBound);
         locked.Code.Should().Be(0);
         locked.Output.Should().BeEmpty();
         locked.Error.Should().Contain("dropped:");
@@ -309,7 +316,7 @@ public sealed class HookProcessTests
         );
         var clock = Stopwatch.StartNew();
         var result = await fixture.RunAsync(["hook", "event"], payload);
-        clock.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(6));
+        clock.Elapsed.Should().BeLessThan(HookBound);
         result.Code.Should().Be(0);
         result.Output.Should().BeEmpty();
         result.Error.Should().BeEmpty();
