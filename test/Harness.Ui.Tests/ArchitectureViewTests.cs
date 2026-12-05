@@ -760,6 +760,18 @@ public sealed class ArchitectureViewTests
         return api;
     }
 
+    [Fact]
+    public Task FindingFoldsAreBuiltOnlyWhenOpened() => Ui.RunAsync(async () =>
+    {
+        var (window, _, model) = await OpenAsync("architecture", Api());
+        Architecture(model).Structure.Board.ShowMarked = true;
+        Ui.Settle();
+
+        // a kind's group, its evidence, the gone ones (TASK-0013)
+        OnDemandChecks.AssertFoldsBuildWhenOpened(window).Should().BeGreaterThanOrEqualTo(2);
+        window.Close();
+    });
+
     private static async Task<(Window Window, FixtureApi Api, MainViewModel Model)> OpenAsync(string view, FixtureApi api, int width = 1280, int height = 800)
     {
         var opened = await Ui.OpenMainAsync(width, height, api: api, address: $"#/p/prj_fixture/{view}");

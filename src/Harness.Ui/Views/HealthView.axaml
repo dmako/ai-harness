@@ -89,7 +89,7 @@
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
               <DataTemplate DataType="vm:CheckArea">
-                <Expander Classes="plain chkarea" HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding Name}">
+                <Expander Classes="plain chkarea" HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding Name}" c:OnDemand.Content="{Binding}">
                   <Expander.Header>
                     <StackPanel Spacing="2">
                       <DockPanel>
@@ -99,32 +99,36 @@
                       <TextBlock Classes="muted small" Text="{Binding Names}" TextWrapping="Wrap" />
                     </StackPanel>
                   </Expander.Header>
-                  <ItemsControl ItemsSource="{Binding Checks}">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate DataType="vm:CheckItem">
-                        <Border Classes="chkrow lv-ok">
-                          <DockPanel>
-                            <Border DockPanel.Dock="Left" Classes="cico" Margin="0,1,10,0" VerticalAlignment="Top">
-                              <c:Icon Kind="st-ok" Size="12" />
-                            </Border>
-                            <StackPanel Spacing="2">
+                  <c:OnDemand.Template>
+                    <DataTemplate x:DataType="vm:CheckArea">
+                      <ItemsControl ItemsSource="{Binding Checks}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate DataType="vm:CheckItem">
+                            <Border Classes="chkrow lv-ok">
                               <DockPanel>
-                                <TextBlock DockPanel.Dock="Right" Classes="cvalue" Text="{Binding Value}" IsVisible="{Binding HasValue}" />
-                                <TextBlock Classes="cname" Text="{Binding Name}" />
+                                <Border DockPanel.Dock="Left" Classes="cico" Margin="0,1,10,0" VerticalAlignment="Top">
+                                  <c:Icon Kind="st-ok" Size="12" />
+                                </Border>
+                                <StackPanel Spacing="2">
+                                  <DockPanel>
+                                    <TextBlock DockPanel.Dock="Right" Classes="cvalue" Text="{Binding Value}" IsVisible="{Binding HasValue}" />
+                                    <TextBlock Classes="cname" Text="{Binding Name}" />
+                                  </DockPanel>
+                                  <ItemsControl ItemsSource="{Binding Lines}">
+                                    <ItemsControl.ItemTemplate>
+                                      <DataTemplate x:DataType="x:String">
+                                        <SelectableTextBlock Classes="cdetail" Text="{Binding}" />
+                                      </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                  </ItemsControl>
+                                </StackPanel>
                               </DockPanel>
-                              <ItemsControl ItemsSource="{Binding Lines}">
-                                <ItemsControl.ItemTemplate>
-                                  <DataTemplate x:DataType="x:String">
-                                    <SelectableTextBlock Classes="cdetail" Text="{Binding}" />
-                                  </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                              </ItemsControl>
-                            </StackPanel>
-                          </DockPanel>
-                        </Border>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </DataTemplate>
+                  </c:OnDemand.Template>
                 </Expander>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
@@ -132,42 +136,47 @@
         </StackPanel>
 
         <!-- paths and identifiers, folded (app.js details.more) -->
-        <Expander Name="PathsCard" Classes="plain" AutomationProperties.Name="Paths and identifiers" HorizontalAlignment="Stretch">
+        <Expander Name="PathsCard" Classes="plain" AutomationProperties.Name="Paths and identifiers" HorizontalAlignment="Stretch"
+                  c:OnDemand.Content="{Binding}">
           <Expander.Header><TextBlock FontWeight="SemiBold" Text="Paths and identifiers" /></Expander.Header>
-          <c:AutoGrid MinColumnWidth="280" Spacing="16">
-            <ItemsControl Name="Paths" ItemsSource="{Binding Paths}">
-              <ItemsControl.ItemsPanel>
-                <ItemsPanelTemplate><StackPanel Spacing="6" /></ItemsPanelTemplate>
-              </ItemsControl.ItemsPanel>
-              <ItemsControl.ItemTemplate>
-                <DataTemplate DataType="vm:Fact">
-                  <Grid ColumnDefinitions="120,*">
-                    <TextBlock Classes="muted small" Text="{Binding Label}" TextWrapping="Wrap" Margin="0,0,8,0" />
-                    <SelectableTextBlock Grid.Column="1" Classes="mono small" Text="{Binding Value}" TextWrapping="Wrap" />
+          <c:OnDemand.Template>
+            <DataTemplate x:DataType="vm:HealthViewModel">
+              <c:AutoGrid MinColumnWidth="280" Spacing="16">
+                <ItemsControl Name="Paths" ItemsSource="{Binding Paths}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><StackPanel Spacing="6" /></ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="vm:Fact">
+                      <Grid ColumnDefinitions="120,*">
+                        <TextBlock Classes="muted small" Text="{Binding Label}" TextWrapping="Wrap" Margin="0,0,8,0" />
+                        <SelectableTextBlock Grid.Column="1" Classes="mono small" Text="{Binding Value}" TextWrapping="Wrap" />
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <StackPanel Spacing="6">
+                  <ItemsControl Name="Git" ItemsSource="{Binding GitFacts}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate><StackPanel Spacing="6" /></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate DataType="vm:Fact">
+                        <Grid ColumnDefinitions="120,*">
+                          <TextBlock Classes="muted small" Text="{Binding Label}" TextWrapping="Wrap" Margin="0,0,8,0" />
+                          <SelectableTextBlock Grid.Column="1" Classes="mono small" Text="{Binding Value}" TextWrapping="Wrap" />
+                        </Grid>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <Grid ColumnDefinitions="120,*" IsVisible="{Binding GitError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                    <TextBlock Classes="muted small" Text="Git" Margin="0,0,8,0" />
+                    <SelectableTextBlock Grid.Column="1" Classes="small" Text="{Binding GitError}" TextWrapping="Wrap" />
                   </Grid>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            <StackPanel Spacing="6">
-              <ItemsControl Name="Git" ItemsSource="{Binding GitFacts}">
-                <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate><StackPanel Spacing="6" /></ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate DataType="vm:Fact">
-                    <Grid ColumnDefinitions="120,*">
-                      <TextBlock Classes="muted small" Text="{Binding Label}" TextWrapping="Wrap" Margin="0,0,8,0" />
-                      <SelectableTextBlock Grid.Column="1" Classes="mono small" Text="{Binding Value}" TextWrapping="Wrap" />
-                    </Grid>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-              <Grid ColumnDefinitions="120,*" IsVisible="{Binding GitError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                <TextBlock Classes="muted small" Text="Git" Margin="0,0,8,0" />
-                <SelectableTextBlock Grid.Column="1" Classes="small" Text="{Binding GitError}" TextWrapping="Wrap" />
-              </Grid>
-            </StackPanel>
-          </c:AutoGrid>
+                </StackPanel>
+              </c:AutoGrid>
+            </DataTemplate>
+          </c:OnDemand.Template>
         </Expander>
 
         <!-- index freshness per provider (app.js: a table) -->

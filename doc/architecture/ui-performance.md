@@ -48,9 +48,62 @@ and Workspace Overview opened first (see below).
   (Avalonia 12.2.1 in headless and in the browser). The Board columns sit in
   `BoardScroller`, so they stay non-virtualized. Check any new virtualized list with
   a scroll test before trusting it.
-- **Hidden is not free.** A control with `IsVisible="False"` is still built. A
-  part shown only on request, such as a memory card's history, still costs its
-  visuals until it is created only when shown.
+- **Hidden is not free.** A control with `IsVisible="False"` is still created,
+  styled and bound, and its plain panels and text are in the visual tree. Only its
+  templated parts wait: a hidden `ContentPresenter` or `ItemsControl` is not
+  templated until it is first measured. So the body written inside a folded
+  `Expander` is not drawn, but its controls exist with the page; and once opened
+  and folded again, everything it built stays. A part shown only on request is
+  built with `OnDemand` instead (below).
+
+### Hidden parts built on demand (TASK-0013)
+
+`Controls/OnDemand.cs` builds a part from `c:OnDemand.Template` for
+`c:OnDemand.Content` only while it is shown: an `Expander` while open, another
+`ContentControl` while `c:OnDemand.Shown` is true. Hiding it drops the controls.
+Do not use `ContentTemplate` for this: a `ContentPresenter` applies its template
+to empty content too.
+
+Built this way:
+
+- a memory card's history (`MemoryCardView`);
+- the task dialog's form to start an agent, and a session's transcript well;
+- every fold of the findings (a kind's group, its further findings, a finding's
+  evidence, the gone ones), used by Project Architecture and the workspace pages;
+- Health's passing areas and Paths and identifiers;
+- Agents' resolved findings, What it has indexed, and the hook files;
+- Workspace Architecture's idle contracts and a call's evidence, and Workspace
+  Issues' all shared code.
+
+Headless counts on the test fixtures (`window.GetVisualDescendants().Count()`,
+1280 x 800), before and after. "Opened and folded" opens every fold on the page
+(or shows a memory's history, the agent form and each transcript) and closes it
+again. Logical counts include controls built but not in the visual tree.
+
+| Page | Visuals before | Visuals after | Logical before | Logical after |
+| --- | ---: | ---: | ---: | ---: |
+| Project Knowledge | 771 | 746 | 552 | 527 |
+| Project Knowledge, a history shown and hidden | 737 | 704 | 529 | 495 |
+| Task dialog, two sessions | 839 | 831 | 643 | 621 |
+| Task dialog, opened and folded | 957 | 858 | 644 | 621 |
+| Project Architecture | 530 | 530 | 531 | 507 |
+| Project Architecture, opened and folded | 676 | 530 | 655 | 507 |
+| Project Health | 544 | 544 | 399 | 389 |
+| Project Health, opened and folded | 701 | 544 | 513 | 389 |
+| Project Agents | 446 | 446 | 446 | 444 |
+| Project Agents, Tools | 620 | 620 | 497 | 485 |
+| Project Agents, Tools, opened and folded | 657 | 620 | 510 | 485 |
+| Workspace Architecture | 560 | 560 | 568 | 552 |
+| Workspace Issues | 649 | 649 | 578 | 555 |
+| Workspace Issues, opened and folded | 750 | 649 | 630 | 555 |
+
+The fixtures are small: a memory card kept about 4 hidden visuals for its history, so a
+page of real memories saves that per card in view, and each fold saves its whole
+body's controls. A fold's body is no longer built with the page, and it no longer
+stays after it is folded again. The task dialog's 27 more visuals after opening are
+its scroll bar, needed once the content grew. The headless tests check that
+each part is missing before it is requested and appears when it is
+(`OnDemandTests`, `OnDemandChecks`).
 
 ## Measurements
 

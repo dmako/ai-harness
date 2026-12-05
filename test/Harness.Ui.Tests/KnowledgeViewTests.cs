@@ -445,6 +445,37 @@ public sealed class KnowledgeViewTests
     private static Avalonia.Point Middle(Control control, Window window) =>
         Avalonia.VisualExtensions.TranslatePoint(control, new Avalonia.Point(control.Bounds.Width / 2, Math.Min(control.Bounds.Height / 2, 20)), window).GetValueOrDefault();
 
+    [Fact]
+    public Task AMemorysHistoryIsBuiltOnlyWhileShown() => Ui.RunAsync(async () =>
+    {
+        var api = new FixtureApi();
+        api.Answers[Root + "/memories/{mid}"] = """
+            {"memory":{"id":"mem_new","type":"warning","content":"New","scope":"project","source_type":"user","created_at":"2026-11-13T09:00:00Z"},"current":true,
+             "history":[{"id":"mem_old","type":"warning","content":"Old","scope":"project","source_type":"agent","created_at":"2026-11-12T09:00:00Z"},{"id":"mem_new","type":"warning","content":"New","scope":"project","source_type":"user","created_at":"2026-11-13T09:00:00Z"}],
+             "events":[{"event":"superseded","actor":"human:dev","at":"2026-11-13T09:00:00Z","related_id":"mem_old","detail":"clearer"}]}
+            """;
+        var (window, _, _) = await OpenAsync("knowledge", api);
+        var view = window.GetVisualDescendants().OfType<Harness.Ui.Views.MemoryCardView>().First(c => c.IsEffectivelyVisible);
+        var card = (MemoryCard)view.DataContext!;
+        Border? History() => view.GetVisualDescendants().OfType<Border>().SingleOrDefault(b => b.Classes.Contains("inset"));
+
+        History().Should().BeNull("a memory's history is built only once History shows it (TASK-0013)");
+
+        await card.HistoryCommand.ExecuteAsync(null);
+        Ui.Settle();
+        var history = History();
+        history.Should().NotBeNull();
+        history.IsEffectivelyVisible.Should().BeTrue();
+        history.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text)
+            .Should().Contain(["Versions (oldest first)", "Audit trail"]);
+        history.GetVisualDescendants().OfType<SelectableTextBlock>().Should().Contain(t => t.Text == "clearer");
+
+        await card.HistoryCommand.ExecuteAsync(null);
+        Ui.Settle();
+        History().Should().BeNull("hiding the history drops it");
+        window.Close();
+    });
+
     private static async Task<(Window Window, FixtureApi Api, MainViewModel Model)> OpenAsync(string view, FixtureApi? api = null)
     {
         api = Api(api);

@@ -40,33 +40,40 @@
         <Button Classes="ghost small" Content="History" AutomationProperties.Name="History" Command="{Binding HistoryCommand}" />
       </WrapPanel>
       <TextBlock Classes="error" Text="{Binding HistoryError}" IsVisible="{Binding HistoryError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-      <Border Classes="inset" IsVisible="{Binding HistoryShown}">
-        <StackPanel Spacing="4">
-          <TextBlock Classes="label" Text="Versions (oldest first)" IsVisible="{Binding HasVersions}" />
-          <ItemsControl ItemsSource="{Binding Versions}" IsVisible="{Binding HasVersions}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:HistoryLine">
-                <SelectableTextBlock Classes="small" FontWeight="{Binding This, Converter={x:Static c:Converters.Bold}}" TextWrapping="Wrap">
-                  <Run Text="{Binding Text, Mode=OneWay}" /><Run Classes="mono" Text="{Binding Code, Mode=OneWay, StringFormat=' {0}'}" />
-                </SelectableTextBlock>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-          <TextBlock Classes="label" Text="Audit trail" />
-          <ItemsControl ItemsSource="{Binding Trail}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:HistoryLine">
-                <StackPanel>
-                  <SelectableTextBlock Classes="small" TextWrapping="Wrap">
-                    <Run Text="{Binding Text, Mode=OneWay}" /><Run Classes="mono" Text="{Binding Code, Mode=OneWay, StringFormat=' → {0}'}" />
-                  </SelectableTextBlock>
-                  <SelectableTextBlock Classes="muted small" Text="{Binding Detail}" TextWrapping="Wrap" IsVisible="{Binding HasDetail}" />
-                </StackPanel>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-        </StackPanel>
-      </Border>
+      <!-- its history, built only while History shows it (TASK-0013) -->
+      <ContentControl c:OnDemand.Content="{Binding}" c:OnDemand.Shown="{Binding HistoryShown}" IsVisible="{Binding HistoryShown}">
+        <c:OnDemand.Template>
+          <DataTemplate x:DataType="vm:MemoryCard">
+            <Border Classes="inset">
+              <StackPanel Spacing="4">
+                <TextBlock Classes="label" Text="Versions (oldest first)" IsVisible="{Binding HasVersions}" />
+                <ItemsControl ItemsSource="{Binding Versions}" IsVisible="{Binding HasVersions}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:HistoryLine">
+                      <SelectableTextBlock Classes="small" FontWeight="{Binding This, Converter={x:Static c:Converters.Bold}}" TextWrapping="Wrap">
+                        <Run Text="{Binding Text, Mode=OneWay}" /><Run Classes="mono" Text="{Binding Code, Mode=OneWay, StringFormat=' {0}'}" />
+                      </SelectableTextBlock>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Classes="label" Text="Audit trail" />
+                <ItemsControl ItemsSource="{Binding Trail}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:HistoryLine">
+                      <StackPanel>
+                        <SelectableTextBlock Classes="small" TextWrapping="Wrap">
+                          <Run Text="{Binding Text, Mode=OneWay}" /><Run Classes="mono" Text="{Binding Code, Mode=OneWay, StringFormat=' → {0}'}" />
+                        </SelectableTextBlock>
+                        <SelectableTextBlock Classes="muted small" Text="{Binding Detail}" TextWrapping="Wrap" IsVisible="{Binding HasDetail}" />
+                      </StackPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </c:OnDemand.Template>
+      </ContentControl>
     </StackPanel>
   </Border>
 </UserControl>

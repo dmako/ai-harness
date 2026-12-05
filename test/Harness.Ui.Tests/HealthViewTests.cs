@@ -188,6 +188,24 @@ public sealed class HealthViewTests
             })
         );
 
+    [Fact]
+    public Task CheckAreasAndPathsAreBuiltOnlyWhenOpened() => Ui.RunAsync(async () =>
+    {
+        var api = new FixtureApi();
+        api.Answers["/api/projects/prj_fixture/health"] = Fixtures.Health();
+        var (window, _, _) = await OpenAsync(1280, 800, api);
+        Ui.Settle();
+        var paths = window.GetVisualDescendants().OfType<Expander>().Single(e => e.Name == "PathsCard");
+        paths.GetVisualDescendants().OfType<ItemsControl>().Should().BeEmpty("the folded paths are not built (TASK-0013)");
+
+        // each passing area's checks and the paths and identifiers
+        OnDemandChecks.AssertFoldsBuildWhenOpened(window).Should().BeGreaterThanOrEqualTo(2);
+        paths.IsExpanded = true;
+        Ui.Settle();
+        paths.GetVisualDescendants().OfType<ItemsControl>().Select(i => i.Name).Should().Contain(["Paths", "Git"]);
+        window.Close();
+    });
+
     private static async Task<(Window Window, FixtureApi Api, MainViewModel Model)> OpenAsync(int width, int height, FixtureApi? api = null)
     {
         var opened = await Ui.OpenMainAsync(width, height, api: api, address: Address);
