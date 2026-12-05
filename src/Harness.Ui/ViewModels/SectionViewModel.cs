@@ -40,6 +40,16 @@ public abstract partial class SectionViewModel : ObservableObject, ILiveSection,
     [ObservableProperty]
     public partial bool Refreshing { get; private set; }
 
+    /// <summary>
+    /// The content dims only once a reload has taken <see cref="DimDelay"/> (app.js mount: 150 ms), so a quick one
+    /// does not flicker.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool Dimmed { get; private set; }
+
+    /// <summary>How long a reload runs before its content dims (150 ms, as app.js's busy class waited).</summary>
+    public static TimeSpan DimDelay { get; set; } = TimeSpan.FromMilliseconds(150);
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasError))]
     public partial string? Error { get; private set; }
@@ -65,6 +75,10 @@ public abstract partial class SectionViewModel : ObservableObject, ILiveSection,
         var sequence = ++_sequence;
         Loading = !HasContent;
         Refreshing = HasContent;
+        if (Refreshing)
+        {
+            _ = DimLaterAsync(sequence);
+        }
         try
         {
             await LoadCoreAsync(CancellationToken.None);
@@ -87,11 +101,21 @@ public abstract partial class SectionViewModel : ObservableObject, ILiveSection,
             {
                 Loading = false;
                 Refreshing = false;
+                Dimmed = false;
             }
         }
     }
 
     public Task LoadAsync() => RefreshAsync(force: true);
+
+    private async Task DimLaterAsync(int sequence)
+    {
+        await Task.Delay(DimDelay);
+        if (sequence == _sequence && Refreshing)
+        {
+            Dimmed = true;
+        }
+    }
 
     public void Dispose()
     {

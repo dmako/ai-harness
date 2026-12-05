@@ -180,4 +180,26 @@
       </Animation>
     </Style.Animations>
   </Style>
+
+  <!-- ===== loading and live feedback (app.js mount/put) ===== -->
+
+  <!-- the skeleton's bars shimmer while the first load runs (style.css .skel > span: shimmer 1.4 s) -->
+  <Style Selector="StackPanel.skel Border.bar">
+    <Style.Animations>
+      <Animation Duration="0:0:0.7" IterationCount="Infinite" PlaybackDirection="Alternate" Easing="SineEaseInOut">
+        <KeyFrame Cue="0%"><Setter Property="Opacity" Value="1" /></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="Opacity" Value="0.45" /></KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+
+  <!-- a reload that changed a section glows it once (flash: 1.4 s, the ring fading out); the wash stays faint -->
+  <Style Selector="views|SectionView.flash Border#FlashRing">
+    <Style.Animations>
+      <Animation Duration="0:0:1.4" Easing="CubicEaseOut">
+        <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0.35" /></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="Opacity" Value="0" /></KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
 </Styles>
