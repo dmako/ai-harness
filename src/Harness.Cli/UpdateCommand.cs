@@ -1,0 +1,134 @@
+using System.Globalization;
+using Harness.Cli.Memory;
+using Harness.Infrastructure.Projects;
+using Harness.Infrastructure.Updates;
+
+namespace Harness.Cli;
+
+internal sealed class UpdateSettings
+{
+    public bool Check { get; init; }
+    public bool Prerelease { get; init; }
+}
+
+/// <summary>
+/// harness update: --check says whether GitHub has a newer release (the day's kept answer when there is one);
+/// without it the newest release is asked for now and, when newer, installed over the running harness.
+/// </summary>
+internal sealed class UpdateCommand(
+    BuildInformation build,
+    ProjectLifecycle lifecycle,
+    UpdateOptions options,
+    TextWriter output,
+    CliErrorOutput error
+)
+{
+    public async Task<int> ExecuteAsync(UpdateSettings settings, CancellationToken cancellationToken)
+    {
+        var prerelease = settings.Prerelease || UpdateChecker.Configured(lifecycle.GlobalConfigurationPath).Prerelease;
+        var checker = new UpdateChecker(
+            Path.GetDirectoryName(Path.GetFullPath(lifecycle.GlobalConfigurationPath))!,
+            options
+        );
+        var status = await checker.CheckAsync(build.Version, prerelease, refresh: !settings.Check, cancellationToken);
+        return settings.Check ? await ReportAsync(status) : await InstallAsync(status, cancellationToken);
+    }
+
+    private async Task<int> ReportAsync(UpdateStatus status)
+    {
+        var published = status.Published is { Length: >= 10 } date ? ", published " + date[..10] : "";
+        await output.WriteLineAsync("current  " + status.Current, CancellationToken.None);
+        await output.WriteLineAsync(
+            "latest   " + (status.Latest is null ? "unknown" : status.Latest + published),
+            CancellationToken.None
+        );
+        await output.WriteLineAsync(Verdict(status), CancellationToken.None);
+        return 0;
+    }
+
+    private static string Verdict(UpdateStatus status) =>
+        status switch
+        {
+            { Newer: true } => $"Version {status.Latest} is available ({status.Url}): 'harness update' installs it.",
+            { Newer: false } => "Up to date.",
+            { Latest: null } => "Could not check for a newer release: " + (status.Error ?? "no release found"),
+            _ => $"This build ({status.Current}) is not a release version, so it cannot be compared.",
+        };
+
+    private async Task<int> InstallAsync(UpdateStatus status, CancellationToken cancellationToken)
+    {
+        if (status.Release is null)
+        {
+            await error.Writer.WriteLineAsync(
+                "harness update: cannot find a newer release: " + (status.Error ?? "GitHub lists none"),
+                CancellationToken.None
+            );
+            return 1;
+        }
+        if (status.Newer is not true)
+        {
+            await (
+                status.Newer is false
+                    ? output.WriteLineAsync(
+                        $"harness {status.Current} is up to date (latest {status.Latest}).",
+                        CancellationToken.None
+                    )
+                    : error.Writer.WriteLineAsync(
+                        $"harness update: this build ({status.Current}) is not a release version; download {status.Latest} from {status.Url}",
+                        CancellationToken.None
+                    )
+            );
+            return status.Newer is false ? 0 : 1;
+        }
+        try
+        {
+            var result = await new UpdateInstaller(options).InstallAsync(
+                status.Release,
+                new Lines(output),
+                cancellationToken
+            );
+            await output.WriteLineAsync(Summary(status.Current, result), CancellationToken.None);
+            return 0;
+        }
+        catch (Exception exception)
+            when (exception
+                    is UpdateException
+                        or HttpRequestException
+                        or IOException
+                        or UnauthorizedAccessException
+                        or InvalidDataException
+            )
+        {
+            await error.Writer.WriteLineAsync("harness update: " + exception.Message, CancellationToken.None);
+            return 1;
+        }
+    }
+
+    internal static string Summary(string current, UpdateResult result)
+    {
+        var lines = new List<string>
+        {
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"Updated harness {current} to {result.Version} in {result.Directory} ({result.Replaced.Count} files)."
+            ),
+        };
+        lines.AddRange(result.Notes);
+        if (result.Kept.Count > 0)
+        {
+            lines.Add(
+                "Still running, deleted at the next start: " + string.Join(", ", result.Kept.Select(Path.GetFileName))
+            );
+        }
+        lines.Add(
+            "Restart harness ui and the desktop app if they are running, then run 'harness migrate' to bring projects up to date."
+        );
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    /// <summary>Each step of the update as a line, written as it happens.</summary>
+    private sealed class Lines(TextWriter output) : IProgress<string>
+    {
+        public void Report(string value) => output.WriteLine(value);
+    }
+}

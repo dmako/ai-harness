@@ -17,6 +17,7 @@ internal sealed class UiCommand(
     ProjectLifecycle lifecycle,
     UiProjectCatalog catalog,
     UiSessions sessions,
+    Harness.Infrastructure.Updates.UpdateOptions updates,
     TextWriter output,
     CliErrorOutput error
 )
@@ -31,8 +32,8 @@ internal sealed class UiCommand(
         );
         await using var app = UiHost.Create(
             settings.Address,
-            _ => new UiReadService(lifecycle, catalog, sessions, views, agents),
-            _ => new UiReadService(lifecycle, catalog, sessions, views, agents),
+            _ => new UiReadService(lifecycle, catalog, sessions, views, agents, updates),
+            _ => new UiReadService(lifecycle, catalog, sessions, views, agents, updates),
             () => new UiChangeSource(lifecycle, catalog, agents)
         );
         await app.StartAsync(cancellationToken);

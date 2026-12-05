@@ -1,0 +1,14 @@
+{
+  "current": "0.13.0-localbuild",
+  "latest": "0.13",
+  "newer": true,
+  "url": "https://github.com/dmako/ai-harness/releases/tag/v0.13",
+  "notes": "## What's Changed\n* Self-update",
+  "published": "2026-12-01T14:44:06Z",
+  "checked_at": "2026-12-05T12:00:00.0000000+00:00",
+  "prerelease": false,
+  "check": true,
+  "error": null,
+  "can_apply": true,
+  "apply_note": null
+}

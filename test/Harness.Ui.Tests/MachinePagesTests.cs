@@ -42,6 +42,105 @@ public sealed class MachinePagesTests
     });
 
     [Fact]
+    public Task ANewerReleaseIsShownWithItsNotesAndInstalledByUpdate() =>
+        Ui.RunAsync(async () =>
+        {
+            var (api, model, page) = await MachineAsync();
+            var update = page.Update;
+            update.Heading.Should().Be("0.13 available");
+            update.VersionLine.Should().Be("harness 0.13.0-localbuild");
+            update.ApplyLabel.Should().Be("Update to 0.13");
+            update.IsUpToDate.Should().BeFalse();
+            update.Note.Should().Be("This is harness 0.13.0-localbuild; 0.13, published 2026-12-01 is newer.");
+            update.Url.Should().Be(new Uri("https://github.com/dmako/ai-harness/releases/tag/v0.13"));
+            update.CanApply.Should().BeTrue();
+            api.Reply = (path, _) =>
+                path == "/api/update/apply"
+                    ? """{"ok":true,"version":"0.13","replaced":["harness.exe"],"message":"Updated","restart":true}"""
+                    : null;
+
+            var applying = update.ApplyCommand.ExecuteAsync(null);
+            var confirm = await DialogAsync<ConfirmDialog>(model);
+            confirm.Title.Should().Be("Update harness to 0.13?");
+            await confirm.AcceptCommand.ExecuteAsync(null);
+            await applying;
+
+            api.Posts.Should().ContainSingle().Which.Should().Be(("/api/update/apply", "{}", api.Posts[0].Origin, "1"));
+            update.Heading.Should().Be("Restart to finish the update");
+            update
+                .Applied.Should()
+                .Be(
+                    "harness 0.13 is installed. Restart harness ui (and the desktop app) to use it, then run 'harness migrate'."
+                );
+            update.CanApply.Should().BeFalse("it is installed");
+            model.Services.Toasts.Items.Should().Contain(t => t.Text == "Updated to 0.13: restart harness ui");
+        });
+
+    [Fact]
+    public Task TheSidebarMarksMachineWhileANewerReleaseIsOut() =>
+        Ui.RunAsync(async () =>
+        {
+            var (_, _, model) = await Ui.OpenMainAsync(1280, 800, address: "#/");
+            await Ui.UntilAsync(() => model.UpdateAvailable);
+            model.UpdateTip.Should().Be("harness 0.13 is available (you have 0.13.0-localbuild)");
+
+            var current = new FixtureApi();
+            current.Answers["/api/update"] = """{"current":"0.13","latest":"0.13","newer":false,"check":true,"can_apply":false}""";
+            var (_, _, upToDate) = await Ui.OpenMainAsync(1280, 800, api: current, address: "#/");
+            await Ui.UntilAsync(() => current.Gets.Contains("/api/update"));
+            Ui.Settle();
+            upToDate.UpdateAvailable.Should().BeFalse();
+            upToDate.UpdateTip.Should().BeNull();
+        });
+
+    [Theory]
+    [InlineData(
+        """{"current":"0.13","latest":"0.13","newer":false,"check":true,"can_apply":false,"published":"2026-12-01T14:44:06Z"}""",
+        "Up to date",
+        "This is harness 0.13; the newest release is 0.13, published 2026-12-01."
+    )]
+    [InlineData(
+        """{"current":"0.13","latest":null,"newer":null,"check":true,"can_apply":false,"error":"cannot reach GitHub (offline?)"}""",
+        "Unknown",
+        "This is harness 0.13. GitHub could not be asked (cannot reach GitHub (offline?)); harness tries again later."
+    )]
+    [InlineData(
+        """{"current":"0.13","newer":null,"check":false,"can_apply":false}""",
+        "Not checked",
+        "This is harness 0.13. [update] check = false in the global config keeps GitHub from being asked; 'harness update --check' asks."
+    )]
+    public Task WithoutANewerReleaseThereIsNoUpdate(string answer, string heading, string note) =>
+        Ui.RunAsync(async () =>
+        {
+            var api = new FixtureApi();
+            api.Answers["/api/update"] = answer;
+            var (_, _, page) = await MachineAsync(api);
+
+            page.Update.Heading.Should().Be(heading);
+            page.Update.Note.Should().Be(note);
+            page.Update.Available.Should().BeFalse();
+            page.Update.CanApply.Should().BeFalse();
+            await page.Update.ApplyCommand.ExecuteAsync(null);
+            api.Posts.Should().BeEmpty();
+        });
+
+    [Fact]
+    public Task UpdateIsNotOfferedWhereThisHarnessCannotInstallIt() =>
+        Ui.RunAsync(async () =>
+        {
+            var api = new FixtureApi();
+            api.Answers["/api/update"] = """
+                {"current":"0.12","latest":"0.13","newer":true,"check":true,"can_apply":false,
+                 "apply_note":"This harness ui was not started from a release executable: download the release instead."}
+                """;
+            var (_, _, page) = await MachineAsync(api);
+
+            page.Update.Available.Should().BeTrue();
+            page.Update.CanApply.Should().BeFalse();
+            page.Update.Note.Should().EndWith("download the release instead.");
+        });
+
+    [Fact]
     public Task TheSettingsAreKeptForThisPage() => Ui.RunAsync(async () =>
     {
         var preferences = new InMemoryPreferences();
@@ -378,7 +477,7 @@ public sealed class MachinePagesTests
     {
         var (_, fixture, model) = await Ui.OpenMainAsync(1280, 800, api: api, address: "#/machine", preferences: preferences);
         var page = model.Page.Should().BeOfType<MachinePage>().Subject;
-        await Ui.UntilAsync(() => page.Info.HasContent && page.Board.HasContent && page.Scm.HasContent && page.Graphify.HasContent);
+        await Ui.UntilAsync(() => page.Info.HasContent && page.Update.HasContent && page.Board.HasContent && page.Scm.HasContent && page.Graphify.HasContent);
         Ui.Settle();
         return (fixture, model, page);
     }
