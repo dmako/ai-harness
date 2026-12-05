@@ -44,6 +44,7 @@ public static class UiRoutes
         "/api/workspaces/{name}/leave",
         "/api/workspaces/{name}/delete",
         "/api/workspaces/{name}/rename",
+        "/api/workspaces/{name}/board",
         "/api/projects/{id}/rename",
         "/api/scm",
         "/api/scm/test",
@@ -103,6 +104,8 @@ public static class UiRoutes
         "/api/workspaces/{name}/system",
         "/api/workspaces/{name}/findings",
         "/api/workspaces/{name}/stack",
+        "/api/workspaces/{name}/board",
+        "/api/workspaces/{name}/tasks",
         "/api/stacks",
         "/api/scm",
     ];

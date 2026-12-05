@@ -13,6 +13,11 @@ public sealed record BoardSettings(string Sort = "priority", int HideDoneDays = 
 public sealed record BoardColumn(string Status, IReadOnlyList<TaskRecord> Tasks);
 
 /// <summary>
+/// A Board column of items that each carry a task (a workspace's Board: a member's task with its project), in order.
+/// </summary>
+public sealed record BoardColumn<T>(string Status, IReadOnlyList<T> Items);
+
+/// <summary>
 /// The Board's columns and its choices: a column per status in the order work moves through them, blocked last.
 /// Deferred tasks are not on the Board for now: only 'harness tasks defer' sets a task aside, nothing in harness ui
 /// or MCP does.
@@ -54,41 +59,63 @@ public static class TaskBoard
         IReadOnlyList<TaskRecord> tasks,
         BoardSettings settings,
         DateTimeOffset now
+    ) => [.. Columns(tasks, t => t, settings, now).Select(column => new BoardColumn(column.Status, column.Items))];
+
+    /// <summary>
+    /// <see cref="Columns(IReadOnlyList{TaskRecord}, BoardSettings, DateTimeOffset)"/> for items that each carry a
+    /// task (<paramref name="task"/>), such as the tasks of every member of a workspace: the same columns, filters
+    /// and order. Items whose tasks sort alike keep the order they were given in.
+    /// </summary>
+    public static IReadOnlyList<BoardColumn<T>> Columns<T>(
+        IReadOnlyList<T> items,
+        Func<T, TaskRecord> task,
+        BoardSettings settings,
+        DateTimeOffset now
     )
     {
-        ArgumentNullException.ThrowIfNull(tasks);
+        ArgumentNullException.ThrowIfNull(items);
+        ArgumentNullException.ThrowIfNull(task);
         ArgumentNullException.ThrowIfNull(settings);
         var cutoff = new MemoryTimestamp(now.AddDays(-settings.HideDoneDays));
-        var kept = tasks
-            .Where(t =>
+        var kept = items
+            .Where(i =>
                 settings.Blueprint.Length is 0
-                || (t.Definition.Blueprint is { Length: > 0 } b ? b : "—") == settings.Blueprint
+                || (task(i).Definition.Blueprint is { Length: > 0 } b ? b : "—") == settings.Blueprint
             )
-            .Where(t => t.Status is not "done" || (t.CompletedAt ?? t.UpdatedAt) >= cutoff)
+            .Where(i => task(i) is var t && (t.Status is not "done" || (t.CompletedAt ?? t.UpdatedAt) >= cutoff))
             .ToArray();
         return Statuses
-            .Select(status => new BoardColumn(status, Sorted(kept.Where(t => t.Status == status), settings.Sort)))
+            .Select(status => new BoardColumn<T>(
+                status,
+                Sorted(kept.Where(i => task(i).Status == status), task, settings.Sort)
+            ))
             .ToArray();
     }
 
-    private static TaskRecord[] Sorted(IEnumerable<TaskRecord> tasks, string sort) =>
+    private static T[] Sorted<T>(IEnumerable<T> items, Func<T, TaskRecord> task, string sort) =>
         sort switch
         {
-            "id" => [.. tasks.OrderBy(t => t.Id, StringComparer.Ordinal)],
+            "id" => [.. items.OrderBy(i => task(i).Id, StringComparer.Ordinal)],
             "name" =>
             [
-                .. tasks
-                    .OrderBy(t => t.Definition.Title, StringComparer.OrdinalIgnoreCase)
-                    .ThenBy(t => t.Id, StringComparer.Ordinal),
+                .. items
+                    .OrderBy(i => task(i).Definition.Title, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(i => task(i).Id, StringComparer.Ordinal),
             ],
-            "created" => [.. tasks.OrderByDescending(t => t.CreatedAt).ThenBy(t => t.Id, StringComparer.Ordinal)],
-            "changed" => [.. tasks.OrderByDescending(t => t.UpdatedAt).ThenBy(t => t.Id, StringComparer.Ordinal)],
+            "created" =>
+            [
+                .. items.OrderByDescending(i => task(i).CreatedAt).ThenBy(i => task(i).Id, StringComparer.Ordinal),
+            ],
+            "changed" =>
+            [
+                .. items.OrderByDescending(i => task(i).UpdatedAt).ThenBy(i => task(i).Id, StringComparer.Ordinal),
+            ],
             _ =>
             [
-                .. tasks
-                    .OrderBy(t => TaskWorkflow.PriorityRank(t.Definition.Priority))
-                    .ThenBy(t => t.Ordinal)
-                    .ThenBy(t => t.Id, StringComparer.Ordinal),
+                .. items
+                    .OrderBy(i => TaskWorkflow.PriorityRank(task(i).Definition.Priority))
+                    .ThenBy(i => task(i).Ordinal)
+                    .ThenBy(i => task(i).Id, StringComparer.Ordinal),
             ],
         };
 }

@@ -381,6 +381,9 @@
     <DataTemplate DataType="vm:WorkspaceArchitectureViewModel">
       <views:WorkspaceArchitectureView Name="WorkspaceArchitecture" />
     </DataTemplate>
+    <DataTemplate DataType="vm:WorkspaceTasksViewModel">
+      <views:WorkspaceTasksView Name="WorkspaceTasks" />
+    </DataTemplate>
     <DataTemplate DataType="vm:WorkspaceIssuesViewModel">
       <views:WorkspaceIssuesView Name="WorkspaceIssues" />
     </DataTemplate>

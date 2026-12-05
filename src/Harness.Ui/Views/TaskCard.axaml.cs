@@ -5,7 +5,8 @@ using Harness.Ui.ViewModels;
 namespace Harness.Ui.Views;
 
 /// <summary>
-/// A task's card; its priority and blueprint colour become style classes (p-high, bp-teal), kept current while the
+/// A task's card; its priority, blueprint colour and (on a workspace's Board) project colour become style classes
+/// (p-high, bp-teal), kept current while the
 /// card is updated in place by live reloads. Its id opens the task's dialog.
 /// </summary>
 public sealed partial class TaskCard : UserControl
@@ -30,7 +31,12 @@ public sealed partial class TaskCard : UserControl
 
     private void Changed(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(TaskCardViewModel.Priority) or nameof(TaskCardViewModel.BlueprintColor))
+        if (
+            e.PropertyName
+            is nameof(TaskCardViewModel.Priority)
+                or nameof(TaskCardViewModel.BlueprintColor)
+                or nameof(TaskCardViewModel.ProjectColor)
+        )
         {
             Classify();
         }
@@ -40,6 +46,7 @@ public sealed partial class TaskCard : UserControl
     {
         Swap(Priority.Classes, "p-", _card?.Priority);
         Swap(BlueprintFrame.Classes, "bp-", _card?.BlueprintColor);
+        Swap(ProjectTag.Classes, "bp-", _card?.ProjectColor);
     }
 
     private static void Swap(Classes classes, string prefix, string? value)

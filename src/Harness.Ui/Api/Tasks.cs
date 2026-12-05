@@ -2,7 +2,8 @@ using System.Text.Json.Serialization;
 
 namespace Harness.Ui.Api;
 
-// The tasks and Board area: GET/POST /api/projects/{id}/board (UiReadService.Board, TaskViews.Task/Blueprint).
+// The tasks and Board area: GET/POST /api/projects/{id}/board (UiReadService.Board, TaskViews.Task/Blueprint), and a
+// workspace's Board and Tasks: GET/POST /api/workspaces/{name}/board, GET /api/workspaces/{name}/tasks.
 // Required members are always in the server's answer.
 
 /// <summary>GET /api/projects/{id}/board: one column per status, sorted and filtered by the server.</summary>
@@ -61,6 +62,9 @@ public sealed class TaskSummary
     public IReadOnlyList<Dependency> DependsOn { get; init; } = [];
     public TaskClaim? Claim { get; init; }
     public TaskCompletion? Completion { get; init; }
+
+    /// <summary>The project the task belongs to: only a workspace's Board and Tasks name it.</summary>
+    public string? Project { get; init; }
 }
 
 /// <summary>An acceptance criterion and how it went: pass, fail, n/a or pending, with its evidence.</summary>
@@ -120,4 +124,63 @@ public sealed class BlueprintInfo
     public string? Notes { get; init; }
     public IReadOnlyDictionary<string, int> Tasks { get; init; } = new Dictionary<string, int>();
     public int Total { get; init; }
+
+    /// <summary>The project the blueprint belongs to: only a workspace's Board names it.</summary>
+    public string? Project { get; init; }
+}
+
+/// <summary>
+/// GET /api/workspaces/{name}/board: every member's tasks in one column per status, each naming its project, sorted
+/// and filtered by the server as a project's Board is.
+/// </summary>
+public sealed class WorkspaceBoardResponse
+{
+    public required WorkspaceBoardSettings Settings { get; init; }
+    public required BoardSettings Defaults { get; init; }
+    public required IReadOnlyList<string> Sorts { get; init; }
+    public required IReadOnlyList<int> HideDoneDaysOptions { get; init; }
+    public required IReadOnlyList<TaskProject> Projects { get; init; }
+    public required IReadOnlyList<BoardColumn> Columns { get; init; }
+    public required IReadOnlyList<BlueprintInfo> Blueprints { get; init; }
+}
+
+/// <summary>A workspace Board's choices: sort, done-age and the member shown ("" every member).</summary>
+public sealed class WorkspaceBoardSettings
+{
+    public required string Sort { get; init; }
+    public required int HideDoneDays { get; init; }
+    public required string Project { get; init; }
+}
+
+/// <summary>POST /api/workspaces/{name}/board: what changes; null fields stay.</summary>
+public sealed class WorkspaceBoardChange
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Sort { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? HideDoneDays { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Project { get; init; }
+}
+
+/// <summary>GET /api/workspaces/{name}/tasks: every member's tasks, member by member, each naming its project.</summary>
+public sealed class WorkspaceTaskList
+{
+    public required IReadOnlyList<TaskProject> Projects { get; init; }
+    public required IReadOnlyList<TaskSummary> Tasks { get; init; }
+}
+
+/// <summary>A member as a workspace's Board and Tasks list it: its tasks counted, or why they could not be read.</summary>
+public sealed class TaskProject
+{
+    public required string Id { get; init; }
+    public required string Name { get; init; }
+    public string? Title { get; init; }
+    public int Tasks { get; init; }
+    public string? Note { get; init; }
+
+    [JsonIgnore]
+    public string DisplayName => Title is { Length: > 0 } title ? title : Name;
 }

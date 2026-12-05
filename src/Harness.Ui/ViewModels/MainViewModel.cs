@@ -62,8 +62,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial string? SidebarEmpty { get; private set; }
 
-    /// <summary>The project page's Board, when the page shows it (tests and the browser's timing look at it).</summary>
-    public BoardViewModel? Board => (Page as ProjectPage)?.Body as BoardViewModel;
+    /// <summary>
+    /// The project's or workspace's Board, when the page shows it (the page is pinned to the window for it; tests and
+    /// the browser's timing look at it).
+    /// </summary>
+    public BoardViewModel? Board =>
+        (Page as ProjectPage)?.Body as BoardViewModel ?? (Page as WorkspacePage)?.Body as BoardViewModel;
 
     /// <summary>How many times live changes were applied (tests and the spike's measurements count them).</summary>
     public int LiveReloads => Services.Live.Applies;
