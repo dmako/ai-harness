@@ -29,6 +29,14 @@ public static partial class ConfigurationExample
         new("log", "", [new("level", "\"info\"", "debug | info | warn | error")]),
         new("sync", "", [new("ignore", "[\"vendor/\", \"*.min.js\"]", "on top of .gitignore")]),
         new(
+            "update",
+            "newer harness releases on GitHub (global config only)",
+            [
+                new("check", "true", "false: the Machine page does not ask GitHub"),
+                new("prerelease", "false", "true: prereleases count as updates"),
+            ]
+        ),
+        new(
             "architecture.complexity",
             "cyclomatic complexity of functions",
             [
@@ -181,13 +189,14 @@ public static partial class ConfigurationExample
     /// </summary>
     internal static IReadOnlyList<(string Pattern, IReadOnlyList<string>? Keys)> Schema { get; } =
     [
-        ("", ["storage", "log", "sync", "architecture", "providers", "pricing", "scm"]),
+        ("", ["storage", "log", "sync", "update", "architecture", "providers", "pricing", "scm"]),
         ("scm", ["name", "project", "remote"]),
         ("pricing", null),
         ("pricing.*", ["input", "cached_input", "cache_write", "output"]),
         ("storage", ["db_path", "busy_timeout_ms"]),
         ("log", ["level"]),
         ("sync", ["ignore"]),
+        ("update", ["check", "prerelease"]),
         ("architecture", ["complexity", "packages"]),
         ("architecture.complexity", ["languages", "note", "warn", "problem", "csharp", "go", "typescript", "metrics"]),
         ("architecture.complexity.csharp", Levels),

@@ -1,0 +1,141 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:vm="using:Harness.Ui.ViewModels"
+             xmlns:preview="using:Harness.Ui.Preview"
+             xmlns:c="using:Harness.Ui.Controls"
+             x:Class="Harness.Ui.Views.Sidebar"
+             x:DataType="vm:MainViewModel"
+             d:DataContext="{x:Static preview:PreviewData.Main}">
+  <!-- the sidebar (app.js renderProjects): Home and Search, the workspaces with their first projects, the projects
+       outside workspaces, then your knowledge, the machine and the docs; each row with its state and what waits -->
+  <DockPanel>
+    <StackPanel Name="SidebarFooter" DockPanel.Dock="Bottom" Margin="0,0,0,12">
+      <c:AppLink Classes="nav" Classes.current="{Binding Route.Page, Converter={x:Static c:Converters.Is}, ConverterParameter=knowledge}" Href="#/knowledge" AutomationProperties.Name="Your knowledge">
+        <StackPanel Orientation="Horizontal" Spacing="8"><c:Icon Kind="knowledge" /><TextBlock Text="Your knowledge" /></StackPanel>
+      </c:AppLink>
+      <c:AppLink Classes="nav" Classes.current="{Binding Route.Page, Converter={x:Static c:Converters.Is}, ConverterParameter=machine}" Href="#/machine" AutomationProperties.Name="Machine">
+        <DockPanel>
+          <Border Name="UpdateMark" DockPanel.Dock="Right" Classes="badge update" IsVisible="{Binding UpdateAvailable}" ToolTip.Tip="{Binding UpdateTip}">
+            <TextBlock Text="Update" />
+          </Border>
+          <StackPanel Orientation="Horizontal" Spacing="8"><c:Icon Kind="machine" /><TextBlock Text="Machine" /></StackPanel>
+        </DockPanel>
+      </c:AppLink>
+      <c:AppLink Classes="nav" Classes.current="{Binding Route.Page, Converter={x:Static c:Converters.Is}, ConverterParameter=docs}" Href="#/docs" AutomationProperties.Name="Docs">
+        <StackPanel Orientation="Horizontal" Spacing="8"><c:Icon Kind="docs" /><TextBlock Text="Docs" /></StackPanel>
+      </c:AppLink>
+    </StackPanel>
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="0,8,0,12">
+      <c:AppLink Classes="nav" Classes.current="{Binding Route.Page, Converter={x:Static c:Converters.Is}, ConverterParameter=home}" Href="#/" AutomationProperties.Name="Home">
+        <StackPanel Orientation="Horizontal" Spacing="8"><c:Icon Kind="home" Foreground="{DynamicResource Accent}" /><TextBlock Text="Home" /></StackPanel>
+      </c:AppLink>
+      <c:AppLink Classes="nav" Classes.current="{Binding Route.Page, Converter={x:Static c:Converters.Is}, ConverterParameter=search}" Href="#/search" AutomationProperties.Name="Search">
+        <StackPanel Orientation="Horizontal" Spacing="8"><c:Icon Kind="search" /><TextBlock Text="Search" /></StackPanel>
+      </c:AppLink>
+
+      <TextBlock Classes="nhead" Text="WORKSPACES" />
+      <TextBlock Classes="nempty" Text="No workspaces yet: create one on Home."
+                 IsVisible="{Binding !Workspaces.Count}" />
+      <ItemsControl Name="WorkspaceList" ItemsSource="{Binding Workspaces}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:NavWorkspace">
+            <StackPanel>
+              <!-- app.js nws: the chevron shows or hides its projects (remembered), the name opens the workspace -->
+              <DockPanel>
+                <ToggleButton DockPanel.Dock="Left" Classes="twist" IsChecked="{Binding Fold.IsOpen, Mode=OneWay}"
+                              Command="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).ToggleWorkspaceCommand}" CommandParameter="{Binding}"
+                              AutomationProperties.Name="{Binding ToggleName}" ToolTip.Tip="{Binding ToggleName}">
+                  <c:Icon Kind="chevron" Classes="twist" Classes.closed="{Binding !Fold.IsOpen}" />
+                </ToggleButton>
+                <c:AppLink Classes="nav ws" Classes.current="{Binding Current}" Href="{Binding Href}"
+                           AutomationProperties.Name="{Binding Title}">
+                  <DockPanel>
+                    <Border DockPanel.Dock="Right" Classes="badge" IsVisible="{Binding HasWaiting}" ToolTip.Tip="waiting for you in its projects">
+                      <TextBlock Text="{Binding Waiting}" />
+                    </Border>
+                    <TextBlock DockPanel.Dock="Right" Classes="count" Text="{Binding Count}" ToolTip.Tip="{Binding CountTip}"
+                               IsVisible="{Binding !Fold.IsOpen}" VerticalAlignment="Center" Margin="6,0" />
+                    <Grid ColumnDefinitions="Auto,*">
+                      <c:Icon Kind="workspace" Foreground="{DynamicResource Accent}" Margin="0,0,8,0" />
+                      <TextBlock Grid.Column="1" Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}" />
+                    </Grid>
+                  </DockPanel>
+                </c:AppLink>
+              </DockPanel>
+              <!-- collapsed (app.js nsum): its projects by state, the worst first -->
+              <ItemsControl Classes="nsum" ItemsSource="{Binding States}" IsVisible="{Binding !Fold.IsOpen}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><WrapPanel ItemSpacing="10" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:ProjectStateCount">
+                    <StackPanel Orientation="Horizontal" Spacing="3" ToolTip.Tip="{Binding Words}">
+                      <c:Icon Classes="state" Classes.g-ok="{Binding Kind, Converter={x:Static c:Converters.Is}, ConverterParameter=ok}"
+                              Classes.g-stale="{Binding Kind, Converter={x:Static c:Converters.Is}, ConverterParameter=stale}"
+                              Classes.g-warn="{Binding Kind, Converter={x:Static c:Converters.Is}, ConverterParameter=warn}"
+                              Classes.g-bad="{Binding Kind, Converter={x:Static c:Converters.Is}, ConverterParameter=bad}"
+                              Kind="{Binding Icon}" />
+                      <TextBlock Classes="muted small" Text="{Binding Count}" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <ItemsControl ItemsSource="{Binding Members}" IsVisible="{Binding Fold.IsOpen}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:NavProject">
+                    <c:AppLink Classes="nav member" Classes.current="{Binding Current}" Href="{Binding Href}"
+                               AutomationProperties.Name="{Binding Name}">
+                      <DockPanel>
+                        <Border DockPanel.Dock="Right" Classes="badge" IsVisible="{Binding HasWaiting}" ToolTip.Tip="{Binding WaitingTip}">
+                          <TextBlock Text="{Binding Waiting}" />
+                        </Border>
+                        <c:Icon DockPanel.Dock="Right" Classes="state" Classes.g-ok="{Binding StateKind, Converter={x:Static c:Converters.Is}, ConverterParameter=ok}"
+                                Classes.g-stale="{Binding StateKind, Converter={x:Static c:Converters.Is}, ConverterParameter=stale}"
+                                Classes.g-warn="{Binding StateKind, Converter={x:Static c:Converters.Is}, ConverterParameter=warn}"
+                                Classes.g-bad="{Binding StateKind, Converter={x:Static c:Converters.Is}, ConverterParameter=bad}"
+                                Kind="{Binding StateIcon}" Margin="6,0" ToolTip.Tip="{Binding StateWords}" />
+                        <Grid ColumnDefinitions="Auto,*"><Border Classes="project-mark compact" Classes.pc0="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=0}" Classes.pc1="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=1}" Classes.pc2="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=2}" Classes.pc3="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=3}" Classes.pc4="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=4}" Classes.pc5="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=5}" Classes.pc6="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=6}" Classes.pc7="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=7}"><TextBlock Text="{Binding Mark}" /></Border><TextBlock Grid.Column="1" Margin="6,0,0,0" Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" VerticalAlignment="Center" /></Grid>
+                      </DockPanel>
+                    </c:AppLink>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Panel IsVisible="{Binding Fold.IsOpen}">
+                <c:AppLink Classes="nav member" Href="{Binding MoreHref}" AutomationProperties.Name="{Binding MoreText}" IsVisible="{Binding HasMore}">
+                  <TextBlock Classes="muted" Text="{Binding MoreText}" />
+                </c:AppLink>
+              </Panel>
+            </StackPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <TextBlock Classes="nhead" Text="PROJECTS" IsVisible="{Binding HasOutside}" />
+      <ItemsControl Name="ProjectList" ItemsSource="{Binding Outside}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:NavProject">
+            <c:AppLink Classes="nav" Classes.current="{Binding Current}" Href="{Binding Href}"
+                       AutomationProperties.Name="{Binding Name}">
+              <DockPanel>
+                <Border DockPanel.Dock="Right" Classes="badge" IsVisible="{Binding HasWaiting}" ToolTip.Tip="{Binding WaitingTip}">
+                  <TextBlock Text="{Binding Waiting}" />
+                </Border>
+                <c:Icon DockPanel.Dock="Right" Classes="state" Classes.g-ok="{Binding StateKind, Converter={x:Static c:Converters.Is}, ConverterParameter=ok}"
+                        Classes.g-stale="{Binding StateKind, Converter={x:Static c:Converters.Is}, ConverterParameter=stale}"
+                        Classes.g-warn="{Binding StateKind, Converter={x:Static c:Converters.Is}, ConverterParameter=warn}"
+                        Classes.g-bad="{Binding StateKind, Converter={x:Static c:Converters.Is}, ConverterParameter=bad}"
+                        Kind="{Binding StateIcon}" Margin="6,0" ToolTip.Tip="{Binding StateWords}" />
+                <Grid ColumnDefinitions="Auto,*"><Border Classes="project-mark compact" Classes.pc0="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=0}" Classes.pc1="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=1}" Classes.pc2="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=2}" Classes.pc3="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=3}" Classes.pc4="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=4}" Classes.pc5="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=5}" Classes.pc6="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=6}" Classes.pc7="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=7}"><TextBlock Text="{Binding Mark}" /></Border><TextBlock Grid.Column="1" Margin="6,0,0,0" Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" VerticalAlignment="Center" /></Grid>
+              </DockPanel>
+            </c:AppLink>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <TextBlock Classes="nempty" Text="{Binding SidebarEmpty}" IsVisible="{Binding SidebarEmpty, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
+    </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>

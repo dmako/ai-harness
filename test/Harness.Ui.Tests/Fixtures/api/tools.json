@@ -1,0 +1,77 @@
+{
+  "config": "C:\\Users\\dev\\AppData\\Roaming\\harness\\config.toml",
+  "tools": [
+    {
+      "name": "claude-code",
+      "title": "Claude Code",
+      "kind": "client",
+      "executable": "claude",
+      "path": "C:\\Users\\dev\\.local\\bin\\claude.exe",
+      "state": "configured",
+      "detail": "harness MCP server in C:\\Users\\dev\\.claude.json",
+      "can_set_up": false,
+      "hint": null,
+      "homepage": "https://docs.claude.com/en/docs/claude-code/overview"
+    },
+    {
+      "name": "codex",
+      "title": "Codex",
+      "kind": "client",
+      "executable": "codex",
+      "path": "C:\\Users\\dev\\AppData\\Roaming\\npm\\codex.cmd",
+      "state": "available",
+      "detail": "detected at C:\\Users\\dev\\AppData\\Roaming\\npm\\codex.cmd; harness is not set up in it yet",
+      "can_set_up": true,
+      "hint": null,
+      "homepage": "https://github.com/openai/codex"
+    },
+    {
+      "name": "rg",
+      "title": "ripgrep",
+      "kind": "search",
+      "executable": "rg",
+      "path": "C:\\tools\\rg.exe",
+      "state": "configured",
+      "detail": "found at C:\\tools\\rg.exe; the built-in search uses it",
+      "can_set_up": false,
+      "hint": null,
+      "homepage": "https://github.com/BurntSushi/ripgrep"
+    },
+    {
+      "name": "fd",
+      "title": "fd",
+      "kind": "search",
+      "executable": "fd",
+      "path": "C:\\tools\\fd.exe",
+      "state": "configured",
+      "detail": "found at C:\\tools\\fd.exe; the built-in search uses it",
+      "can_set_up": false,
+      "hint": null,
+      "homepage": "https://github.com/sharkdp/fd"
+    },
+    {
+      "name": "ripwire",
+      "title": "ripwire",
+      "kind": "provider",
+      "executable": "ripwire",
+      "path": "C:\\tools\\ripwire.exe",
+      "state": "available",
+      "detail": "detected at C:\\tools\\ripwire.exe; not configured as a provider yet",
+      "can_set_up": true,
+      "hint": null,
+      "homepage": "https://github.com/redhat-et/ripwire"
+    },
+    {
+      "name": "codebase-memory",
+      "title": "codebase-memory-mcp",
+      "kind": "provider",
+      "executable": "codebase-memory-mcp",
+      "path": null,
+      "state": "missing",
+      "detail": "codebase-memory-mcp not found on PATH",
+      "can_set_up": false,
+      "hint": "install codebase-memory-mcp from its releases and put it on PATH",
+      "homepage": "https://github.com/DeusData/codebase-memory-mcp"
+    }
+  ]
+}

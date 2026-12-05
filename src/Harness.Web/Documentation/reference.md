@@ -6,7 +6,8 @@ how to work with it.
 
 ## Install, upgrade, uninstall
 
-Harness needs Git and nothing else: no Node, no Python, no network access.
+Harness needs Git and nothing else: no Node, no Python, no network access
+(only `harness update` and the Machine page's release check ask GitHub).
 
 1. Put `harness` (and `harness-graphify`, only needed for C# projects) on
    your `PATH`, e.g. `~/.local/bin`. On macOS and Linux make them
@@ -25,7 +26,11 @@ Harness needs Git and nothing else: no Node, no Python, no network access.
    `harness instructions` and `harness hooks install --kind git`.
 3. Restart Claude Code / Codex so they pick up the harness MCP server.
 
-**Upgrade:** replace the binaries, then run `harness migrate`. It migrates
+**Upgrade:** `harness update` downloads the newest release for this
+platform from GitHub, checks it against the release's `SHA256SUMS` and
+replaces the executables beside the running `harness` (and
+`harness-ui-app`, when it is installed there); or replace the binaries by
+hand. Then run `harness migrate`. It migrates
 the global config, the knowledge databases and every registered project
 (config, database, the guidance, hooks and MCP entries already installed),
 then syncs each project's worktrees. Before a database is migrated, harness
@@ -45,6 +50,7 @@ uninstall` alone lets you pick what to remove.
 | Command | What it does |
 |---|---|
 | `harness init` | Creates `.harness/` for the repository (safe to rerun), and the project and global `config.toml` with every option commented out; run again after an upgrade, it brings both up to date (see Configuration). |
+| `harness update` | Installs the newest release from GitHub over the running harness: the archive for this platform, verified against `SHA256SUMS` before anything changes; each replaced file is moved aside (`NAME.old`, deleted once it no longer runs) and put back if the update fails. Only harness's own files are touched. `--check` only prints this version and the newest one (GitHub is asked at most once a day; offline the newest is unknown). `--prerelease` counts prereleases. Restart `harness ui` afterwards and run `harness migrate`. |
 | `harness migrate` | After an upgrade: brings the machine (global config, knowledge databases, user-scope MCP entries and hooks) and then every registered project (what `init` does, plus the guidance, hooks and MCP entries it already has) up to date, and syncs every worktree that exists. Projects run in parallel (`--jobs N`, default the processor count up to 4). `--full` makes the syncs full ones, `--dry-run` changes nothing, and `--json` gives a per-project result. Exits 1 when a project failed or was skipped (its folder is missing; it stays registered). |
 | `harness install` / `uninstall` | In a terminal: the setup wizard. With flags: adds or removes harness in Claude Code / Codex (`--client`, `--scope`, `--dry-run`). |
 | `harness doctor` | Checks the installation, database, clients, hooks, providers, NuGet package sources and SCM connections, with a fix for each problem (`--all`: every project on the machine; `--fix nuget-config`, with `--dry-run` to only show it: writes the nuget provider's project override). |
@@ -392,6 +398,10 @@ level = "info"                    # debug | info | warn | error
 [sync]
 ignore = ["vendor/", "*.min.js"]  # on top of .gitignore
 
+[update]                          # newer releases on GitHub (global file only)
+check = true                      # false: the Machine page does not ask GitHub
+prerelease = false                # true: prereleases count as updates
+
 [architecture.complexity]         # cyclomatic complexity of functions
 languages = ["csharp", "go"]      # add "typescript" for TypeScript/JavaScript
 note = 11                         # lowest value reported as a note
@@ -528,6 +538,16 @@ finds them, `join`/`leave` change membership. Knowledge recorded at
 workspace level applies to every member; `harness search --workspace` and
 the agents' `scope: "workspace"` search all members; harness ui shows the
 workspace's architecture, shared code and version differences.
+
+harness ui's workspace **Tasks** and **Board** show every member's tasks
+together, each tagged with the project it belongs to (a colour per member,
+by its place in the workspace). Tasks lists them with status chips and a
+project picker; a row opens the task in its own project, and its project
+tag opens that project's Work › Tasks. The Board has a project's columns
+and sorting, with a project picker instead of the blueprint picker; its
+choices are kept per workspace on this machine (`ui.json`), as a project's
+Board choices are. A member whose tasks cannot be read is named with the
+reason, and the rest are still shown.
 
 ## SCM connections
 
@@ -784,6 +804,9 @@ started detached beside `harness`:
   host when it is not beside `harness`.
 
 ## harness ui
+
+The release executable embeds the browser application. Open the displayed local URL
+to use it; no separate UI directory is required.
 
 The default listener is `127.0.0.1:17477`, or `HARNESS_UI_ADDR` when that is set (a loopback address, as for `--addr`). Use `--addr` to override it and `--no-open` to leave the browser closed.
 

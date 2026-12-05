@@ -55,6 +55,8 @@ public static class CliApplication
         {
             return 2;
         }
+        // a running harness cannot delete its own moved-aside executable: the next one does
+        Harness.Infrastructure.Updates.UpdateInstaller.CleanAfterUpdate();
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
         builder.Logging.ClearProviders();
         using var loggerProvider = new WriterLoggerProvider(TextWriter.Synchronized(stderr));
@@ -63,6 +65,7 @@ public static class CliApplication
         builder.Services.AddSingleton(services => new ProjectLifecycle(
             version: services.GetRequiredService<BuildInformation>().Version
         ));
+        builder.Services.AddSingleton(new Harness.Infrastructure.Updates.UpdateOptions());
         builder.Services.AddSingleton(stdout);
         builder.Services.AddSingleton(new CliErrorOutput(stderr));
         builder.Services.AddSingleton<MemoryCommandRunner>();

@@ -1,0 +1,81 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:vm="using:Harness.Ui.ViewModels"
+             xmlns:preview="using:Harness.Ui.Preview"
+             xmlns:views="using:Harness.Ui.Views"
+             xmlns:c="using:Harness.Ui.Controls"
+             x:Class="Harness.Ui.Views.BoardView"
+             x:DataType="vm:BoardViewModel"
+             d:DataContext="{x:Static preview:PreviewData.Board}">
+  <!-- a project's Board (app.js viewBoard), or a workspace's (every member's tasks, a project picker instead of the
+       blueprint's, each card naming its project): the pickers, then a column per status side by side, each scrolling on
+       its own; the page fills the window (MainView pins it) so only the columns scroll. A section like the others:
+       loading, its error with Retry. Column widths follow the width (BoardView.axaml.cs). -->
+  <views:SectionView Classes="page">
+    <views:SectionView.Body>
+      <DockPanel x:DataType="vm:BoardViewModel">
+        <WrapPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,12">
+          <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,16,4">
+            <TextBlock Name="SortLabel" Classes="label" Text="Sort by:" VerticalAlignment="Center" />
+            <ComboBox Name="SortPicker" ItemsSource="{Binding Sorts}" SelectedItem="{Binding Sort}" AutomationProperties.Name="Sort by" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,16,4">
+            <TextBlock Name="HideDoneLabel" Classes="label" Text="Hide done tasks older than:" VerticalAlignment="Center" />
+            <ComboBox Name="HideDonePicker" ItemsSource="{Binding HideDoneOptions}" SelectedItem="{Binding HideDone}" AutomationProperties.Name="Hide done tasks older than" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,0,4" IsVisible="{Binding IsWorkspace}">
+            <TextBlock Name="ProjectLabel" Classes="label" Text="Project:" VerticalAlignment="Center" />
+            <ComboBox Name="ProjectPicker" ItemsSource="{Binding Projects}" SelectedItem="{Binding Project}" AutomationProperties.Name="Project" MaxWidth="320" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,0,4" IsVisible="{Binding IsProject}">
+            <TextBlock Name="BlueprintLabel" Classes="label" Text="Blueprint:" VerticalAlignment="Center" />
+            <ComboBox Name="BlueprintPicker" ItemsSource="{Binding Blueprints}" SelectedItem="{Binding Blueprint}" AutomationProperties.Name="Blueprint" MaxWidth="320" />
+          </StackPanel>
+        </WrapPanel>
+        <!-- a workspace's members whose tasks could not be read: the others are still shown -->
+        <TextBlock Name="Unreadable" DockPanel.Dock="Top" Classes="muted small" TextWrapping="Wrap" Margin="0,0,0,8"
+                   IsVisible="{Binding HasUnreadable}" Text="{Binding Unreadable, StringFormat='Not shown: {0}'}" />
+        <!-- the board scrolls sideways inside itself, never the page; each column scrolls on its own -->
+        <ScrollViewer Name="BoardScroller" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
+                      AutomationProperties.Name="Board" Focusable="True">
+          <ItemsControl Name="Columns" ItemsSource="{Binding Columns}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Orientation="Horizontal" Spacing="12" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:BoardColumnViewModel">
+                <Border Classes="bcol" Width="{Binding $parent[views:BoardView].ColumnSize}"
+                        AutomationProperties.Name="{Binding AccessibleName}">
+                  <DockPanel>
+                    <Grid DockPanel.Dock="Top" Margin="12,10" ColumnDefinitions="Auto,*,Auto">
+                      <Border Classes="pill" c:StyleClass.Name="{Binding StatusClass}" Grid.Column="0">
+                        <StackPanel Orientation="Horizontal">
+                          <c:Icon Kind="{Binding StatusIcon}" />
+                          <TextBlock Text="{Binding Label}" />
+                        </StackPanel>
+                      </Border>
+                      <TextBlock Classes="bcount" Text="{Binding Count}" VerticalAlignment="Center" Grid.Column="2" />
+                    </Grid>
+                    <TextBlock DockPanel.Dock="Top" Classes="bnone" Text="None" IsVisible="{Binding IsEmpty}" />
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                      <ItemsControl ItemsSource="{Binding Tasks}" Margin="8,0,8,0">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:TaskCardViewModel">
+                            <views:TaskCard />
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </ScrollViewer>
+                  </DockPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </DockPanel>
+    </views:SectionView.Body>
+  </views:SectionView>
+</UserControl>

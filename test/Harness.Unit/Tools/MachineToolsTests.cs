@@ -1,0 +1,167 @@
+using AwesomeAssertions;
+using Harness.Core.Providers;
+using Harness.Infrastructure.Clients;
+using Harness.Infrastructure.Configuration;
+using Harness.Infrastructure.Tools;
+using Xunit;
+
+namespace Harness.Unit.Tools;
+
+public sealed class MachineToolsTests : IDisposable
+{
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private readonly string _directory = Path.Combine(
+        Path.GetTempPath(),
+        "harness-tools-" + Guid.NewGuid().ToString("N")
+    );
+
+    public MachineToolsTests() => Directory.CreateDirectory(_directory);
+
+    public void Dispose() => Directory.Delete(_directory, recursive: true);
+
+    private ClientConfiguration Clients =>
+        new(
+            new ClientPaths(
+                _directory,
+                Path.Combine(_directory, ".claude.json"),
+                Path.Combine(_directory, "codex.toml")
+            )
+        );
+
+    private string Global => Path.Combine(_directory, "config.toml");
+
+    private static ToolLocator On(params string[] files) =>
+        new("/bin:/opt/bin", windows: false, exists: files.Select(f => "/bin/" + f).ToHashSet().Contains);
+
+    private static Dictionary<string, ProviderConfiguration> None => new(StringComparer.Ordinal);
+
+    [Fact]
+    public void TheLocatorTakesAConfiguredPathOrTheFirstNameOnPathWithWindowsExtensions()
+    {
+        var windows = new ToolLocator(
+            @"C:\a;C:\b\",
+            windows: true,
+            exists: new HashSet<string>([@"C:\b\fdfind.cmd", @"D:\rg.exe"]).Contains
+        );
+        windows.Find("", "fd", "fdfind").Should().Be(@"C:\b\fdfind.cmd");
+        windows.Find(@"D:\rg.exe", "rg").Should().Be(@"D:\rg.exe");
+        windows.Find("", "rg").Should().BeEmpty();
+        On("claude").Find("", "claude").Should().Be("/bin/claude");
+        On("claude").Find("/elsewhere/claude", "claude").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void NothingInstalledIsMissingWithAHintAndNothingToSetUp()
+    {
+        var tools = MachineTools.Detect(None, Clients, On(), "linux");
+
+        tools.Select(t => t.Name).Should().Equal(MachineTools.Names);
+        tools.Should().OnlyContain(t => t.State == MachineTools.Missing && !t.CanSetUp && t.Hint != null);
+        tools.Single(t => t.Name == "rg").Hint.Should().Contain("apt install ripgrep");
+        tools.Single(t => t.Name == "claude-code").Hint.Should().Be("npm install -g @anthropic-ai/claude-code");
+    }
+
+    [Fact]
+    public void DetectedButNotSetUpIsAvailableAndConfiguredOnesSayWhere()
+    {
+        File.WriteAllText(
+            Path.Combine(_directory, "codex.toml"),
+            """
+            [mcp_servers.harness]
+            command = "harness"
+            args = ["mcp"]
+            """
+        );
+        var providers = new Dictionary<string, ProviderConfiguration>(StringComparer.Ordinal)
+        {
+            ["codebase-memory"] = new() { Type = "mcp", Command = "/bin/codebase-memory-mcp" },
+        };
+
+        var tools = MachineTools
+            .Detect(providers, Clients, On("claude", "ripwire", "rg", "codebase-memory-mcp"), "linux")
+            .ToDictionary(t => t.Name);
+
+        tools["claude-code"].State.Should().Be(MachineTools.Available);
+        tools["claude-code"].CanSetUp.Should().BeTrue();
+        tools["claude-code"].Path.Should().Be("/bin/claude");
+        tools["claude-code"].Hint.Should().BeNull();
+        tools["codex"].State.Should().Be(MachineTools.Configured);
+        tools["codex"].Detail.Should().Contain("codex.toml");
+        tools["ripwire"].State.Should().Be(MachineTools.Available);
+        tools["ripwire"].Kind.Should().Be(MachineTools.Provider);
+        tools["codebase-memory"].State.Should().Be(MachineTools.Configured);
+        tools["codebase-memory"].CanSetUp.Should().BeFalse();
+        tools["rg"].State.Should().Be(MachineTools.Configured);
+        tools["rg"].Detail.Should().Contain("the built-in search uses it");
+        tools["fd"].State.Should().Be(MachineTools.Missing);
+    }
+
+    [Fact]
+    public void ASwitchedOffProviderOrSearchCanBeSwitchedBackOn()
+    {
+        var providers = new Dictionary<string, ProviderConfiguration>(StringComparer.Ordinal)
+        {
+            ["code"] = new() { Pack = "ripwire", Enabled = false },
+            ["search"] = new() { Type = SearchTools.ProviderType, Enabled = false },
+        };
+
+        var tools = MachineTools.Detect(providers, Clients, On("ripwire", "rg"), "linux").ToDictionary(t => t.Name);
+
+        tools["ripwire"].State.Should().Be(MachineTools.Off);
+        tools["ripwire"].Detail.Should().Be("[providers.code] enabled = false");
+        tools["ripwire"].CanSetUp.Should().BeTrue();
+        tools["rg"].State.Should().Be(MachineTools.Off);
+        tools["rg"].CanSetUp.Should().BeTrue();
+        tools["fd"].CanSetUp.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task SettingUpAProviderWritesItsTableToTheGlobalConfig()
+    {
+        await File.WriteAllTextAsync(Global, "[log]\nlevel = \"info\"\n", Token);
+        var ripwire = MachineTools.Detect(None, Clients, On("ripwire"), "linux").Single(t => t.Name == "ripwire");
+
+        var result = await MachineTools.SetUpAsync(ripwire, Global, Clients, new("harness", ["mcp"]), Token);
+
+        result.Changed.Should().BeTrue();
+        (await File.ReadAllTextAsync(Global, Token))
+            .Should()
+            .StartWith("[log]\nlevel = \"info\"\n")
+            .And.Contain("[providers.ripwire]\ncommand = \"/bin/ripwire\"");
+        var loaded = ConfigurationLoader.LoadFiles(Global, "").Value.Providers;
+        loaded["ripwire"].Command.Should().Be("/bin/ripwire");
+        loaded["ripwire"].Capabilities.Should().ContainKey("code.symbol_search");
+        MachineTools
+            .Detect(loaded, Clients, On("ripwire"), "linux")
+            .Single(t => t.Name == "ripwire")
+            .State.Should()
+            .Be(MachineTools.Configured);
+    }
+
+    [Fact]
+    public async Task SettingUpAClientAddsTheHarnessServerToItsUserConfiguration()
+    {
+        await File.WriteAllTextAsync(Path.Combine(_directory, ".claude.json"), "{}", Token);
+        var claude = MachineTools.Detect(None, Clients, On("claude"), "linux").Single(t => t.Name == "claude-code");
+
+        var result = await MachineTools.SetUpAsync(claude, Global, Clients, new("/bin/harness", ["mcp"]), Token);
+
+        result.Changed.Should().BeTrue();
+        result.Message.Should().Contain("restart");
+        var tool = MachineTools.Detect(None, Clients, On("claude"), "linux").Single(t => t.Name == "claude-code");
+        tool.State.Should().Be(MachineTools.Configured);
+        File.Exists(Global).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AMissingOrConfiguredToolIsNotSetUp()
+    {
+        var missing = MachineTools.Detect(None, Clients, On(), "linux").Single(t => t.Name == "ripwire");
+
+        var act = () => MachineTools.SetUpAsync(missing, Global, Clients, new("harness", ["mcp"]), Token);
+
+        (await act.Should().ThrowAsync<InvalidOperationException>()).WithMessage("ripwire is not installed*");
+        File.Exists(Global).Should().BeFalse();
+    }
+}

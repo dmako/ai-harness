@@ -1,0 +1,32 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:preview="using:Harness.Ui.Preview"
+             xmlns:vm="using:Harness.Ui.ViewModels"
+             xmlns:views="using:Harness.Ui.Views"
+             xmlns:c="using:Harness.Ui.Controls"
+             x:Class="Harness.Ui.Views.MemoryGroupView"
+             x:DataType="vm:MemoryGroup"
+             d:DataContext="{x:Static preview:PreviewData.MemoryGroup}">
+  <!-- a type's memories (app.js .mgroup): its name in its colour, the count, the cards -->
+  <StackPanel Spacing="6" Margin="0,0,0,12">
+    <StackPanel Orientation="Horizontal" Spacing="6" ToolTip.Tip="{Binding Tip}">
+      <c:Swatch BrushKey="{Binding Brush}" Size="10" VerticalAlignment="Center" />
+      <TextBlock Classes="h3" Text="{Binding Title}" />
+      <TextBlock Classes="count" Text="{Binding Count}" />
+    </StackPanel>
+    <TextBlock Classes="empty small" Text="none" IsVisible="{Binding !Count}" />
+    <!-- virtualized (TASK-0226): a card costs about 0.3 s to build in the browser, and a project can list a hundred;
+         the panel follows the page's scroll viewer (its effective viewport) and builds only the cards in view -->
+    <ItemsControl Name="Cards" ItemsSource="{Binding Cards}">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:MemoryCard">
+          <views:MemoryCardView Margin="0,0,0,6" />
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+  </StackPanel>
+</UserControl>

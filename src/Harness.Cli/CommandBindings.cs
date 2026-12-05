@@ -17,6 +17,27 @@ internal static class CommandBindings
         return result => new Harness.Cli.VersionSettings { Json = result.GetValue(jsonOption) };
     }
 
+    internal static Func<ParseResult, Harness.Cli.UpdateSettings> BindUpdateSettings(Command command)
+    {
+        var checkOption = new Option<bool>("--check")
+        {
+            DefaultValueFactory = _ => false,
+            Description = "Only say whether a newer release exists (asks GitHub at most once a day)",
+        };
+        command.Options.Add(checkOption);
+        var prereleaseOption = new Option<bool>("--prerelease")
+        {
+            DefaultValueFactory = _ => false,
+            Description = "Count prereleases too ([update] prerelease = true in the global config does it always)",
+        };
+        command.Options.Add(prereleaseOption);
+        return result => new Harness.Cli.UpdateSettings
+        {
+            Check = result.GetValue(checkOption),
+            Prerelease = result.GetValue(prereleaseOption),
+        };
+    }
+
     internal static Func<ParseResult, Harness.Cli.InitSettings> BindInitSettings(Command command)
     {
         var projectOption = new Option<string>("--project")

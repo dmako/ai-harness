@@ -210,6 +210,14 @@ proposed tasks.
 
 ## What harness ui shows
 
+The Avalonia application is embedded in the release executable and opens in your browser. The header's theme
+menu lets you choose light, dark or the system setting. Use Ctrl+F (Command+F
+on macOS) or the Find field to search text currently rendered on the page;
+matched occurrences appear in a selectable preview. Keyboard navigation and
+copyable text are supported, though the browser accessibility tree currently
+exposes the drawing canvas rather than individual controls. The CLI remains
+available for screen-reader workflows.
+
 Each project opens on its Overview: rings for the tasks done and how well
 `get_context` answered, each with its trend over the window; what is in
 flight or next; and what needs a person, most urgent first. Then:
@@ -218,7 +226,8 @@ flight or next; and what needs a person, most urgent first. Then:
   Layers (a dashed line is a project only built first, through
   `ReferenceOutputAssembly=false`; a NuGet package with a newer stable
   version or a known vulnerability is marked, see Package upgrades and
-  vulnerabilities), Complexity (every function by cyclomatic complexity, the most
+  vulnerabilities; graphs with more than 24 projects can switch to a dependency
+  matrix, where rows reference numbered columns), Complexity (every function by cyclomatic complexity, the most
   complex named) and Change coupling.
 - **Knowledge:** the memories by type (the team's marked PROJECT, with
   Share with project or Withdraw from project on each card), what applies
@@ -249,7 +258,12 @@ edit dialog, with `harness tasks blueprints edit <id> --color <name>`, or as
 
 A workspace has the same views over its members. Machine holds this page's
 settings, the Board's defaults (the sort and done-age of a project that has
-not chosen its own), the SCM connections (add, edit, remove and test them),
+not chosen its own), Agents and providers (Claude Code, Codex, ripgrep, fd,
+ripwire and codebase-memory-mcp as found on PATH: one that is detected but not
+set up has a button that adds the harness MCP server to the agent's user
+configuration or the provider's `[providers.<name>]` table to the global
+config; one you do not use is not a warning), the SCM connections (add, edit,
+remove and test them),
 the C# sessions, and the switch for the opt-in developer telemetry. How harness itself performs (relevance per provider, latency)
 is for the harness developer: it is not shown here, only sent in that
 telemetry if you turn it on.
@@ -489,9 +503,22 @@ Sources: [permissions required for fine-grained tokens](https://docs.github.com/
 
 ## Updating harness
 
-After replacing the binaries, run `harness migrate` once, from anywhere. It
-brings the machine up to date first: the global `config.toml`, the user and
-workspace knowledge databases, and the MCP entries and client hooks harness
+`harness update --check` says whether GitHub has a newer release; the
+Machine page of `harness ui` shows the same, with the release notes' link
+and an Update button. `harness update` (or that button) installs it: it
+downloads the archive for your platform, checks its SHA-256 against the
+release's `SHA256SUMS` (a mismatch stops it with nothing changed), and moves
+the new executables in beside the running `harness`, the old ones moved
+aside and restored if anything fails. The desktop app is updated with it
+when it is installed in the same folder. Your files there and your data are
+never touched. Restart `harness ui` and the desktop app to use the new
+version. GitHub is asked at most once a day for the check; with
+`[update] check = false` in the global config the Machine page does not ask
+at all, and `prerelease = true` counts prereleases.
+
+After updating (or replacing the binaries by hand), run `harness migrate`
+once, from anywhere. It brings the machine up to date first: the global
+`config.toml`, the user and workspace knowledge databases, and the MCP entries and client hooks harness
 installed for you. Then it brings every registered project up to date
 (`harness projects list`), several at a time (`--jobs`). Each project gets
 what `harness init` would do: its config and its database, migrated after a

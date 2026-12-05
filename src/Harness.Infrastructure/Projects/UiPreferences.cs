@@ -7,7 +7,8 @@ namespace Harness.Infrastructure.Projects;
 /// <summary>
 /// harness ui's own choices, kept on this machine beside the global config (ui.json) so they reach every browser
 /// and survive restarts: the Board's defaults (Machine › Board) and each project's Board choices. A project's sort
-/// and done-age fall back to the defaults when it has none; its blueprint filter is its own only.
+/// and done-age fall back to the defaults when it has none; its blueprint filter is its own only. A workspace's Board
+/// (every member's tasks) keeps its choices the same way, with the member it shows instead of a blueprint.
 /// </summary>
 public sealed class UiPreferences(string globalDirectory)
 {
@@ -28,6 +29,44 @@ public sealed class UiPreferences(string globalDirectory)
             Sort(own) ?? defaults.Sort,
             Days(own) ?? defaults.HideDoneDays,
             own?["blueprint"]?.GetValue<string>() ?? ""
+        );
+    }
+
+    /// <summary>
+    /// A workspace's Board: its own sort and done-age, else the defaults, and the member it shows ("" every member).
+    /// </summary>
+    public (BoardSettings Settings, string Project) WorkspaceBoard(string workspace)
+    {
+        var all = Load();
+        var defaults = Defaults(all);
+        var own = all["board"]?["workspaces"]?[workspace] as JsonObject;
+        return (
+            new(Sort(own) ?? defaults.Sort, Days(own) ?? defaults.HideDoneDays),
+            own?["project"] is JsonValue v && v.TryGetValue<string>(out var project) ? project : ""
+        );
+    }
+
+    /// <summary>Sets a workspace's own Board choices; what is not given (null) stays.</summary>
+    public Task SetWorkspaceBoardAsync(
+        string workspace,
+        string? sort,
+        int? hideDoneDays,
+        string? project,
+        CancellationToken token = default
+    )
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(workspace);
+        return UpdateAsync(
+            board =>
+            {
+                var target = Child(Child(board, "workspaces"), workspace);
+                Set(target, sort, hideDoneDays, blueprint: null);
+                if (project is not null)
+                {
+                    target["project"] = project.Trim();
+                }
+            },
+            token
         );
     }
 

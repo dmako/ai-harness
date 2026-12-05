@@ -6,11 +6,51 @@ on:
         description: Release Draft Version
         required: true
         type: string
-        default: '0.12'
+        default: '0.13'
 permissions:
   contents: read
 jobs:
+  ui-bundle:
+    # The Avalonia UI's WebAssembly bundle is the same for every runtime: built once here (with the wasm-tools
+    # workload, which the Native AOT publishes do not need) and handed to each runtime's packaging step.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_CLI_HOME: ${{ github.workspace }}/artifacts/cli-home
+      NUGET_PACKAGES: ${{ github.workspace }}/artifacts/packages
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: true
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - name: Install the wasm-tools workload
+        run: dotnet workload install wasm-tools
+      - name: Locked restore and publish the bundle
+        run: |
+          dotnet restore src/Harness.Ui.Browser/Harness.Ui.Browser.csproj --locked-mode
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet publish src/Harness.Ui.Browser/Harness.Ui.Browser.csproj -c Release --no-restore -o artifacts/ui
+      - name: Bundle size
+        run: |
+          $report = python scripts/ui_bundle.py artifacts/ui/wwwroot --markdown
+          $code = $LASTEXITCODE
+          $report | Write-Output
+          $report[-1] | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY
+          exit $code
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ui-bundle
+          retention-days: 7
+          path: artifacts/ui/wwwroot
   qualify:
+    needs: ui-bundle
     strategy:
       fail-fast: false
       matrix:
@@ -34,29 +74,47 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          lfs: true
           persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
-      - name: Install Linux Native AOT compiler prerequisites
+      - name: Install Linux Native AOT compiler and desktop smoke prerequisites
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          sudo apt-get install -y clang zlib1g-dev
+          # clang and zlib for the Native AOT compiler; a virtual display, fontconfig, libICE and libSM for the
+          # desktop app's smoke check (harness-ui-app needs an X11 session)
+          sudo apt-get install -y clang zlib1g-dev xvfb xauth libfontconfig1 libice6 libsm6
           exit $LASTEXITCODE
       - name: Locked restore and standalone tests
         run: |
           dotnet restore Harness.slnx --locked-mode "-bl:artifacts/restore-$([guid]::NewGuid().ToString('N')).binlog"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet test --solution Harness.slnx --no-restore "-bl:artifacts/test-$([guid]::NewGuid().ToString('N')).binlog" --report-trx --results-directory "$PWD/artifacts/tests"
+      - uses: actions/download-artifact@v8
+        with:
+          name: ui-bundle
+          path: artifacts/ui-bundle
       - name: Publish and verify repeat binary hashes
-        run: python scripts/publish_release.py --version "$env:RELEASE_VERSION" --rids "$env:RID" --output artifacts/package --verify-repeat
-      - name: Native runtime isolation smoke test
+        run: python scripts/publish_release.py --version "$env:RELEASE_VERSION" --rids "$env:RID" --output artifacts/package --verify-repeat --ui-bundle artifacts/ui-bundle
+      - name: Native runtime isolation smoke test (CLI tools and the desktop app)
         run: |
           $archive = Get-ChildItem artifacts/package/harness-* | Where-Object { $_.Name -match '\.(zip|tar.gz)$' } | Select-Object -First 1
-          python test/Harness.Packaging/run_probe.py --archive $archive.FullName --developer-archive (Join-Path $PWD "artifacts/package/developer-tools/$($archive.Name)") --output artifacts/native-smoke.json
+          $app = Get-ChildItem artifacts/package/ui-app/harness-ui-app-* | Select-Object -First 1
+          python test/Harness.Packaging/run_probe.py --archive $archive.FullName --developer-archive (Join-Path $PWD "artifacts/package/developer-tools/$($archive.Name)") --app-archive $app.FullName --output artifacts/native-smoke.json
+      - name: Browser smoke against the native executable
+        if: matrix.rid == 'linux-x64'
+        run: |
+          $archive = Get-ChildItem artifacts/package/harness-*.tar.gz | Select-Object -First 1
+          python -c "import sys; from pathlib import Path; sys.path.insert(0, 'test/Harness.Packaging'); from run_probe import extract; extract(Path(sys.argv[1]), Path('artifacts/browser-package').resolve())" $archive.FullName
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:HARNESS_UI_NATIVE_EXECUTABLE = "$PWD/artifacts/browser-package/harness"
+          $env:HARNESS_UI_TEST_BUNDLE = "$PWD/artifacts/ui-bundle"
+          $env:HARNESS_UI_BROWSER = '/usr/bin/google-chrome'
+          dotnet test --project test/Harness.Integration/Harness.Integration.csproj --no-restore -- --filter-class Harness.Integration.Web.UiBrowserSmokeTests
       - name: Verify Native AOT inventory and runtime receipts
         run: python test/Harness.Packaging/verify_aot.py --release artifacts/package --smoke artifacts/native-smoke.json --output artifacts/native-aot-verification.json
       - name: Clean Linux runtime-dependencies-only container
@@ -101,7 +159,8 @@ jobs:
           set -euo pipefail
           mkdir -p assets
           archives=(-type f \( -name 'harness-*.zip' -o -name 'harness-*.tar.gz' \))
-          # Main archives keep their name: harness-<version>-<os>-<arch>.
+          # Main archives keep their name: harness-<version>-<os>-<arch>; so do the desktop app's,
+          # harness-ui-app-<version>-<os>-<arch> (under ui-app/).
           find qualified "${archives[@]}" -not -path '*/developer-tools/*' -exec cp -n {} assets/ \;
           # A developer archive has the same name under developer-tools/; publish it as
           # harness-devtools-<version>-<os>-<arch>.
@@ -109,8 +168,8 @@ jobs:
             cp -n "$archive" "assets/harness-devtools-$(basename "$archive" | sed 's/^harness-//')"
           done < <(find qualified "${archives[@]}" -path '*/developer-tools/*' -print0)
           count=$(find assets -maxdepth 1 -type f | wc -l)
-          if [ "$count" -ne 8 ]; then
-            echo "expected 8 archives (main and devtools for 4 runtimes), found $count" >&2
+          if [ "$count" -ne 12 ]; then
+            echo "expected 12 archives (main, devtools and ui-app for 4 runtimes), found $count" >&2
             ls -l assets >&2
             exit 1
           fi

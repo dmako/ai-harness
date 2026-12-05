@@ -55,6 +55,105 @@ The whole-UI check runs its theme/width passes on parallel pages.
 The release workflow adds native publish, repeat hashes and archive probes for
 all four supported RIDs. Local execution does not imply those CI jobs ran.
 
+### The Avalonia UI (BP-010)
+
+`Harness.Ui.Tests` runs with the solution. These are the headless view tests: the
+shared views against `FixtureApi`, the UI checks, the contracts' strictness, and
+the router (see `test/Harness.Ui.Tests/README.md`). They need no workload.
+
+The browser bundle is different: `src/Harness.Ui.Browser` needs the `wasm-tools`
+workload, because SkiaSharp's WebAssembly libraries are linked into
+`dotnet.native.wasm`. It is therefore not built by the solution build
+(`<Build Project="false" />` in `Harness.slnx`). Build it on its own, into a new
+folder, since a publish into a used folder keeps the old fingerprinted files
+beside the new ones:
+
+```powershell
+dotnet workload install wasm-tools
+dotnet publish src/Harness.Ui.Browser -c Release -o artifacts/ui
+python scripts/ui_bundle.py artifacts/ui/wwwroot
+```
+
+The tests that use the bundle read it from `HARNESS_UI_TEST_BUNDLE`, else from
+`artifacts/ui/wwwroot`, and skip, saying how to build it, when it is missing:
+
+- `UiBrowserSmokeTests`, the browser smoke test. It also needs `HARNESS_UI_BROWSER`.
+- `UiBundleBudgetTests`. The Brotli total must stay within 10.0 MB. Raise the budget here and in `scripts/ui_bundle.py` together,
+  on purpose.
+
+The smoke test stages the bundle beside a copy of the executable and serves it at `/`;
+`HARNESS_UI_TEST_BUNDLE` is a test-only override for the source bundle.
+Set `HARNESS_UI_NATIVE_EXECUTABLE` to run the browser smoke against an extracted
+release executable with its embedded bundle instead. The release workflow does
+this on Linux x64 after building the package.
+
+#### Per-page timing
+
+`UiPageTimingTests` times every page in a real browser. It is opt-in and never
+runs in CI. Set `HARNESS_UI_PAGE_TIMING` to the Markdown file it writes, and
+`HARNESS_UI_BROWSER`. Each page is opened twice, each time in a fresh browser
+context:
+
+- **Opened first.** The page is the one the browser opens. The table gives
+  navigation to `runtimeReady`, then `runtimeReady` to the page's settled mark.
+- **From Home.** The address changes from a settled Home. The table gives the
+  change to the settled mark, and the longest main-thread stall meanwhile.
+
+Both also report main-thread stalls over 100 ms in the 2.5 s after the page
+settled, and the visuals the UI held then. The settled mark is the shell's
+(`UiHostContext.PageSettled`: the page's sections finished their first load), in
+`harnessTimings.pages`.
+
+With `HARNESS_UI_PAGE_TIMING_URL` it measures that running `harness ui`, with its
+own data and its own bundle. Without it, it measures a seeded fixture served with
+the published bundle. To measure your own data with a new bundle, put the
+bundle's `wwwroot` beside a built `harness` as `ui/` and start `harness ui` from
+there. More variables:
+
+- `HARNESS_UI_PAGE_TIMING_PROJECT` and `HARNESS_UI_PAGE_TIMING_WORKSPACE` choose the project and workspace (else the first);
+- `HARNESS_UI_PAGE_TIMING_ROUTES` keeps only the routes containing one of its comma-separated words.
+
+```powershell
+$env:HARNESS_UI_BROWSER = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+$env:HARNESS_UI_PAGE_TIMING = 'artifacts/ui-timing.md'
+$env:HARNESS_UI_PAGE_TIMING_URL = 'http://127.0.0.1:17477/'
+dotnet test --project test/Harness.Integration -- --filter-class Harness.Integration.Web.UiPageTimingTests
+```
+
+[ui-performance.md](architecture/ui-performance.md) keeps the measurements and what they found.
+
+The `ui` job of `tests.yml` does all of this on Linux with Chrome, in order:
+
+1. installs the workload;
+2. runs the locked restore with it installed;
+3. publishes the bundle;
+4. reports its size in the step summary;
+5. runs `Harness.Ui.Tests`, the bundle tests, the contract tests and the
+   asset-serving tests;
+6. uploads the bundle.
+
+## Avalonia designer previews
+
+Open a view under `src/Harness.Ui/Views` in an Avalonia-compatible IDE and open
+its XAML preview, using the **Debug** configuration. The designer uses the
+`d:DataContext` declared by the view and the application styles in
+`Harness.Ui/App.axaml`. `StyleGallery` is self-contained and needs no data context.
+See Avalonia's [previewer and design-time settings guide](https://docs.avaloniaui.net/docs/app-development/xaml-preview-and-design-settings)
+for IDE setup and troubleshooting.
+
+Preview data lives in `Harness.Ui/Preview`. Project, workspace, task and
+knowledge examples are fictitious. The preview HTTP handler serves embedded test
+fixtures and refuses writes; it never contacts a harness server. Each preview
+gets its own in-memory preferences and services. The fixtures are embedded only
+in Debug builds, so use Debug when opening previews. Production data contexts
+are supplied by the host as usual.
+
+Some reusable controls, such as `SectionView`, `DialogLayer`, and `TaskCard`,
+normally receive body templates or commands from a parent view. Their standalone
+previews show the available sample state; preview the parent page to inspect the
+complete composition. Use `PreviewTests` for a headless check of sample data,
+rendering and runtime data-context isolation.
+
 ## Performance
 
 ```shell

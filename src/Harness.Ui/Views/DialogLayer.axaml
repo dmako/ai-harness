@@ -1,0 +1,91 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:preview="using:Harness.Ui.Preview"
+             xmlns:s="using:Harness.Ui.Services"
+             xmlns:c="using:Harness.Ui.Controls"
+             x:Class="Harness.Ui.Views.DialogLayer"
+             x:DataType="s:DialogService"
+             IsVisible="{Binding IsOpen}"
+             d:DataContext="{x:Static preview:PreviewData.Dialog}">
+  <UserControl.Styles>
+    <Style Selector="Button.primary.evidence-close">
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Border}" />
+      <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+    </Style>
+  </UserControl.Styles>
+  <!-- the open dialog over the page (app.js dialog()): Esc cancels, Enter accepts (not in a multi-line field), the
+       first field takes the focus when it opens. A form's fields are its view model's DataTemplate. -->
+  <Border Classes="backdrop">
+      <Border Name="Dialog" Classes="dialog" DataContext="{Binding Current}" Classes.wide="{Binding Wide}"
+              Classes.detail="{Binding Detail}" Classes.full="{Binding Full}" x:DataType="s:DialogViewModel">
+        <Grid RowDefinitions="Auto,*,Auto">
+          <Border Grid.Row="0" Classes="dialog-head">
+            <DockPanel>
+              <!-- the title's × (app.js dialog(): iconButton close): closes as Cancel or Esc do -->
+              <Button Name="CloseX" DockPanel.Dock="Right" Classes="icon" ToolTip.Tip="Close" AutomationProperties.Name="Close"
+                      Command="{Binding CancelCommand}" VerticalAlignment="Top" Margin="12,0,0,0">
+                <c:Icon Kind="close" />
+              </Button>
+              <StackPanel Spacing="2">
+                <TextBlock Classes="title" Text="{Binding Title}" />
+                <TextBlock Classes="sub" Text="{Binding Sub}"
+                           IsVisible="{Binding Sub, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              </StackPanel>
+            </DockPanel>
+          </Border>
+          <ScrollViewer Name="DialogScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+          <Border Classes="dialog-body">
+            <StackPanel Spacing="10">
+              <ContentControl Name="Body" Content="{Binding}" IsVisible="{Binding !Reviewing}" />
+              <Border Classes="inset" IsVisible="{Binding Reviewing}">
+                <StackPanel Spacing="4">
+                  <TextBlock Classes="label" Text="What will change" />
+                  <SelectableTextBlock Text="{Binding ReviewText}" TextWrapping="Wrap" />
+                </StackPanel>
+              </Border>
+              <Border Name="Error" Classes="error" IsVisible="{Binding HasError}">
+                <StackPanel Orientation="Horizontal">
+                  <c:Icon Kind="status-ready" />
+                  <SelectableTextBlock Text="{Binding Error}" TextWrapping="Wrap" />
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </Border>
+          </ScrollViewer>
+          <Border Grid.Row="2" Classes="dialog-foot">
+            <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="4" HorizontalAlignment="Right">
+              <ItemsControl Name="Actions" ItemsSource="{Binding Actions}" IsVisible="{Binding Actions.Count}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><WrapPanel ItemSpacing="8" LineSpacing="4" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="s:DialogAction">
+                    <Button Classes="ghost" Classes.danger="{Binding Danger}" Command="{Binding Command}"
+                            AutomationProperties.Name="{Binding Label}" ToolTip.Tip="{Binding Tip}">
+                      <StackPanel Orientation="Horizontal"><c:Icon Kind="{Binding Icon}" IsVisible="{Binding HasIcon}" /><TextBlock Text="{Binding Label}" /></StackPanel>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Button Name="Cancel" Classes="ghost" Content="Cancel" AutomationProperties.Name="Cancel" Command="{Binding CancelCommand}"
+                      IsVisible="{Binding HasCancel}" />
+              <Button Name="Back" Classes="ghost" Content="Back" AutomationProperties.Name="Back" Command="{Binding BackCommand}"
+                      IsVisible="{Binding Reviewing}" />
+              <Button Name="Accept" Classes.primary="{Binding !Danger}" Classes.danger="{Binding Danger}"
+                      AutomationProperties.Name="{Binding AcceptLabel}" Command="{Binding AcceptCommand}" IsEnabled="{Binding !Busy}">
+                <StackPanel Orientation="Horizontal"><c:Icon Kind="trash" IsVisible="{Binding Trash}" /><TextBlock Text="{Binding AcceptLabel}" /></StackPanel>
+              </Button>
+            </WrapPanel>
+          </Border>
+        </Grid>
+      </Border>
+  </Border>
+  <UserControl.DataTemplates>
+    <DataTemplate DataType="s:ConfirmDialog">
+      <SelectableTextBlock Text="{Binding Message}" TextWrapping="Wrap"
+                           IsVisible="{Binding Message, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+    </DataTemplate>
+  </UserControl.DataTemplates>
+</UserControl>

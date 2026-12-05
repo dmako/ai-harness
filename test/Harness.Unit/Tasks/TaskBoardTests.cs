@@ -120,6 +120,36 @@ public sealed class TaskBoardTests
     }
 
     [Fact]
+    public void AWorkspacesItemsFollowTheSameRulesAndKeepTheirProjectWithEqualIds()
+    {
+        (string Project, TaskRecord Task)[] items =
+        [
+            ("api", Task("T-1", priority: "low")),
+            ("web", Task("T-1", priority: "critical")),
+            ("api", Task("T-2", "done", completedDaysAgo: 30)),
+            ("web", Task("T-3", "blocked")),
+        ];
+
+        var columns = TaskBoard.Columns(items, i => i.Task, TaskBoard.Defaults, Now);
+
+        columns.Select(c => c.Status).Should().Equal(TaskBoard.Statuses);
+        columns
+            .Single(c => c.Status == "ready")
+            .Items.Select(i => $"{i.Project}:{i.Task.Id}")
+            .Should()
+            .Equal("web:T-1", "api:T-1");
+        columns.Single(c => c.Status == "done").Items.Should().BeEmpty("a done task older than the done-age is hidden");
+        columns.Single(c => c.Status == "blocked").Items.Should().ContainSingle(i => i.Project == "web");
+        // equal ids sort in the order the members were given
+        TaskBoard
+            .Columns(items, i => i.Task, new("id"), Now)
+            .Single(c => c.Status == "ready")
+            .Items.Select(i => i.Project)
+            .Should()
+            .Equal("api", "web");
+    }
+
+    [Fact]
     public void BlueprintColoursAreSixteenGivenOutFirstFreeAndThenAgainFromTheFirst()
     {
         BlueprintColors.Names.Should().HaveCount(16).And.OnlyHaveUniqueItems();

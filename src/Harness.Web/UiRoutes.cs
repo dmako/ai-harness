@@ -26,6 +26,7 @@ public static class UiRoutes
         "/api/projects/{id}/memories",
         "/api/projects/{id}/fix",
         "/api/telemetry",
+        "/api/update/apply",
         "/api/projects/{id}/blueprints",
         "/api/projects/{id}/blueprints/{bid}/edit",
         "/api/projects/{id}/blueprints/{bid}/remove",
@@ -44,6 +45,7 @@ public static class UiRoutes
         "/api/workspaces/{name}/leave",
         "/api/workspaces/{name}/delete",
         "/api/workspaces/{name}/rename",
+        "/api/workspaces/{name}/board",
         "/api/projects/{id}/rename",
         "/api/scm",
         "/api/scm/test",
@@ -51,6 +53,7 @@ public static class UiRoutes
         "/api/scm/{name}/remove",
         "/api/projects/{id}/scm/choice",
         "/api/projects/{id}/scm/test",
+        "/api/tools/{name}/setup",
     ];
     public static IReadOnlyList<string> Reads { get; } =
     [
@@ -90,6 +93,8 @@ public static class UiRoutes
         "/api/knowledge",
         "/api/knowledge/memories/{mid}",
         "/api/machine",
+        "/api/update",
+        "/api/tools",
         "/api/graphify/sessions",
         "/api/search",
         "/api/activity",
@@ -103,6 +108,8 @@ public static class UiRoutes
         "/api/workspaces/{name}/system",
         "/api/workspaces/{name}/findings",
         "/api/workspaces/{name}/stack",
+        "/api/workspaces/{name}/board",
+        "/api/workspaces/{name}/tasks",
         "/api/stacks",
         "/api/scm",
     ];

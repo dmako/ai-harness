@@ -1,0 +1,535 @@
+<!-- Architecture (style.css .amap, .anode, .smell, .cxbar): the layer graph's nodes (selected, what it references,
+     what references it, the rest dimmed), the findings' cards and the hotspots' bars. -->
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:c="using:Harness.Ui.Controls">
+  <Style Selector="Border.project-mark">
+    <Setter Property="Background" Value="{DynamicResource Surface2}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource GoldInk}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Width" Value="32" />
+    <Setter Property="Height" Value="32" />
+    <Setter Property="Padding" Value="0" />
+  </Style>
+  <Style Selector="Border.project-mark TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource GoldInk}" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="FontWeight" Value="Bold" />
+  </Style>
+  <Style Selector="Border.project-mark.compact">
+    <Setter Property="Width" Value="20" />
+    <Setter Property="Height" Value="20" />
+    <Setter Property="Padding" Value="0" />
+  </Style>
+  <Style Selector="Border.project-mark.compact TextBlock">
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="FontSize" Value="8" />
+  </Style>
+  <Style Selector="Border.project-mark.pc0"><Setter Property="Background" Value="{DynamicResource ProjectMarkFill0}" /><Setter Property="BorderBrush" Value="{DynamicResource ProjectMarkBorder0}" /></Style>
+  <Style Selector="Border.project-mark.pc0 TextBlock"><Setter Property="Foreground" Value="{DynamicResource ProjectMarkInk0}" /></Style>
+  <Style Selector="Border.project-mark.pc1"><Setter Property="Background" Value="{DynamicResource ProjectMarkFill1}" /><Setter Property="BorderBrush" Value="{DynamicResource ProjectMarkBorder1}" /></Style>
+  <Style Selector="Border.project-mark.pc1 TextBlock"><Setter Property="Foreground" Value="{DynamicResource ProjectMarkInk1}" /></Style>
+  <Style Selector="Border.project-mark.pc2"><Setter Property="Background" Value="{DynamicResource ProjectMarkFill2}" /><Setter Property="BorderBrush" Value="{DynamicResource ProjectMarkBorder2}" /></Style>
+  <Style Selector="Border.project-mark.pc2 TextBlock"><Setter Property="Foreground" Value="{DynamicResource ProjectMarkInk2}" /></Style>
+  <Style Selector="Border.project-mark.pc3"><Setter Property="Background" Value="{DynamicResource ProjectMarkFill3}" /><Setter Property="BorderBrush" Value="{DynamicResource ProjectMarkBorder3}" /></Style>
+  <Style Selector="Border.project-mark.pc3 TextBlock"><Setter Property="Foreground" Value="{DynamicResource ProjectMarkInk3}" /></Style>
+  <Style Selector="Border.project-mark.pc4"><Setter Property="Background" Value="{DynamicResource ProjectMarkFill4}" /><Setter Property="BorderBrush" Value="{DynamicResource ProjectMarkBorder4}" /></Style>
+  <Style Selector="Border.project-mark.pc4 TextBlock"><Setter Property="Foreground" Value="{DynamicResource ProjectMarkInk4}" /></Style>
+  <Style Selector="Border.project-mark.pc5"><Setter Property="Background" Value="{DynamicResource ProjectMarkFill5}" /><Setter Property="BorderBrush" Value="{DynamicResource ProjectMarkBorder5}" /></Style>
+  <Style Selector="Border.project-mark.pc5 TextBlock"><Setter Property="Foreground" Value="{DynamicResource ProjectMarkInk5}" /></Style>
+  <Style Selector="Border.project-mark.pc6"><Setter Property="Background" Value="{DynamicResource ProjectMarkFill6}" /><Setter Property="BorderBrush" Value="{DynamicResource ProjectMarkBorder6}" /></Style>
+  <Style Selector="Border.project-mark.pc6 TextBlock"><Setter Property="Foreground" Value="{DynamicResource ProjectMarkInk6}" /></Style>
+  <Style Selector="Border.project-mark.pc7"><Setter Property="Background" Value="{DynamicResource ProjectMarkFill7}" /><Setter Property="BorderBrush" Value="{DynamicResource ProjectMarkBorder7}" /></Style>
+  <Style Selector="Border.project-mark.pc7 TextBlock"><Setter Property="Foreground" Value="{DynamicResource ProjectMarkInk7}" /></Style>
+  <Style Selector="Button.health-badge">
+    <Setter Property="Background" Value="{DynamicResource Surface2}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Border}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Padding" Value="8,3" />
+  </Style>
+  <Style Selector="Border.health-badge">
+    <Setter Property="Background" Value="{DynamicResource Surface2}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Border}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Padding" Value="8,3" />
+  </Style>
+  <Style Selector="TextBlock.health-dot.g-ok"><Setter Property="Foreground" Value="{DynamicResource GoodInk}" /></Style>
+  <Style Selector="TextBlock.health-dot.g-warn"><Setter Property="Foreground" Value="{DynamicResource GoldInk}" /></Style>
+  <Style Selector="TextBlock.health-dot.g-bad"><Setter Property="Foreground" Value="{DynamicResource Critical}" /></Style>
+  <Style Selector="Border.language-mark">
+    <Setter Property="Background" Value="#5140a4" />
+    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="Padding" Value="6,2" />
+  </Style>
+  <Style Selector="Border.language-mark TextBlock">
+    <Setter Property="Foreground" Value="White" />
+    <Setter Property="FontWeight" Value="Bold" />
+  </Style>
+  <Style Selector="Border.separator">
+    <Setter Property="Height" Value="1" />
+    <Setter Property="Background" Value="{DynamicResource Border}" />
+    <Setter Property="Margin" Value="0,12" />
+  </Style>
+  <Style Selector="Border.layer-band">
+    <Setter Property="Background" Value="{DynamicResource Surface2}" />
+    <Setter Property="CornerRadius" Value="{StaticResource RadiusMd}" />
+  </Style>
+  <Style Selector="Button.matrix-switch">
+    <Setter Property="Padding" Value="12,6" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="Button.matrix-switch.selected">
+    <Setter Property="Background" Value="{DynamicResource Selected}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+  </Style>
+  <Style Selector="Border.matrix-mark">
+    <Setter Property="Background" Value="{DynamicResource Accent}" />
+    <Setter Property="CornerRadius" Value="4" />
+  </Style>
+  <Style Selector="Border.matrix-mark.build">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
+  <Style Selector="Border.matrix-mark.back">
+    <Setter Property="Background" Value="{DynamicResource Critical}" />
+  </Style>
+  <Style Selector="Button.matrix-row, Button.matrix-column, Button.matrix-edge">
+    <Setter Property="Padding" Value="2" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="FontSize" Value="{StaticResource TextSm}" />
+  </Style>
+  <Style Selector="Button.matrix-row">
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+  </Style>
+  <Style Selector="Button.matrix-column, Button.matrix-edge">
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.matrix-edge">
+    <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+  </Style>
+  <Style Selector="Button.matrix-edge c|Icon">
+    <Setter Property="Margin" Value="0" />
+  </Style>
+  <Style Selector="Button.matrix-edge.back">
+    <Setter Property="Foreground" Value="{DynamicResource Critical}" />
+  </Style>
+  <Style Selector="Button.matrix-row.sel, Button.matrix-column.sel, Button.matrix-edge.sel">
+    <Setter Property="Background" Value="{DynamicResource Selected}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+  </Style>
+  <Style Selector="Button.package-up">
+    <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+  </Style>
+  <Style Selector="Button.package-vuln">
+    <Setter Property="Foreground" Value="{DynamicResource Warning}" />
+  </Style>
+  <Style Selector="Button.package-vuln.severe">
+    <Setter Property="Foreground" Value="{DynamicResource Critical}" />
+  </Style>
+  <!-- a layer graph node (style.css .anode): one 1 px Border line with its role's colour (Axis without one) as its 3 px
+       left edge, drawn by NodeFrame; the button itself draws nothing. The rules follow style.css's order, as the later
+       one wins in both: hovering outlines it in Accent but keeps the role's edge; the selected node, what it references
+       and what references it are outlined all round (Ink with a 1 px ring, Accent, Gold); the rest fade to 0.4. -->
+  <Style Selector="Button.anode">
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="VerticalContentAlignment" Value="Stretch" />
+    <Setter Property="CornerRadius" Value="{StaticResource RadiusMd}" />
+  </Style>
+  <Style Selector="Button.anode /template/ ContentPresenter#PART_ContentPresenter, Button.anode:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.anode:pressed /template/ ContentPresenter#PART_ContentPresenter, Button.syscard /template/ ContentPresenter#PART_ContentPresenter, Button.syscard:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.syscard:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector="Button.anode c|NodeFrame">
+    <Setter Property="Background" Value="{DynamicResource Surface}" />
+    <Setter Property="Edge" Value="{DynamicResource Border}" />
+    <Setter Property="Stripe" Value="{DynamicResource Axis}" />
+    <Setter Property="Padding" Value="8,6,10,6" />
+  </Style>
+  <Style Selector="Button.anode:pointerover c|NodeFrame">
+    <Setter Property="Edge" Value="{DynamicResource Accent}" />
+    <Setter Property="Stripe" Value="{DynamicResource Accent}" />
+  </Style>
+  <Style Selector="Button.anode.role-model c|NodeFrame, Button.anode.role-base c|NodeFrame">
+    <Setter Property="Stripe" Value="{DynamicResource CFact}" />
+  </Style>
+  <Style Selector="Button.anode.role-data c|NodeFrame">
+    <Setter Property="Stripe" Value="{DynamicResource CConstraint}" />
+  </Style>
+  <Style Selector="Button.anode.role-logic c|NodeFrame, Button.anode.role-feature c|NodeFrame">
+    <Setter Property="Stripe" Value="{DynamicResource CDecision}" />
+  </Style>
+  <Style Selector="Button.anode.role-api c|NodeFrame, Button.anode.role-page c|NodeFrame">
+    <Setter Property="Stripe" Value="{DynamicResource CConvention}" />
+  </Style>
+  <Style Selector="Button.anode.role-test c|NodeFrame">
+    <Setter Property="Stripe" Value="{DynamicResource CWarning}" />
+  </Style>
+  <Style Selector="Button.anode.role-hooks c|NodeFrame">
+    <Setter Property="Stripe" Value="{DynamicResource COpenQuestion}" />
+  </Style>
+  <Style Selector="Button.anode.role-ui c|NodeFrame">
+    <Setter Property="Stripe" Value="{DynamicResource CGoal}" />
+  </Style>
+  <Style Selector="Button.anode.sel c|NodeFrame">
+    <Setter Property="Edge" Value="{DynamicResource Ink}" />
+    <Setter Property="Stripe" Value="{DynamicResource Ink}" />
+    <Setter Property="Ring" Value="{DynamicResource Ink}" />
+  </Style>
+  <Style Selector="Button.anode.rel-out c|NodeFrame">
+    <Setter Property="Edge" Value="{DynamicResource Accent}" />
+    <Setter Property="Stripe" Value="{DynamicResource Accent}" />
+  </Style>
+  <Style Selector="Button.anode.rel-in c|NodeFrame">
+    <Setter Property="Edge" Value="{DynamicResource Gold}" />
+    <Setter Property="Stripe" Value="{DynamicResource Gold}" />
+  </Style>
+  <Style Selector="Button.anode.dim">
+    <Setter Property="Opacity" Value="0.4" />
+  </Style>
+
+  <Style Selector="Border.smell">
+    <Setter Property="Background" Value="{DynamicResource Surface}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Border}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{StaticResource RadiusMd}" />
+    <Setter Property="Padding" Value="12,8" />
+    <Setter Property="Margin" Value="0,0,0,8" />
+  </Style>
+  <!-- a kind's group (three or more) is its Expander: the shared card with its header band, so no frame around it -->
+  <Style Selector="Border.smell.group">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="0" />
+  </Style>
+  <Style Selector="Border.smell.quiet">
+    <Setter Property="Background" Value="{DynamicResource Page}" />
+  </Style>
+  <!-- a smell's head (style.css .attn li.smell summary): its level as a pill, the title, its tags -->
+  <Style Selector="Border.smell Border.pill">
+    <Setter Property="Padding" Value="8,1" />
+  </Style>
+  <Style Selector="Border.smell Border.pill c|Icon">
+    <Setter Property="Size" Value="12" />
+  </Style>
+  <!-- what could help (style.css .sfix): its label in the accent, first in the body -->
+  <Style Selector="SelectableTextBlock.sfix">
+    <Setter Property="FontSize" Value="{StaticResource TextSm}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+  <Style Selector="Border.smell Expander">
+    <Setter Property="Margin" Value="0,2" />
+  </Style>
+
+  <Style Selector="Border.bar">
+    <Setter Property="Background" Value="{DynamicResource Accent}" />
+    <Setter Property="Height" Value="6" />
+    <Setter Property="CornerRadius" Value="3" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Border.side">
+    <Setter Property="Background" Value="{DynamicResource Surface}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Border}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{StaticResource RadiusMd}" />
+    <Setter Property="Padding" Value="14,10" />
+  </Style>
+
+  <!-- the build map's members (app.js .dep-node2): focused, used, using, dimmed, in a cycle, a library -->
+  <Style Selector="Button.dnode">
+    <Setter Property="Padding" Value="10,4" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="CornerRadius" Value="{StaticResource RadiusMd}" />
+  </Style>
+  <Style Selector="Button.dnode.lib">
+    <Setter Property="BorderBrush" Value="{DynamicResource Axis}" />
+  </Style>
+  <Style Selector="Button.dnode.cycle">
+    <Setter Property="BorderBrush" Value="{DynamicResource Critical}" />
+  </Style>
+  <Style Selector="Button.dnode.focus">
+    <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+    <Setter Property="BorderThickness" Value="2" />
+    <Setter Property="Background" Value="{DynamicResource Selected}" />
+  </Style>
+  <Style Selector="Button.dnode.uses">
+    <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+  </Style>
+  <Style Selector="Button.dnode.usedby">
+    <Setter Property="BorderBrush" Value="{DynamicResource CConvention}" />
+  </Style>
+  <Style Selector="Button.dnode.dim">
+    <Setter Property="Background" Value="{DynamicResource Page}" />
+  </Style>
+  <Style Selector="Button.dnode.dim TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+  </Style>
+
+  <!-- a design issue in the list (style.css .irow): hover lifts the fill, the one shown is washed and outlined in the
+       accent; Fluent's state fills are replaced, the checked state last so it wins -->
+  <Style Selector="ToggleButton.irow">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{StaticResource RadiusSm}" />
+    <Setter Property="Padding" Value="8,6" />
+    <Setter Property="Margin" Value="0,0,0,2" />
+  </Style>
+  <Style Selector="ToggleButton.irow:pointerover /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.irow:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Surface2}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+  </Style>
+  <Style Selector="ToggleButton.irow:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+  </Style>
+  <Style Selector="ToggleButton.irow:checked /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AccentWash}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+  </Style>
+  <Style Selector="ToggleButton.irow:disabled">
+    <Setter Property="Opacity" Value="0.55" />
+  </Style>
+  <!-- its summary in Ink 2 (style.css .irow .isum), which keeps AA on the accent wash -->
+  <Style Selector="ToggleButton.irow TextBlock.muted">
+    <Setter Property="Foreground" Value="{DynamicResource Ink2}" />
+  </Style>
+
+  <!-- the workspace's service map (style.css .sysmap, .syscard, .dbchip, .syslegend): columns (rows when narrow), every
+       other one shaded; a service is a card with its kind's colour down its left edge, its calls, language and
+       databases; the selected one outlined in ink, what it calls in Accent, what calls it in Gold, the rest dimmed -->
+  <Style Selector="Border.card.sysmapcard">
+    <Setter Property="Padding" Value="12" />
+  </Style>
+  <Style Selector="Border.sysband">
+    <Setter Property="CornerRadius" Value="{StaticResource RadiusMd}" />
+    <Setter Property="Padding" Value="12" />
+  </Style>
+  <Style Selector="Border.sysband.row">
+    <Setter Property="Padding" Value="0,6" />
+  </Style>
+  <Style Selector="Border.sysband.shaded">
+    <Setter Property="Background" Value="{DynamicResource Surface2}" />
+  </Style>
+  <Style Selector="TextBlock.syslabel">
+    <Setter Property="FontSize" Value="{StaticResource TextXs}" />
+    <Setter Property="LetterSpacing" Value="0.6" />
+    <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+    <Setter Property="Margin" Value="0,0,0,12" />
+  </Style>
+  <Style Selector="Border.sysband.row TextBlock.syslabel">
+    <Setter Property="Margin" Value="12,0,0,0" />
+  </Style>
+  <!-- a service card: the same outline (NodeFrame, style.css .anode/.syscard), but its kind's left edge stays in every
+       state (style.css's .anode.sys-* rules come after .sel/.rel-*); a hub gets a 1 px Accent ring -->
+  <Style Selector="Button.syscard">
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="MinWidth" Value="160" />
+    <Setter Property="MaxWidth" Value="300" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="VerticalContentAlignment" Value="Stretch" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="{StaticResource RadiusMd}" />
+  </Style>
+  <Style Selector="Button.syscard c|NodeFrame">
+    <Setter Property="Background" Value="{DynamicResource Surface}" />
+    <Setter Property="Edge" Value="{DynamicResource Border}" />
+    <Setter Property="Stripe" Value="{DynamicResource Axis}" />
+    <Setter Property="Padding" Value="11,7,12,8" />
+  </Style>
+  <Style Selector="Button.syscard:pointerover c|NodeFrame">
+    <Setter Property="Edge" Value="{DynamicResource Accent}" />
+    <Setter Property="Stripe" Value="{DynamicResource Accent}" />
+  </Style>
+  <Style Selector="Button.syscard.sel c|NodeFrame">
+    <Setter Property="Edge" Value="{DynamicResource Ink}" />
+    <Setter Property="Stripe" Value="{DynamicResource Ink}" />
+    <Setter Property="Ring" Value="{DynamicResource Ink}" />
+  </Style>
+  <Style Selector="Button.syscard.rel-out c|NodeFrame">
+    <Setter Property="Edge" Value="{DynamicResource Accent}" />
+    <Setter Property="Stripe" Value="{DynamicResource Accent}" />
+  </Style>
+  <Style Selector="Button.syscard.rel-in c|NodeFrame">
+    <Setter Property="Edge" Value="{DynamicResource Gold}" />
+    <Setter Property="Stripe" Value="{DynamicResource Gold}" />
+  </Style>
+  <Style Selector="Button.syscard.dim">
+    <Setter Property="Opacity" Value="0.4" />
+  </Style>
+  <Style Selector="Button.syscard.sys-service c|NodeFrame">
+    <Setter Property="Stripe" Value="{DynamicResource Accent}" />
+  </Style>
+  <Style Selector="Button.syscard.sys-frontend c|NodeFrame">
+    <Setter Property="Stripe" Value="{DynamicResource CGoal}" />
+  </Style>
+  <Style Selector="Button.syscard.sys-external c|NodeFrame">
+    <Setter Property="Stripe" Value="{DynamicResource Gold}" />
+  </Style>
+  <Style Selector="Button.syscard.sys-broker c|NodeFrame">
+    <Setter Property="Stripe" Value="{DynamicResource CConvention}" />
+  </Style>
+  <Style Selector="Button.syscard.sys-database c|NodeFrame">
+    <Setter Property="Stripe" Value="{DynamicResource Axis}" />
+  </Style>
+  <Style Selector="Button.syscard.hub c|NodeFrame">
+    <Setter Property="Ring" Value="{DynamicResource Accent}" />
+  </Style>
+  <Style Selector="TextBlock.sysname">
+    <Setter Property="FontSize" Value="{StaticResource TextSm}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+  </Style>
+  <Style Selector="TextBlock.sysmeta">
+    <Setter Property="FontSize" Value="{StaticResource TextXs}" />
+    <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+  </Style>
+  <Style Selector="TextBlock.syshub">
+    <Setter Property="FontSize" Value="{StaticResource TextXs}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+  </Style>
+  <Style Selector="Border.sysdbhead">
+    <Setter Property="BorderBrush" Value="{DynamicResource Border}" />
+    <Setter Property="BorderThickness" Value="0,1,0,0" />
+    <Setter Property="Padding" Value="0,6,0,0" />
+    <Setter Property="Margin" Value="0,4,0,0" />
+  </Style>
+  <Style Selector="Border.sysdbhead TextBlock">
+    <Setter Property="FontSize" Value="10.5" />
+    <Setter Property="LetterSpacing" Value="0.6" />
+    <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+  </Style>
+  <Style Selector="Border.language-mark.small">
+    <Setter Property="Padding" Value="4,1" />
+  </Style>
+  <Style Selector="Border.language-mark.small TextBlock">
+    <Setter Property="FontSize" Value="{StaticResource TextXs}" />
+  </Style>
+  <!-- a database chip: a small cylinder outline and its name on Surface 2; one per tenant has two chips behind it -->
+  <Style Selector="Border.dbchip">
+    <Setter Property="Background" Value="{DynamicResource Surface2}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Border}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{StaticResource RadiusSm}" />
+    <Setter Property="Padding" Value="7,2" />
+  </Style>
+  <Style Selector="Border.dbchip.mini">
+    <Setter Property="Padding" Value="4,2" />
+  </Style>
+  <Style Selector="Border.dbicon">
+    <Setter Property="Width" Value="9" />
+    <Setter Property="Height" Value="11" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Axis}" />
+    <Setter Property="BorderThickness" Value="1.5" />
+    <Setter Property="CornerRadius" Value="{StaticResource RadiusXs}" />
+  </Style>
+  <Style Selector="TextBlock.dbname">
+    <Setter Property="FontSize" Value="{StaticResource TextXs}" />
+    <Setter Property="Foreground" Value="{DynamicResource Ink2}" />
+  </Style>
+  <Style Selector="TextBlock.dbnote">
+    <Setter Property="FontSize" Value="{StaticResource TextXs}" />
+    <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+  </Style>
+  <Style Selector="TextBlock.syslegend">
+    <Setter Property="FontSize" Value="{StaticResource TextXs}" />
+    <Setter Property="Foreground" Value="{DynamicResource Ink2}" />
+  </Style>
+
+  <!-- a workspace's library (style.css .libsum, .libmx): its summary in Ink 2, then a matrix filling its card. Every row
+       has cells padded 7 x 12 and a line under it; the package name takes the room left, the members' columns and "used
+       by" have fixed widths, centred marks. A use is a round accent badge with a tick, a non-use a quiet dot. -->
+  <Style Selector="TextBlock.libsum">
+    <Setter Property="Foreground" Value="{DynamicResource Ink2}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+  <Style Selector="Border.card.libmx">
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="ClipToBounds" Value="True" />
+  </Style>
+  <Style Selector="Border.mxrow">
+    <Setter Property="BorderBrush" Value="{DynamicResource Border}" />
+    <Setter Property="BorderThickness" Value="0,0,0,1" />
+  </Style>
+  <Style Selector="Border.mxrow TextBlock.mxname">
+    <Setter Property="Padding" Value="12,7" />
+    <Setter Property="MinWidth" Value="200" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="TextBlock.mxth">
+    <Setter Property="FontSize" Value="{StaticResource TextXs}" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+  </Style>
+  <Style Selector="TextBlock.mxfoot">
+    <Setter Property="FontSize" Value="{StaticResource TextSm}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="TextBlock.mxname.unused">
+    <Setter Property="Opacity" Value="0.6" />
+  </Style>
+  <Style Selector="TextBlock.mxname Run.mxprefix">
+    <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+  </Style>
+  <!-- a member's column and the "used by" column -->
+  <Style Selector=":is(Control).mxcol">
+    <Setter Property="Width" Value="120" />
+  </Style>
+  <Style Selector="Panel.mxcol">
+    <Setter Property="MinHeight" Value="36" />
+  </Style>
+  <Style Selector="TextBlock.mxcol">
+    <Setter Property="Padding" Value="12,7" />
+    <Setter Property="TextAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector=":is(Control).mxn">
+    <Setter Property="Width" Value="96" />
+  </Style>
+  <Style Selector="TextBlock.mxn">
+    <Setter Property="Padding" Value="12,7" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="TextBlock.mximports">
+    <Setter Property="FontWeight" Value="Bold" />
+  </Style>
+  <Style Selector="Border.mxyes">
+    <Setter Property="Width" Value="22" />
+    <Setter Property="Height" Value="22" />
+    <Setter Property="CornerRadius" Value="11" />
+    <Setter Property="Background" Value="{DynamicResource AccentWash}" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Border.mxyes TextBlock">
+    <Setter Property="FontSize" Value="{StaticResource TextXs}" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Ellipse.mxno">
+    <Setter Property="Width" Value="3" />
+    <Setter Property="Height" Value="3" />
+    <Setter Property="Fill" Value="{DynamicResource Axis}" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+</Styles>

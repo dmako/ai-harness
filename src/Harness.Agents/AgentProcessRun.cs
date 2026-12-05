@@ -109,7 +109,8 @@ internal sealed class AgentProcessRun : IAgentRun
     {
         if (Interlocked.Exchange(ref _cancelled, 1) is 0)
         {
-            _process.KillTree();
+            // The outcome is set before the tree is stopped: stopping it closes the client's output, and the pump
+            // would otherwise race to report the end of that output as a failure.
             _outcome.TrySetResult(
                 new(AgentRunStatus.Cancelled, SessionId)
                 {
@@ -118,6 +119,7 @@ internal sealed class AgentProcessRun : IAgentRun
                 }
             );
             _events.Writer.TryComplete();
+            _process.KillTree();
         }
         return _outcome.Task;
     }

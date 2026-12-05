@@ -1,0 +1,129 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:preview="using:Harness.Ui.Preview"
+             xmlns:vm="using:Harness.Ui.ViewModels"
+             xmlns:api="using:Harness.Ui.Api"
+             xmlns:views="using:Harness.Ui.Views"
+             xmlns:c="using:Harness.Ui.Controls"
+             x:Class="Harness.Ui.Views.FindingsView"
+             x:DataType="vm:FindingsBoard"
+             d:DataContext="{x:Static preview:PreviewData.Findings}">
+  <!-- findings with their triage (app.js smellsSection): by kind, marked ones on request, the gone ones folded -->
+  <StackPanel Spacing="6">
+      <CheckBox Name="ShowMarked" IsChecked="{Binding ShowMarked}" Content="{Binding MarkedLabel}" AutomationProperties.Name="{Binding MarkedLabel}" IsVisible="{Binding HasMarked}" />
+      <TextBlock Name="Snapshot" Classes="hint" Text="{Binding SnapshotLine}" TextWrapping="Wrap"
+                 IsVisible="{Binding HasSnapshot}" />
+      <TextBlock Classes="okay" Text="{Binding Okay}" TextWrapping="Wrap" IsVisible="{Binding !HasFindings}" />
+      <ItemsControl Name="Groups" ItemsSource="{Binding Groups}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:FindingGroup">
+            <StackPanel>
+              <!-- fewer than three: one by one -->
+              <ItemsControl ItemsSource="{Binding Shown}" ItemTemplate="{StaticResource FindingRowTemplate}" IsVisible="{Binding !IsGroup}" />
+              <!-- three or more: one row opening to the list -->
+              <Border Classes="smell group" IsVisible="{Binding IsGroup}">
+                <Expander HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding Title}">
+                  <Expander.Header>
+                    <StackPanel Spacing="2">
+                      <WrapPanel ItemSpacing="8" LineSpacing="4">
+                        <Border Classes="pill" c:StyleClass.Name="{Binding LevelClass}">
+                          <StackPanel Orientation="Horizontal"><c:Icon Kind="{Binding Icon}" /><TextBlock Text="{Binding Level}" /></StackPanel>
+                        </Border>
+                        <TextBlock FontWeight="SemiBold" Text="{Binding Title}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        <Border Classes="tag" IsVisible="{Binding HasFresh}"><TextBlock Classes="small" Text="{Binding FreshTag}" /></Border>
+                      </WrapPanel>
+                      <TextBlock Classes="path" Text="{Binding Summary}" />
+                    </StackPanel>
+                  </Expander.Header>
+                  <StackPanel Spacing="6">
+                    <SelectableTextBlock Classes="sfix" IsVisible="{Binding HasSameFix}"><Run Text="Could help: " FontWeight="SemiBold" Foreground="{DynamicResource Accent}" /><Run Text="{Binding SameFix, Mode=OneWay}" /></SelectableTextBlock>
+                    <SelectableTextBlock Classes="muted small" Text="{Binding Why}" TextWrapping="Wrap" />
+                    <ItemsControl ItemsSource="{Binding Chips}" IsVisible="{Binding HasChips}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><WrapPanel ItemSpacing="6" LineSpacing="6" /></ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:FilterChip">
+                          <ToggleButton Classes="chip" IsChecked="{Binding On}" Content="{Binding Label}" AutomationProperties.Name="{Binding Label}" />
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <ItemsControl ItemsSource="{Binding Shown}" ItemTemplate="{StaticResource FindingRowTemplate}" />
+                    <Expander Header="{Binding MoreHead}" AutomationProperties.Name="{Binding MoreHead}" IsVisible="{Binding HasMore}" HorizontalAlignment="Stretch">
+                      <ItemsControl ItemsSource="{Binding More}" ItemTemplate="{StaticResource FindingRowTemplate}" />
+                    </Expander>
+                  </StackPanel>
+                </Expander>
+              </Border>
+            </StackPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <Expander Name="Gone" Header="{Binding GoneHead}" AutomationProperties.Name="{Binding GoneHead}" IsVisible="{Binding HasGone}" HorizontalAlignment="Stretch">
+        <ItemsControl ItemsSource="{Binding Gone}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="api:Finding">
+              <WrapPanel ItemSpacing="8" Margin="0,2">
+                <TextBlock Classes="small" Text="{Binding Title}" TextWrapping="Wrap" />
+                <TextBlock Classes="muted small" Text="{Binding Mark.TaskId, FallbackValue=''}" />
+              </WrapPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </Expander>
+  </StackPanel>
+
+  <UserControl.Resources>
+    <DataTemplate x:Key="FindingRowTemplate" x:DataType="vm:FindingRow">
+      <Border Classes="smell" Classes.quiet="{Binding Quiet}">
+        <StackPanel Spacing="4">
+          <WrapPanel ItemSpacing="8" LineSpacing="4">
+            <Border Classes="pill" c:StyleClass.Name="{Binding LevelClass}">
+              <StackPanel Orientation="Horizontal"><c:Icon Kind="{Binding Icon}" /><TextBlock Text="{Binding Finding.Level}" /></StackPanel>
+            </Border>
+            <SelectableTextBlock FontWeight="SemiBold" Text="{Binding Finding.Title}" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <Border Classes="tag quiet" IsVisible="{Binding HasBasis}"><TextBlock Classes="small" Text="{Binding Basis}" /></Border>
+            <Border Classes="tag" IsVisible="{Binding Fresh}"><TextBlock Classes="small" Text="{Binding Finding.Status}" /></Border>
+            <Border Classes="tag" IsVisible="{Binding HasMark}"><TextBlock Classes="small" Text="{Binding MarkTag}" /></Border>
+          </WrapPanel>
+          <TextBlock Classes="path" Text="{Binding Risk}" IsVisible="{Binding HasRisk}" />
+          <SelectableTextBlock Classes="sfix" IsVisible="{Binding HasFix}"><Run Text="Could help: " FontWeight="SemiBold" Foreground="{DynamicResource Accent}" /><Run Text="{Binding Finding.Fix, Mode=OneWay}" /></SelectableTextBlock>
+          <SelectableTextBlock Classes="muted small" Text="{Binding Finding.Why}" IsVisible="{Binding HasWhy}" TextWrapping="Wrap" />
+          <SelectableTextBlock Classes="small" Text="{Binding RuleLine}" IsVisible="{Binding HasRule}" TextWrapping="Wrap" />
+          <Expander Header="{Binding EvidenceHead}" AutomationProperties.Name="{Binding EvidenceHead}" IsVisible="{Binding HasEvidence}" HorizontalAlignment="Stretch">
+            <StackPanel>
+            <WrapPanel ItemSpacing="6">
+              <Button Classes="ghost small" Content="Compare 2 places" AutomationProperties.Name="Compare 2 places" IsVisible="{Binding CanCompare}"
+                      Command="{Binding $parent[views:MainView].((vm:MainViewModel)DataContext).CompareEvidenceCommand}" CommandParameter="{Binding}" />
+              <Button Classes="ghost small" Content="Compare 3 places" AutomationProperties.Name="Compare 3 places" IsVisible="{Binding CanCompareThree}"
+                      Command="{Binding $parent[views:MainView].((vm:MainViewModel)DataContext).CompareThreeEvidenceCommand}" CommandParameter="{Binding}" />
+            </WrapPanel>
+            <ItemsControl ItemsSource="{Binding EvidencePlaces}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="x:String"><Button Classes="ghost small" HorizontalContentAlignment="Left"
+                    AutomationProperties.Name="{Binding}" Command="{Binding $parent[views:MainView].((vm:MainViewModel)DataContext).ShowEvidenceCommand}" CommandParameter="{Binding}">
+                  <TextBlock Text="{Binding}" TextWrapping="Wrap" /></Button></DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            </StackPanel>
+          </Expander>
+          <TextBlock Classes="muted small" Text="{Binding FoundBy}" IsVisible="{Binding HasFoundBy}" TextWrapping="Wrap" />
+          <TextBlock Classes="small" Text="{Binding MarkStory}" IsVisible="{Binding HasMarkStory}" TextWrapping="Wrap" />
+          <WrapPanel ItemSpacing="6" LineSpacing="6" IsVisible="{Binding Triaged}">
+            <Button Classes="ghost small" Content="{Binding MarkLabel}" AutomationProperties.Name="{Binding MarkLabel}" IsVisible="{Binding CanMark}"
+                    Command="{Binding $parent[views:FindingsView].((vm:FindingsBoard)DataContext).MarkCommand}" CommandParameter="{Binding}" />
+            <Button Classes="ghost small" Content="{Binding TaskLabel}" AutomationProperties.Name="{Binding TaskLabel}" IsVisible="{Binding CanTask}"
+                    Command="{Binding $parent[views:FindingsView].((vm:FindingsBoard)DataContext).TaskCommand}" CommandParameter="{Binding}" />
+            <Button Classes="ghost small" Content="{Binding ChangeLabel}" AutomationProperties.Name="{Binding ChangeLabel}" IsVisible="{Binding CanChangeKnowledge}"
+                    Command="{Binding $parent[views:FindingsView].((vm:FindingsBoard)DataContext).ChangeKnowledgeCommand}" CommandParameter="{Binding}" />
+            <Button Classes="ghost small" Content="Retire it" AutomationProperties.Name="Retire it" IsVisible="{Binding CanRetireKnowledge}"
+                    Command="{Binding $parent[views:FindingsView].((vm:FindingsBoard)DataContext).RetireKnowledgeCommand}" CommandParameter="{Binding}" />
+            <Button Classes="ghost small" Content="{Binding UnmarkLabel}" AutomationProperties.Name="{Binding UnmarkLabel}" IsVisible="{Binding CanUnmark}"
+                    Command="{Binding $parent[views:FindingsView].((vm:FindingsBoard)DataContext).UnmarkCommand}" CommandParameter="{Binding}" />
+          </WrapPanel>
+        </StackPanel>
+      </Border>
+    </DataTemplate>
+  </UserControl.Resources>
+</UserControl>

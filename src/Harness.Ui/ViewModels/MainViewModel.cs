@@ -1,0 +1,513 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Harness.Ui.Api;
+using Harness.Ui.Navigation;
+using Harness.Ui.Services;
+
+namespace Harness.Ui.ViewModels;
+
+/// <summary>
+/// The page frame (app.js renderProjects/renderMain): the sidebar of workspaces and projects with what waits in each,
+/// and the page the address names (Home, a project, a workspace, the machine-wide pages). Navigation goes through the
+/// host's history (<see cref="UiHostContext.Navigation"/>); live changes reload the lists (and so the badges and the
+/// headers) and the sections that show what changed.
+/// </summary>
+public sealed record Breadcrumb(string Label, string Href)
+{
+    public bool IsHome => Href is "#/";
+}
+
+public sealed partial class MainViewModel : ObservableObject, IDisposable
+{
+    private IReadOnlyList<ProjectInfo> _projects = [];
+    private IReadOnlyList<WorkspaceInfo> _workspaces = [];
+    private bool _loaded;
+
+    public MainViewModel(UiServices services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        Services = services;
+        Navigation = services.Host.Navigation;
+        Services.Live.Applied += Applied;
+        Navigation.Changed += Navigated;
+        // this page's settings: the theme, and the view a project opens on
+        PageSettings.ApplyTheme(services.Host.Preferences);
+        Route.DefaultProjectView = PageSettings.ProjectView(services.Host.Preferences);
+    }
+
+    public UiServices Services { get; }
+    public INavigation Navigation { get; }
+
+    /// <summary>The sidebar's workspaces, each with its first projects.</summary>
+    public ObservableCollection<NavWorkspace> Workspaces { get; } = [];
+
+    /// <summary>The sidebar's projects outside any workspace.</summary>
+    public ObservableCollection<NavProject> Outside { get; } = [];
+
+    public ObservableCollection<Breadcrumb> Breadcrumbs { get; } = [];
+
+    [ObservableProperty]
+    public partial PageViewModel? Page { get; private set; }
+
+    [ObservableProperty]
+    public partial Route Route { get; private set; } = Route.Home;
+
+    [ObservableProperty]
+    public partial string? Error { get; private set; }
+
+    [ObservableProperty]
+    public partial bool HasOutside { get; private set; }
+
+    [ObservableProperty]
+    public partial string? SidebarEmpty { get; private set; }
+
+    /// <summary>
+    /// The project's or workspace's Board, when the page shows it (the page is pinned to the window for it; tests and
+    /// the browser's timing look at it).
+    /// </summary>
+    public BoardViewModel? Board =>
+        (Page as ProjectPage)?.Body as BoardViewModel ?? (Page as WorkspacePage)?.Body as BoardViewModel;
+
+    /// <summary>How many times live changes were applied (tests and the spike's measurements count them).</summary>
+    public int LiveReloads => Services.Live.Applies;
+
+    /// <summary>Loads the lists, shows the address the history starts at, and follows live updates.</summary>
+    public async Task StartAsync(CancellationToken token)
+    {
+        await LoadListsAsync(token);
+        Show(Navigation.Current);
+        _ = Services.Live.FollowAsync(Services.Api, token);
+        _ = WatchUpdatesAsync(token);
+    }
+
+    /// <summary>A newer harness release is out: the sidebar marks Machine, where Update is.</summary>
+    [ObservableProperty]
+    public partial bool UpdateAvailable { get; private set; }
+
+    [ObservableProperty]
+    public partial string? UpdateTip { get; private set; }
+
+    /// <summary>
+    /// Asks harness ui whether a newer release exists now and every hour after (it asks GitHub at most once a day);
+    /// a failure leaves the mark as it was.
+    /// </summary>
+    private async Task WatchUpdatesAsync(CancellationToken token)
+    {
+        while (!token.IsCancellationRequested)
+        {
+            try
+            {
+                var info = await Services.Api.UpdateAsync(token);
+                UpdateAvailable = info.Newer is true;
+                UpdateTip = UpdateAvailable ? $"harness {info.Latest} is available (you have {info.Current})" : null;
+            }
+            catch (Exception exception) when (exception is HarnessApiException or HttpRequestException or System.Text.Json.JsonException)
+            {
+                // no answer: the mark stays as it was until the next try
+            }
+            try
+            {
+                await Task.Delay(TimeSpan.FromHours(1), token);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Waits, after <see cref="StartAsync"/>, until the first view has loaded: the sections the shown page registered
+    /// have their content (or their error), at most <paramref name="cap"/>, after which a slow section shows its own
+    /// loading line. The page's sections start loading as its views are built, so the dispatcher runs first.
+    /// </summary>
+    public async Task SettleAsync(TimeSpan cap, CancellationToken token)
+    {
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, Avalonia.Threading.DispatcherPriority.Background, token);
+        while (Services.Live.Loading && waited.Elapsed < cap)
+        {
+            await Task.Delay(50, token);
+        }
+    }
+
+    /// <summary>A new workspace (app.js workspaceWizard): its names and projects, reviewed before it is created.</summary>
+    [RelayCommand]
+    private Task<string?> NewWorkspaceAsync() =>
+        Services.Dialogs.ShowAsync(
+            new WorkspaceFormDialog(Services, _projects, _workspaces)
+            {
+                Title = "New workspace",
+                Sub = "Repositories searched and reasoned about together.",
+                Wide = true,
+                AcceptLabel = "Create workspace",
+            }
+        );
+
+    /// <summary>Goes to <paramref name="href"/> (a sidebar row, a tab, a link inside a page).</summary>
+    [RelayCommand]
+    public void Navigate(string href) => Navigation.Go(href);
+
+    [RelayCommand]
+    private Task ShowEvidenceAsync(string location) => OpenEvidenceAsync([location], 0);
+
+    [RelayCommand]
+    private Task CompareEvidenceAsync(FindingRow row) => OpenComparisonAsync(row, 2);
+
+    [RelayCommand]
+    private Task CompareThreeEvidenceAsync(FindingRow row) => OpenComparisonAsync(row, 3);
+
+    private Task OpenComparisonAsync(FindingRow row, int count)
+    {
+        var span = row.Finding.Kind is "repeated-sequence"
+            ? (row.Finding.Why ?? "").Split('\n').Skip(1).Count(line => line.Length > 0 && !line.StartsWith("They differ", StringComparison.Ordinal))
+            : 0;
+        return OpenEvidenceAsync(row.Finding.Evidence.Take(count).ToArray(), span);
+    }
+
+    private async Task OpenEvidenceAsync(string[] locations, int span)
+    {
+        var endpoint = Route.Page is "workspace"
+            ? $"/api/workspaces/{Uri.EscapeDataString(Route.Workspace ?? "")}/snippet"
+            : $"/api/projects/{Uri.EscapeDataString(Route.Id ?? "")}/snippet";
+        var dialog = new EvidenceDialog
+        {
+            Title = locations.Length > 1 ? "Compare source" : "Source evidence",
+            Full = true,
+            HasCancel = false,
+            AcceptLabel = "Close",
+        };
+        var shown = Services.Dialogs.ShowAsync(dialog);
+        await dialog.LoadAsync(Services, endpoint, locations, span);
+        await shown;
+    }
+
+    /// <summary>Changes this browser's theme, keeping Machine's picker in sync when it is open.</summary>
+    [RelayCommand]
+    private void SelectTheme(string theme)
+    {
+        var selected = PageSettings.Themes.FirstOrDefault(choice => choice.Value == theme);
+        if (selected is null)
+        {
+            return;
+        }
+        if (Page is MachinePage machine)
+        {
+            machine.Theme = selected;
+        }
+        else
+        {
+            Services.Host.Preferences.Set("theme", selected.Value);
+            PageSettings.ApplyTheme(Services.Host.Preferences);
+        }
+    }
+
+    /// <summary>Takes a live change directly (a host or test), as if it came from the stream.</summary>
+    public void Changed(LiveChange change) => Services.Live.Changed(change);
+
+    public void Dispose()
+    {
+        Services.Live.Applied -= Applied;
+        Navigation.Changed -= Navigated;
+        Page?.Dispose();
+    }
+
+    private void Navigated(object? sender, EventArgs e) => Show(Navigation.Current);
+
+    private async void Applied(object? sender, LiveAppliedEventArgs e)
+    {
+        var change = e.Change;
+        // a project's summary changes with everything but its agents' activity
+        if (
+            change.All
+            || change.Registry
+            || change.Workspaces
+            || change.Kinds.Values.Any(kinds => kinds.Any(k => k is not "activity"))
+        )
+        {
+            await LoadListsAsync(CancellationToken.None);
+            Show(Route);
+        }
+        Services.Host.LiveReloaded?.Invoke();
+    }
+
+    private async Task LoadListsAsync(CancellationToken token)
+    {
+        try
+        {
+            var projects = Services.Api.ProjectsAsync(token);
+            var workspaces = Services.Api.WorkspacesAsync(token);
+            _projects = [.. (await projects).OrderBy(p => p.DisplayName, StringComparer.OrdinalIgnoreCase)];
+            _workspaces = [.. (await workspaces).OrderBy(w => w.DisplayName, StringComparer.OrdinalIgnoreCase)];
+            _loaded = true;
+            Error = null;
+        }
+        catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
+        {
+            Error = exception.Message;
+        }
+    }
+
+    private void UpdateBreadcrumbs(Route route)
+    {
+        var crumbs = new List<Breadcrumb> { new("Home", "#/") };
+        if (route.Page is "project")
+        {
+            var project = _projects.FirstOrDefault(p => p.Id == route.Id);
+            crumbs.Add(new Breadcrumb(project?.DisplayName ?? route.Id, Route.ProjectHref(route.Id)));
+            var label = Route.ProjectViews.FirstOrDefault(view => view.View == route.View).Label ?? route.View;
+            crumbs.Add(new Breadcrumb(label, Route.ProjectHref(route.Id, route.View)));
+        }
+        else if (route.Page is "workspace")
+        {
+            var workspace = _workspaces.FirstOrDefault(w => w.Name == route.Workspace);
+            crumbs.Add(new Breadcrumb(workspace?.DisplayName ?? route.Workspace, Route.WorkspaceHref(route.Workspace)));
+            var label = Route.WorkspaceViews.FirstOrDefault(view => view.View == route.View).Label ?? route.View;
+            crumbs.Add(new Breadcrumb(label, Route.WorkspaceHref(route.Workspace, route.View)));
+        }
+        else if (route.Page is not "home")
+        {
+            var label = route.Page switch { "knowledge" => "Your knowledge", "machine" => "Machine", "search" => "Search", "docs" => "Docs", _ => route.Page };
+            crumbs.Add(new Breadcrumb(label, route.Href));
+        }
+        Lists.Sync(Breadcrumbs, crumbs);
+    }
+
+    /// <summary>Shows <paramref name="route"/>: the same page is kept and told the new view, so its header stays.</summary>
+    private void Show(Route route)
+    {
+        if (route.Moved)
+        {
+            Navigation.Replace(route.Href);
+            return;
+        }
+        Route = route;
+        UpdateBreadcrumbs(route);
+        Sidebar(route);
+        if (!_loaded)
+        {
+            return;
+        }
+        switch (route.Page)
+        {
+            case "project" when _projects.FirstOrDefault(p => p.Id == route.Id) is { } project:
+                if (Page is ProjectPage shown && shown.Id == project.Id)
+                {
+                    shown.Update(project, route);
+                    shown.Show(route);
+                }
+                else
+                {
+                    Replace(new ProjectPage(Services, project, route));
+                }
+                break;
+            case "project":
+                Replace(new MessagePage($"Project {route.Id} is not registered on this machine."));
+                break;
+            case "workspace" when _workspaces.FirstOrDefault(w => w.Name == route.Workspace) is { } workspace:
+                if (Page is WorkspacePage open && open.Name == workspace.Name)
+                {
+                    open.Update(workspace, _projects, route);
+                }
+                else
+                {
+                    Replace(new WorkspacePage(Services, workspace, _projects, route));
+                }
+                break;
+            case "workspace":
+                Replace(new MessagePage($"There is no workspace {route.Workspace} on this machine."));
+                break;
+            case "knowledge":
+                if (Page is not UserKnowledgePage)
+                {
+                    Replace(new UserKnowledgePage(Services));
+                }
+                break;
+            case "machine":
+                if (Page is not MachinePage)
+                {
+                    Replace(new MachinePage(Services));
+                }
+                break;
+            case "search":
+                if (Page is SearchPage search)
+                {
+                    search.Show(route);
+                }
+                else
+                {
+                    Replace(new SearchPage(Services, route));
+                }
+                break;
+            case "docs":
+                if (Page is DocsPage docs)
+                {
+                    _ = docs.ShowAsync(route);
+                }
+                else
+                {
+                    Replace(new DocsPage(Services, route));
+                }
+                break;
+            default:
+                if (Page is not HomePage home)
+                {
+                    home = new HomePage(Services) { NewWorkspaceCommand = NewWorkspaceCommand };
+                    Replace(home);
+                }
+                home.Update(_projects, _workspaces, route);
+                break;
+        }
+        OnPropertyChanged(nameof(Board));
+        if (Services.Host.PageSettled is { } settled)
+        {
+            _ = ReportSettledAsync(route.Href, settled);
+        }
+    }
+
+    /// <summary>How long a page's sections are given to load before it is reported settled anyway (measurements).</summary>
+    public static readonly TimeSpan SettleCap = TimeSpan.FromSeconds(15);
+
+    /// <summary>Tells the host once the page shown for <paramref name="href"/> has loaded, if it is still shown.</summary>
+    private async Task ReportSettledAsync(string href, Action<string> settled)
+    {
+        await SettleAsync(SettleCap, CancellationToken.None);
+        if (Route.Href == href)
+        {
+            settled(href);
+        }
+    }
+
+    private void Replace(PageViewModel page)
+    {
+        Page?.Dispose();
+        Page = page;
+    }
+
+    /// <summary>The sidebar's first projects of a workspace (app.js NAV_CAP).</summary>
+    public const int NavCap = 8;
+
+    private readonly Dictionary<string, WorkspaceFold> _folds = new(StringComparer.Ordinal);
+
+    /// <summary>The preference keeping whether a workspace's projects show (app.js store "ws-open." + name: "1" or "0").</summary>
+    public static string FoldKey(string workspace) => "ws-open." + workspace;
+
+    /// <summary>
+    /// A workspace's card with its fold: open as last chosen, else (app.js) open when it is small or the page is in it.
+    /// </summary>
+    private NavWorkspace Folded(NavWorkspace card, WorkspaceInfo w, Route route)
+    {
+        if (!_folds.TryGetValue(w.Name, out var fold))
+        {
+            _folds[w.Name] = fold = new WorkspaceFold();
+        }
+        var stored = Services.Host.Preferences.Get(FoldKey(w.Name));
+        fold.IsOpen = stored is "1" or "0"
+            ? stored is "1"
+            : card.Count <= NavCap
+              || (route.Page is "workspace" && route.Workspace == w.Name)
+              || (route.Page is "project" && w.Members.Any(m => m.ProjectId == route.Id));
+        return card with { Fold = fold };
+    }
+
+    /// <summary>Shows or hides a workspace's projects in the sidebar and remembers it.</summary>
+    [RelayCommand]
+    private void ToggleWorkspace(NavWorkspace workspace)
+    {
+        var open = !workspace.Fold.IsOpen;
+        Services.Host.Preferences.Set(FoldKey(workspace.Name), open ? "1" : "0");
+        workspace.Fold.IsOpen = open;
+    }
+
+    private void Sidebar(Route route)
+    {
+        var inWorkspace = _workspaces
+            .SelectMany(w => w.Members.Select(m => m.ProjectId))
+            .ToHashSet(StringComparer.Ordinal);
+        var view = route.Page is "project" ? route.View : "";
+        Lists.Sync(Workspaces, _workspaces.Select(w => Folded(Shell.Card(w, _projects, route, NavCap), w, route)));
+        Lists.Sync(
+            Outside,
+            _projects.Where(p => !inWorkspace.Contains(p.Id)).Select(p => NavProject.Of(p, route, view))
+        );
+        HasOutside = Outside.Count > 0;
+        SidebarEmpty =
+            _projects.Count is 0 ? "No projects registered yet. 'harness init' in a repository registers it." : null;
+    }
+}
+
+/// <summary>What the host (browser page, desktop window, test) tells the shared UI about where it runs.</summary>
+public sealed class UiHostContext
+{
+    /// <summary>The harness ui address, ending with '/'.</summary>
+    public required Uri Server { get; init; }
+
+    /// <summary>The page's history: the address bar in the browser, in memory on the desktop and in tests.</summary>
+    public INavigation Navigation { get; init; } = new InMemoryNavigation();
+
+    /// <summary>What this page keeps for its user (the report window, the last visits).</summary>
+    public Services.IPreferences Preferences { get; init; } = new Services.InMemoryPreferences();
+
+    /// <summary>
+    /// The last visit each page started from in this page's life (app.js visitFrom): a live redraw or a return keeps
+    /// the time the visit began from, while the stored one moves on to now.
+    /// </summary>
+    public Dictionary<string, string> Visits { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>How long a graphify session is given to change state after Start, Restart or Stop (1.5 s).</summary>
+    public TimeSpan SessionSettle { get; init; } = TimeSpan.FromMilliseconds(1500);
+
+    /// <summary>What the page remembers for its life (app.js state): the Work section last shown.</summary>
+    public Dictionary<string, string> Remembered { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Whether the user asked for reduced motion (the browser's prefers-reduced-motion); null: not known.</summary>
+    public Func<bool>? ReducedMotion { get; init; }
+
+    private readonly TaskCompletionSource _shown = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>
+    /// The host covers the UI with its own startup screen until <see cref="Uncover"/> (the browser's splash), so
+    /// motion meant to be seen (the rings' fill) waits for <see cref="Shown"/>. Other hosts show the UI at once.
+    /// </summary>
+    public bool Covered { get; init; }
+
+    /// <summary>Completes once the UI can be seen: at once, or when a covering host takes its screen away.</summary>
+    public Task Shown => Covered ? _shown.Task : Task.CompletedTask;
+
+    /// <summary>The covering startup screen is going away: what waited to be seen may start.</summary>
+    public void Uncover() => _shown.TrySetResult();
+
+    /// <summary>The window, in days, of the reports and trends (app.js state.days; the JavaScript UI sets it).</summary>
+    public int Days =>
+        int.TryParse(Preferences.Get("days"), System.Globalization.CultureInfo.InvariantCulture, out var days) && days > 0 ? days : 30;
+
+    /// <summary>The UI's own page (its links open there in a new tab).</summary>
+    public Uri? Page { get; init; }
+
+    /// <summary>The address of <paramref name="href"/> (a hash) on the new UI's page.</summary>
+    public Uri PageLink(string href) => new(Page ?? new Uri(Server, "next/"), href);
+
+    /// <summary>Called after each reload a live change caused.</summary>
+    public Action? LiveReloaded { get; init; }
+
+    /// <summary>
+    /// Called with a page's address once it is shown and its sections have finished their first load (the browser's
+    /// per-page timing, TASK-0226); null: nobody measures.
+    /// </summary>
+    public Action<string>? PageSettled { get; init; }
+
+    /// <summary>Called once a project's Board has been loaded and drawn (first-load timing).</summary>
+    public Action? BoardShown { get; init; }
+
+    /// <summary>A task's page in the current JavaScript UI (opened from a card's id).</summary>
+    public string TaskLink(string projectId, string taskId) =>
+        new Uri(Server, $"#/p/{Uri.EscapeDataString(projectId)}/work/tasks/{Uri.EscapeDataString(taskId)}").ToString();
+
+    /// <summary>Where the current (JavaScript) harness ui shows <paramref name="route"/>, for views not ported yet.</summary>
+    public Uri Current(Route route)
+    {
+        ArgumentNullException.ThrowIfNull(route);
+        return new Uri(Server, route.Href);
+    }
+}

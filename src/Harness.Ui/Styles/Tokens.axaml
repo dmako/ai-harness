@@ -1,0 +1,305 @@
+<!-- The harness design system's semantic tokens (brand.css, TASK-0022) for Light and Dark, with brand.css's
+     color-mix() values computed. Views and component styles use only these names: they never write a colour, font
+     size, radius or spacing themselves. Generated from the palette in brand.css; keep them in step. -->
+<ResourceDictionary xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <ResourceDictionary.ThemeDictionaries>
+    <ResourceDictionary x:Key="Light">
+      <SolidColorBrush x:Key="Page" Color="#ffffff" />
+      <SolidColorBrush x:Key="Surface" Color="#ffffff" />
+      <SolidColorBrush x:Key="Surface2" Color="#f6f7f8" />
+      <SolidColorBrush x:Key="Chip" Color="#ffffff" />
+      <SolidColorBrush x:Key="Inset" Color="#ffffff" />
+      <SolidColorBrush x:Key="Ink" Color="#1c1c1b" />
+      <SolidColorBrush x:Key="ProjectMarkFill0" Color="#2e1b8f66" />
+      <SolidColorBrush x:Key="ProjectMarkBorder0" Color="#661b8f66" />
+      <SolidColorBrush x:Key="ProjectMarkInk0" Color="#1c4a39" />
+      <SolidColorBrush x:Key="ProjectMarkFill1" Color="#2e5b4bb3" />
+      <SolidColorBrush x:Key="ProjectMarkBorder1" Color="#665b4bb3" />
+      <SolidColorBrush x:Key="ProjectMarkInk1" Color="#352f58" />
+      <SolidColorBrush x:Key="ProjectMarkFill2" Color="#2ed0612c" />
+      <SolidColorBrush x:Key="ProjectMarkBorder2" Color="#66d0612c" />
+      <SolidColorBrush x:Key="ProjectMarkInk2" Color="#643822" />
+      <SolidColorBrush x:Key="ProjectMarkFill3" Color="#2e006b6c" />
+      <SolidColorBrush x:Key="ProjectMarkBorder3" Color="#66006b6c" />
+      <SolidColorBrush x:Key="ProjectMarkInk3" Color="#113c3b" />
+      <SolidColorBrush x:Key="ProjectMarkFill4" Color="#2ec7413b" />
+      <SolidColorBrush x:Key="ProjectMarkBorder4" Color="#66c7413b" />
+      <SolidColorBrush x:Key="ProjectMarkInk4" Color="#602b28" />
+      <SolidColorBrush x:Key="ProjectMarkFill5" Color="#2e3f7d2a" />
+      <SolidColorBrush x:Key="ProjectMarkBorder5" Color="#663f7d2a" />
+      <SolidColorBrush x:Key="ProjectMarkInk5" Color="#2a4321" />
+      <SolidColorBrush x:Key="ProjectMarkFill6" Color="#2eb47a12" />
+      <SolidColorBrush x:Key="ProjectMarkBorder6" Color="#66b47a12" />
+      <SolidColorBrush x:Key="ProjectMarkInk6" Color="#594217" />
+      <SolidColorBrush x:Key="ProjectMarkFill7" Color="#2e006b6c" />
+      <SolidColorBrush x:Key="ProjectMarkBorder7" Color="#66006b6c" />
+      <SolidColorBrush x:Key="ProjectMarkInk7" Color="#113c3b" />
+      <SolidColorBrush x:Key="Ink2" Color="#494949" />
+      <SolidColorBrush x:Key="Muted" Color="#6e6e6d" />
+      <SolidColorBrush x:Key="Border" Color="#241c1c1b" />
+      <SolidColorBrush x:Key="Layer" Color="#f1f6f6" />
+      <SolidColorBrush x:Key="Grid" Color="#e8e8e8" />
+      <SolidColorBrush x:Key="Axis" Color="#c4c4c4" />
+      <SolidColorBrush x:Key="Accent" Color="#006b6c" />
+      <SolidColorBrush x:Key="MarkdownLinkForeground" Color="#006b6c" />
+      <SolidColorBrush x:Key="MarkdownCodeBlockBackground" Color="#f6f7f8" />
+      <SolidColorBrush x:Key="MarkdownCodeBlockForeground" Color="#1c1c1b" />
+      <SolidColorBrush x:Key="MarkdownCodeInlineBackground" Color="#f6f7f8" />
+      <SolidColorBrush x:Key="MarkdownCodeInlineForeground" Color="#1c1c1b" />
+      <SolidColorBrush x:Key="MarkdownMermaidBackground" Color="#ffffff" />
+      <SolidColorBrush x:Key="MarkdownMermaidForeground" Color="#1c1c1b" />
+      <SolidColorBrush x:Key="MarkdownMermaidAccent" Color="#006b6c" />
+      <SolidColorBrush x:Key="AccentWash" Color="#cfe6e4" />
+      <LinearGradientBrush x:Key="VisitGradient" StartPoint="0%,50%" EndPoint="100%,50%">
+        <GradientStop Color="#cfe6e4" Offset="0" />
+        <GradientStop Color="#00cfe6e4" Offset="0.8" />
+      </LinearGradientBrush>
+      <SolidColorBrush x:Key="Selected" Color="#f0f6f6" />
+      <SolidColorBrush x:Key="Fill" Color="#006b6c" />
+      <SolidColorBrush x:Key="OnFill" Color="#ffffff" />
+      <SolidColorBrush x:Key="Gold" Color="#e2a33b" />
+      <SolidColorBrush x:Key="GoldHover" Color="#f0c26a" />
+      <SolidColorBrush x:Key="GoldInk" Color="#7d5208" />
+      <SolidColorBrush x:Key="OnGold" Color="#141413" />
+      <SolidColorBrush x:Key="Good" Color="#1f9d55" />
+      <SolidColorBrush x:Key="GoodInk" Color="#146c3a" />
+      <SolidColorBrush x:Key="Warning" Color="#e2a33b" />
+      <SolidColorBrush x:Key="Serious" Color="#d9733f" />
+      <SolidColorBrush x:Key="Critical" Color="#c7413b" />
+      <!-- text on a Critical fill (danger buttons, failure ticks): white on the light red, near black on the dark one -->
+      <SolidColorBrush x:Key="OnCritical" Color="#ffffff" />
+      <SolidColorBrush x:Key="CGoal" Color="#006b6c" />
+      <SolidColorBrush x:Key="CConstraint" Color="#d0612c" />
+      <SolidColorBrush x:Key="CDecision" Color="#1b8f66" />
+      <SolidColorBrush x:Key="COpenQuestion" Color="#b47a12" />
+      <SolidColorBrush x:Key="CFact" Color="#3f7d2a" />
+      <SolidColorBrush x:Key="CConvention" Color="#5b4bb3" />
+      <SolidColorBrush x:Key="CWarning" Color="#c7413b" />
+      <!-- a picker option's own colour (style.css .segpick, its oc variable): Wash = 20 % of it over Surface (the chosen fill),
+           Hover = 60 % of it over Border (the hovered outline) -->
+      <SolidColorBrush x:Key="Opt.Accent.Wash" Color="#cce1e2" />
+      <SolidColorBrush x:Key="Opt.Accent.Hover" Color="#59999a" />
+      <SolidColorBrush x:Key="Opt.Critical.Wash" Color="#f4d9d8" />
+      <SolidColorBrush x:Key="Opt.Critical.Hover" Color="#d1807d" />
+      <SolidColorBrush x:Key="Opt.Ink2.Wash" Color="#dbdbdb" />
+      <SolidColorBrush x:Key="Opt.Ink2.Hover" Color="#858585" />
+      <SolidColorBrush x:Key="Opt.GoldInk.Wash" Color="#e5dcce" />
+      <SolidColorBrush x:Key="Opt.GoldInk.Hover" Color="#a48a5e" />
+      <SolidColorBrush x:Key="Opt.CConvention.Wash" Color="#dedbf0" />
+      <SolidColorBrush x:Key="Opt.CConvention.Hover" Color="#9086c5" />
+      <SolidColorBrush x:Key="Opt.Good.Wash" Color="#d2ebdd" />
+      <SolidColorBrush x:Key="Opt.Good.Hover" Color="#6cb78c" />
+      <SolidColorBrush x:Key="Opt.COpenQuestion.Wash" Color="#f0e4d0" />
+      <SolidColorBrush x:Key="Opt.COpenQuestion.Hover" Color="#c5a264" />
+      <SolidColorBrush x:Key="Opt.Warning.Wash" Color="#f9edd8" />
+      <SolidColorBrush x:Key="Opt.Warning.Hover" Color="#e1bb7d" />
+      <!-- the hover fill one step past Surface 2 (an Expander header under the pointer) -->
+      <SolidColorBrush x:Key="Surface3" Color="#eceef0" />
+      <!-- a well sunk below the surface it sits on, for read-only text such as an agent's transcript -->
+      <SolidColorBrush x:Key="Well" Color="#e6e9eb" />
+      <!-- a ghost danger button (style.css .ghost.danger): its words 80 % Critical into Ink (AA on Surface 2 too), its
+           outline 45 % Critical into Border -->
+      <SolidColorBrush x:Key="DangerInk" Color="#a53a35" />
+      <SolidColorBrush x:Key="DangerEdge" Color="#d09492" />
+      <!-- a status halo behind its icon (style.css .hico, .cico): the hue at 15 % (22 % for warning) -->
+      <SolidColorBrush x:Key="GoodWash" Color="#261f9d55" />
+      <SolidColorBrush x:Key="CriticalWash" Color="#26c7413b" />
+      <SolidColorBrush x:Key="WarningWash" Color="#38e2a33b" />
+      <!-- Fluent's Expander resources in the design system's colours: the header a subtle band (Surface 2, one step
+           more under the pointer), the body on Surface, one border; the chevron muted, never a filled square -->
+      <SolidColorBrush x:Key="ExpanderHeaderBackground" Color="#f6f7f8" />
+      <SolidColorBrush x:Key="ExpanderHeaderBackgroundPointerOver" Color="#eceef0" />
+      <SolidColorBrush x:Key="ExpanderHeaderBackgroundPressed" Color="#eceef0" />
+      <SolidColorBrush x:Key="ExpanderHeaderBackgroundDisabled" Color="#f6f7f8" />
+      <SolidColorBrush x:Key="ExpanderHeaderForeground" Color="#1c1c1b" />
+      <SolidColorBrush x:Key="ExpanderHeaderForegroundPointerOver" Color="#1c1c1b" />
+      <SolidColorBrush x:Key="ExpanderHeaderForegroundPressed" Color="#1c1c1b" />
+      <SolidColorBrush x:Key="ExpanderHeaderForegroundDisabled" Color="#6e6e6d" />
+      <SolidColorBrush x:Key="ExpanderHeaderBorderBrush" Color="#241c1c1b" />
+      <SolidColorBrush x:Key="ExpanderHeaderBorderBrushPointerOver" Color="#241c1c1b" />
+      <SolidColorBrush x:Key="ExpanderHeaderBorderBrushPressed" Color="#241c1c1b" />
+      <SolidColorBrush x:Key="ExpanderHeaderBorderBrushDisabled" Color="#241c1c1b" />
+      <SolidColorBrush x:Key="ExpanderChevronBackground" Color="#00000000" />
+      <SolidColorBrush x:Key="ExpanderChevronBackgroundPointerOver" Color="#00000000" />
+      <SolidColorBrush x:Key="ExpanderChevronBackgroundPressed" Color="#00000000" />
+      <SolidColorBrush x:Key="ExpanderChevronBackgroundDisabled" Color="#00000000" />
+      <SolidColorBrush x:Key="ExpanderChevronForeground" Color="#6e6e6d" />
+      <SolidColorBrush x:Key="ExpanderChevronForegroundPointerOver" Color="#1c1c1b" />
+      <SolidColorBrush x:Key="ExpanderChevronForegroundPressed" Color="#1c1c1b" />
+      <SolidColorBrush x:Key="ExpanderChevronForegroundDisabled" Color="#6e6e6d" />
+      <SolidColorBrush x:Key="ExpanderChevronBorderBrush" Color="#00000000" />
+      <SolidColorBrush x:Key="ExpanderChevronBorderBrushPointerOver" Color="#00000000" />
+      <SolidColorBrush x:Key="ExpanderChevronBorderBrushPressed" Color="#00000000" />
+      <SolidColorBrush x:Key="ExpanderChevronBorderBrushDisabled" Color="#00000000" />
+      <SolidColorBrush x:Key="ExpanderContentBackground" Color="#ffffff" />
+      <SolidColorBrush x:Key="ExpanderContentBorderBrush" Color="#241c1c1b" />
+      <SolidColorBrush x:Key="Backdrop" Color="#8cffffff" />
+      <SolidColorBrush x:Key="InsetLine" Color="#241c1c1b" />
+      <BoxShadows x:Key="CardShadow">0 1 2 0 #12141413, 0 4 14 0 #0d141413</BoxShadows>
+      <BoxShadows x:Key="Shadow1">0 1 2 0 #1a141413</BoxShadows>
+      <BoxShadows x:Key="Shadow2">0 8 24 0 #2e141413</BoxShadows>
+      <BoxShadows x:Key="GlowGold">0 8 24 0 #38e2a33b</BoxShadows>
+    </ResourceDictionary>
+    <ResourceDictionary x:Key="Dark">
+      <SolidColorBrush x:Key="Page" Color="#141413" />
+      <SolidColorBrush x:Key="Surface" Color="#1c1c1b" />
+      <SolidColorBrush x:Key="Surface2" Color="#252523" />
+      <SolidColorBrush x:Key="Chip" Color="#252523" />
+      <SolidColorBrush x:Key="Inset" Color="#252523" />
+      <SolidColorBrush x:Key="Ink" Color="#f3ecdf" />
+      <SolidColorBrush x:Key="ProjectMarkFill0" Color="#2e3fbf8f" />
+      <SolidColorBrush x:Key="ProjectMarkBorder0" Color="#663fbf8f" />
+      <SolidColorBrush x:Key="ProjectMarkInk0" Color="#abdabf" />
+      <SolidColorBrush x:Key="ProjectMarkFill1" Color="#2e9d90f0" />
+      <SolidColorBrush x:Key="ProjectMarkBorder1" Color="#669d90f0" />
+      <SolidColorBrush x:Key="ProjectMarkInk1" Color="#d1c7e6" />
+      <SolidColorBrush x:Key="ProjectMarkFill2" Color="#2ee07a45" />
+      <SolidColorBrush x:Key="ProjectMarkBorder2" Color="#66e07a45" />
+      <SolidColorBrush x:Key="ProjectMarkInk2" Color="#ebbea1" />
+      <SolidColorBrush x:Key="ProjectMarkFill3" Color="#2e4fb4b1" />
+      <SolidColorBrush x:Key="ProjectMarkBorder3" Color="#664fb4b1" />
+      <SolidColorBrush x:Key="ProjectMarkInk3" Color="#b1d6cd" />
+      <SolidColorBrush x:Key="ProjectMarkFill4" Color="#2ee66767" />
+      <SolidColorBrush x:Key="ProjectMarkBorder4" Color="#66e66767" />
+      <SolidColorBrush x:Key="ProjectMarkInk4" Color="#eeb7af" />
+      <SolidColorBrush x:Key="ProjectMarkFill5" Color="#2e7fb860" />
+      <SolidColorBrush x:Key="ProjectMarkBorder5" Color="#667fb860" />
+      <SolidColorBrush x:Key="ProjectMarkInk5" Color="#c5d7ac" />
+      <SolidColorBrush x:Key="ProjectMarkFill6" Color="#2ee2a33b" />
+      <SolidColorBrush x:Key="ProjectMarkBorder6" Color="#66e2a33b" />
+      <SolidColorBrush x:Key="ProjectMarkInk6" Color="#eccf9d" />
+      <SolidColorBrush x:Key="ProjectMarkFill7" Color="#2e4fb4b1" />
+      <SolidColorBrush x:Key="ProjectMarkBorder7" Color="#664fb4b1" />
+      <SolidColorBrush x:Key="ProjectMarkInk7" Color="#b1d6cd" />
+      <SolidColorBrush x:Key="Ink2" Color="#c2bbae" />
+      <SolidColorBrush x:Key="Muted" Color="#9b958a" />
+      <SolidColorBrush x:Key="Border" Color="#1af3ecdf" />
+      <SolidColorBrush x:Key="Layer" Color="#202524" />
+      <SolidColorBrush x:Key="Grid" Color="#2d2d2a" />
+      <SolidColorBrush x:Key="Axis" Color="#3c3b37" />
+      <SolidColorBrush x:Key="Accent" Color="#4fb4b1" />
+      <SolidColorBrush x:Key="MarkdownLinkForeground" Color="#4fb4b1" />
+      <SolidColorBrush x:Key="MarkdownCodeBlockBackground" Color="#252523" />
+      <SolidColorBrush x:Key="MarkdownCodeBlockForeground" Color="#f3ecdf" />
+      <SolidColorBrush x:Key="MarkdownCodeInlineBackground" Color="#252523" />
+      <SolidColorBrush x:Key="MarkdownCodeInlineForeground" Color="#f3ecdf" />
+      <SolidColorBrush x:Key="MarkdownMermaidBackground" Color="#1c1c1b" />
+      <SolidColorBrush x:Key="MarkdownMermaidForeground" Color="#f3ecdf" />
+      <SolidColorBrush x:Key="MarkdownMermaidAccent" Color="#4fb4b1" />
+      <SolidColorBrush x:Key="AccentWash" Color="#0d3f40" />
+      <LinearGradientBrush x:Key="VisitGradient" StartPoint="0%,50%" EndPoint="100%,50%">
+        <GradientStop Color="#0d3f40" Offset="0.0" />
+        <GradientStop Color="#000d3f40" Offset="0.8" />
+      </LinearGradientBrush>
+      <SolidColorBrush x:Key="Selected" Color="#1f2524" />
+      <SolidColorBrush x:Key="Fill" Color="#006b6c" />
+      <SolidColorBrush x:Key="OnFill" Color="#f3ecdf" />
+      <SolidColorBrush x:Key="Gold" Color="#e2a33b" />
+      <SolidColorBrush x:Key="GoldHover" Color="#f0c26a" />
+      <SolidColorBrush x:Key="GoldInk" Color="#f0c26a" />
+      <SolidColorBrush x:Key="OnGold" Color="#141413" />
+      <SolidColorBrush x:Key="Good" Color="#2fb36a" />
+      <SolidColorBrush x:Key="GoodInk" Color="#52c784" />
+      <SolidColorBrush x:Key="Warning" Color="#e2a33b" />
+      <SolidColorBrush x:Key="Serious" Color="#e0874f" />
+      <SolidColorBrush x:Key="Critical" Color="#e0605a" />
+      <SolidColorBrush x:Key="OnCritical" Color="#141413" />
+      <SolidColorBrush x:Key="CGoal" Color="#4fb4b1" />
+      <SolidColorBrush x:Key="CConstraint" Color="#e07a45" />
+      <SolidColorBrush x:Key="CDecision" Color="#3fbf8f" />
+      <SolidColorBrush x:Key="COpenQuestion" Color="#e2a33b" />
+      <SolidColorBrush x:Key="CFact" Color="#7fb860" />
+      <SolidColorBrush x:Key="CConvention" Color="#9d90f0" />
+      <SolidColorBrush x:Key="CWarning" Color="#e66767" />
+      <SolidColorBrush x:Key="Opt.Accent.Wash" Color="#263a39" />
+      <SolidColorBrush x:Key="Opt.Accent.Hover" Color="#43807d" />
+      <SolidColorBrush x:Key="Opt.Critical.Wash" Color="#432a28" />
+      <SolidColorBrush x:Key="Opt.Critical.Hover" Color="#9a4d49" />
+      <SolidColorBrush x:Key="Opt.Ink2.Wash" Color="#3d3c38" />
+      <SolidColorBrush x:Key="Opt.Ink2.Hover" Color="#88847b" />
+      <SolidColorBrush x:Key="Opt.GoldInk.Wash" Color="#463d2b" />
+      <SolidColorBrush x:Key="Opt.GoldInk.Hover" Color="#a48852" />
+      <SolidColorBrush x:Key="Opt.CConvention.Wash" Color="#363346" />
+      <SolidColorBrush x:Key="Opt.CConvention.Hover" Color="#726aa3" />
+      <SolidColorBrush x:Key="Opt.Good.Wash" Color="#203a2b" />
+      <SolidColorBrush x:Key="Opt.Good.Hover" Color="#307f52" />
+      <SolidColorBrush x:Key="Opt.COpenQuestion.Wash" Color="#443721" />
+      <SolidColorBrush x:Key="Opt.COpenQuestion.Hover" Color="#9c7536" />
+      <SolidColorBrush x:Key="Opt.Warning.Wash" Color="#443721" />
+      <SolidColorBrush x:Key="Opt.Warning.Hover" Color="#9c7536" />
+      <SolidColorBrush x:Key="Surface3" Color="#2e2e2b" />
+      <SolidColorBrush x:Key="Well" Color="#141413" />
+      <SolidColorBrush x:Key="DangerInk" Color="#e47c75" />
+      <SolidColorBrush x:Key="DangerEdge" Color="#844a46" />
+      <SolidColorBrush x:Key="GoodWash" Color="#262fb36a" />
+      <SolidColorBrush x:Key="CriticalWash" Color="#26e0605a" />
+      <SolidColorBrush x:Key="WarningWash" Color="#38e2a33b" />
+      <SolidColorBrush x:Key="ExpanderHeaderBackground" Color="#252523" />
+      <SolidColorBrush x:Key="ExpanderHeaderBackgroundPointerOver" Color="#2e2e2b" />
+      <SolidColorBrush x:Key="ExpanderHeaderBackgroundPressed" Color="#2e2e2b" />
+      <SolidColorBrush x:Key="ExpanderHeaderBackgroundDisabled" Color="#252523" />
+      <SolidColorBrush x:Key="ExpanderHeaderForeground" Color="#f3ecdf" />
+      <SolidColorBrush x:Key="ExpanderHeaderForegroundPointerOver" Color="#f3ecdf" />
+      <SolidColorBrush x:Key="ExpanderHeaderForegroundPressed" Color="#f3ecdf" />
+      <SolidColorBrush x:Key="ExpanderHeaderForegroundDisabled" Color="#9b958a" />
+      <SolidColorBrush x:Key="ExpanderHeaderBorderBrush" Color="#1af3ecdf" />
+      <SolidColorBrush x:Key="ExpanderHeaderBorderBrushPointerOver" Color="#1af3ecdf" />
+      <SolidColorBrush x:Key="ExpanderHeaderBorderBrushPressed" Color="#1af3ecdf" />
+      <SolidColorBrush x:Key="ExpanderHeaderBorderBrushDisabled" Color="#1af3ecdf" />
+      <SolidColorBrush x:Key="ExpanderChevronBackground" Color="#00000000" />
+      <SolidColorBrush x:Key="ExpanderChevronBackgroundPointerOver" Color="#00000000" />
+      <SolidColorBrush x:Key="ExpanderChevronBackgroundPressed" Color="#00000000" />
+      <SolidColorBrush x:Key="ExpanderChevronBackgroundDisabled" Color="#00000000" />
+      <SolidColorBrush x:Key="ExpanderChevronForeground" Color="#9b958a" />
+      <SolidColorBrush x:Key="ExpanderChevronForegroundPointerOver" Color="#f3ecdf" />
+      <SolidColorBrush x:Key="ExpanderChevronForegroundPressed" Color="#f3ecdf" />
+      <SolidColorBrush x:Key="ExpanderChevronForegroundDisabled" Color="#9b958a" />
+      <SolidColorBrush x:Key="ExpanderChevronBorderBrush" Color="#00000000" />
+      <SolidColorBrush x:Key="ExpanderChevronBorderBrushPointerOver" Color="#00000000" />
+      <SolidColorBrush x:Key="ExpanderChevronBorderBrushPressed" Color="#00000000" />
+      <SolidColorBrush x:Key="ExpanderChevronBorderBrushDisabled" Color="#00000000" />
+      <SolidColorBrush x:Key="ExpanderContentBackground" Color="#1c1c1b" />
+      <SolidColorBrush x:Key="ExpanderContentBorderBrush" Color="#1af3ecdf" />
+      <SolidColorBrush x:Key="Backdrop" Color="#8c141413" />
+      <SolidColorBrush x:Key="InsetLine" Color="#00000000" />
+      <BoxShadows x:Key="CardShadow">0 0 0 0 #00000000</BoxShadows>
+      <BoxShadows x:Key="Shadow1">0 1 2 0 #66141413</BoxShadows>
+      <BoxShadows x:Key="Shadow2">0 12 32 0 #8c141413</BoxShadows>
+      <BoxShadows x:Key="GlowGold">0 8 24 0 #38e2a33b</BoxShadows>
+    </ResourceDictionary>
+  </ResourceDictionary.ThemeDictionaries>
+
+  <!-- type: five sizes, one role each (xs captions and badges, sm secondary text and tables, md body, lg card and
+       section titles, xl page titles) -->
+  <x:Double x:Key="TextXs">12</x:Double>
+  <x:Double x:Key="TextSm">13</x:Double>
+  <x:Double x:Key="TextMd">14</x:Double>
+  <x:Double x:Key="TextLg">16</x:Double>
+  <x:Double x:Key="TextXl">24</x:Double>
+  <FontFamily x:Key="Mono">Cascadia Mono, Consolas, Menlo, monospace</FontFamily>
+
+  <!-- shape -->
+  <CornerRadius x:Key="RadiusXs">4</CornerRadius>
+  <CornerRadius x:Key="RadiusSm">6</CornerRadius>
+  <CornerRadius x:Key="RadiusMd">8</CornerRadius>
+  <CornerRadius x:Key="RadiusLg">12</CornerRadius>
+  <CornerRadius x:Key="RadiusXl">16</CornerRadius>
+  <CornerRadius x:Key="RadiusPill">999</CornerRadius>
+
+  <!-- space (brand.css space-n at 16 px to the rem) -->
+  <x:Double x:Key="Space1">4</x:Double>
+  <x:Double x:Key="Space2">8</x:Double>
+  <x:Double x:Key="Space3">12</x:Double>
+  <x:Double x:Key="Space4">16</x:Double>
+  <x:Double x:Key="Space5">20</x:Double>
+  <x:Double x:Key="Space6">24</x:Double>
+  <x:Double x:Key="Space8">32</x:Double>
+  <x:Double x:Key="Space12">48</x:Double>
+  <x:Double x:Key="ContentWidth">1040</x:Double>
+
+  <!-- the smallest a control may be in either direction (WCAG 2.5.8, UiChecks' 24 px check) -->
+  <x:Double x:Key="ControlMin">24</x:Double>
+  <x:Double x:Key="ColumnWidth">232</x:Double>
+  <!-- below this window height the page scrolls instead of squeezing the Board's columns -->
+  <x:Double x:Key="PageMinHeight">520</x:Double>
+</ResourceDictionary>
