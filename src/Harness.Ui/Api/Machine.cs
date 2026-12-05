@@ -208,3 +208,52 @@ public sealed class DocText
     public required string Title { get; init; }
     public required string Body { get; init; }
 }
+
+/// <summary>GET /api/tools: the agent clients and provider tools on this machine, and whether harness uses each.</summary>
+public sealed class ToolList
+{
+    /// <summary>The global config.toml a provider's setup writes to.</summary>
+    public string? Config { get; init; }
+
+    public required IReadOnlyList<ToolEntry> Tools { get; init; }
+}
+
+public sealed class ToolEntry
+{
+    public required string Name { get; init; }
+    public required string Title { get; init; }
+
+    /// <summary>client (Claude Code, Codex), provider (ripwire, codebase-memory) or search (rg, fd).</summary>
+    public required string Kind { get; init; }
+
+    public string? Executable { get; init; }
+
+    /// <summary>Where it was found; null when it was not.</summary>
+    public string? Path { get; init; }
+
+    /// <summary>configured, available (found, harness not set up with it), off or missing.</summary>
+    public required string State { get; init; }
+
+    public string? Detail { get; init; }
+    public bool CanSetUp { get; init; }
+
+    /// <summary>How to install it, when it is missing.</summary>
+    public string? Hint { get; init; }
+
+    public string? Homepage { get; init; }
+}
+
+/// <summary>POST /api/tools/{name}/setup: what changed, and the tools as they are now.</summary>
+public sealed class ToolSetupAnswer
+{
+    public required ToolSetupResult Result { get; init; }
+    public required IReadOnlyList<ToolEntry> Tools { get; init; }
+}
+
+public sealed class ToolSetupResult
+{
+    public required string Name { get; init; }
+    public bool Changed { get; init; }
+    public string? Path { get; init; }
+    public required string Message { get; init; }
+}

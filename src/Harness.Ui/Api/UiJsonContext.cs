@@ -83,6 +83,8 @@ namespace Harness.Ui.Api;
 [JsonSerializable(typeof(BoardDefaultsAnswer))]
 [JsonSerializable(typeof(BoardDefaultsChange))]
 [JsonSerializable(typeof(ScmList))]
+[JsonSerializable(typeof(ToolList))]
+[JsonSerializable(typeof(ToolSetupAnswer))]
 [JsonSerializable(typeof(ScmForm))]
 [JsonSerializable(typeof(ScmTestAnswer))]
 [JsonSerializable(typeof(GraphifySessions))]
