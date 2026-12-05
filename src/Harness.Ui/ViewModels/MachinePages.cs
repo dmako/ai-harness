@@ -157,11 +157,12 @@ public sealed partial class MachinePage : PageViewModel
         Update = new UpdateSection(services);
         Board = new BoardDefaultsSection(services);
         Scm = new ScmSection(services);
+        Tools = new MachineToolsSection(services);
         Telemetry = new TelemetrySection(services, Info);
         Graphify = new GraphifySection(services, null);
         Theme = PageSettings.Themes.First(t => t.Value == (services.Host.Preferences.Get("theme") ?? "system"));
         ProjectView = ProjectViews.First(v => v.Value == PageSettings.ProjectView(services.Host.Preferences));
-        foreach (var section in new SectionViewModel[] { Info, Update, Board, Scm, Graphify })
+        foreach (var section in new SectionViewModel[] { Info, Update, Board, Tools, Scm, Graphify })
         {
             section.Follow(services.Live);
             _ = section.LoadAsync();
@@ -172,6 +173,7 @@ public sealed partial class MachinePage : PageViewModel
     public UpdateSection Update { get; }
     public BoardDefaultsSection Board { get; }
     public ScmSection Scm { get; }
+    public MachineToolsSection Tools { get; }
     public TelemetrySection Telemetry { get; }
     public GraphifySection Graphify { get; }
     public static IReadOnlyList<Choice> Themes => PageSettings.Themes;
@@ -203,6 +205,7 @@ public sealed partial class MachinePage : PageViewModel
             Update.Dispose();
             Board.Dispose();
             Scm.Dispose();
+            Tools.Dispose();
             Graphify.Dispose();
         }
         base.Dispose(disposing);
@@ -1125,5 +1128,126 @@ public sealed partial class DocsPage : PageViewModel
         var at = list.Sections.ToList().FindIndex(s => s.Slug == slug);
         Previous = at > 0 ? new DocLink(list.Sections[at - 1].Slug, list.Sections[at - 1].Title, false) : null;
         Next = at >= 0 && at < list.Sections.Count - 1 ? new DocLink(list.Sections[at + 1].Slug, list.Sections[at + 1].Title, false) : null;
+    }
+}
+
+/// <summary>One tool on this machine (GET /api/tools): its state in words, where it is, and what to do about it.</summary>
+public sealed partial class MachineToolRow(ToolEntry entry) : ObservableObject
+{
+    public ToolEntry Entry { get; } = entry;
+
+    public string KindLabel =>
+        Entry.Kind switch
+        {
+            "client" => "Agent",
+            "provider" => "Provider",
+            _ => "Search",
+        };
+
+    /// <summary>The state as a word; not being set up with one is an option, never a problem.</summary>
+    public string StateLabel =>
+        Entry.State switch
+        {
+            "configured" => "Set up",
+            "available" => "Detected",
+            "off" => "Off",
+            _ => "Not installed",
+        };
+
+    public bool IsConfigured => Entry.State is "configured";
+    public bool IsAvailable => Entry.State is "available" or "off";
+    public bool IsMissing => Entry.State is "missing";
+
+    public string SetUpLabel =>
+        (Entry.State, Entry.Kind) switch
+        {
+            ("off", _) => "Turn on",
+            (_, "client") => "Add harness",
+            _ => "Set up",
+        };
+
+    /// <summary>What setting it up does, as the button's tooltip.</summary>
+    public string SetUpTip =>
+        (Entry.State, Entry.Kind) switch
+        {
+            ("off", _) => "Switch it back on in the global config",
+            (_, "client") => $"Add the harness MCP server to {Entry.Title}'s user configuration",
+            _ => $"Add [providers.{Entry.Name}] with this command to the global config",
+        };
+
+    public bool HasHint => IsMissing && Entry.Hint is { Length: > 0 };
+    public bool HasHomepage => Entry.Homepage is { Length: > 0 };
+
+    [ObservableProperty]
+    public partial bool Busy { get; set; }
+
+    public bool CanSetUp => Entry.CanSetUp && !Busy;
+
+    partial void OnBusyChanged(bool value) => OnPropertyChanged(nameof(CanSetUp));
+}
+
+/// <summary>
+/// The agent clients and provider tools harness detects on this machine (Claude Code, Codex, ripgrep, fd, ripwire,
+/// codebase-memory-mcp): each set up, detected (offered: one click sets it up), off or not installed (with how to
+/// install it). Not using one is a choice, so nothing here is shown as a warning.
+/// </summary>
+public sealed partial class MachineToolsSection(UiServices services) : SectionViewModel("Agents and providers", null, [])
+{
+    public ObservableCollection<MachineToolRow> Rows { get; } = [];
+
+    [ObservableProperty]
+    public partial string? Config { get; private set; }
+
+    /// <summary>"2 detected and ready to set up": the offer, or null when there is nothing to offer.</summary>
+    public string? Offer =>
+        Rows.Count(r => r.Entry.State is "available") switch
+        {
+            0 => null,
+            1 => "1 detected and ready to set up",
+            var n => $"{n} detected and ready to set up",
+        };
+
+    public bool HasOffer => Offer is not null;
+
+    protected override async Task LoadCoreAsync(CancellationToken token)
+    {
+        var list = await services.Api.ToolsAsync(token);
+        Show(list.Tools, list.Config);
+    }
+
+    private void Show(IReadOnlyList<ToolEntry> tools, string? config)
+    {
+        Rows.Clear();
+        foreach (var tool in tools)
+        {
+            Rows.Add(new MachineToolRow(tool));
+        }
+        Config = config ?? Config;
+        OnPropertyChanged(nameof(Offer));
+        OnPropertyChanged(nameof(HasOffer));
+    }
+
+    [RelayCommand]
+    private async Task SetUpAsync(MachineToolRow row)
+    {
+        if (!row.CanSetUp)
+        {
+            return;
+        }
+        row.Busy = true;
+        try
+        {
+            var answer = await services.Api.SetUpToolAsync(row.Entry.Name, CancellationToken.None);
+            services.Toasts.Show(answer.Result.Message);
+            Show(answer.Tools, null);
+        }
+        catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
+        {
+            services.Toasts.Fail($"Could not set up {row.Entry.Title}", exception.Message);
+        }
+        finally
+        {
+            row.Busy = false;
+        }
     }
 }

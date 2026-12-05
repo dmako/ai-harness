@@ -90,6 +90,7 @@ internal sealed partial class UiReadService(
                 "/api/workspaces/discover" => Discover(request),
                 "/api/machine" => Machine(),
                 "/api/update" => await UpdateAsync(token),
+                "/api/tools" => Tools(),
                 "/api/board-defaults" => BoardDefaults(),
                 "/api/search" => await SearchAsync(request, token),
                 "/api/activity" => await ActivityAsync(request, token),

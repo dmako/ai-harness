@@ -258,7 +258,12 @@ edit dialog, with `harness tasks blueprints edit <id> --color <name>`, or as
 
 A workspace has the same views over its members. Machine holds this page's
 settings, the Board's defaults (the sort and done-age of a project that has
-not chosen its own), the SCM connections (add, edit, remove and test them),
+not chosen its own), Agents and providers (Claude Code, Codex, ripgrep, fd,
+ripwire and codebase-memory-mcp as found on PATH: one that is detected but not
+set up has a button that adds the harness MCP server to the agent's user
+configuration or the provider's `[providers.<name>]` table to the global
+config; one you do not use is not a warning), the SCM connections (add, edit,
+remove and test them),
 the C# sessions, and the switch for the opt-in developer telemetry. How harness itself performs (relevance per provider, latency)
 is for the harness developer: it is not shown here, only sent in that
 telemetry if you turn it on.

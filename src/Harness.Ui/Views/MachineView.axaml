@@ -109,6 +109,47 @@
       </views:SectionView.Body>
     </views:SectionView>
 
+    <views:SectionView DataContext="{Binding Tools}">
+      <views:SectionView.Body>
+        <StackPanel Spacing="8" x:DataType="vm:MachineToolsSection">
+          <TextBlock Classes="hint" TextWrapping="Wrap"
+                     Text="The agents and code tools harness found on this machine. Use the ones you want: one that is detected can be set up here; one you do not use is not a problem." />
+          <TextBlock Name="ToolsOffer" Classes="small" FontWeight="SemiBold" Text="{Binding Offer}" IsVisible="{Binding HasOffer}" />
+          <Border Classes="card" Padding="0">
+            <ItemsControl Name="ToolRows" ItemsSource="{Binding Rows}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:MachineToolRow">
+                  <Border Classes="trow" Padding="12,8">
+                    <DockPanel>
+                      <Button DockPanel.Dock="Right" VerticalAlignment="Center" Classes="small"
+                              Content="{Binding SetUpLabel}" ToolTip.Tip="{Binding SetUpTip}"
+                              AutomationProperties.Name="{Binding Entry.Title, StringFormat='Set up {0}'}"
+                              IsVisible="{Binding Entry.CanSetUp}" IsEnabled="{Binding CanSetUp}"
+                              Command="{Binding $parent[views:MachineView].((vm:MachinePage)DataContext).Tools.SetUpCommand}" CommandParameter="{Binding}" />
+                      <c:Icon DockPanel.Dock="Left" Classes="lv" Kind="st-ok" IsVisible="{Binding IsConfigured}" VerticalAlignment="Top" Margin="0,2,8,0" />
+                      <c:Icon DockPanel.Dock="Left" Classes="lv" Kind="level-info" IsVisible="{Binding !IsConfigured}" VerticalAlignment="Top" Margin="0,2,8,0" />
+                      <StackPanel Spacing="2" Margin="0,0,12,0">
+                        <WrapPanel ItemSpacing="8">
+                          <TextBlock FontWeight="SemiBold" Text="{Binding Entry.Title}" />
+                          <Border Classes="pill"><TextBlock Text="{Binding KindLabel}" /></Border>
+                          <TextBlock Classes="small" Classes.muted="{Binding IsMissing}" Text="{Binding StateLabel}" VerticalAlignment="Center" />
+                        </WrapPanel>
+                        <TextBlock Classes="muted small" Text="{Binding Entry.Detail}" TextWrapping="Wrap" />
+                        <SelectableTextBlock Classes="mono small" Text="{Binding Entry.Hint}" IsVisible="{Binding HasHint}" TextWrapping="Wrap" />
+                        <SelectableTextBlock Classes="muted small" Text="{Binding Entry.Homepage}" IsVisible="{Binding IsMissing}" TextWrapping="Wrap" />
+                      </StackPanel>
+                    </DockPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </Border>
+          <SelectableTextBlock Classes="muted small" Text="{Binding Config, StringFormat='Providers are set up in {0}'}" TextWrapping="Wrap"
+                               IsVisible="{Binding Config, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </StackPanel>
+      </views:SectionView.Body>
+    </views:SectionView>
+
     <views:SectionView DataContext="{Binding Scm}">
       <views:SectionView.Body>
         <StackPanel Spacing="8" x:DataType="vm:ScmSection">

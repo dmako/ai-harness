@@ -44,6 +44,15 @@ public sealed partial class HarnessApi
             UiJsonContext.Default.ScmTestAnswer
         ).Test;
 
+    public Task<ToolList> ToolsAsync(CancellationToken token) => GetAsync("api/tools", UiJsonContext.Default.ToolList, token);
+
+    /// <summary>Sets a detected tool up: a provider in the global config, a client's harness MCP server.</summary>
+    public async Task<ToolSetupAnswer> SetUpToolAsync(string name, CancellationToken token) =>
+        Read(
+            await PostAsync($"api/tools/{Uri.EscapeDataString(name)}/setup", Nothing, UiJsonContext.Default.DictionaryStringString, token),
+            UiJsonContext.Default.ToolSetupAnswer
+        );
+
     public Task<GraphifySessions> GraphifySessionsAsync(string? projectId, CancellationToken token) =>
         GetAsync(
             "api/graphify/sessions" + (projectId is null ? "" : "?project=" + Uri.EscapeDataString(projectId)),

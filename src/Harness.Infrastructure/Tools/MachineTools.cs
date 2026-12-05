@@ -1,0 +1,338 @@
+using Harness.Core.Providers;
+using Harness.Infrastructure.Clients;
+using Harness.Infrastructure.Configuration;
+using Harness.Infrastructure.Projects;
+
+namespace Harness.Infrastructure.Tools;
+
+/// <summary>
+/// One tool harness works with on this machine: an agent client (Claude Code, Codex) that can have the harness MCP
+/// server, a provider (ripwire, codebase-memory) that harness can start, or a search tool (rg, fd) the built-in
+/// search uses. State is configured (harness uses it), available (found, harness is not set up with it: an option,
+/// not a problem), off (configured and switched off) or missing (not found; Hint says how to get it).
+/// </summary>
+public sealed record MachineTool(
+    string Name,
+    string Title,
+    string Kind,
+    string Executable,
+    string Path,
+    string State,
+    string Detail,
+    bool CanSetUp,
+    string? Hint = null,
+    string? Homepage = null
+);
+
+/// <summary>The result of setting a tool up: what changed and where.</summary>
+public sealed record MachineToolSetup(string Name, bool Changed, string Path, string Message);
+
+/// <summary>
+/// Detects the agent clients and provider tools on this machine and whether harness is set up with each, and sets
+/// one up: a provider gets its [providers.&lt;name&gt;] table in the global config with the command found, a client
+/// gets the harness MCP server in its user configuration, a switched-off one is switched back on.
+/// </summary>
+public static class MachineTools
+{
+    public const string Client = "client";
+    public const string Provider = "provider";
+    public const string Search = "search";
+
+    public const string Configured = "configured";
+    public const string Available = "available";
+    public const string Off = "off";
+    public const string Missing = "missing";
+
+    private sealed record Definition(
+        string Name,
+        string Title,
+        string Kind,
+        string[] Executables,
+        string? Hint = null,
+        string? Homepage = null
+    );
+
+    private static readonly Definition[] Definitions =
+    [
+        new(
+            "claude-code",
+            "Claude Code",
+            Client,
+            ["claude"],
+            "npm install -g @anthropic-ai/claude-code",
+            "https://docs.claude.com/en/docs/claude-code/overview"
+        ),
+        new("codex", "Codex", Client, ["codex"], "npm install -g @openai/codex", "https://github.com/openai/codex"),
+        new("rg", "ripgrep", Search, ["rg"], null, "https://github.com/BurntSushi/ripgrep"),
+        new("fd", "fd", Search, ["fd", "fdfind"], null, "https://github.com/sharkdp/fd"),
+        new(
+            "ripwire",
+            "ripwire",
+            Provider,
+            ["ripwire"],
+            "install ripwire from its releases and put it on PATH",
+            "https://github.com/redhat-et/ripwire"
+        ),
+        new(
+            "codebase-memory",
+            "codebase-memory-mcp",
+            Provider,
+            ["codebase-memory-mcp"],
+            "install codebase-memory-mcp from its releases and put it on PATH",
+            "https://github.com/DeusData/codebase-memory-mcp"
+        ),
+    ];
+
+    /// <summary>The names of the tools harness detects, in the order they are listed.</summary>
+    public static IReadOnlyList<string> Names { get; } = Definitions.Select(d => d.Name).ToArray();
+
+    /// <summary>Where one of these tools (by name: claude-code, codex, rg…) is on PATH; empty when it is not.</summary>
+    public static string Locate(string name, ToolLocator? locator = null) =>
+        Definitions.FirstOrDefault(d => d.Name == name) is { } definition
+            ? (locator ?? new ToolLocator()).Find("", definition.Executables)
+            : throw new ArgumentException("unknown tool \"" + name + "\"", nameof(name));
+
+    /// <summary>
+    /// Each tool's state against these providers (the global configuration's) and the clients' user
+    /// configurations; executables are looked up with <paramref name="locator"/>.
+    /// </summary>
+    public static IReadOnlyList<MachineTool> Detect(
+        IReadOnlyDictionary<string, ProviderConfiguration> providers,
+        ClientConfiguration clients,
+        ToolLocator? locator = null,
+        string? platform = null
+    )
+    {
+        ArgumentNullException.ThrowIfNull(providers);
+        ArgumentNullException.ThrowIfNull(clients);
+        locator ??= new ToolLocator();
+        var search = providers.GetValueOrDefault(SearchTools.ProviderName);
+        var tools = new SearchToolset(
+            locator.Find(search?.Rg ?? "", "rg"),
+            locator.Find(search?.Fd ?? "", "fd", "fdfind")
+        );
+        var searchStatus = SearchTools.Status(providers, tools, platform);
+        return Definitions
+            .Select(definition =>
+                definition.Kind switch
+                {
+                    Client => DetectClient(definition, clients, locator),
+                    Search => DetectSearch(definition, searchStatus, tools, platform),
+                    _ => DetectProvider(definition, providers, locator),
+                }
+            )
+            .ToArray();
+    }
+
+    private static MachineTool DetectClient(Definition definition, ClientConfiguration clients, ToolLocator locator)
+    {
+        var path = locator.Find("", definition.Executables);
+        var status = clients.Detect(clients.Get(definition.Name), "");
+        var user = status.Entries.FirstOrDefault(entry => entry.Scope is "user");
+        if (user is not null)
+        {
+            var detail = "harness MCP server in " + user.ConfigPath;
+            if (user.Problem.Length > 0)
+            {
+                detail += ": " + user.Problem;
+            }
+            return Tool(definition, path, Configured, detail, false);
+        }
+        if (path.Length > 0)
+        {
+            return Tool(definition, path, Available, $"detected at {path}; harness is not set up in it yet", true);
+        }
+        return Tool(definition, path, Missing, $"{definition.Executables[0]} not found on PATH", false);
+    }
+
+    private static MachineTool DetectSearch(
+        Definition definition,
+        SearchStatus status,
+        SearchToolset tools,
+        string? platform
+    )
+    {
+        var path = definition.Name is "rg" ? tools.Rg : tools.Fd;
+        var hint = SearchTools.InstallHint(platform);
+        if (status.State is SearchTools.Off)
+        {
+            return Tool(definition, path, Off, status.Detail, path.Length > 0, hint);
+        }
+        if (path.Length is 0)
+        {
+            var missing = definition.Name is "rg"
+                ? "rg not found on PATH: the built-in search has no text search"
+                : "fd (or fdfind) not found on PATH: file search falls back to 'rg --files'";
+            return Tool(definition, path, Missing, missing, false, hint);
+        }
+        var detail =
+            status.State is SearchTools.Superseded
+                ? $"found at {path}; {status.Detail}"
+                : $"found at {path}; the built-in search uses it";
+        return Tool(definition, path, Configured, detail, false);
+    }
+
+    private static MachineTool DetectProvider(
+        Definition definition,
+        IReadOnlyDictionary<string, ProviderConfiguration> providers,
+        ToolLocator locator
+    )
+    {
+        var entry = Entry(providers, definition.Name);
+        if (entry is not null)
+        {
+            var (name, configured) = entry.Value;
+            var path = locator.Find(configured.Command, definition.Executables);
+            if (!configured.IsEnabled())
+            {
+                return Tool(definition, path, Off, $"[providers.{name}] enabled = false", true);
+            }
+            var detail =
+                path.Length > 0
+                    ? $"[providers.{name}] runs {path}"
+                    : $"[providers.{name}] runs {Command(configured, definition)}, which is not found";
+            return Tool(definition, path, Configured, detail, false);
+        }
+        var found = locator.Find("", definition.Executables);
+        return found.Length > 0
+            ? Tool(definition, found, Available, $"detected at {found}; not configured as a provider yet", true)
+            : Tool(definition, found, Missing, $"{definition.Executables[0]} not found on PATH", false);
+    }
+
+    private static string Command(ProviderConfiguration configured, Definition definition) =>
+        configured.Command.Length > 0 ? configured.Command : definition.Executables[0];
+
+    private static (string Name, ProviderConfiguration Configuration)? Entry(
+        IReadOnlyDictionary<string, ProviderConfiguration> providers,
+        string pack
+    ) =>
+        providers
+            .Where(pair => pair.Key == pack || pair.Value.Pack == pack)
+            .OrderBy(pair => pair.Key != pack)
+            .ThenBy(pair => pair.Key, StringComparer.Ordinal)
+            .Select(pair => ((string, ProviderConfiguration)?)(pair.Key, pair.Value))
+            .FirstOrDefault();
+
+    private static MachineTool Tool(
+        Definition definition,
+        string path,
+        string state,
+        string detail,
+        bool canSetUp,
+        string? hint = null
+    ) =>
+        new(
+            definition.Name,
+            definition.Title,
+            definition.Kind,
+            definition.Executables[0],
+            path,
+            state,
+            detail,
+            canSetUp,
+            state is Missing ? hint ?? definition.Hint : null,
+            definition.Homepage
+        );
+
+    /// <summary>
+    /// Sets one tool up as <see cref="Detect"/> found it: a client gets the harness MCP server
+    /// (<paramref name="server"/>) in its user configuration; a provider its [providers.&lt;name&gt;] table in the
+    /// global config with the command found (enabled again when it was off); the built-in search is switched back
+    /// on. A tool that cannot be set up (missing, already configured) is refused with an
+    /// <see cref="InvalidOperationException"/>.
+    /// </summary>
+    public static async Task<MachineToolSetup> SetUpAsync(
+        MachineTool tool,
+        string globalConfigurationPath,
+        ClientConfiguration clients,
+        ServerSpec server,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(tool);
+        ArgumentNullException.ThrowIfNull(clients);
+        ArgumentNullException.ThrowIfNull(server);
+        if (!tool.CanSetUp)
+        {
+            throw new InvalidOperationException(
+                tool.State switch
+                {
+                    Missing => $"{tool.Title} is not installed: {tool.Hint}",
+                    _ => $"{tool.Title} is already set up ({tool.Detail})",
+                }
+            );
+        }
+        if (tool.Kind is Client)
+        {
+            var target = clients.Targets(tool.Name, "user", "").Single();
+            var change = clients.Install(target, server);
+            return new(
+                tool.Name,
+                change.Writes,
+                target.Path,
+                $"{tool.Title}: harness MCP server added to {target.Path}; restart its sessions to pick it up"
+            );
+        }
+        List<(string Key, string Value)> keys = [];
+        string table;
+        if (tool.Kind is Search)
+        {
+            table = "providers." + SearchTools.ProviderName;
+            keys.Add(("enabled", "true"));
+        }
+        else
+        {
+            table = "providers." + tool.Name;
+            if (tool.State is Available)
+            {
+                keys.Add(("command", NuGetProviderCheck.Toml(tool.Path)));
+            }
+            else
+            {
+                keys.Add(("enabled", "true"));
+            }
+        }
+        return await SetGlobalAsync(tool.Name, globalConfigurationPath, table, keys, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private static async Task<MachineToolSetup> SetGlobalAsync(
+        string name,
+        string path,
+        string table,
+        IReadOnlyList<(string Key, string Value)> keys,
+        CancellationToken cancellationToken
+    )
+    {
+        var before = File.Exists(path)
+            ? await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false)
+            : "";
+        var bom = before.Length > 0 && before[0] == 0xFEFF ? before[..1] : "";
+        var text = before[bom.Length..];
+        var update = ConfigurationExample.SetTable(
+            text.Length is 0 ? ConfigurationExample.GlobalHeader : text,
+            table,
+            keys
+        );
+        if (update.Problem.Length > 0)
+        {
+            throw new InvalidOperationException($"{path} {update.Problem}");
+        }
+        if (!update.Changed)
+        {
+            return new(name, false, path, $"{path} already has [{table}]");
+        }
+        try
+        {
+            ConfigurationLoader.LoadFiles(path, "", new Dictionary<string, string> { [path] = update.Text });
+        }
+        catch (InvalidDataException error)
+        {
+            throw new InvalidOperationException($"[{table}] would not load: {error.Message}", error);
+        }
+        await ProjectLifecycle
+            .WriteConfigurationAsync(path, bom + update.Text, cancellationToken)
+            .ConfigureAwait(false);
+        return new(name, true, path, $"set [{table}] in {path}");
+    }
+}

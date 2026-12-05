@@ -1,5 +1,7 @@
+using System.Net;
 using System.Text.Json;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Presenters;
@@ -379,9 +381,106 @@ public sealed class WorkViewTests
             {"entries":[{"kind":"user","text":"Hello"},{"kind":"tool","tool":"Read","text":"file.cs"}],
              "resume":"claude --resume 0123456789abcdef"}
             """;
-        await session.ShowTranscriptCommand.ExecuteAsync(null);
+        session.ToggleTranscriptCommand.Execute(null);
+        await session.TranscriptLoaded;
         session.Transcript.Should().Be("You: Hello\n\nRead: file.cs\n\nResume in a terminal: claude --resume 0123456789abcdef");
         dialog.Editable.Should().BeFalse("a claimed task's definition is fixed");
+    });
+
+    [Fact]
+    public Task TheTranscriptTogglesAndEveryShowReadsItAgain() => Ui.RunAsync(async () =>
+    {
+        const string Tail = Root + "/tasks/TASK-0003/sessions/claude-code/0123456789abcdef/tail";
+        var api = new FixtureApi();
+        api.Answers[Root + "/tasks/{task}/sessions"] = """
+            {"sessions":[{"client":"claude-code","session_id":"0123456789abcdef","origin":"hooks","status":"working","started_at":"2026-11-13T09:00:00Z","ended_at":"2026-11-13T09:30:00Z"}],
+             "totals":{}}
+            """;
+        api.Answers[Tail] = """{"entries":[{"kind":"user","text":"First"}],"resume":"claude --resume 0123456789abcdef"}""";
+        var (window, _, model) = await OpenAsync("tasks", api);
+        _ = Work(model).Plan.OpenTaskCommand.ExecuteAsync("TASK-0003");
+        var dialog = await DialogAsync<TaskDialog>(model);
+        await dialog.Loaded;
+        var session = dialog.Sessions.Should().ContainSingle().Subject;
+        Ui.Settle();
+        var layer = window.GetVisualDescendants().OfType<DialogLayer>().Single();
+        Button Toggle() => layer.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "TranscriptToggle");
+        SelectableTextBlock[] Shown() => [.. layer.GetVisualDescendants().OfType<SelectableTextBlock>().Where(t => t.Name == "Transcript" && t.IsEffectivelyVisible)];
+        int Reads() => api.Gets.Count(g => g == Tail);
+        async Task ClickAsync()
+        {
+            var toggle = Toggle();
+            toggle.BringIntoView();
+            Ui.Settle();
+            var at = toggle.TranslatePoint(new Point(toggle.Bounds.Width / 2, toggle.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(at, MouseButton.Left);
+            window.MouseUp(at, MouseButton.Left);
+            await session.TranscriptLoaded;
+            Ui.Settle();
+        }
+
+        Toggle().Content.Should().Be("Show transcript");
+        Shown().Should().BeEmpty();
+        Reads().Should().Be(0);
+
+        await ClickAsync();
+        Toggle().Content.Should().Be("Hide transcript");
+        AutomationProperties.GetName(Toggle()).Should().Be("Hide transcript");
+        Shown().Should().ContainSingle().Which.Text.Should().Be("You: First\n\nResume in a terminal: claude --resume 0123456789abcdef");
+        Reads().Should().Be(1);
+
+        await ClickAsync();
+        Toggle().Content.Should().Be("Show transcript");
+        AutomationProperties.GetName(Toggle()).Should().Be("Show transcript");
+        Shown().Should().BeEmpty();
+        Reads().Should().Be(1, "hiding reads nothing");
+
+        api.Answers[Tail] = """{"entries":[{"kind":"user","text":"First"},{"kind":"text","text":"Later"}],"resume":"claude --resume 0123456789abcdef"}""";
+        for (var round = 0; round < 3; round++)
+        {
+            await ClickAsync();
+            Shown().Should().ContainSingle().Which.Text.Should().StartWith("You: First\n\nLater");
+            await ClickAsync();
+        }
+        Reads().Should().Be(4, "every show reads the transcript again");
+        layer.GetVisualDescendants().OfType<SelectableTextBlock>().Count(t => t.Name == "Transcript").Should().Be(1);
+
+        // A slow read shows that it is loading; hiding meanwhile drops it, so it never shows when it arrives
+        api.Delays[Tail] = TimeSpan.FromMilliseconds(300);
+        session.ToggleTranscriptCommand.Execute(null);
+        var slow = session.TranscriptLoaded;
+        Ui.Settle();
+        layer.GetVisualDescendants().OfType<TextBlock>().Should().Contain(t => t.Text == "Loading the transcript…" && t.IsEffectivelyVisible);
+        Shown().Should().BeEmpty();
+        session.ToggleTranscriptCommand.Execute(null);
+        await slow;
+        Ui.Settle();
+        (session.TranscriptShown, session.Transcript).Should().Be((false, null));
+        api.Delays.Remove(Tail);
+
+        // An error stands in place of the transcript, and the next show tries again
+        api.Failures[Tail] = HttpStatusCode.InternalServerError;
+        await ClickAsync();
+        session.TranscriptFailed.Should().BeTrue();
+        Shown().Should().BeEmpty();
+        layer.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "TranscriptError").IsEffectivelyVisible.Should().BeTrue();
+        Checked(window);
+        await ClickAsync();
+        api.Failures.Remove(Tail);
+        await ClickAsync();
+        session.TranscriptFailed.Should().BeFalse();
+        Shown().Should().ContainSingle().Which.Text.Should().StartWith("You: First");
+        Checked(window);
+        window.Close();
+
+        static void Checked(Window window)
+        {
+            foreach (var theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+            {
+                window.RequestedThemeVariant = theme;
+                UiChecks.Check(window).Should().BeEmpty($"the transcript must pass the UI checks in {theme}");
+            }
+        }
     });
 
     [Fact]

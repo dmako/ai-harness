@@ -38,6 +38,7 @@ public sealed class DesignSystemTests
         ["Chip"] = ["Ink", "Ink2"],
         ["Inset"] = ["Ink", "Ink2", "Muted"],
         ["Selected"] = ["Ink", "Ink2", "Muted"],
+        ["Well"] = ["Ink", "Ink2", "DangerInk"],
         ["AccentWash"] = ["Ink", "Ink2"],
         ["Opt.Accent.Wash"] = ["Ink"],
         ["Opt.Critical.Wash"] = ["Ink"],

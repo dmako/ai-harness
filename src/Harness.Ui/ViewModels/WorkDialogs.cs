@@ -94,14 +94,45 @@ public sealed partial class SessionRow(
     [ObservableProperty]
     public partial string ResumePrompt { get; set; } = "Go on.";
 
+    private int _transcriptLoad;
+
+    /// <summary>
+    /// The transcript's text as last read, shown while <see cref="TranscriptShown"/>; null while hidden or loading, so
+    /// a stale copy is never shown.
+    /// </summary>
     [ObservableProperty]
     public partial string? Transcript { get; private set; }
+
+    /// <summary>Whether the transcript is shown. Each show reads it again; hiding drops the text and any read underway.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TranscriptLabel))]
+    public partial bool TranscriptShown { get; private set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TranscriptRead))]
+    public partial bool TranscriptLoading { get; private set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TranscriptRead))]
+    public partial bool TranscriptFailed { get; private set; }
+
+    /// <summary>Whether the transcript's text stands read: neither loading nor failed.</summary>
+    public bool TranscriptRead => !TranscriptLoading && !TranscriptFailed;
+
+    [ObservableProperty]
+    public partial string? ResumeError { get; private set; }
+
+    public string TranscriptLabel => TranscriptShown ? "Hide transcript" : "Show transcript";
+
+    /// <summary>Done once the read started by the last show has ended (for tests).</summary>
+    public Task TranscriptLoaded { get; private set; } = Task.CompletedTask;
 
     [RelayCommand]
     private async Task ResumeAsync()
     {
         try
         {
+            ResumeError = null;
             await api.StartAgentAsync(projectId, taskId, new AgentStart
             {
                 Client = session.Client, Prompt = ResumePrompt, Resume = session.SessionId,
@@ -110,25 +141,50 @@ public sealed partial class SessionRow(
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
-            Transcript = exception.Message;
+            ResumeError = exception.Message;
         }
     }
 
     [RelayCommand]
-    private async Task ShowTranscriptAsync()
+    private void ToggleTranscript()
     {
+        var load = ++_transcriptLoad;
+        Transcript = null;
+        TranscriptFailed = false;
+        TranscriptLoading = false;
+        if (TranscriptShown)
+        {
+            TranscriptShown = false;
+            return;
+        }
+        TranscriptShown = true;
+        TranscriptLoaded = LoadTranscriptAsync(load);
+    }
+
+    /// <summary>Reads the transcript for show number <paramref name="load"/>; a later toggle makes its answer stale.</summary>
+    private async Task LoadTranscriptAsync(int load)
+    {
+        TranscriptLoading = true;
+        string text;
+        var failed = false;
         try
         {
             var tail = await api.TranscriptTailAsync(projectId, taskId, session.Client, session.SessionId, CancellationToken.None);
-            Transcript = tail.Entries.Count is 0
-                ? "Nothing read from its transcript."
-                : string.Join("\n\n", tail.Entries.Select(FormatEntry));
-            Transcript += "\n\nResume in a terminal: " + tail.Resume;
+            text = (tail.Entries.Count is 0 ? "Nothing read from its transcript." : string.Join("\n\n", tail.Entries.Select(FormatEntry)))
+                + "\n\nResume in a terminal: " + tail.Resume;
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
-            Transcript = exception.Message;
+            text = exception.Message;
+            failed = true;
         }
+        if (load != _transcriptLoad)
+        {
+            return;
+        }
+        TranscriptFailed = failed;
+        Transcript = text;
+        TranscriptLoading = false;
     }
 
     private static string FormatEntry(TranscriptEntry entry) => entry.Kind switch

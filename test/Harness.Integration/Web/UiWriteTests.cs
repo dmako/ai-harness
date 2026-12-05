@@ -716,18 +716,18 @@ public sealed class UiWriteTests
         var off = await PostAsync(server.Client, "/api/telemetry", """{"enabled":false}""");
         off["telemetry"]!["enabled"]!.GetValue<bool>().Should().BeFalse();
 
-        // Fix it: the client check's own fix, run as this binary
+        // a client harness is not set up in is an option on Machine › Tools, not a check to fix
         var health = await UiTests.ReadAsync(server.Client, root + "/health");
-        health["fixable"]!.AsArray().Select(n => n!.GetValue<string>()).Should().Contain("claude-code");
-        var fixedCheck = await PostAsync(server.Client, root + "/fix", """{"check":"claude-code"}""");
-        fixedCheck["ok"]!.GetValue<bool>().Should().BeTrue(fixedCheck.ToJsonString());
-        fixedCheck["message"]!.GetValue<string>().Should().Be("harness install --client claude-code done");
-        health = await UiTests.ReadAsync(server.Client, root + "/health");
-        health["checks"]!.AsArray().Single(c => c!["name"]!.GetValue<string>() == "claude-code")!["level"]!
-            .GetValue<string>()
-            .Should()
-            .Be("ok");
+        var client = health["checks"]!.AsArray().Single(c => c!["name"]!.GetValue<string>() == "claude-code")!;
+        client["level"]!.GetValue<string>().Should().Be("ok");
+        client["detail"]!.GetValue<string>().Should().Contain("harness is not set up in it");
         health["fixable"]!.AsArray().Select(n => n!.GetValue<string>()).Should().NotContain("claude-code");
+        var tools = (await UiTests.ReadAsync(server.Client, "/api/tools"))["tools"]!.AsArray();
+        tools
+            .Select(t => t!["name"]!.GetValue<string>())
+            .Should()
+            .Equal("claude-code", "codex", "rg", "fd", "ripwire", "codebase-memory");
+        (await RefusedAsync("/api/tools/nope/setup", "{}")).Should().Be(HttpStatusCode.NotFound);
         (await RefusedAsync(root + "/fix", """{"check":"config"}""")).Should().Be(HttpStatusCode.BadRequest);
     }
 

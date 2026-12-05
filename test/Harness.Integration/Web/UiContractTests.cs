@@ -90,12 +90,9 @@ public sealed class UiContractTests
         health.Probed.Should().BeFalse();
         health.Status.Project!.Id.Should().Be(id);
         health.Status.Database.Exists.Should().BeTrue();
-        health.Checks.Should().Contain(c => c.Name == "claude-code" && c.Level != "ok" && c.Fix != null);
-        health.Fixable.Should().Contain("claude-code");
+        health.Checks.Should().Contain(c => c.Name == "claude-code" && c.Level == "ok" && c.Fix == null);
+        health.Fixable.Should().NotContain("claude-code");
         (await api.HealthAsync(id, probe: true, Token)).Probed.Should().BeTrue();
-        var fixedCheck = await api.FixAsync(id, new FixRequest { Check = "claude-code" }, Token);
-        fixedCheck.Ok.Should().BeTrue(fixedCheck.Output);
-        fixedCheck.Message.Should().Be("harness install --client claude-code done");
         var synced = await api.FixAsync(id, new FixRequest { Sync = true }, Token);
         synced.Ok.Should().BeTrue(synced.Output);
         health = await api.HealthAsync(id, probe: false, Token);
