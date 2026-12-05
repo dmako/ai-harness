@@ -8,6 +8,9 @@ public sealed record HarnessConfiguration
     public StorageConfiguration Storage { get; set; } = new();
     public LogConfiguration Log { get; set; } = new();
     public SyncConfiguration Sync { get; set; } = new();
+
+    /// <summary>The release check of harness update and the Machine page ([update], read from the global file).</summary>
+    public UpdateConfiguration Update { get; set; } = new();
     public ArchitectureConfiguration Architecture { get; set; } = new();
     public Dictionary<string, ProviderConfiguration> Providers { get; set; } = new(StringComparer.Ordinal);
 
@@ -34,6 +37,16 @@ public sealed record LogConfiguration
 public sealed record SyncConfiguration
 {
     public string[] Ignore { get; set; } = [];
+}
+
+/// <summary>
+/// Whether harness looks for a newer release on GitHub (the Machine page, at most daily) and whether prereleases
+/// count. harness update always asks.
+/// </summary>
+public sealed record UpdateConfiguration
+{
+    public bool Check { get; set; } = true;
+    public bool Prerelease { get; set; }
 }
 
 public sealed record ArchitectureConfiguration
