@@ -86,6 +86,12 @@ public static class MachineTools
     /// <summary>The names of the tools harness detects, in the order they are listed.</summary>
     public static IReadOnlyList<string> Names { get; } = Definitions.Select(d => d.Name).ToArray();
 
+    /// <summary>Where one of these tools (by name: claude-code, codex, rg…) is on PATH; empty when it is not.</summary>
+    public static string Locate(string name, ToolLocator? locator = null) =>
+        Definitions.FirstOrDefault(d => d.Name == name) is { } definition
+            ? (locator ?? new ToolLocator()).Find("", definition.Executables)
+            : throw new ArgumentException("unknown tool \"" + name + "\"", nameof(name));
+
     /// <summary>
     /// Each tool's state against these providers (the global configuration's) and the clients' user
     /// configurations; executables are looked up with <paramref name="locator"/>.

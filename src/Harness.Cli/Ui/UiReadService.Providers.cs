@@ -14,6 +14,7 @@ using Harness.Infrastructure.Projects;
 using Harness.Infrastructure.Storage;
 using Harness.Infrastructure.Sync;
 using Harness.Infrastructure.Telemetry;
+using Harness.Infrastructure.Tools;
 using Harness.Providers.Graphify;
 using Harness.Providers.Packs;
 using Harness.Providers.Registry;
@@ -111,13 +112,19 @@ internal sealed partial class UiReadService
                 }
                 if (!status.Configured)
                 {
+                    // not using a client is a choice, not a problem: a detected one is offered, a missing one noted
+                    var found = MachineTools.Locate(client.Id);
                     return new HealthCheck(
                         client.Id,
-                        "warn",
-                        "harness MCP server not configured (checked " + string.Join(", ", status.Checked) + ")",
-                        "harness install --client "
-                            + client.Id
-                            + " (or see: harness docs connecting-claude-code-and-codex)"
+                        "ok",
+                        found.Length > 0
+                            ? client.Name
+                                + " detected at "
+                                + found
+                                + "; harness is not set up in it: set it up from Machine › Tools or with harness install --client "
+                                + client.Id
+                            : client.Name + " not installed; harness is not set up in it",
+                        null
                     );
                 }
                 if (status.Entries.FirstOrDefault(e => e.Problem.Length > 0) is { } broken)
