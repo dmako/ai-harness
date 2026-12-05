@@ -247,6 +247,33 @@ public sealed class UpdateInstallTests : IDisposable
     }
 
     [Fact]
+    public async Task OneUpdateAtATimePerInstall()
+    {
+        Install("harness.exe");
+        var release = _github.Release(
+            "v0.13",
+            new Dictionary<string, byte[]> { ["harness-0.13-windows-amd64.zip"] = FakeReleases.Zip(NewFiles(".exe")) }
+        );
+        await using (
+            new FileStream(
+                _install.Combine(".harness-update-lock"),
+                FileMode.Create,
+                FileAccess.ReadWrite,
+                FileShare.None
+            )
+        )
+        {
+            var update = () =>
+                new UpdateInstaller(_github.Options(_install.Path, Windows)).InstallAsync(release, null, Token);
+
+            (await update.Should().ThrowAsync<UpdateException>())
+                .Which.Message.Should()
+                .Be("an update is already running");
+        }
+        _github.Requests.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task TheDesktopAppIsUpdatedWhenItIsInstalledBeside()
     {
         Install("harness.exe", "harness-ui-app.exe", "libSkiaSharp.dll");

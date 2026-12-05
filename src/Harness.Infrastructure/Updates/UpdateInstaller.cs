@@ -43,7 +43,6 @@ public sealed class UpdateInstaller(UpdateOptions? options = null)
     private const long MaxArchiveBytes = 1L << 30;
     private const int MaxEntries = 10_000;
     private static readonly TimeSpan DownloadTimeout = TimeSpan.FromMinutes(15);
-    private static readonly SemaphoreSlim Running = new(1, 1);
     private readonly UpdateOptions _options = options ?? new UpdateOptions();
 
     /// <summary>
@@ -82,20 +81,44 @@ public sealed class UpdateInstaller(UpdateOptions? options = null)
             _options.Target
             ?? UpdateTarget.Current
             ?? throw new UpdateException("harness has no release for this runtime");
-        if (!await Running.WaitAsync(0, cancellationToken).ConfigureAwait(false))
-        {
-            throw new UpdateException("an update is already running");
-        }
+        directory = Path.GetFullPath(directory);
+        // one update at a time per install, across processes (the CLI and harness ui)
+        await using var running = Lock(directory);
+        return await InstallAsync(release, target, directory, progress, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static FileStream Lock(string directory)
+    {
         try
         {
-            return await InstallAsync(release, target, Path.GetFullPath(directory), progress, cancellationToken)
-                .ConfigureAwait(false);
+            return new FileStream(
+                Path.Combine(directory, StagingPrefix + "lock"),
+                FileMode.OpenOrCreate,
+                FileAccess.ReadWrite,
+                FileShare.None,
+                1,
+                FileOptions.DeleteOnClose
+            );
         }
-        finally
+        catch (UnauthorizedAccessException exception)
         {
-            Running.Release();
+            throw CannotWrite(directory, exception);
+        }
+        catch (DirectoryNotFoundException exception)
+        {
+            throw new UpdateException(directory + " does not exist", exception);
+        }
+        catch (IOException exception)
+        {
+            throw new UpdateException("an update is already running", exception);
         }
     }
+
+    private static UpdateException CannotWrite(string directory, Exception exception) =>
+        new(
+            $"cannot write to {directory} ({exception.Message}); update as a user who can, or replace the files by hand",
+            exception
+        );
 
     private async Task<UpdateResult> InstallAsync(
         GithubRelease release,
@@ -133,10 +156,7 @@ public sealed class UpdateInstaller(UpdateOptions? options = null)
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            throw new UpdateException(
-                $"cannot write to {directory} ({exception.Message}); update as a user who can, or replace the files by hand",
-                exception
-            );
+            throw CannotWrite(directory, exception);
         }
         try
         {
