@@ -156,6 +156,16 @@ public sealed class BoardViewTests
         dialog.HasCancel.Should().BeFalse();
     });
 
+    // a Board holds hundreds of cards and cannot be virtualized yet (doc/architecture/ui-performance.md): each card
+    // is its own Border with one Grid inside, 20 visuals before TASK-0015 and 14 since (its item presenter aside)
+    [Fact]
+    public Task ACardIsBuiltFromFewVisuals() => Ui.RunAsync(async () =>
+    {
+        var (window, _, _) = await Ui.OpenMainAsync(1280, 800);
+
+        Cards(window).Should().AllSatisfy(c => c.GetSelfAndVisualDescendants().Count().Should().BeLessThanOrEqualTo(14));
+    });
+
     [Fact]
     public Task ACardKeepsItsTypeMarkAndPriorityIcon() => Ui.RunAsync(async () =>
     {

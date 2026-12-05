@@ -166,6 +166,18 @@ public sealed class WorkViewTests
         window.Close();
     });
 
+    // a blueprint's task rows are not virtualized: each row is laid out in Grids, 28 visuals before TASK-0015 and 25
+    // since (its item presenter aside)
+    [Fact]
+    public Task ATaskRowIsBuiltFromFewVisuals() => Ui.RunAsync(async () =>
+    {
+        var (window, _, _) = await OpenAsync("tasks");
+
+        var rows = window.GetVisualDescendants().OfType<Border>().Where(b => b.Classes.Contains("drag-task")).ToArray();
+        rows.Should().NotBeEmpty();
+        rows.Should().AllSatisfy(r => r.GetSelfAndVisualDescendants().Count().Should().BeLessThanOrEqualTo(25));
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
