@@ -59,6 +59,37 @@ public sealed class MachinePagesTests
     });
 
     [Fact]
+    public Task DetectedToolsAreOfferedAndSetUpInOneClick() => Ui.RunAsync(async () =>
+    {
+        var (api, model, page) = await MachineAsync();
+        await Ui.UntilAsync(() => page.Tools.HasContent);
+        var rows = page.Tools.Rows.ToDictionary(r => r.Entry.Name);
+
+        rows.Keys.Should().Equal("claude-code", "codex", "rg", "fd", "ripwire", "codebase-memory");
+        page.Tools.Offer.Should().Be("2 detected and ready to set up");
+        rows["claude-code"].StateLabel.Should().Be("Set up");
+        rows["claude-code"].CanSetUp.Should().BeFalse();
+        rows["codex"].StateLabel.Should().Be("Detected");
+        rows["codex"].SetUpLabel.Should().Be("Add harness");
+        rows["ripwire"].SetUpLabel.Should().Be("Set up");
+        rows["ripwire"].SetUpTip.Should().Be("Add [providers.ripwire] with this command to the global config");
+        rows["codebase-memory"].StateLabel.Should().Be("Not installed");
+        rows["codebase-memory"].HasHint.Should().BeTrue();
+        rows["codebase-memory"].CanSetUp.Should().BeFalse();
+        api.Reply = (path, _) =>
+            path == "/api/tools/ripwire/setup"
+                ? """{"result":{"name":"ripwire","changed":true,"path":"config.toml","message":"set [providers.ripwire] in config.toml"},"tools":[{"name":"ripwire","title":"ripwire","kind":"provider","state":"configured","detail":"[providers.ripwire] runs C:\\tools\\ripwire.exe","can_set_up":false}]}"""
+                : null;
+
+        await page.Tools.SetUpCommand.ExecuteAsync(rows["ripwire"]);
+
+        api.Posts[^1].Should().Be(("/api/tools/ripwire/setup", "{}", api.Posts[^1].Origin, "1"));
+        page.Tools.Rows.Single().StateLabel.Should().Be("Set up");
+        page.Tools.HasOffer.Should().BeFalse();
+        model.Services.Toasts.Items.Should().Contain(t => t.Text == "set [providers.ripwire] in config.toml");
+    });
+
+    [Fact]
     public Task ABoardDefaultIsSavedAtOnce() => Ui.RunAsync(async () =>
     {
         var (api, model, page) = await MachineAsync();

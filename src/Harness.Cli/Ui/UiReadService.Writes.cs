@@ -40,6 +40,10 @@ internal sealed partial class UiReadService : IUiWriteApi
             {
                 return await WriteScmAsync(request, token);
             }
+            if (endpoint is "/api/tools/{name}/setup")
+            {
+                return await SetUpToolAsync(request, token);
+            }
             if (endpoint is "/api/graphify/sessions/{action}")
             {
                 return await WriteGraphifyAsync(request, token);
