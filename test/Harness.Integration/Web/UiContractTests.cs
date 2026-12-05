@@ -206,6 +206,16 @@ public sealed class UiContractTests
         machine.Build.Version.Should().NotBeNullOrEmpty();
         machine.Paths.Global.Should().NotBeNullOrEmpty();
         machine.Telemetry.Enabled.Should().BeFalse();
+        // updates: GitHub is not asked here (HARNESS_UPDATE_OFFLINE), so the newest version is unknown and Update refused
+        var update = await api.UpdateAsync(Token);
+        update.Current.Should().Be(machine.Build.Version);
+        (update.Latest, update.Newer, update.CanApply).Should().Be((null, null, false));
+        update.Error.Should().Contain("HARNESS_UPDATE_OFFLINE");
+        await FluentActions
+            .Awaiting(() => api.ApplyUpdateAsync(Token))
+            .Should()
+            .ThrowAsync<HarnessApiException>()
+            .WithMessage("*cannot find a newer release*");
         (await api.BoardDefaultsAsync(Token)).Defaults.Sort.Should().Be("priority");
         (await api.SetBoardDefaultsAsync(new BoardDefaultsChange { HideDoneDays = 3 }, Token)).HideDoneDays.Should().Be(3);
         var on = await api.SetTelemetryAsync(new TelemetryChange { Enabled = true, Endpoint = "http://127.0.0.1:9/v1/report", Token = "t" }, Token);

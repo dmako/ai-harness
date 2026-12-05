@@ -8,7 +8,7 @@
              x:Class="Harness.Ui.Views.MachineView"
              x:DataType="vm:MachinePage"
              d:DataContext="{x:Static preview:PreviewData.Machine}">
-  <!-- Machine (app.js renderMachine): this page's settings, the Board's defaults, SCM connections, telemetry,
+  <!-- Machine (app.js renderMachine): this page's settings, updates, the Board's defaults, SCM connections, telemetry,
        graphify-csharp's sessions, where the state lives, and the build -->
   <StackPanel>
     <StackPanel Classes="phead">
@@ -40,6 +40,29 @@
         </StackPanel>
       </Border>
     </StackPanel>
+
+    <views:SectionView DataContext="{Binding Update}">
+      <views:SectionView.Body>
+        <Border Classes="card" Padding="14,10" x:DataType="vm:UpdateSection">
+          <StackPanel Spacing="8">
+            <DockPanel>
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <HyperlinkButton Name="ReleaseNotes" Content="Release notes" NavigateUri="{Binding Url}" IsVisible="{Binding HasUrl}"
+                                 AutomationProperties.Name="Release notes" VerticalAlignment="Center" />
+                <Button Name="UpdateButton" Classes="primary" Content="{Binding ApplyLabel}" Command="{Binding ApplyCommand}"
+                        IsVisible="{Binding Available}" IsEnabled="{Binding CanApply}" AutomationProperties.Name="Update harness" />
+              </StackPanel>
+              <StackPanel Margin="0,0,12,0">
+                <TextBlock Name="UpdateHeading" FontWeight="SemiBold" Text="{Binding Heading}" TextWrapping="Wrap" />
+                <TextBlock Classes="muted small" Text="{Binding Note}" TextWrapping="Wrap" />
+              </StackPanel>
+            </DockPanel>
+            <TextBlock Name="UpdateApplied" Classes="small" Text="{Binding Applied}" TextWrapping="Wrap"
+                       IsVisible="{Binding Applied, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          </StackPanel>
+        </Border>
+      </views:SectionView.Body>
+    </views:SectionView>
 
     <views:SectionView DataContext="{Binding Board}">
       <views:SectionView.Body>

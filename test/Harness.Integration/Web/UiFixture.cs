@@ -95,6 +95,8 @@ internal sealed class UiFixture : IAsyncDisposable
         start.Environment["HARNESS_NUGET_OFFLINE"] = "1";
         // the agents' model catalog is only read: tests never probe a real claude or codex (TASK-0142)
         start.Environment["HARNESS_AGENT_MODELS_OFFLINE"] = "1";
+        // GitHub's releases are never asked: GET /api/update answers the newest version unknown (TASK-0004)
+        start.Environment["HARNESS_UPDATE_OFFLINE"] = "1";
         foreach (var (key, value) in environment ?? new Dictionary<string, string>())
         {
             start.Environment[key] = value;

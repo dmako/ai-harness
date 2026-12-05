@@ -56,6 +56,37 @@ public sealed class TelemetryAnswer
     public required TelemetryState Telemetry { get; init; }
 }
 
+/// <summary>
+/// GET /api/update: this version and the newest GitHub release (null while unknown: offline, or [update] check =
+/// false), whether it is newer, and whether this harness ui can install it.
+/// </summary>
+public sealed class UpdateInfo
+{
+    public required string Current { get; init; }
+    public string? Latest { get; init; }
+    public bool? Newer { get; init; }
+    public Uri? Url { get; init; }
+    public string? Notes { get; init; }
+    public string? Published { get; init; }
+    public string? CheckedAt { get; init; }
+    public bool Prerelease { get; init; }
+    public bool Check { get; init; } = true;
+    public string? Error { get; init; }
+    public bool CanApply { get; init; }
+
+    /// <summary>Why Update is not offered although a newer release exists.</summary>
+    public string? ApplyNote { get; init; }
+}
+
+/// <summary>POST /api/update/apply: the version installed and what to tell the user (restart).</summary>
+public sealed class UpdateApplied
+{
+    public required string Version { get; init; }
+    public string? Message { get; init; }
+    public bool Restart { get; init; }
+    public IReadOnlyList<string> Replaced { get; init; } = [];
+}
+
 /// <summary>GET and POST /api/board-defaults: how a project's Board starts until it is set there.</summary>
 public sealed class BoardDefaultsAnswer
 {

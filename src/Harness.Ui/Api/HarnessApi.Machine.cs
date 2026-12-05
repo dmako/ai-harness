@@ -7,6 +7,12 @@ public sealed partial class HarnessApi
 {
     public Task<MachineInfo> MachineAsync(CancellationToken token) => GetAsync("api/machine", UiJsonContext.Default.MachineInfo, token);
 
+    public Task<UpdateInfo> UpdateAsync(CancellationToken token) => GetAsync("api/update", UiJsonContext.Default.UpdateInfo, token);
+
+    /// <summary>Installs the newest release over the running harness; it is used after a restart.</summary>
+    public async Task<UpdateApplied> ApplyUpdateAsync(CancellationToken token) =>
+        Read(await PostAsync("api/update/apply", Nothing, UiJsonContext.Default.DictionaryStringString, token), UiJsonContext.Default.UpdateApplied);
+
     public Task<BoardDefaultsAnswer> BoardDefaultsAsync(CancellationToken token) =>
         GetAsync("api/board-defaults", UiJsonContext.Default.BoardDefaultsAnswer, token);
 

@@ -30,6 +30,7 @@ internal sealed class FakeReleases : HttpMessageHandler
             InstallDirectory = install,
             Target = target,
             Time = time ?? TimeProvider.System,
+            Offline = false,
         };
 
     public void Answer(string url, string body, HttpStatusCode status = HttpStatusCode.OK) =>

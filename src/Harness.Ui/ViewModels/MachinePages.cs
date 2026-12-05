@@ -154,13 +154,14 @@ public sealed partial class MachinePage : PageViewModel
     {
         _services = services;
         Info = new MachineState(services);
+        Update = new UpdateSection(services);
         Board = new BoardDefaultsSection(services);
         Scm = new ScmSection(services);
         Telemetry = new TelemetrySection(services, Info);
         Graphify = new GraphifySection(services, null);
         Theme = PageSettings.Themes.First(t => t.Value == (services.Host.Preferences.Get("theme") ?? "system"));
         ProjectView = ProjectViews.First(v => v.Value == PageSettings.ProjectView(services.Host.Preferences));
-        foreach (var section in new SectionViewModel[] { Info, Board, Scm, Graphify })
+        foreach (var section in new SectionViewModel[] { Info, Update, Board, Scm, Graphify })
         {
             section.Follow(services.Live);
             _ = section.LoadAsync();
@@ -168,6 +169,7 @@ public sealed partial class MachinePage : PageViewModel
     }
 
     public MachineState Info { get; }
+    public UpdateSection Update { get; }
     public BoardDefaultsSection Board { get; }
     public ScmSection Scm { get; }
     public TelemetrySection Telemetry { get; }
@@ -198,6 +200,7 @@ public sealed partial class MachinePage : PageViewModel
         if (disposing)
         {
             Info.Dispose();
+            Update.Dispose();
             Board.Dispose();
             Scm.Dispose();
             Graphify.Dispose();
@@ -241,6 +244,122 @@ public sealed partial class MachineState(UiServices services) : SectionViewModel
             + (b.Date is { Length: >= 10 } d ? $" · built {d[..10]}" : "")
             + (b.Platform is { Length: > 0 } p ? $" · {p}" : "")
             + (b.Runtime is { Length: > 0 } r ? $" · {r}" : "");
+    }
+}
+
+/// <summary>
+/// Whether GitHub has a newer harness release (GET /api/update, asked at most daily): up to date, or the version
+/// available with its release notes' link and Update, which installs it over the running harness (after a confirm)
+/// and says to restart.
+/// </summary>
+public sealed partial class UpdateSection(UiServices services) : SectionViewModel("Updates", null, [])
+{
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(
+        nameof(Heading),
+        nameof(Note),
+        nameof(Url),
+        nameof(HasUrl),
+        nameof(CanApply),
+        nameof(Available)
+    )]
+    public partial UpdateInfo? Info { get; private set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanApply), nameof(ApplyLabel))]
+    public partial bool Applying { get; private set; }
+
+    /// <summary>What the update did and that harness ui must be restarted; null until it ran.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanApply), nameof(Heading))]
+    public partial string? Applied { get; private set; }
+
+    public bool Available => Info?.Newer is true;
+
+    public string Heading =>
+        Info switch
+        {
+            null => "",
+            _ when Applied is not null => "Restart to finish the update",
+            { Check: false } => "Not checked",
+            { Newer: true } => $"Version {Info.Latest} available",
+            { Newer: false } => "Up to date",
+            { Latest: null } => "Unknown",
+            _ => $"Newest release {Info.Latest}",
+        };
+
+    public string Note
+    {
+        get
+        {
+            if (Info is not { } info)
+            {
+                return "";
+            }
+            var published = info.Published is { Length: >= 10 } date ? $", published {date[..10]}" : "";
+            return info switch
+            {
+                { Check: false } =>
+                    $"This is harness {info.Current}. [update] check = false in the global config keeps GitHub from being asked; 'harness update --check' asks.",
+                { Newer: true } => $"This is harness {info.Current}; {info.Latest}{published} is newer."
+                    + (info.ApplyNote is { Length: > 0 } why ? " " + why : ""),
+                { Newer: false } => $"harness {info.Current} is the newest release{published}.",
+                { Latest: null } =>
+                    $"This is harness {info.Current}. GitHub could not be asked ({info.Error ?? "no release found"}); harness tries again later.",
+                _ => $"This build ({info.Current}) is not a release version, so it is not compared.",
+            };
+        }
+    }
+
+    /// <summary>The newest release's page on GitHub, with its notes.</summary>
+    public Uri? Url => Info?.Url is { IsAbsoluteUri: true, Scheme: "https" or "http" } url ? url : null;
+
+    public bool HasUrl => Url is not null;
+
+    public bool CanApply => Info is { Newer: true, CanApply: true } && !Applying && Applied is null;
+
+    public string ApplyLabel => Applying ? "Updating…" : "Update";
+
+    protected override async Task LoadCoreAsync(CancellationToken token) =>
+        Info = await services.Api.UpdateAsync(token);
+
+    [RelayCommand]
+    private async Task ApplyAsync()
+    {
+        if (Info is not { } info || !CanApply)
+        {
+            return;
+        }
+        var confirm = new ConfirmDialog
+        {
+            Title = $"Update harness to {info.Latest}?",
+            Sub = $"From {info.Current}",
+            Message =
+                "• The release for this platform is downloaded from GitHub and checked against its SHA256SUMS.\n"
+                + "• The executables beside the running harness are replaced; the old ones are put back if anything fails.\n"
+                + "• Restart harness ui afterwards to use the new version.",
+            AcceptLabel = "Update",
+        };
+        if (!await services.Dialogs.ConfirmAsync(confirm))
+        {
+            return;
+        }
+        Applying = true;
+        try
+        {
+            var applied = await services.Api.ApplyUpdateAsync(CancellationToken.None);
+            Applied =
+                $"harness {applied.Version} is installed. Restart harness ui (and the desktop app) to use it, then run 'harness migrate'.";
+            services.Toasts.Show($"Updated to {applied.Version}: restart harness ui");
+        }
+        catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
+        {
+            services.Toasts.Fail("Not updated", exception.Message);
+        }
+        finally
+        {
+            Applying = false;
+        }
     }
 }
 

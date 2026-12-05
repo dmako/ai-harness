@@ -47,6 +47,9 @@ public sealed class UpdateOptions
 
     public TimeProvider Time { get; init; } = TimeProvider.System;
 
+    /// <summary>HARNESS_UPDATE_OFFLINE=1: GitHub is never asked and the newest release is unknown (the tests set it).</summary>
+    public bool Offline { get; init; } = Environment.GetEnvironmentVariable("HARNESS_UPDATE_OFFLINE") is "1";
+
     /// <summary>A generic client name only: nothing about the user or the machine goes to GitHub.</summary>
     internal static HttpClient Client(HttpMessageHandler handler, TimeSpan timeout)
     {
@@ -84,6 +87,17 @@ public sealed class UpdateChecker(string globalDirectory, UpdateOptions? options
     {
         var now = _options.Time.GetUtcNow();
         var cached = ReadCache();
+        if (_options.Offline)
+        {
+            return new UpdateStatus(
+                current,
+                null,
+                null,
+                null,
+                prerelease,
+                "update checks are off (HARNESS_UPDATE_OFFLINE)"
+            );
+        }
         if (
             !refresh
             && cached is not null

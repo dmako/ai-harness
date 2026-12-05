@@ -78,6 +78,8 @@ namespace Harness.Ui.Api;
 [JsonSerializable(typeof(ProjectScmTestAnswer))]
 [JsonSerializable(typeof(HooksAnswer))]
 [JsonSerializable(typeof(MachineInfo))]
+[JsonSerializable(typeof(UpdateInfo))]
+[JsonSerializable(typeof(UpdateApplied))]
 [JsonSerializable(typeof(TelemetryChange))]
 [JsonSerializable(typeof(TelemetryAnswer))]
 [JsonSerializable(typeof(BoardDefaultsAnswer))]
