@@ -316,6 +316,22 @@ public sealed class AgentsViewTests
             })
         );
 
+    [Theory]
+    [InlineData("agents")]
+    [InlineData("agents/tools")]
+    public Task FoldsAreBuiltOnlyWhenOpened(string view) => Ui.RunAsync(async () =>
+    {
+        var api = new FixtureApi();
+        api.Answers[Root + "/report"] = Report;
+        api.Answers[Root + "/providers"] = Providers;
+        api.Answers[Root + "/scm"] = Scm;
+        var (window, _, _) = await OpenAsync(view, api);
+
+        // the resolved findings; what a provider has indexed, the hook files (TASK-0013)
+        OnDemandChecks.AssertFoldsBuildWhenOpened(window).Should().BeGreaterThanOrEqualTo(1);
+        window.Close();
+    });
+
     private static async Task<(Window Window, FixtureApi Api, MainViewModel Model)> OpenAsync(string view, FixtureApi? api = null, int width = 1280, int height = 800)
     {
         var opened = await Ui.OpenMainAsync(width, height, api: api, address: $"#/p/prj_fixture/{view}");

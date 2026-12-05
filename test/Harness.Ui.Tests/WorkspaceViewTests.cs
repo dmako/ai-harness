@@ -649,6 +649,20 @@ public sealed class WorkspaceViewTests
         return api;
     }
 
+    [Theory]
+    [InlineData("architecture")]
+    [InlineData("issues")]
+    public Task WorkspaceFoldsAreBuiltOnlyWhenOpened(string view) => Ui.RunAsync(async () =>
+    {
+        var (window, _, model) = await OpenAsync(view, Api());
+        await Ui.UntilAsync(() => Ready(Page(model).Body));
+        Ui.Settle();
+
+        // contracts nobody uses, a call's evidence, all the shared code (TASK-0013)
+        OnDemandChecks.AssertFoldsBuildWhenOpened(window).Should().BeGreaterThanOrEqualTo(1);
+        window.Close();
+    });
+
     private static async Task<(Window Window, FixtureApi Api, MainViewModel Model)> OpenAsync(string view, FixtureApi api, int width = 1280, int height = 800)
     {
         var opened = await Ui.OpenMainAsync(width, height, api: api, address: $"#/w/main/{view}");
