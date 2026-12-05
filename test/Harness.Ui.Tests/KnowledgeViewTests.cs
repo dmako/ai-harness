@@ -402,6 +402,49 @@ public sealed class KnowledgeViewTests
         return true;
     }
 
+    [Fact]
+    public Task AMemorysActionsComeUpWhenItsCardIsPointedAtOrFocused() => Ui.RunAsync(async () =>
+    {
+        var api = new FixtureApi();
+        api.Answers[Root + "/memories/{mid}"] = """
+            {"memory":{"id":"mem_new","type":"warning","content":"New","scope":"project","source_type":"user","created_at":"2026-11-13T09:00:00Z"},"current":true,"history":[],"events":[]}
+            """;
+        var (window, _, _) = await OpenAsync("knowledge", api);
+        var card = window.GetVisualDescendants().OfType<Harness.Ui.Views.MemoryCardView>().First(c => c.IsEffectivelyVisible);
+        var actions = card.GetVisualDescendants().OfType<WrapPanel>().Single(p => p.Classes.Contains("memacts"));
+        actions.Opacity.Should().Be(1, "touch and other non-hover input starts with the actions shown");
+
+        // a mouse elsewhere: the card's actions step back; pointed at, they come up (style.css .memacts)
+        window.MouseMove(new Avalonia.Point(1, 1));
+        await Ui.UntilAsync(() => actions.Opacity < 0.01);
+        window.MouseMove(Middle(card, window));
+        await Ui.UntilAsync(() => actions.Opacity > 0.99);
+
+        // reached by keyboard: still in the tab order, and shown once one has focus
+        window.MouseMove(new Avalonia.Point(1, 1));
+        await Ui.UntilAsync(() => actions.Opacity < 0.01);
+        var first = actions.GetVisualDescendants().OfType<Button>().First(b => b.IsEffectivelyVisible);
+        first.Focusable.Should().BeTrue();
+        first.Focus(Avalonia.Input.NavigationMethod.Tab).Should().BeTrue();
+        await Ui.UntilAsync(() => actions.Opacity > 0.99);
+
+        // its history open: the actions stay, as .mpanel:not(:empty) ~ .memacts kept them
+        actions.GetVisualDescendants().OfType<Button>().Should().ContainSingle(b => Equals(b.Content, "History"));
+        var memory = (MemoryCard)card.DataContext!;
+        await memory.HistoryCommand.ExecuteAsync(null);
+        memory.HistoryShown.Should().BeTrue();
+        window.Focus();
+        window.MouseMove(new Avalonia.Point(1, 1));
+        Ui.Settle();
+        await Task.Delay(300);
+        Ui.Settle();
+        actions.Opacity.Should().Be(1, "an open history keeps its card's actions in view");
+        window.Close();
+    });
+
+    private static Avalonia.Point Middle(Control control, Window window) =>
+        Avalonia.VisualExtensions.TranslatePoint(control, new Avalonia.Point(control.Bounds.Width / 2, Math.Min(control.Bounds.Height / 2, 20)), window).GetValueOrDefault();
+
     private static async Task<(Window Window, FixtureApi Api, MainViewModel Model)> OpenAsync(string view, FixtureApi? api = null)
     {
         api = Api(api);

@@ -153,11 +153,9 @@ public sealed class WorkViewTests
         button.TryFindResource("Critical", button.ActualThemeVariant, out var critical).Should().BeTrue();
         button.GetVisualDescendants().OfType<Harness.Ui.Controls.Icon>().Single().Foreground.Should().BeEquivalentTo(critical);
         window.MouseMove(new Point(1, 1));
-        Ui.Settle();
-        button.Opacity.Should().Be(0);
+        await Ui.UntilAsync(() => button.Opacity < 0.01);
         button.Focus();
-        Ui.Settle();
-        button.Opacity.Should().Be(1);
+        await Ui.UntilAsync(() => button.Opacity > 0.99);
         window.MouseMove(Center(button, window));
         Ui.Settle();
         button.Opacity.Should().Be(1);

@@ -9,7 +9,7 @@
              d:DataContext="{x:Static preview:PreviewData.MemoryCard}">
   <!-- a memory (app.js memoryCard): its point first and the rest after it, its provenance, what it overrides or is
        overridden by, what superseded it, its actions as the memory allows them, and its history on request -->
-  <Border Classes="mem" c:StyleClass.Name="{Binding Memory.Type, StringFormat='ty-{0}'}" Classes.inactive="{Binding Inactive}"
+  <Border Classes="mem" c:StyleClass.Name="{Binding Memory.Type, StringFormat='ty-{0}'}" Classes.inactive="{Binding Inactive}" Classes.open="{Binding HistoryShown}"
           AutomationProperties.Name="{Binding Lead}">
     <StackPanel Spacing="4">
       <c:HarnessMarkdown Markdown="{Binding Memory.Content}" />
@@ -30,7 +30,7 @@
                  IsVisible="{Binding OverriddenText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
       <TextBlock Classes="small" Text="{Binding SupersededText}" TextWrapping="Wrap"
                  IsVisible="{Binding SupersededText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-      <WrapPanel ItemSpacing="6" LineSpacing="6">
+      <WrapPanel Classes="memacts" ItemSpacing="6" LineSpacing="6">
         <Button Classes="ghost small" Content="Correct" AutomationProperties.Name="Correct" Command="{Binding CorrectCommand}" IsVisible="{Binding CanChange}" />
         <Button Classes="ghost small" Content="Retire" AutomationProperties.Name="Retire" Command="{Binding RetireCommand}" IsVisible="{Binding CanChange}" />
         <Button Classes="ghost small" Content="Promote" AutomationProperties.Name="Promote" Command="{Binding PromoteCommand}" IsVisible="{Binding CanPromote}"

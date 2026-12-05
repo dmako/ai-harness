@@ -1,7 +1,8 @@
 <!-- The harness design system's semantic tokens (brand.css, TASK-0022) for Light and Dark, with brand.css's
      color-mix() values computed. Views and component styles use only these names: they never write a colour, font
      size, radius or spacing themselves. Generated from the palette in brand.css; keep them in step. -->
-<ResourceDictionary xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+<ResourceDictionary xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="using:System">
   <ResourceDictionary.ThemeDictionaries>
     <ResourceDictionary x:Key="Light">
       <SolidColorBrush x:Key="Page" Color="#ffffff" />
@@ -302,4 +303,12 @@
   <x:Double x:Key="ColumnWidth">232</x:Double>
   <!-- below this window height the page scrolls instead of squeezing the Board's columns -->
   <x:Double x:Key="PageMinHeight">520</x:Double>
+
+  <!-- motion (style.css's transitions and animations): hover fades are fast, things that move a little slower, what
+       appears slowest; one ease-out curve for what arrives (cubic-bezier(.2, .8, .2, 1)). Styles/Motion.axaml uses
+       them and is left out when the user asked for reduced motion. -->
+  <sys:TimeSpan x:Key="MotionQuick">0:0:0.12</sys:TimeSpan>
+  <sys:TimeSpan x:Key="MotionFast">0:0:0.15</sys:TimeSpan>
+  <sys:TimeSpan x:Key="MotionMedium">0:0:0.2</sys:TimeSpan>
+  <sys:TimeSpan x:Key="MotionSlow">0:0:0.35</sys:TimeSpan>
 </ResourceDictionary>

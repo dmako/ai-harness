@@ -40,6 +40,14 @@
     <Style Selector=":is(UserControl).pointer-hover Border.trow:pointerover Button.hover-remove, :is(UserControl).pointer-hover Border.bpcard:pointerover Button.hover-remove, :is(UserControl).pointer-hover Border.trow:focus-within Button.hover-remove, :is(UserControl).pointer-hover Border.bpcard:focus-within Button.hover-remove">
       <Setter Property="Opacity" Value="1" />
     </Style>
+    <!-- a memory's actions come up when its card is pointed at or holds focus, and stay while its history is open
+         (style.css .memacts) -->
+    <Style Selector=":is(UserControl).pointer-hover Border.mem WrapPanel.memacts">
+      <Setter Property="Opacity" Value="0" />
+    </Style>
+    <Style Selector=":is(UserControl).pointer-hover Border.mem:pointerover WrapPanel.memacts, :is(UserControl).pointer-hover Border.mem:focus-within WrapPanel.memacts, :is(UserControl).pointer-hover Border.mem.open WrapPanel.memacts">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
     <Style Selector="Button.hover-remove:pointerover /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Foreground" Value="{DynamicResource Critical}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Critical}" />

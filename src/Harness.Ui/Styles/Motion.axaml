@@ -1,0 +1,107 @@
+<!-- Motion (style.css's transitions): hover and state changes fade instead of snapping, a tile that leads somewhere
+     lifts when pointed at, fold chevrons turn. Only colours, opacity and transforms move: nothing here changes
+     layout, so the browser's one thread stays smooth. MainView adds these styles unless the user asked for reduced
+     motion (UiHostContext.ReducedMotion); every state they animate is still reached without them. -->
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Harness.Ui.Styles.MotionStyles"
+        xmlns:c="using:Harness.Ui.Controls">
+  <!-- every button, toggle, tab and link: its fill, outline and words fade between states (style.css .attn.rows li,
+       .rowdel, .tyseg) -->
+  <Style Selector=":is(Button) /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="{StaticResource MotionQuick}" Easing="CubicEaseOut" />
+        <BrushTransition Property="BorderBrush" Duration="{StaticResource MotionFast}" Easing="CubicEaseOut" />
+        <BrushTransition Property="Foreground" Duration="{StaticResource MotionFast}" Easing="CubicEaseOut" />
+        <BoxShadowsTransition Property="BoxShadow" Duration="{StaticResource MotionFast}" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <!-- list rows and segmented choices -->
+  <Style Selector="ListBoxItem /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="{StaticResource MotionQuick}" Easing="CubicEaseOut" />
+        <BrushTransition Property="BorderBrush" Duration="{StaticResource MotionFast}" Easing="CubicEaseOut" />
+        <BrushTransition Property="Foreground" Duration="{StaticResource MotionFast}" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <!-- fields: the outline comes up when pointed at or focused -->
+  <Style Selector="TextBox /template/ Border#PART_BorderElement">
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="{StaticResource MotionFast}" Easing="CubicEaseOut" />
+        <BrushTransition Property="BorderBrush" Duration="{StaticResource MotionFast}" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="ComboBox /template/ Border#Background">
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="{StaticResource MotionFast}" Easing="CubicEaseOut" />
+        <BrushTransition Property="BorderBrush" Duration="{StaticResource MotionFast}" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <!-- a fold's header row and its chevron (style.css .mhead, summary::after's 0.15 s turn) -->
+  <Style Selector="Expander /template/ ToggleButton#ExpanderHeader /template/ Border#ToggleButtonBackground">
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="{StaticResource MotionQuick}" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Expander /template/ ToggleButton#ExpanderHeader /template/ :is(Control)#ExpandCollapseChevron">
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="{StaticResource MotionFast}" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <!-- the sidebar's workspace twist turns as it folds -->
+  <Style Selector="c|Icon.twist">
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="{StaticResource MotionFast}" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+
+  <!-- a tile that leads somewhere rises into its lift (Overview.axaml) instead of jumping -->
+  <Style Selector="Button.tilelink">
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="{StaticResource MotionFast}" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+
+  <!-- the toggle switch's track and knob slide (style.css .switch: 0.2 s) -->
+  <Style Selector="ToggleSwitch /template/ Border#SwitchKnobBounds">
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="{StaticResource MotionMedium}" Easing="CubicEaseOut" />
+        <BrushTransition Property="BorderBrush" Duration="{StaticResource MotionMedium}" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+
+  <!-- actions shown on a row or card only when pointed at fade in (style.css .rowdel, .mcdel, .memacts) -->
+  <Style Selector="Button.hover-remove, WrapPanel.memacts">
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="{StaticResource MotionQuick}" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+
+  <!-- a section dims while it reloads (style.css .msec.busy: 0.15 s) -->
+  <Style Selector="ContentControl#BodyHost">
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="{StaticResource MotionFast}" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+</Styles>

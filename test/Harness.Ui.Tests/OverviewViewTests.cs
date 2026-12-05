@@ -420,7 +420,7 @@ public sealed class OverviewViewTests
         IPreferences? preferences = null
     )
     {
-        var opened = await Ui.OpenMainAsync(width, height, api: api, address: Address, preferences: preferences);
+        var opened = await Ui.OpenMainAsync(width, height, api: api, address: Address, preferences: preferences, reducedMotion: false);
         await Ui.UntilAsync(() =>
             opened.Model.Page is ProjectPage { Body: OverviewViewModel { Summary.HasContent: true, Activity.HasContent: true } }
         );
