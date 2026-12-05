@@ -7,6 +7,8 @@ using Avalonia.Input;
 using Avalonia.VisualTree;
 using AwesomeAssertions;
 using Harness.Ui.Controls;
+using Harness.Ui.Services;
+using Harness.Ui.ViewModels;
 using Harness.Ui.Views;
 using Xunit;
 
@@ -119,6 +121,83 @@ public sealed class MotionTests
         }
         window.Close();
         return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task AnOpenedPagesSectionsRiseInOnceAndNotOnLiveReloads() => Ui.RunAsync(async () =>
+    {
+        var (window, api, model) = await Ui.OpenMainAsync(1280, 800, address: "#/machine", fastLive: true, reducedMotion: false);
+        var sections = window.GetVisualDescendants().OfType<SectionView>().Where(s => s.IsEffectivelyVisible).ToList();
+        sections.Should().NotBeEmpty();
+        // the first frames of the rise: the sections start below their place and faded (main.enter > *)
+        model.Navigate("#/search");
+        await Ui.UntilAsync(() => model.Page is SearchPage);
+        model.Navigate("#/machine");
+        Ui.Settle();
+        var rising = window.GetVisualDescendants().OfType<SectionView>().First(s => s.IsEffectivelyVisible);
+        rising.Opacity.Should().BeLessThan(1, "a page just opened rises in");
+        await Ui.UntilAsync(() => rising.Opacity > 0.999);
+        await Ui.UntilAsync(() => window.GetVisualDescendants().OfType<SectionView>().All(s => s.Opacity > 0.999));
+
+        // a live change reloads the page's sections in place: they keep their controls and do not rise again
+        var kept = window.GetVisualDescendants().OfType<SectionView>().ToList();
+        api.Change("""{"kind":"scm"}""");
+        await Task.Delay(400);
+        Ui.Settle();
+        window.GetVisualDescendants().OfType<SectionView>().Should().Equal(kept);
+        kept.Should().OnlyContain(s => s.Opacity > 0.999);
+        window.Close();
+    });
+
+    [Fact]
+    public Task WithReducedMotionNothingRisesIn() => Ui.RunAsync(async () =>
+    {
+        var (window, _, model) = await Ui.OpenMainAsync(1280, 800, address: "#/search");
+        model.Navigate("#/machine");
+        Ui.Settle();
+        window.GetVisualDescendants().OfType<SectionView>().Should().NotBeEmpty()
+            .And.OnlyContain(s => s.Opacity > 0.999, "no entrance without motion");
+        var open = model.Services.Dialogs.ConfirmAsync(new ConfirmDialog { Title = "Approve?" });
+        Ui.Settle();
+        window.GetVisualDescendants().OfType<Border>().Single(b => b.Classes.Contains("dialog")).Opacity.Should().Be(1);
+        model.Services.Dialogs.Current!.Cancel();
+        await open;
+        window.Close();
+    });
+
+    [Fact]
+    public Task ADialogPopsIn() => Ui.RunAsync(async () =>
+    {
+        var (window, _, model) = await Ui.OpenMainAsync(1280, 800, address: "#/search", reducedMotion: false);
+        var open = model.Services.Dialogs.ConfirmAsync(new ConfirmDialog { Title = "Approve?" });
+        Ui.Settle();
+        var dialog = window.GetVisualDescendants().OfType<Border>().Single(b => b.Classes.Contains("dialog"));
+        dialog.Opacity.Should().BeLessThan(1, "it comes up from below, faded (.dlg[open])");
+        await Ui.UntilAsync(() => dialog.Opacity > 0.999);
+        model.Services.Dialogs.Current!.Cancel();
+        await open;
+        window.Close();
+    });
+
+    [Fact]
+    public Task AToastFadesOutBeforeItGoes() => Ui.RunAsync(async () =>
+    {
+        var toasts = new ToastService(good: TimeSpan.FromMilliseconds(100));
+        var layer = new ToastLayer { DataContext = toasts };
+        var host = new Panel { Children = { layer } };
+        Motion.Apply(host, true);
+        var window = Ui.Show(host, 600, 300);
+        toasts.Show("Saved");
+        Ui.Settle();
+        var toast = toasts.Items.Single();
+        var pill = layer.GetVisualDescendants().OfType<Border>().Single(b => b.Classes.Contains("toast"));
+        pill.Opacity.Should().BeLessThan(1, "it slides in (toastin)");
+
+        await Ui.UntilAsync(() => toast.Leaving);
+        toasts.Items.Should().Contain(toast, "it is still there while it fades out");
+        await Ui.UntilAsync(() => pill.Opacity < 0.5);
+        await Ui.UntilAsync(() => toasts.Items.Count == 0);
+        window.Close();
     });
 
     private static ContentPresenter FirstButtonPresenter(Visual root) =>

@@ -17,7 +17,7 @@
     </ItemsControl.ItemsPanel>
     <ItemsControl.ItemTemplate>
       <DataTemplate x:DataType="s:Toast">
-        <Border Classes="toast" Classes.bad="{Binding Bad}">
+        <Border Classes="toast" Classes.bad="{Binding Bad}" Classes.leaving="{Binding Leaving}">
           <StackPanel Orientation="Horizontal">
             <Border Classes="tick" VerticalAlignment="Top">
               <Panel>

@@ -13,6 +13,10 @@
     <Setter Property="HorizontalAlignment" Value="Right" />
     <Setter Property="VerticalAlignment" Value="Bottom" />
   </Style>
+  <!-- going: it fades out (over 0.35 s with Motion.axaml, else at once) -->
+  <Style Selector="Border.toast.leaving">
+    <Setter Property="Opacity" Value="0" />
+  </Style>
   <Style Selector="Border.toast.bad">
     <Setter Property="BorderBrush" Value="{DynamicResource Critical}" />
     <Setter Property="CornerRadius" Value="{StaticResource RadiusLg}" />

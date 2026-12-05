@@ -4,7 +4,8 @@
      motion (UiHostContext.ReducedMotion); every state they animate is still reached without them. -->
 <Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="Harness.Ui.Styles.MotionStyles"
-        xmlns:c="using:Harness.Ui.Controls">
+        xmlns:c="using:Harness.Ui.Controls"
+        xmlns:views="using:Harness.Ui.Views">
   <!-- every button, toggle, tab and link: its fill, outline and words fade between states (style.css .attn.rows li,
        .rowdel, .tyseg) -->
   <Style Selector=":is(Button) /template/ ContentPresenter#PART_ContentPresenter">
@@ -103,5 +104,80 @@
         <DoubleTransition Property="Opacity" Duration="{StaticResource MotionFast}" Easing="CubicEaseOut" />
       </Transitions>
     </Setter>
+  </Style>
+
+  <!-- ===== entrances (style.css @keyframes): what appears comes up into place; opacity and transforms only ===== -->
+
+  <!-- a page just opened: its sections rise in, one after another (main.enter > *: 6 px, 0.35 s, 40 ms apart). Live
+       reloads keep the sections, so they do not rise again. -->
+  <Style Selector="views|SectionView:nth-child(1)">
+    <Style.Animations>
+      <Animation Duration="0:0:0.35" Easing="0.2,0.8,0.2,1" FillMode="Backward">
+        <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0" /><Setter Property="TranslateTransform.Y" Value="6" /></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /><Setter Property="TranslateTransform.Y" Value="0" /></KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+  <Style Selector="views|SectionView:nth-child(2)">
+    <Style.Animations>
+      <Animation Duration="0:0:0.35" Delay="0:0:0.04" Easing="0.2,0.8,0.2,1" FillMode="Backward">
+        <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0" /><Setter Property="TranslateTransform.Y" Value="6" /></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /><Setter Property="TranslateTransform.Y" Value="0" /></KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+  <Style Selector="views|SectionView:nth-child(n+3)">
+    <Style.Animations>
+      <Animation Duration="0:0:0.35" Delay="0:0:0.08" Easing="0.2,0.8,0.2,1" FillMode="Backward">
+        <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0" /><Setter Property="TranslateTransform.Y" Value="6" /></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /><Setter Property="TranslateTransform.Y" Value="0" /></KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+
+  <!-- a dialog pops in each time one opens (.dlg[open]: up 8 px from 0.98, 0.22 s); the layer is kept, so its open
+       class starts it -->
+  <Style Selector="views|DialogLayer.open Border.dialog">
+    <Style.Animations>
+      <Animation Duration="0:0:0.22" Easing="0.2,0.8,0.2,1" FillMode="Backward">
+        <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0" /><Setter Property="TranslateTransform.Y" Value="8" /><Setter Property="ScaleTransform.ScaleX" Value="0.98" /><Setter Property="ScaleTransform.ScaleY" Value="0.98" /></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /><Setter Property="TranslateTransform.Y" Value="0" /><Setter Property="ScaleTransform.ScaleX" Value="1" /><Setter Property="ScaleTransform.ScaleY" Value="1" /></KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+
+  <!-- a toast slides in (toastin: up 10 px from 0.97, 0.3 s), its tick pops (pop: from nothing, overshooting), and it
+       fades out before it goes (Toast.Leaving) -->
+  <Style Selector="Border.toast">
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="{StaticResource MotionSlow}" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+    <Style.Animations>
+      <Animation Duration="0:0:0.3" Easing="0.2,0.8,0.2,1" FillMode="Backward">
+        <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0" /><Setter Property="TranslateTransform.Y" Value="10" /><Setter Property="ScaleTransform.ScaleX" Value="0.97" /><Setter Property="ScaleTransform.ScaleY" Value="0.97" /></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /><Setter Property="TranslateTransform.Y" Value="0" /><Setter Property="ScaleTransform.ScaleX" Value="1" /><Setter Property="ScaleTransform.ScaleY" Value="1" /></KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+  <Style Selector="Border.tick">
+    <Style.Animations>
+      <Animation Duration="0:0:0.5" Easing="BackEaseOut" FillMode="Backward">
+        <KeyFrame Cue="0%"><Setter Property="ScaleTransform.ScaleX" Value="0" /><Setter Property="ScaleTransform.ScaleY" Value="0" /></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="ScaleTransform.ScaleX" Value="1" /><Setter Property="ScaleTransform.ScaleY" Value="1" /></KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+
+  <!-- the week's bars on Home grow up from the baseline (.abar grow: 0.6 s) -->
+  <Style Selector="c|DayBars">
+    <Setter Property="RenderTransformOrigin" Value="50%,100%" />
+    <Style.Animations>
+      <Animation Duration="0:0:0.6" Easing="0.2,0.8,0.2,1" FillMode="Backward">
+        <KeyFrame Cue="0%"><Setter Property="ScaleTransform.ScaleY" Value="0" /></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="ScaleTransform.ScaleY" Value="1" /></KeyFrame>
+      </Animation>
+    </Style.Animations>
   </Style>
 </Styles>
