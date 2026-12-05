@@ -91,6 +91,41 @@ the server:
 
 Both are server work (see BP-003), not layout.
 
+### Cheaper Board cards and task rows (TASK-0015)
+
+The Board's columns cannot be virtualized yet, so every card is built. TASK-0015
+built each Board card and each Work task row from fewer visuals, with the same
+layout. A headless probe compared every icon, text, button and frame of each card
+and row before and after: all stayed within a pixel of where they were.
+
+- **Board card** (`TaskCard`): the card is now its own `Border.bcard`, not a
+  `UserControl` around one, which drops the template's border and presenter. One
+  `Grid` replaces the outer `StackPanel`, the `DockPanel` and the two horizontal
+  `StackPanel`s. Each line below the first is spaced by its top margin, so a
+  hidden line still takes no room. The project tag's dot sits in its name's
+  `TextBlock` as an `InlineUIContainer`.
+- **Work task row**: one `Grid` holds Edit, Delete and the row's button, instead of
+  a `DockPanel` and a `StackPanel`. Edit and Delete stay first, so Tab still reaches
+  them first. The claim tag is a second row of the heading `Grid`, not a
+  `StackPanel` beside it. The status pill's icon sits in its words' `TextBlock`.
+
+Counted headlessly with `GetVisualDescendants()` on the fixture project at
+1280x800. A card or row is counted with its item presenter.
+
+| | Before | After |
+| --- | ---: | ---: |
+| One Board card | 21 | 15 |
+| One Work task row | 29 | 26 |
+| Project Board page (4 cards) | 650 | 626 |
+| Workspace Board page (4 cards) | 615 | 591 |
+| Work Tasks page (2 rows) | 626 | 620 |
+
+A card costs 6 visuals fewer (29 %), so a Board of 100 cards builds about 600
+fewer. `BoardViewTests.ACardIsBuiltFromFewVisuals` and
+`WorkViewTests.ATaskRowIsBuiltFromFewVisuals` pin the new counts. On a project's
+Board, the project tag is still built hidden on every card (3 visuals). Creating
+it only on a workspace's Board would save more (see "Hidden is not free").
+
 ## Where a first open goes
 
 The shell's own start, timed on Search, the lightest page (milliseconds after
