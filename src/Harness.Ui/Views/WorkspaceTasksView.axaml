@@ -1,0 +1,105 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Harness.Ui.ViewModels"
+             xmlns:views="using:Harness.Ui.Views"
+             xmlns:c="using:Harness.Ui.Controls"
+             x:Class="Harness.Ui.Views.WorkspaceTasksView"
+             x:DataType="vm:WorkspaceTasksViewModel">
+  <!-- a workspace's Tasks: the status chips and the project picker, then every member's tasks in one list, each row
+       with its project's tag (in the project's colour, as on the workspace's Board). A row opens the task's dialog in
+       its own project; the tag opens that project's Work › Tasks. A section like the others: loading, its error with
+       Retry. -->
+  <views:SectionView Classes="page">
+    <views:SectionView.Body>
+      <StackPanel x:DataType="vm:WorkspaceTasksViewModel" Spacing="10">
+        <WrapPanel ItemSpacing="6" LineSpacing="6">
+          <ItemsControl Name="StatusChips" ItemsSource="{Binding StatusChips}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><WrapPanel ItemSpacing="6" LineSpacing="6" /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:FilterChip">
+                <ToggleButton Classes="chip" IsChecked="{Binding On}" AutomationProperties.Name="{Binding AccessibleName}">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Border Classes="pill" c:StyleClass.Name="{Binding StatusClass}" BorderThickness="0" Padding="0">
+                      <StackPanel Orientation="Horizontal">
+                        <c:Icon Kind="{Binding StatusIcon}" />
+                        <TextBlock Text="{Binding Label}" />
+                      </StackPanel>
+                    </Border>
+                    <TextBlock Classes="count" Text="{Binding Count}" />
+                  </StackPanel>
+                </ToggleButton>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <TextBlock Classes="label" Text="Project:" VerticalAlignment="Center" />
+            <ComboBox Name="ProjectPicker" ItemsSource="{Binding Projects}" SelectedItem="{Binding Project}"
+                      AutomationProperties.Name="Project" MinWidth="160" MaxWidth="320" />
+          </StackPanel>
+        </WrapPanel>
+        <TextBlock Name="Count" Classes="muted small" Text="{Binding CountText}" />
+        <TextBlock Name="Unreadable" Classes="muted small" TextWrapping="Wrap" IsVisible="{Binding HasUnreadable}"
+                   Text="{Binding Unreadable, StringFormat='Not shown: {0}'}" />
+        <TextBlock Name="Empty" Classes="empty" Text="{Binding Empty}"
+                   IsVisible="{Binding Empty, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <Border Classes="card" Padding="8" IsVisible="{Binding Empty, Converter={x:Static StringConverters.IsNullOrEmpty}}">
+          <ItemsControl Name="Rows" ItemsSource="{Binding Rows}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:WorkspaceTaskRow">
+                <Border Classes="trow" Padding="4,10">
+                  <DockPanel>
+                    <Button DockPanel.Dock="Left" Classes="link" Width="150" Margin="0,0,8,0" VerticalAlignment="Top" Padding="0"
+                            ToolTip.Tip="{Binding ProjectTip}" AutomationProperties.Name="{Binding ProjectName, StringFormat='Open {0}'}"
+                            Command="{Binding $parent[views:WorkspaceTasksView].((vm:WorkspaceTasksViewModel)DataContext).OpenProjectCommand}"
+                            CommandParameter="{Binding}">
+                      <Border Classes="projtag" c:StyleClass.Name="{Binding ProjectClass}">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                          <Ellipse Classes="projdot" />
+                          <TextBlock Text="{Binding ProjectName}" MaxWidth="120" />
+                        </StackPanel>
+                      </Border>
+                    </Button>
+                    <Button Classes="row" AutomationProperties.Name="{Binding AccessibleName}"
+                            Command="{Binding $parent[views:WorkspaceTasksView].((vm:WorkspaceTasksViewModel)DataContext).OpenTaskCommand}"
+                            CommandParameter="{Binding}">
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <Grid Classes="task-heading" ColumnDefinitions="90,Auto,*" ColumnSpacing="6">
+                          <TextBlock Classes="mono small muted" Text="{Binding Task.Id}" TextWrapping="Wrap" VerticalAlignment="Top" />
+                          <c:Icon Grid.Column="1" Classes="type" c:StyleClass.Name="{Binding Task.TypeIcon, StringFormat='ty-{0}'}"
+                                  Kind="{Binding Task.TypeIcon}" ToolTip.Tip="{Binding Task.Type}" Margin="0" VerticalAlignment="Top" />
+                          <StackPanel Grid.Column="2" Spacing="4">
+                            <TextBlock Text="{Binding Task.Title}" TextWrapping="Wrap" />
+                            <Border Classes="claimtag" Classes.warn="{Binding Task.ClaimWarn}" Classes.bad="{Binding Task.ClaimBad}"
+                                    IsVisible="{Binding Task.HasClaim}">
+                              <TextBlock Classes="small" Text="{Binding Task.Claim}" TextWrapping="Wrap" />
+                            </Border>
+                          </StackPanel>
+                        </Grid>
+                        <Grid Grid.Column="1" Classes="task-metadata" ColumnDefinitions="60,95,120" VerticalAlignment="Top">
+                          <TextBlock Classes="muted small" Text="{Binding Task.Acceptance}" VerticalAlignment="Center"
+                                     ToolTip.Tip="acceptance criteria met" />
+                          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                            <c:Icon Classes="prio" c:StyleClass.Name="{Binding Task.PriorityClass}" Kind="{Binding Task.PriorityIcon}" />
+                            <TextBlock Classes="small" Text="{Binding Task.Priority}" />
+                          </StackPanel>
+                          <Border Grid.Column="2" Classes="pill" c:StyleClass.Name="{Binding Task.StatusClass}" HorizontalAlignment="Left">
+                            <StackPanel Orientation="Horizontal">
+                              <c:Icon Kind="{Binding Task.StatusIcon}" />
+                              <TextBlock Text="{Binding Task.StatusWords}" />
+                            </StackPanel>
+                          </Border>
+                        </Grid>
+                      </Grid>
+                    </Button>
+                  </DockPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </Border>
+      </StackPanel>
+    </views:SectionView.Body>
+  </views:SectionView>
+</UserControl>

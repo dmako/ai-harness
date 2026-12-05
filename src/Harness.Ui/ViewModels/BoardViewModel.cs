@@ -16,6 +16,15 @@ public sealed record Choice(string Value, string Label)
     public override string ToString() => Label;
 }
 
+/// <summary>A Board picker's change: the one choice made; the others stay null.</summary>
+public sealed record BoardPick
+{
+    public string? Sort { get; init; }
+    public int? HideDoneDays { get; init; }
+    public string? Blueprint { get; init; }
+    public string? Project { get; init; }
+}
+
 /// <summary>
 /// A task as the Board places it: what its card shows and its place in its column (the server's order). A record,
 /// so a reload's diff (SourceCache.EditDiff) sees which tasks really changed.
@@ -29,20 +38,31 @@ public sealed record BoardItem(
     string Type,
     string? BlueprintId,
     string? BlueprintText,
-    string? BlueprintColor
-);
+    string? BlueprintColor,
+    string Project = "",
+    string? ProjectName = null,
+    string? ProjectColor = null
+)
+{
+    /// <summary>
+    /// The card's key: its id on a project's Board; on a workspace's, its project and id, since two members may use
+    /// the same task id.
+    /// </summary>
+    public string Key => Project.Length is 0 ? Id : Project + "\u0001" + Id;
+}
 
 /// <summary>
-/// A project's Board: one column per status, sorted and filtered by the server (TaskBoard). The tasks live in a
-/// SourceCache keyed by id: a reload applies only the differences, so unchanged cards keep their controls, scroll
-/// position and text selection. Changing a picker saves this machine's choice for the project and reloads. It is a
-/// section like any other (loading, its error with Retry, live updates of its project's tasks); a card's id opens
-/// the task's dialog.
+/// A project's Board, or a workspace's: one column per status, sorted and filtered by the server (TaskBoard). The
+/// tasks live in a SourceCache keyed by project and id: a reload applies only the differences, so unchanged cards keep
+/// their controls, scroll position and text selection. Changing a picker saves this machine's choice for the project
+/// (or workspace) and reloads. It is a section like any other (loading, its error with Retry, live updates of its
+/// tasks); a card's id opens the task's dialog. A workspace's Board shows every member's tasks, each card naming its
+/// project in the project's colour, and picks a member instead of a blueprint.
 /// </summary>
-public sealed partial class BoardViewModel(UiServices services, string projectId, Func<string, string> taskLink)
-    : SectionViewModel("", projectId, LiveKinds)
+public sealed partial class BoardViewModel : SectionViewModel
 {
-    private static readonly string[] LiveKinds = ["tasks"];
+    private static readonly string[] ProjectKinds = ["tasks"];
+    private static readonly string[] WorkspaceKinds = ["tasks", "workspaces", "registry"];
 
     private static readonly Dictionary<string, string> SortLabels = new(StringComparer.Ordinal)
     {
@@ -53,13 +73,61 @@ public sealed partial class BoardViewModel(UiServices services, string projectId
         ["changed"] = "Last changed",
     };
 
-    private readonly SourceCache<BoardItem, string> _items = new(item => item.Id);
+    private readonly UiServices _services;
+    private readonly Func<string, string, string> _taskLink;
+    private readonly SourceCache<BoardItem, string> _items = new(item => item.Key);
     private bool _applying;
+
+    /// <summary>A project's Board; <paramref name="taskLink"/> gives a task's address by its id.</summary>
+    public BoardViewModel(UiServices services, string projectId, Func<string, string> taskLink)
+        : base("", projectId, ProjectKinds)
+    {
+        ArgumentNullException.ThrowIfNull(taskLink);
+        _services = services;
+        _taskLink = (_, id) => taskLink(id);
+    }
+
+    private BoardViewModel(UiServices services, string workspace, Func<string, string, string> taskLink)
+        : base("", null, WorkspaceKinds)
+    {
+        _services = services;
+        Workspace = workspace;
+        _taskLink = taskLink;
+    }
+
+    /// <summary>
+    /// A workspace's Board: every member's tasks; <paramref name="taskLink"/> gives a task's address by its project
+    /// and id.
+    /// </summary>
+    public static BoardViewModel ForWorkspace(
+        UiServices services,
+        string workspace,
+        Func<string, string, string> taskLink
+    ) => new(services, workspace, taskLink);
+
+    /// <summary>The workspace's short name on a workspace's Board; null on a project's.</summary>
+    public string? Workspace { get; }
+
+    public bool IsWorkspace => Workspace is not null;
+    public bool IsProject => Workspace is null;
+
+    /// <summary>A workspace's Board follows a change to any member's tasks.</summary>
+    public override bool AnyProject => IsWorkspace;
 
     public ObservableCollection<BoardColumnViewModel> Columns { get; } = [];
     public ObservableCollection<Choice> Sorts { get; } = [];
     public ObservableCollection<Choice> HideDoneOptions { get; } = [];
     public ObservableCollection<Choice> Blueprints { get; } = [];
+
+    /// <summary>A workspace Board's member picker: every member, then each by name.</summary>
+    public ObservableCollection<Choice> Projects { get; } = [];
+
+    /// <summary>A workspace Board's members that could not be read, and why (empty when all could).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasUnreadable))]
+    public partial string Unreadable { get; private set; } = "";
+
+    public bool HasUnreadable => Unreadable.Length > 0;
 
     [ObservableProperty]
     public partial Choice? Sort { get; set; }
@@ -70,16 +138,28 @@ public sealed partial class BoardViewModel(UiServices services, string projectId
     [ObservableProperty]
     public partial Choice? Blueprint { get; set; }
 
-    /// <summary>A card's id: the task's dialog, as Work › Tasks opens it.</summary>
+    [ObservableProperty]
+    public partial Choice? Project { get; set; }
+
+    /// <summary>A card's id (its key): the task's dialog, as Work › Tasks opens it, in the task's own project.</summary>
     [RelayCommand]
-    private async Task OpenTaskAsync(string id)
+    private async Task OpenTaskAsync(string key)
     {
-        var item = _items.Lookup(id);
-        await services.Dialogs.ShowAsync(
-            new TaskDialog(services, ProjectId!, id)
+        var item = _items.Lookup(key);
+        var project = item.HasValue && item.Value.Project.Length > 0 ? item.Value.Project : ProjectId!;
+        var id = item.HasValue ? item.Value.Id : key;
+        var where = item.HasValue && item.Value.ProjectName is { } name ? $"{name} · " : "";
+        await _services.Dialogs.ShowAsync(
+            new TaskDialog(_services, project, id)
             {
                 Title = item.HasValue ? $"{id} · {item.Value.Title}" : id,
-                Sub = item.HasValue && item.Value.BlueprintId is { } blueprint ? $"In blueprint {blueprint}" : "Without a blueprint",
+                Sub =
+                    where
+                    + (
+                        item.HasValue && item.Value.BlueprintId is { } blueprint
+                            ? $"In blueprint {blueprint}"
+                            : "Without a blueprint"
+                    ),
                 Wide = true,
                 HasCancel = false,
                 AcceptLabel = "Close",
@@ -87,8 +167,17 @@ public sealed partial class BoardViewModel(UiServices services, string projectId
         );
     }
 
-    protected override async Task LoadCoreAsync(CancellationToken token) =>
-        Apply(await services.Api.BoardAsync(ProjectId!, token));
+    protected override async Task LoadCoreAsync(CancellationToken token)
+    {
+        if (Workspace is { } workspace)
+        {
+            Apply(await _services.Api.WorkspaceBoardAsync(workspace, token));
+        }
+        else
+        {
+            Apply(await _services.Api.BoardAsync(ProjectId!, token));
+        }
+    }
 
     /// <summary>Shows <paramref name="board"/>: pickers set to its settings without saving them back.</summary>
     public void Apply(BoardResponse board)
@@ -114,9 +203,64 @@ public sealed partial class BoardViewModel(UiServices services, string projectId
             Blueprint = Blueprints.FirstOrDefault(c => c.Value == (board.Settings.Blueprint ?? ""));
             ShowColumns(board.Columns.Select(c => c.Status).ToArray());
             var info = board.Blueprints.ToDictionary(b => b.Id, StringComparer.Ordinal);
+            // a project's own Board names no project: its cards are keyed by their ids
             _items.EditDiff(
                 board.Columns.SelectMany(column =>
-                    column.Tasks.Select((task, order) => Item(task, order, info))
+                    column.Tasks.Select((task, order) => Item(task, order, info.GetValueOrDefault, "", null))
+                ),
+                EqualityComparer<BoardItem>.Default
+            );
+        }
+        finally
+        {
+            _applying = false;
+        }
+    }
+
+    /// <summary>
+    /// Shows a workspace's <paramref name="board"/>: pickers set to its settings without saving them back, each card
+    /// naming its project in the project's colour (the members' order gives the colours, as on the Tasks list).
+    /// </summary>
+    public void Apply(WorkspaceBoardResponse board)
+    {
+        _applying = true;
+        try
+        {
+            Same(Sorts, board.Sorts.Select(s => new Choice(s, SortLabels.GetValueOrDefault(s, s))));
+            Same(
+                HideDoneOptions,
+                board.HideDoneDaysOptions.Select(d => new Choice(Text(d), d is 1 ? "1 day" : Text(d) + " days"))
+            );
+            Same(
+                Projects,
+                [new Choice("", "all projects"), .. board.Projects.Select(p => new Choice(p.Id, p.DisplayName))]
+            );
+            Sort = Sorts.FirstOrDefault(c => c.Value == board.Settings.Sort);
+            HideDone = HideDoneOptions.FirstOrDefault(c => c.Value == Text(board.Settings.HideDoneDays));
+            Project = Projects.FirstOrDefault(c => c.Value == board.Settings.Project);
+            Unreadable = string.Join(
+                "; ",
+                board.Projects.Where(p => p.Note is { Length: > 0 }).Select(p => $"{p.DisplayName}: {p.Note}")
+            );
+            ShowColumns(board.Columns.Select(c => c.Status).ToArray());
+            var members = board.Projects.Select((p, i) => (p, i)).ToDictionary(x => x.p.Id, StringComparer.Ordinal);
+            var info = board.Blueprints.ToDictionary(b => (b.Project ?? "", b.Id));
+            _items.EditDiff(
+                board.Columns.SelectMany(column =>
+                    column.Tasks.Select(
+                        (task, order) =>
+                        {
+                            var project = task.Project ?? "";
+                            var member = members.TryGetValue(project, out var m) ? m : default;
+                            return Item(
+                                task,
+                                order,
+                                id => info.GetValueOrDefault((project, id)),
+                                project,
+                                member.p is null ? (project, null) : (member.p.DisplayName, ProjectColors.Of(member.i))
+                            );
+                        }
+                    )
                 ),
                 EqualityComparer<BoardItem>.Default
             );
@@ -140,29 +284,56 @@ public sealed partial class BoardViewModel(UiServices services, string projectId
         base.Dispose(disposing);
     }
 
-    partial void OnSortChanged(Choice? value) => Save(value, v => new BoardChange { Sort = v });
+    partial void OnSortChanged(Choice? value) => Save(value, v => new BoardPick { Sort = v });
 
     partial void OnHideDoneChanged(Choice? value) =>
-        Save(value, v => new BoardChange { HideDoneDays = int.Parse(v, CultureInfo.InvariantCulture) });
+        Save(value, v => new BoardPick { HideDoneDays = int.Parse(v, CultureInfo.InvariantCulture) });
 
-    partial void OnBlueprintChanged(Choice? value) => Save(value, v => new BoardChange { Blueprint = v });
+    partial void OnBlueprintChanged(Choice? value) => Save(value, v => new BoardPick { Blueprint = v });
 
-    /// <summary>Saves a picker's choice for the project and reloads the Board with it.</summary>
+    partial void OnProjectChanged(Choice? value) => Save(value, v => new BoardPick { Project = v });
+
+    /// <summary>Saves a picker's choice for the project (or workspace) and reloads the Board with it.</summary>
     [RelayCommand]
-    private async Task SaveAsync(BoardChange change)
+    private async Task SaveAsync(BoardPick change)
     {
         try
         {
-            await services.Api.SetBoardAsync(ProjectId!, change, CancellationToken.None);
+            if (Workspace is { } workspace)
+            {
+                await _services.Api.SetWorkspaceBoardAsync(
+                    workspace,
+                    new WorkspaceBoardChange
+                    {
+                        Sort = change.Sort,
+                        HideDoneDays = change.HideDoneDays,
+                        Project = change.Project,
+                    },
+                    CancellationToken.None
+                );
+            }
+            else
+            {
+                await _services.Api.SetBoardAsync(
+                    ProjectId!,
+                    new BoardChange
+                    {
+                        Sort = change.Sort,
+                        HideDoneDays = change.HideDoneDays,
+                        Blueprint = change.Blueprint,
+                    },
+                    CancellationToken.None
+                );
+            }
             await RefreshAsync(force: true);
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
-            services.Toasts.Fail("The Board's choice was not saved", exception.Message);
+            _services.Toasts.Fail("The Board's choice was not saved", exception.Message);
         }
     }
 
-    private void Save(Choice? value, Func<string, BoardChange> change)
+    private void Save(Choice? value, Func<string, BoardPick> change)
     {
         if (!_applying && value is not null)
         {
@@ -184,13 +355,19 @@ public sealed partial class BoardViewModel(UiServices services, string projectId
         Columns.Clear();
         foreach (var status in statuses)
         {
-            Columns.Add(new BoardColumnViewModel(status, _items.Connect(), taskLink));
+            Columns.Add(new BoardColumnViewModel(status, _items.Connect(), _taskLink));
         }
     }
 
-    private static BoardItem Item(TaskSummary task, int order, Dictionary<string, BlueprintInfo> blueprints)
+    private static BoardItem Item(
+        TaskSummary task,
+        int order,
+        Func<string, BlueprintInfo?> blueprints,
+        string project,
+        (string Name, string? Color)? member
+    )
     {
-        var blueprint = task.Blueprint is { } id ? blueprints.GetValueOrDefault(id) : null;
+        var blueprint = task.Blueprint is { } id ? blueprints(id) : null;
         string? text = null;
         if (task.Blueprint is not null)
         {
@@ -205,7 +382,10 @@ public sealed partial class BoardViewModel(UiServices services, string projectId
             task.Type,
             task.Blueprint,
             text,
-            blueprint?.Color
+            blueprint?.Color,
+            project,
+            member?.Name,
+            member?.Color
         );
     }
 
@@ -239,7 +419,7 @@ public sealed partial class BoardColumnViewModel : ObservableObject, IDisposable
     public BoardColumnViewModel(
         string status,
         IObservable<IChangeSet<BoardItem, string>> items,
-        Func<string, string> taskLink
+        Func<string, string, string> taskLink
     )
     {
         Status = status;
@@ -247,7 +427,7 @@ public sealed partial class BoardColumnViewModel : ObservableObject, IDisposable
         _subscription = items
             .Filter(item => item.Status == status)
             .TransformWithInlineUpdate(
-                item => new TaskCardViewModel(item, taskLink(item.Id)),
+                item => new TaskCardViewModel(item, taskLink(item.Project, item.Id)),
                 (card, item) => card.Update(item)
             )
             .SortAndBind(out _cards, SortExpressionComparer<TaskCardViewModel>.Ascending(card => card.Order))
@@ -272,17 +452,36 @@ public sealed partial class BoardColumnViewModel : ObservableObject, IDisposable
     public void Dispose() => _subscription.Dispose();
 }
 
-/// <summary>A task's card: type and id, priority, title and its blueprint's frame; updated in place on reloads.</summary>
+/// <summary>
+/// A task's card: type and id, priority, title, its blueprint's frame and, on a workspace's Board, its project;
+/// updated in place on reloads.
+/// </summary>
 public sealed partial class TaskCardViewModel : ObservableObject
 {
     public TaskCardViewModel(BoardItem item, string link)
     {
         Id = item.Id;
+        Key = item.Key;
         Link = new Uri(link, UriKind.RelativeOrAbsolute);
         Update(item);
     }
 
     public string Id { get; }
+
+    /// <summary>The card's key (its project and id): what its id button hands the Board to open.</summary>
+    public string Key { get; }
+
+    /// <summary>The project's name on a workspace's Board; null on a project's own.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasProject), nameof(ProjectTip))]
+    public partial string? ProjectName { get; private set; }
+
+    /// <summary>The project's colour (one of the 16) on a workspace's Board.</summary>
+    [ObservableProperty]
+    public partial string? ProjectColor { get; private set; }
+
+    public bool HasProject => ProjectName is not null;
+    public string? ProjectTip => ProjectName is { } name ? "In project " + name : null;
     public Uri Link { get; }
 
     [ObservableProperty]
@@ -330,5 +529,17 @@ public sealed partial class TaskCardViewModel : ObservableObject
         BlueprintId = item.BlueprintId;
         BlueprintText = item.BlueprintText;
         BlueprintColor = item.BlueprintColor;
+        ProjectName = item.ProjectName;
+        ProjectColor = item.ProjectColor;
     }
+}
+
+/// <summary>
+/// The colour a workspace gives each member on its Board and Tasks list: the blueprint colours in order, by the
+/// member's place in the workspace, so a project keeps its colour while the members stay the same.
+/// </summary>
+public static class ProjectColors
+{
+    public static string Of(int index) =>
+        TaskStates.Colors[((index % TaskStates.Colors.Count) + TaskStates.Colors.Count) % TaskStates.Colors.Count];
 }

@@ -529,6 +529,16 @@ workspace level applies to every member; `harness search --workspace` and
 the agents' `scope: "workspace"` search all members; harness ui shows the
 workspace's architecture, shared code and version differences.
 
+harness ui's workspace **Tasks** and **Board** show every member's tasks
+together, each tagged with the project it belongs to (a colour per member,
+by its place in the workspace). Tasks lists them with status chips and a
+project picker; a row opens the task in its own project, and its project
+tag opens that project's Work › Tasks. The Board has a project's columns
+and sorting, with a project picker instead of the blueprint picker; its
+choices are kept per workspace on this machine (`ui.json`), as a project's
+Board choices are. A member whose tasks cannot be read is named with the
+reason, and the rest are still shown.
+
 ## SCM connections
 
 harness can talk to GitLab (REST API v4), Forgejo (REST API v1) and GitHub

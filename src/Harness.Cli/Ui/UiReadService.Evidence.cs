@@ -300,6 +300,8 @@ internal sealed partial class UiReadService
                 Analyze(Everything, evidence => SystemAsync(workspace.Name, members, evidence, token))
             ),
             "findings" => WorkspaceFindings(workspace.Name, members, token),
+            "board" => WorkspaceBoard(workspace, members, token),
+            "tasks" => WorkspaceTasks(workspace, members, request, token),
             _ => throw new UiRequestException(404, "unknown endpoint"),
         };
     }

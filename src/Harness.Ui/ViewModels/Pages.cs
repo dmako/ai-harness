@@ -591,6 +591,9 @@ public sealed partial class WorkspacePage : PageViewModel
             case ("issues", WorkspaceIssuesViewModel issues):
                 issues.Show(route);
                 return;
+            case ("board", BoardViewModel):
+            case ("tasks", WorkspaceTasksViewModel):
+                return;
         }
         (Body as IDisposable)?.Dispose();
         switch (route.View)
@@ -615,6 +618,22 @@ public sealed partial class WorkspacePage : PageViewModel
                 break;
             case "issues":
                 Body = new WorkspaceIssuesViewModel(context, route);
+                break;
+            case "board":
+                var board = BoardViewModel.ForWorkspace(
+                    _services,
+                    context.Name,
+                    (project, task) => _services.Host.TaskLink(project, task)
+                );
+                board.Follow(_services.Live);
+                _ = board.LoadAsync();
+                Body = board;
+                break;
+            case "tasks":
+                var tasks = new WorkspaceTasksViewModel(_services, context.Name);
+                tasks.Follow(_services.Live);
+                _ = tasks.LoadAsync();
+                Body = tasks;
                 break;
             default:
                 var overview = new WorkspaceOverviewViewModel(context);

@@ -24,6 +24,8 @@ public sealed record Route
         ("overview", "Overview"),
         ("architecture", "Architecture"),
         ("knowledge", "Knowledge"),
+        ("tasks", "Tasks"),
+        ("board", "Board"),
         ("issues", "Issues"),
         ("members", "Members"),
     ];

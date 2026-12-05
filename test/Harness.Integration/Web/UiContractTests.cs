@@ -283,6 +283,37 @@ public sealed class UiContractTests
         (await api.IssuesAsync("main", Token)).Issues.Should().NotBeNull();
         (await api.DuplicatesAsync("main", Token)).Groups.Should().NotBeNull();
         (await api.AdoptionAsync("main", member.Project, Token)).Library.Should().Be(member.Project);
+        // the workspace's Board and Tasks: every member's tasks, each naming its project; the Board's choice round-trips
+        var own = (await api.TasksAsync(id, Token)).Tasks;
+        var workspaceBoard = await api.WorkspaceBoardAsync("main", Token);
+        workspaceBoard.Columns.Select(c => c.Status).Should().Equal(TaskBoard.Statuses);
+        workspaceBoard.Projects.Should().ContainSingle(p => p.Id == id && p.Tasks == own.Count && p.Note == null);
+        workspaceBoard
+            .Columns.Single(c => c.Status == "ready")
+            .Tasks.Should()
+            .ContainSingle(t => t.Id == "TASK-0001" && t.Project == id);
+        workspaceBoard.Blueprints.Should().Contain(b => b.Id == "BP-009" && b.Project == id);
+        workspaceBoard.Settings.Project.Should().BeEmpty();
+        await api.SetWorkspaceBoardAsync("main", new WorkspaceBoardChange { Sort = "name", Project = id }, Token);
+        var workspaceSaved = await api.WorkspaceBoardAsync("main", Token);
+        workspaceSaved.Settings.Sort.Should().Be("name");
+        workspaceSaved.Settings.Project.Should().Be(id);
+        (
+            await FluentActions
+                .Awaiting(() =>
+                    api.SetWorkspaceBoardAsync("main", new WorkspaceBoardChange { Project = "prj_nobody" }, Token)
+                )
+                .Should()
+                .ThrowAsync<HarnessApiException>()
+        )
+            .Which.Message.Should()
+            .Contain("400")
+            .And.Contain("not a member");
+        var workspaceTasks = await api.WorkspaceTasksAsync("main", Token);
+        workspaceTasks
+            .Tasks.Select(t => (t.Project, t.Id))
+            .Should()
+            .BeEquivalentTo(own.Select(t => ((string?)id, t.Id)));
         var discovered = await api.DiscoverAsync(Path.GetDirectoryName(fixture.Root)!, Token);
         discovered.Projects.Should().Contain(p => p.ProjectId == id);
         var spare = await api.CreateWorkspaceAsync(new WorkspaceCreate { Name = "spare", Title = "Spare", ProjectIds = [] }, Token);

@@ -45,6 +45,7 @@ internal sealed partial class UiReadService
             "leave" => await LeaveAsync(name, request.Body, token),
             "delete" => await DeleteWorkspaceAsync(name, request.Body, token),
             "rename" => await RenameWorkspaceAsync(name, request.Body, token),
+            "board" => await SetWorkspaceBoardAsync(name, request.Body, token),
             _ => throw new UiRequestException(404, "unknown endpoint"),
         };
     }
