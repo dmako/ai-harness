@@ -36,6 +36,10 @@ internal sealed partial class UiReadService : IUiWriteApi
             {
                 return await SetTelemetryAsync(request.Body, token);
             }
+            if (endpoint is "/api/update/apply")
+            {
+                return await ApplyUpdateAsync(token);
+            }
             if (endpoint.StartsWith("/api/scm", StringComparison.Ordinal))
             {
                 return await WriteScmAsync(request, token);

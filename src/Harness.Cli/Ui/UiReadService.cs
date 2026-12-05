@@ -64,7 +64,8 @@ internal sealed partial class UiReadService(
     UiProjectCatalog catalog,
     UiSessions sessions,
     ViewCache? views = null,
-    UiAgents? agents = null
+    UiAgents? agents = null,
+    Harness.Infrastructure.Updates.UpdateOptions? updates = null
 ) : IUiReadApi
 {
     private WorkspaceStore Workspaces => new(lifecycle.GlobalConfigurationPath, lifecycle.Registry);
@@ -88,6 +89,7 @@ internal sealed partial class UiReadService(
                 "/api/workspaces" => await WorkspacesAsync(token),
                 "/api/workspaces/discover" => Discover(request),
                 "/api/machine" => Machine(),
+                "/api/update" => await UpdateAsync(token),
                 "/api/board-defaults" => BoardDefaults(),
                 "/api/search" => await SearchAsync(request, token),
                 "/api/activity" => await ActivityAsync(request, token),
