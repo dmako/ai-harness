@@ -301,18 +301,52 @@ internal sealed class UiAgents(string models = "") : IAsyncDisposable
         {
             throw new UiRequestException(409, "the agent session has ended; resume it to go on");
         }
-        var (host, connected) = Track(UiProjectCatalog.Text(project, "id"), directory, key);
+        // the connection can drop between taking it and writing (its reader ended and disposed it): once that
+        // happens, connect afresh and send again; the dropped write never reached the host
+        var id = UiProjectCatalog.Text(project, "id");
+        var client = await ClientAsync(id, directory, key, token);
+        try
+        {
+            await client.SendAsync(command, token);
+            return;
+        }
+        catch (Exception exception)
+            when (exception is ObjectDisposedException or IOException && !token.IsCancellationRequested)
+        {
+            Forget(key, client);
+        }
+        await (await ClientAsync(id, directory, key, token)).SendAsync(command, token);
+    }
+
+    /// <summary>The host's live connection, connecting when there is none; 503 when it cannot be reached.</summary>
+    private async Task<AgentHostClient> ClientAsync(
+        string project,
+        string directory,
+        string key,
+        CancellationToken token
+    )
+    {
+        var (host, connected) = Track(project, directory, key);
         await connected.WaitAsync(token);
-        AgentHostClient? client;
         lock (host.Gate)
         {
-            client = host.Client;
+            return host.Client ?? throw new UiRequestException(503, "cannot reach the agent session; try again");
         }
-        if (client is null)
+    }
+
+    /// <summary>Drops a connection that failed, unless a newer one already took its place.</summary>
+    private void Forget(string key, AgentHostClient client)
+    {
+        if (_hosts.TryGetValue(key, out var host))
         {
-            throw new UiRequestException(503, "cannot reach the agent session; try again");
+            lock (host.Gate)
+            {
+                if (ReferenceEquals(host.Client, client))
+                {
+                    host.Client = null;
+                }
+            }
         }
-        await client.SendAsync(command, token);
     }
 
     /// <summary>
@@ -442,10 +476,7 @@ internal sealed class UiAgents(string models = "") : IAsyncDisposable
         }
         finally
         {
-            lock (host.Gate)
-            {
-                host.Client = null;
-            }
+            Forget(host.Key, client);
             await client.DisposeAsync();
         }
     }
