@@ -52,6 +52,7 @@ public static class UiRoutes
         "/api/scm/{name}/remove",
         "/api/projects/{id}/scm/choice",
         "/api/projects/{id}/scm/test",
+        "/api/tools/{name}/setup",
     ];
     public static IReadOnlyList<string> Reads { get; } =
     [
@@ -91,6 +92,7 @@ public static class UiRoutes
         "/api/knowledge",
         "/api/knowledge/memories/{mid}",
         "/api/machine",
+        "/api/tools",
         "/api/graphify/sessions",
         "/api/search",
         "/api/activity",

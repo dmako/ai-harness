@@ -49,41 +49,8 @@ public static class SearchTools
         Func<string, bool>? exists = null
     )
     {
-        var onWindows = windows ?? OperatingSystem.IsWindows();
-        var directories = (path ?? Environment.GetEnvironmentVariable("PATH") ?? "")
-            .Split(onWindows ? ';' : ':', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .ToArray();
-        var isFile = exists ?? File.Exists;
-        string[] extensions = onWindows ? [".exe", ".cmd", ".bat", ".com"] : [""];
-        string Find(string configured, params string[] names) =>
-            (configured.Length > 0 ? [configured] : names)
-                .Select(name => Locate(name, directories, onWindows ? '\\' : '/', extensions, isFile))
-                .FirstOrDefault(found => found is not null)
-            ?? "";
-
-        return new(Find(rg, "rg"), Find(fd, "fd", "fdfind"));
-    }
-
-    private static string? Locate(
-        string name,
-        string[] directories,
-        char separator,
-        string[] extensions,
-        Func<string, bool> exists
-    )
-    {
-        var explicitPath =
-            name.Contains('/', StringComparison.Ordinal) || name.Contains('\\', StringComparison.Ordinal);
-        var candidates = explicitPath
-            ? [name]
-            : directories.Select(directory => directory.TrimEnd('/', '\\') + separator + name);
-        return candidates
-            .SelectMany(candidate =>
-                Path.GetExtension(candidate).Length > 0
-                    ? [candidate]
-                    : extensions.Select(extension => candidate + extension)
-            )
-            .FirstOrDefault(exists);
+        var locator = new ToolLocator(path, windows, exists);
+        return new(locator.Find(rg, "rg"), locator.Find(fd, "fd", "fdfind"));
     }
 
     /// <summary>
@@ -144,8 +111,7 @@ public static class SearchTools
     public static string InstallHint(string? platform = null) =>
         (platform ?? Platform()) switch
         {
-            "windows" =>
-                "install ripgrep and fd: winget install BurntSushi.ripgrep.MSVC; winget install sharkdp.fd "
+            "windows" => "install ripgrep and fd: winget install BurntSushi.ripgrep.MSVC; winget install sharkdp.fd "
                 + "(or scoop install ripgrep fd), then open a new terminal",
             "macos" => "install ripgrep and fd: brew install ripgrep fd",
             _ => "install ripgrep and fd: sudo apt install ripgrep fd-find (Debian and Ubuntu name fd fdfind), "
