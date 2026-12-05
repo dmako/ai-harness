@@ -261,9 +261,92 @@ public sealed partial class UpdateSection(UiServices services) : SectionViewMode
         nameof(Url),
         nameof(HasUrl),
         nameof(CanApply),
-        nameof(Available)
+        nameof(Available),
+        nameof(HasStatus),
+        nameof(IsUpToDate),
+        nameof(VersionLine),
+        nameof(ApplyLabel),
+        nameof(StatusIcon),
+        nameof(ShowBanner),
+        nameof(BannerTitle),
+        nameof(BannerLine),
+        nameof(Highlights),
+        nameof(HasHighlights)
     )]
     public partial UpdateInfo? Info { get; private set; }
+
+    /// <summary>Shown in the page header once the answer is there.</summary>
+    public bool HasStatus => Info is not null;
+
+    public bool IsUpToDate => Info is { Newer: false, Latest: not null, Check: true } && Applied is null;
+
+    public string StatusIcon =>
+        (IsUpToDate, Available) switch
+        {
+            (true, _) => "st-ok",
+            (_, true) when Applied is null => "up",
+            _ => "level-info",
+        };
+
+    /// <summary>A newer release, or one just installed: the banner under the heading.</summary>
+    public bool ShowBanner => Available || Applied is not null;
+
+    public string BannerTitle
+    {
+        get
+        {
+            if (Applied is not null)
+            {
+                return "Restart to finish the update";
+            }
+            return Info is { Latest: { } latest } ? $"harness {latest} is ready to install" : "";
+        }
+    }
+
+    public string BannerLine
+    {
+        get
+        {
+            if (Applied is { } applied)
+            {
+                return applied;
+            }
+            if (Info is not { } info)
+            {
+                return "";
+            }
+            var line =
+                (
+                    DateTimeOffset.TryParse(info.Published, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var date)
+                        ? $"Published {date.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture)} · "
+                        : ""
+                ) + $"you have {info.Current}";
+            return info.CanApply || info.ApplyNote is not { Length: > 0 } why ? line : $"{line}. {why}";
+        }
+    }
+
+    /// <summary>Up to three lines of the release's notes: its bullet points, without the author and link GitHub adds.</summary>
+    public IReadOnlyList<string> Highlights =>
+        Applied is not null || Info?.Notes is not { Length: > 0 } notes
+            ? []
+            : [
+                .. notes
+                    .ReplaceLineEndings()
+                    .Split(Environment.NewLine)
+                    .Select(line => line.Trim())
+                    .Where(line => line.StartsWith("* ", StringComparison.Ordinal) || line.StartsWith("- ", StringComparison.Ordinal))
+                    .Select(line => HighlightSuffix().Replace(line[2..], "").Trim())
+                    .Where(line => line.Length > 0)
+                    .Take(3),
+            ];
+
+    public bool HasHighlights => Highlights.Count > 0;
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\s+by @\S+(\s+in\s+\S+)?\s*$", System.Text.RegularExpressions.RegexOptions.CultureInvariant, 1000)]
+    private static partial System.Text.RegularExpressions.Regex HighlightSuffix();
+
+    /// <summary>"harness 0.13.0": the running version, beside its update state.</summary>
+    public string VersionLine => Info is { } info ? "harness " + info.Current : "";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanApply), nameof(ApplyLabel))]
@@ -271,7 +354,7 @@ public sealed partial class UpdateSection(UiServices services) : SectionViewMode
 
     /// <summary>What the update did and that harness ui must be restarted; null until it ran.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanApply), nameof(Heading))]
+    [NotifyPropertyChangedFor(nameof(CanApply), nameof(Heading), nameof(IsUpToDate), nameof(StatusIcon), nameof(ShowBanner), nameof(BannerTitle), nameof(BannerLine))]
     public partial string? Applied { get; private set; }
 
     public bool Available => Info?.Newer is true;
@@ -282,7 +365,7 @@ public sealed partial class UpdateSection(UiServices services) : SectionViewMode
             null => "",
             _ when Applied is not null => "Restart to finish the update",
             { Check: false } => "Not checked",
-            { Newer: true } => $"Version {Info.Latest} available",
+            { Newer: true } => $"{Info.Latest} available",
             { Newer: false } => "Up to date",
             { Latest: null } => "Unknown",
             _ => $"Newest release {Info.Latest}",
@@ -303,7 +386,7 @@ public sealed partial class UpdateSection(UiServices services) : SectionViewMode
                     $"This is harness {info.Current}. [update] check = false in the global config keeps GitHub from being asked; 'harness update --check' asks.",
                 { Newer: true } => $"This is harness {info.Current}; {info.Latest}{published} is newer."
                     + (info.ApplyNote is { Length: > 0 } why ? " " + why : ""),
-                { Newer: false } => $"harness {info.Current} is the newest release{published}.",
+                { Newer: false } => $"This is harness {info.Current}; the newest release is {info.Latest}{published}.",
                 { Latest: null } =>
                     $"This is harness {info.Current}. GitHub could not be asked ({info.Error ?? "no release found"}); harness tries again later.",
                 _ => $"This build ({info.Current}) is not a release version, so it is not compared.",
@@ -318,7 +401,13 @@ public sealed partial class UpdateSection(UiServices services) : SectionViewMode
 
     public bool CanApply => Info is { Newer: true, CanApply: true } && !Applying && Applied is null;
 
-    public string ApplyLabel => Applying ? "Updating…" : "Update";
+    public string ApplyLabel =>
+        (Applying, Info?.Latest) switch
+        {
+            (true, _) => "Updating…",
+            (_, { Length: > 0 } latest) => $"Update to {latest}",
+            _ => "Update",
+        };
 
     protected override async Task LoadCoreAsync(CancellationToken token) =>
         Info = await services.Api.UpdateAsync(token);

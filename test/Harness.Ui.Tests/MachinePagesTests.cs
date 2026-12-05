@@ -47,7 +47,10 @@ public sealed class MachinePagesTests
         {
             var (api, model, page) = await MachineAsync();
             var update = page.Update;
-            update.Heading.Should().Be("Version 0.13 available");
+            update.Heading.Should().Be("0.13 available");
+            update.VersionLine.Should().Be("harness 0.13.0-localbuild");
+            update.ApplyLabel.Should().Be("Update to 0.13");
+            update.IsUpToDate.Should().BeFalse();
             update.Note.Should().Be("This is harness 0.13.0-localbuild; 0.13, published 2026-12-01 is newer.");
             update.Url.Should().Be(new Uri("https://github.com/dmako/ai-harness/releases/tag/v0.13"));
             update.CanApply.Should().BeTrue();
@@ -73,11 +76,28 @@ public sealed class MachinePagesTests
             model.Services.Toasts.Items.Should().Contain(t => t.Text == "Updated to 0.13: restart harness ui");
         });
 
+    [Fact]
+    public Task TheSidebarMarksMachineWhileANewerReleaseIsOut() =>
+        Ui.RunAsync(async () =>
+        {
+            var (_, _, model) = await Ui.OpenMainAsync(1280, 800, address: "#/");
+            await Ui.UntilAsync(() => model.UpdateAvailable);
+            model.UpdateTip.Should().Be("harness 0.13 is available (you have 0.13.0-localbuild)");
+
+            var current = new FixtureApi();
+            current.Answers["/api/update"] = """{"current":"0.13","latest":"0.13","newer":false,"check":true,"can_apply":false}""";
+            var (_, _, upToDate) = await Ui.OpenMainAsync(1280, 800, api: current, address: "#/");
+            await Ui.UntilAsync(() => current.Gets.Contains("/api/update"));
+            Ui.Settle();
+            upToDate.UpdateAvailable.Should().BeFalse();
+            upToDate.UpdateTip.Should().BeNull();
+        });
+
     [Theory]
     [InlineData(
         """{"current":"0.13","latest":"0.13","newer":false,"check":true,"can_apply":false,"published":"2026-12-01T14:44:06Z"}""",
         "Up to date",
-        "harness 0.13 is the newest release, published 2026-12-01."
+        "This is harness 0.13; the newest release is 0.13, published 2026-12-01."
     )]
     [InlineData(
         """{"current":"0.13","latest":null,"newer":null,"check":true,"can_apply":false,"error":"cannot reach GitHub (offline?)"}""",

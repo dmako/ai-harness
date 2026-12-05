@@ -23,6 +23,26 @@
     <Setter Property="Margin" Value="0,0,4,0" />
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
+  <!-- the installation's update state beside the Machine heading: a wash behind it, the hue on its icon only -->
+  <Style Selector="Border.pill.good">
+    <Setter Property="Background" Value="{DynamicResource GoodWash}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Good}" />
+  </Style>
+  <Style Selector="Border.pill.good c|Icon">
+    <Setter Property="Foreground" Value="{DynamicResource GoodInk}" />
+  </Style>
+  <Style Selector="Border.pill.fresh">
+    <Setter Property="Background" Value="{DynamicResource AccentWash}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+  </Style>
+  <Style Selector="Border.pill.fresh c|Icon">
+    <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+  </Style>
+  <Style Selector="Border.pill.version TextBlock, Border.pill.version SelectableTextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource Mono}" />
+    <Setter Property="FontSize" Value="{StaticResource TextSm}" />
+    <Setter Property="Foreground" Value="{DynamicResource Ink2}" />
+  </Style>
   <Style Selector="Border.st-ready c|Icon, Border.lv-info c|Icon">
     <Setter Property="Foreground" Value="{DynamicResource Accent}" />
   </Style>
@@ -51,6 +71,16 @@
     <Setter Property="FontSize" Value="{StaticResource TextXs}" />
     <Setter Property="Foreground" Value="{DynamicResource Ink}" />
     <Setter Property="HorizontalAlignment" Value="Center" />
+  </Style>
+
+  <!-- a newer harness release, on the sidebar's Machine row: solid, so it reads on the current row's wash too -->
+  <Style Selector="Border.badge.update">
+    <Setter Property="Background" Value="{DynamicResource Fill}" />
+    <Setter Property="Padding" Value="7,1" />
+  </Style>
+  <Style Selector="Border.badge.update TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource OnFill}" />
+    <Setter Property="FontWeight" Value="Medium" />
   </Style>
 
   <Style Selector="ToggleButton.chip">

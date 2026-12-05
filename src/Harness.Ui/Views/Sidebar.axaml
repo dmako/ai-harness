@@ -15,7 +15,12 @@
         <StackPanel Orientation="Horizontal" Spacing="8"><c:Icon Kind="knowledge" /><TextBlock Text="Your knowledge" /></StackPanel>
       </c:AppLink>
       <c:AppLink Classes="nav" Classes.current="{Binding Route.Page, Converter={x:Static c:Converters.Is}, ConverterParameter=machine}" Href="#/machine" AutomationProperties.Name="Machine">
-        <StackPanel Orientation="Horizontal" Spacing="8"><c:Icon Kind="machine" /><TextBlock Text="Machine" /></StackPanel>
+        <DockPanel>
+          <Border Name="UpdateMark" DockPanel.Dock="Right" Classes="badge update" IsVisible="{Binding UpdateAvailable}" ToolTip.Tip="{Binding UpdateTip}">
+            <TextBlock Text="Update" />
+          </Border>
+          <StackPanel Orientation="Horizontal" Spacing="8"><c:Icon Kind="machine" /><TextBlock Text="Machine" /></StackPanel>
+        </DockPanel>
       </c:AppLink>
       <c:AppLink Classes="nav" Classes.current="{Binding Route.Page, Converter={x:Static c:Converters.Is}, ConverterParameter=docs}" Href="#/docs" AutomationProperties.Name="Docs">
         <StackPanel Orientation="Horizontal" Spacing="8"><c:Icon Kind="docs" /><TextBlock Text="Docs" /></StackPanel>

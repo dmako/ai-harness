@@ -78,6 +78,43 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         await LoadListsAsync(token);
         Show(Navigation.Current);
         _ = Services.Live.FollowAsync(Services.Api, token);
+        _ = WatchUpdatesAsync(token);
+    }
+
+    /// <summary>A newer harness release is out: the sidebar marks Machine, where Update is.</summary>
+    [ObservableProperty]
+    public partial bool UpdateAvailable { get; private set; }
+
+    [ObservableProperty]
+    public partial string? UpdateTip { get; private set; }
+
+    /// <summary>
+    /// Asks harness ui whether a newer release exists now and every hour after (it asks GitHub at most once a day);
+    /// a failure leaves the mark as it was.
+    /// </summary>
+    private async Task WatchUpdatesAsync(CancellationToken token)
+    {
+        while (!token.IsCancellationRequested)
+        {
+            try
+            {
+                var info = await Services.Api.UpdateAsync(token);
+                UpdateAvailable = info.Newer is true;
+                UpdateTip = UpdateAvailable ? $"harness {info.Latest} is available (you have {info.Current})" : null;
+            }
+            catch (Exception exception) when (exception is HarnessApiException or HttpRequestException or System.Text.Json.JsonException)
+            {
+                // no answer: the mark stays as it was until the next try
+            }
+            try
+            {
+                await Task.Delay(TimeSpan.FromHours(1), token);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+        }
     }
 
     /// <summary>
