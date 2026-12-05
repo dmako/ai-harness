@@ -129,14 +129,16 @@ public sealed class MotionTests
         var (window, api, model) = await Ui.OpenMainAsync(1280, 800, address: "#/machine", fastLive: true, reducedMotion: false);
         var sections = window.GetVisualDescendants().OfType<SectionView>().Where(s => s.IsEffectivelyVisible).ToList();
         sections.Should().NotBeEmpty();
-        // the first frames of the rise: the sections start below their place and faded (main.enter > *)
+        // the rise (main.enter > *): its animator gives each new section the translate it moves it by, and the section
+        // settles in place, opaque. Checked by that transform, not by catching a frame mid-rise, which a busy machine
+        // can step over.
         model.Navigate("#/search");
         await Ui.UntilAsync(() => model.Page is SearchPage);
         model.Navigate("#/machine");
         Ui.Settle();
         var rising = window.GetVisualDescendants().OfType<SectionView>().First(s => s.IsEffectivelyVisible);
-        rising.Opacity.Should().BeLessThan(1, "a page just opened rises in");
-        await Ui.UntilAsync(() => rising.Opacity > 0.999);
+        await Ui.UntilAsync(() => Rise(rising) is not null);
+        await Ui.UntilAsync(() => rising.Opacity > 0.999 && Rise(rising)!.Y > -0.01 && Rise(rising)!.Y < 0.01);
         await Ui.UntilAsync(() => window.GetVisualDescendants().OfType<SectionView>().All(s => s.Opacity > 0.999));
 
         // a live change reloads the page's sections in place: they keep their controls and do not rise again
@@ -156,7 +158,7 @@ public sealed class MotionTests
         model.Navigate("#/machine");
         Ui.Settle();
         window.GetVisualDescendants().OfType<SectionView>().Should().NotBeEmpty()
-            .And.OnlyContain(s => s.Opacity > 0.999, "no entrance without motion");
+            .And.OnlyContain(s => s.Opacity > 0.999 && Rise(s) == null, "no entrance without motion");
         var open = model.Services.Dialogs.ConfirmAsync(new ConfirmDialog { Title = "Approve?" });
         Ui.Settle();
         window.GetVisualDescendants().OfType<Border>().Single(b => b.Classes.Contains("dialog")).Opacity.Should().Be(1);
@@ -199,6 +201,15 @@ public sealed class MotionTests
         await Ui.UntilAsync(() => toasts.Items.Count == 0);
         window.Close();
     });
+
+    /// <summary>The translate a section's rise animated, if one ran.</summary>
+    private static Avalonia.Media.TranslateTransform? Rise(Visual section) =>
+        section.RenderTransform switch
+        {
+            Avalonia.Media.TranslateTransform translate => translate,
+            Avalonia.Media.TransformGroup group => group.Children.OfType<Avalonia.Media.TranslateTransform>().FirstOrDefault(),
+            _ => null,
+        };
 
     private static ContentPresenter FirstButtonPresenter(Visual root) =>
         root.GetVisualDescendants().OfType<Button>().First()
