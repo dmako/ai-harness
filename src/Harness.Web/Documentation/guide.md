@@ -498,9 +498,22 @@ Sources: [permissions required for fine-grained tokens](https://docs.github.com/
 
 ## Updating harness
 
-After replacing the binaries, run `harness migrate` once, from anywhere. It
-brings the machine up to date first: the global `config.toml`, the user and
-workspace knowledge databases, and the MCP entries and client hooks harness
+`harness update --check` says whether GitHub has a newer release; the
+Machine page of `harness ui` shows the same, with the release notes' link
+and an Update button. `harness update` (or that button) installs it: it
+downloads the archive for your platform, checks its SHA-256 against the
+release's `SHA256SUMS` (a mismatch stops it with nothing changed), and moves
+the new executables in beside the running `harness`, the old ones moved
+aside and restored if anything fails. The desktop app is updated with it
+when it is installed in the same folder. Your files there and your data are
+never touched. Restart `harness ui` and the desktop app to use the new
+version. GitHub is asked at most once a day for the check; with
+`[update] check = false` in the global config the Machine page does not ask
+at all, and `prerelease = true` counts prereleases.
+
+After updating (or replacing the binaries by hand), run `harness migrate`
+once, from anywhere. It brings the machine up to date first: the global
+`config.toml`, the user and workspace knowledge databases, and the MCP entries and client hooks harness
 installed for you. Then it brings every registered project up to date
 (`harness projects list`), several at a time (`--jobs`). Each project gets
 what `harness init` would do: its config and its database, migrated after a

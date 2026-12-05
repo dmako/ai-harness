@@ -23,6 +23,14 @@ internal static class CliCommands
         );
         Add(
             root,
+            "update",
+            "Install the newest harness release from GitHub in place (--check: only say whether there is one)",
+            CommandBindings.BindUpdateSettings,
+            (settings, token) =>
+                ActivatorUtilities.CreateInstance<Harness.Cli.UpdateCommand>(services).ExecuteAsync(settings, token)
+        );
+        Add(
+            root,
             "init",
             "Initialize project state",
             CommandBindings.BindInitSettings,
