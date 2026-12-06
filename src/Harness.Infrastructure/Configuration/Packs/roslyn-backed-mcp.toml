@@ -13,6 +13,12 @@ languages = ["csharp"]
 # The first call loads the solution: seconds on a small one, about two
 # minutes on one of a hundred projects; later calls take milliseconds.
 timeout_ms = 300000
+# One server per solution for every session on the machine: a large
+# solution's load (about 1.5 minutes and 1 GB for a hundred projects) and
+# each reload after an edit are paid once. It grows with reloads, so it is
+# restarted past 3 GiB.
+shared = true
+memory_mb = 3072
 # Every path-taking tool refuses a path outside these roots.
 env = { ROSLYNMCP_SANCTIONED_ROOTS = "{root}" }
 

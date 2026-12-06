@@ -423,6 +423,13 @@ internal static class CommandBindings
         return result => new Harness.Cli.SessionsListSettings { Json = result.GetValue(jsonOption) };
     }
 
+    internal static Func<ParseResult, Harness.Cli.ProviderServeSettings> BindProviderServeSettings(Command command)
+    {
+        var specArgument = new Argument<string>("spec") { Description = null };
+        command.Arguments.Add(specArgument);
+        return result => new Harness.Cli.ProviderServeSettings { Spec = result.GetValue(specArgument) ?? "" };
+    }
+
     internal static Func<ParseResult, Harness.Cli.SessionStopSettings> BindSessionStopSettings(Command command)
     {
         var projectOption = new Option<string>("--project")

@@ -1,13 +1,24 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using Harness.Core.Providers;
+using Harness.Infrastructure.Processes.Shared;
 
 namespace Harness.Infrastructure.Processes;
 
-public sealed class ProviderProcessFactory : IProviderProcessFactory
+/// <summary>
+/// Starts provider processes; a shared server's options connect to its broker instead, through the given brokers or the
+/// machine's (set when harness itself runs), else the process is started as an ordinary one.
+/// </summary>
+public sealed class ProviderProcessFactory(SharedServers? shared = null) : IProviderProcessFactory
 {
     public IProviderProcess Start(ProviderProcessOptions options)
     {
+        ArgumentNullException.ThrowIfNull(options);
+        if (options.Shared is not null && (shared ?? SharedServers.Machine) is { } brokers)
+        {
+            return brokers.Connect(options);
+        }
+
         var (executable, directory, environment) = Prepare(options);
         return OperatingSystem.IsWindows()
             ? WindowsProviderProcess.Start(

@@ -123,6 +123,10 @@ public sealed record GraphifyRow(GraphifySession Session)
         : Path.GetFileName(Session.Root.Replace('\\', '/').TrimEnd('/'));
     public string Href => Session.ProjectId is { } id ? Route.ProjectHref(id, "agents", "tools") : "";
     public bool HasProject => Session.ProjectId is not null;
+    public bool Shared => Session.Provider is not null;
+
+    /// <summary>A project's session restarts by its project; a shared server by its key, with or without one.</summary>
+    public bool CanRestart => HasProject || Shared;
     public string StateWord => (Session.Summary ?? Session.State ?? "").Split(", ")[0];
     public string Detail => string.Join(" · ", (Session.Summary ?? "").Split(", ").Skip(1));
     public string ShortId => Session.Id[..Math.Min(8, Session.Id.Length)];
@@ -825,7 +829,7 @@ public sealed partial class TelemetrySection : ObservableObject
 }
 
 /// <summary>graphify-csharp's warm sessions (app.js graphifySessions), the machine's or one project's.</summary>
-public sealed partial class GraphifySection(UiServices services, string? projectId) : SectionViewModel("C# sessions (graphify-csharp)", projectId, [])
+public sealed partial class GraphifySection(UiServices services, string? projectId) : SectionViewModel("C# sessions", projectId, [])
 {
     public ObservableCollection<GraphifyRow> Rows { get; } = [];
 
@@ -838,7 +842,7 @@ public sealed partial class GraphifySection(UiServices services, string? project
     public string EmptyText =>
         ForProject
             ? "No warm session for this project: the first callers, references or impact question starts one."
-            : "No graphify sessions on this machine.";
+            : "No C# sessions on this machine.";
 
     protected override async Task LoadCoreAsync(CancellationToken token)
     {
@@ -852,7 +856,11 @@ public sealed partial class GraphifySection(UiServices services, string? project
     private Task RefreshNowAsync() => RefreshAsync(force: true);
 
     [RelayCommand]
-    private Task RestartAsync(GraphifyRow row) => ActAsync("restart", new GraphifyAction { Project = row.Session.ProjectId });
+    private Task RestartAsync(GraphifyRow row) =>
+        ActAsync(
+            "restart",
+            row.Shared ? new GraphifyAction { Session = row.Session.Id } : new GraphifyAction { Project = row.Session.ProjectId }
+        );
 
     [RelayCommand]
     private Task StopAsync(GraphifyRow row) => ActAsync("stop", new GraphifyAction { Session = row.Session.Id });

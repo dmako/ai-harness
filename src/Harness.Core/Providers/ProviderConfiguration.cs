@@ -14,6 +14,18 @@ public sealed record ProviderConfiguration
     public string[] Languages { get; set; } = [];
     public bool? Context { get; set; }
     public string Dir { get; set; } = "";
+
+    /// <summary>
+    /// One server per project root and configuration, shared by every harness process on the machine (type mcp): it
+    /// outlives the session that started it, so its load step is paid once.
+    /// </summary>
+    public bool Shared { get; set; }
+
+    /// <summary>A shared server stops after this many minutes without a call; 0 means 120.</summary>
+    public int IdleMinutes { get; set; }
+
+    /// <summary>A shared server is restarted when its working set passes this many MiB; 0 means no bound.</summary>
+    public int MemoryMb { get; set; }
     public string Freshness { get; set; } = "";
     public Dictionary<string, CapabilityMapping> Capabilities { get; set; } = new(StringComparer.Ordinal);
     public RefreshMapping? Refresh { get; set; }

@@ -28,6 +28,11 @@ if (mode is "descendant")
     return;
 }
 var directory = args.Length > 1 ? args[1] : "";
+// HARNESS_PROVIDER_STARTS: a file that gets this process's id, one line per start (shared server tests).
+if (Environment.GetEnvironmentVariable("HARNESS_PROVIDER_STARTS") is { Length: > 0 } starts)
+{
+    await File.AppendAllTextAsync(starts, Environment.ProcessId + Environment.NewLine);
+}
 if (mode is "stderr")
 {
     await Console.Error.WriteAsync(new string('x', 1024 * 1024));
@@ -126,6 +131,19 @@ async Task HandleAsync(string line)
             }
 
             var arguments = request["params"]?["arguments"]?.DeepClone() ?? new JsonObject();
+            // HARNESS_PROVIDER_CALLS: a file that gets each called tool's name, one line per call.
+            if (Environment.GetEnvironmentVariable("HARNESS_PROVIDER_CALLS") is { Length: > 0 } calls)
+            {
+                await writes.WaitAsync(CancellationToken.None);
+                try
+                {
+                    await File.AppendAllTextAsync(calls, tool + Environment.NewLine);
+                }
+                finally
+                {
+                    writes.Release();
+                }
+            }
             if (Directory.Exists(directory))
             {
                 await writes.WaitAsync(CancellationToken.None);

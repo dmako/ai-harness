@@ -79,6 +79,7 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
                 {
                     WorkingDirectory = configuration.Dir is "project" ? _root : "",
                     Environment = _environment,
+                    Shared = configuration.Shared ? SharedOptions(name, configuration, _root, _environment) : null,
                 }
             )
             {
@@ -523,6 +524,42 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
                 Truncated = truncated,
                 TimedOut = timedOut,
             };
+    }
+
+    /// <summary>
+    /// The shared server's identity: the provider, its command line, working directory, environment and the project
+    /// root, so a changed configuration or another worktree gets a server of its own.
+    /// </summary>
+    internal static SharedServerOptions SharedOptions(
+        string name,
+        ProviderConfiguration configuration,
+        string root,
+        IReadOnlyDictionary<string, string?> environment
+    )
+    {
+        var identity = new StringBuilder()
+            .Append(name)
+            .Append('\0')
+            .Append(configuration.Command)
+            .Append('\0')
+            .AppendJoin('\u0001', configuration.Args)
+            .Append('\0')
+            .Append(configuration.Dir)
+            .Append('\0')
+            .Append(Canonical(root))
+            .Append('\0');
+        foreach (var (key, value) in environment.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            identity.Append(key).Append('=').Append(value).Append('\u0001');
+        }
+
+        var hash = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(identity.ToString()));
+        return new(Convert.ToHexStringLower(hash.AsSpan(0, 16)), name, root)
+        {
+            LoadTool = configuration.Load?.Tool ?? "",
+            Idle = TimeSpan.FromMinutes(configuration.IdleMinutes > 0 ? configuration.IdleMinutes : 120),
+            MemoryLimit = configuration.MemoryMb * 1024L * 1024L,
+        };
     }
 
     /// <summary>

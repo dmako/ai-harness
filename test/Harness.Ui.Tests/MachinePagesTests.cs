@@ -315,6 +315,31 @@ public sealed class MachinePagesTests
     });
 
     [Fact]
+    public Task ASharedServerRestartsAndStopsByItsKey() => Ui.RunAsync(async () =>
+    {
+        var api = new FixtureApi();
+        api.Answers["/api/graphify/sessions"] = """
+            {"sessions":[{"id":"0123456789abcdef0123456789abcdef","root":"C:\\repos\\other","state":"ready","ready":true,"summary":"ready, roslyn-backed-mcp (shared), 2 sessions, 1.2 GB","provider":"roslyn-backed-mcp"}]}
+            """;
+        var (_, _, page) = await MachineAsync(api);
+        var row = page.Graphify.Rows.Should().ContainSingle().Subject;
+
+        (row.StateWord, row.Detail).Should().Be(("ready", "roslyn-backed-mcp (shared) · 2 sessions · 1.2 GB"));
+        row.HasProject.Should().BeFalse();
+        row.CanRestart.Should().BeTrue("a shared server restarts by its key");
+
+        await page.Graphify.RestartCommand.ExecuteAsync(row);
+        await page.Graphify.StopCommand.ExecuteAsync(page.Graphify.Rows[0]);
+
+        api.Posts.Select(p => (p.Path, p.Body))
+            .Should()
+            .Equal(
+                ("/api/graphify/sessions/restart", """{"session":"0123456789abcdef0123456789abcdef"}"""),
+                ("/api/graphify/sessions/stop", """{"session":"0123456789abcdef0123456789abcdef"}""")
+            );
+    });
+
+    [Fact]
     public Task SearchWithoutAQueryShowsWhatEachKindIsSearchedBy() => Ui.RunAsync(async () =>
     {
         var (_, api, model) = await Ui.OpenMainAsync(1280, 800, address: "#/search");

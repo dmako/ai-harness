@@ -135,6 +135,9 @@ public static partial class ConfigurationExample
                 new("freshness", "\"indexed\"", "live | indexed"),
                 new("index_worktrees", "false", "an index per worktree (needs refresh and resolve)"),
                 new("env", "{ SERVER_ROOTS = \"{root}\" }", "variables for the server process"),
+                new("shared", "false", "one server per project, kept for every session"),
+                new("idle_minutes", "120", "a shared server stops after this long unused"),
+                new("memory_mb", "0", "a shared server restarts past this working set; 0 no bound"),
                 new("rg", "\"rg\"", "[providers.search] only: its ripgrep"),
                 new("fd", "\"fd\"", "[providers.search] only: its fd"),
             ]
@@ -252,6 +255,9 @@ public static partial class ConfigurationExample
                 "index_worktrees",
                 "env",
                 "load",
+                "shared",
+                "idle_minutes",
+                "memory_mb",
                 "rg",
                 "fd",
             ]

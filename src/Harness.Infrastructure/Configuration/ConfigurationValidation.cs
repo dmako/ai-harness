@@ -148,7 +148,10 @@ internal static class ConfigurationValidation
                     && provider.Resolve is null
                     && !provider.IndexWorktrees
                     && provider.Env.Count == 0
-                    && provider.Load is null,
+                    && provider.Load is null
+                    && !provider.Shared
+                    && provider.IdleMinutes == 0
+                    && provider.MemoryMb == 0,
                 $"{key}: harness providers report capabilities, freshness and refresh themselves"
             );
             return;
@@ -174,7 +177,10 @@ internal static class ConfigurationValidation
                 && provider.Resolve is null
                 && !provider.IndexWorktrees
                 && provider.Env.Count == 0
-                && provider.Load is null,
+                && provider.Load is null
+                && !provider.Shared
+                && provider.IdleMinutes == 0
+                && provider.MemoryMb == 0,
             $"{key}: the built-in search takes enabled, rg, fd, timeout_ms, only, languages and context"
         );
         Require(
@@ -222,6 +228,14 @@ internal static class ConfigurationValidation
             CheckArguments(load.Args, $"{key}.load.args");
         }
 
+        Require(
+            provider.IdleMinutes is >= 0 and <= 10080 && provider.MemoryMb >= 0,
+            $"{key}: idle_minutes must be between 0 and 10080 (a week) and memory_mb not negative"
+        );
+        Require(
+            provider.Shared || provider.IdleMinutes == 0 && provider.MemoryMb == 0,
+            $"{key}: idle_minutes and memory_mb apply to a shared server (shared = true)"
+        );
         foreach (var (capability, mapping) in provider.Capabilities.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
             ValidateMapping($"{key}.capabilities.{capability}", capability, mapping, provider.Capabilities);

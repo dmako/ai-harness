@@ -5,6 +5,7 @@ using Harness.Cli.Memory;
 using Harness.Core.Graphify;
 using Harness.Core.Serialization;
 using Harness.Infrastructure.Graphify;
+using Harness.Infrastructure.Processes.Shared;
 using Harness.Infrastructure.Projects;
 using Harness.Web;
 
@@ -104,12 +105,13 @@ internal sealed class SessionCommandRunner(ProjectLifecycle lifecycle, TextWrite
                 }
             );
             var sessions = await manager.ListAsync(false, deadline.Token);
+            var shared = SharedServerListing.Files(lifecycle.GlobalConfigurationPath).Running();
             return await (
                 verb switch
                 {
-                    "list" => ListAsync(sessions, json),
-                    "stop" when id.Length > 0 => StopIdAsync(manager, sessions, id, deadline.Token),
-                    "start" or "restart" or "stop" => ChangeAsync(manager, sessions, verb, deadline.Token),
+                    "list" => ListAsync(sessions, shared, json),
+                    "stop" when id.Length > 0 => StopIdAsync(manager, sessions, shared, id, deadline.Token),
+                    "start" or "restart" or "stop" => ChangeAsync(manager, sessions, shared, verb, deadline.Token),
                     _ => throw new InvalidOperationException("unknown session operation"),
                 }
             );
@@ -134,7 +136,11 @@ internal sealed class SessionCommandRunner(ProjectLifecycle lifecycle, TextWrite
         }
     }
 
-    private async Task<int> ListAsync(IReadOnlyList<GraphifySession> sessions, bool json)
+    private async Task<int> ListAsync(
+        IReadOnlyList<GraphifySession> sessions,
+        IReadOnlyList<SharedServerRecord> shared,
+        bool json
+    )
     {
         if (json)
         {
@@ -142,30 +148,52 @@ internal sealed class SessionCommandRunner(ProjectLifecycle lifecycle, TextWrite
                 new JsonObject
                 {
                     ["sessions"] = new JsonArray(sessions.Select(SessionJson).Cast<JsonNode?>().ToArray()),
+                    ["shared"] = new JsonArray(shared.Select(SharedServerListing.Json).Cast<JsonNode?>().ToArray()),
                 }.ToJsonString(new JsonSerializerOptions { WriteIndented = true })
             );
+            return 0;
         }
-        else if (sessions.Count is 0)
+
+        if (sessions.Count is 0)
         {
             await output.WriteLineAsync("No graphify sessions.");
         }
-        else
+
+        foreach (var session in sessions)
         {
-            foreach (var session in sessions)
-            {
-                await output.WriteLineAsync($"{Short(session.Id), -9} {Home(session.Root), -46} {Summary(session)}");
-            }
+            await output.WriteLineAsync($"{Short(session.Id), -9} {Home(session.Root), -46} {Summary(session)}");
         }
+
+        foreach (var server in shared)
+        {
+            await output.WriteLineAsync(SharedServerListing.Line(server, Home));
+        }
+
         return 0;
     }
 
     private async Task<int> StopIdAsync(
         GraphifySessionManager manager,
         IReadOnlyList<GraphifySession> sessions,
+        IReadOnlyList<SharedServerRecord> shared,
         string id,
         CancellationToken token
     )
     {
+        if (shared.FirstOrDefault(server => server.Key.StartsWith(id, StringComparison.Ordinal)) is { } server)
+        {
+            if (!await SharedServerListing.ChangeAsync(server, "stop", token))
+            {
+                throw new InvalidOperationException("the shared server " + id + " does not answer");
+            }
+
+            await output.WriteLineAsync(
+                $"Stopped {server.Key[..8]} ({server.Provider}, {Home(server.Root)}).",
+                CancellationToken.None
+            );
+            return 0;
+        }
+
         var session =
             sessions.FirstOrDefault(s => s.Id.StartsWith(id, StringComparison.Ordinal))
             ?? throw new InvalidOperationException("no session " + id);
@@ -177,6 +205,7 @@ internal sealed class SessionCommandRunner(ProjectLifecycle lifecycle, TextWrite
     private async Task<int> ChangeAsync(
         GraphifySessionManager manager,
         IReadOnlyList<GraphifySession> sessions,
+        IReadOnlyList<SharedServerRecord> shared,
         string verb,
         CancellationToken token
     )
@@ -185,6 +214,29 @@ internal sealed class SessionCommandRunner(ProjectLifecycle lifecycle, TextWrite
             .Where(s => s.Reachable && GraphifyDiscovery.PathComparer.Equals(s.Root, manager.Root))
             .ToArray();
         var changed = 0;
+        var sharedChanged = 0;
+        if (verb is "stop" or "restart")
+        {
+            // A shared server restarts its server process in place; the next question loads it again.
+            foreach (
+                var server in shared.Where(server => GraphifyDiscovery.PathComparer.Equals(
+                    GraphifyDiscovery.Canonical(server.Root),
+                    manager.Root
+                ))
+            )
+            {
+                sharedChanged += await SharedServerListing.ChangeAsync(server, verb, token) ? 1 : 0;
+            }
+        }
+
+        if (sharedChanged > 0)
+        {
+            await output.WriteLineAsync(
+                $"{(verb is "stop" ? "Stopped" : "Restarted")} {sharedChanged} shared server(s) of {Home(manager.Root)}.",
+                CancellationToken.None
+            );
+        }
+
         if (verb is "stop" or "restart")
         {
             foreach (var session in mine)

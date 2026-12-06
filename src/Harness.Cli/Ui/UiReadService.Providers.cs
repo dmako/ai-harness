@@ -470,38 +470,31 @@ internal sealed partial class UiReadService
         return result;
     }
 
+    /// <summary>
+    /// The machine's or one project's warm C# sessions: graphify-csharp's, and the shared provider servers (TASK-0232),
+    /// listed even when graphify's cannot be.
+    /// </summary>
     private async Task<JsonNode?> GraphifySessionsAsync(UiReadRequest request, CancellationToken token)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(20));
+        var projects = await catalog.ListAsync(token);
+        var only = request.Parameter("project") is { Length: > 0 } id ? id : null;
+        List<JsonObject> result = [];
+        string? error = null;
         try
         {
-            var listed = await sessions.ListAsync(deadline.Token);
-            var projects = await catalog.ListAsync(token);
-            List<JsonObject> result = [];
-            foreach (var session in listed)
+            foreach (var session in await sessions.ListAsync(deadline.Token))
             {
-                var project = projects.FirstOrDefault(p =>
-                    GraphifyDiscovery.PathComparer.Equals(
-                        GraphifyDiscovery.Canonical(UiProjectCatalog.Text(p, "root")),
-                        session.Root
-                    )
-                );
-                var id = project is null ? "" : UiProjectCatalog.Text(project, "id");
-                if (request.Parameter("project") is { Length: > 0 } only && only != id)
+                var project = ProjectOf(projects, session.Root);
+                if (only is not null && only != ProjectId(project))
                 {
                     continue;
                 }
                 var view = UiJson.Node(session)!.AsObject();
                 view["summary"] = GraphifyProvider.Summary(session);
-                if (project is not null)
-                {
-                    view["project_id"] = id;
-                    view["project_name"] = UiProjectCatalog.Text(project, "name");
-                }
-                result.Add(view);
+                result.Add(WithProject(view, project));
             }
-            return UiJson.Node(new JsonObjectMap { ["sessions"] = result });
         }
         catch (Exception exception)
             when (ReadError(exception)
@@ -509,9 +502,54 @@ internal sealed partial class UiReadService
                 || exception is OperationCanceledException && !token.IsCancellationRequested
             )
         {
-            return UiJson.Node(
-                new JsonObjectMap { ["sessions"] = Array.Empty<object>(), ["error"] = exception.Message }
-            );
+            error = exception.Message;
         }
+        foreach (var record in SharedServerListing.Files(lifecycle.GlobalConfigurationPath).Running())
+        {
+            var project = ProjectOf(projects, record.Root);
+            if (only is not null && only != ProjectId(project))
+            {
+                continue;
+            }
+            var state = SharedServerListing.State(record);
+            JsonObject view = new()
+            {
+                ["id"] = record.Key,
+                ["root"] = record.Root,
+                ["state"] = state,
+                ["ready"] = state is "ready",
+                ["summary"] = state + ", " + record.Provider + " (shared)"
+                    + SharedServerListing.Summary(record)[state.Length..],
+                ["provider"] = record.Provider,
+            };
+            result.Add(WithProject(view, project));
+        }
+        JsonObjectMap answer = new() { ["sessions"] = result };
+        if (error is not null)
+        {
+            answer["error"] = error;
+        }
+        return UiJson.Node(answer);
+    }
+
+    private static JsonObject? ProjectOf(IEnumerable<JsonObject> projects, string root) =>
+        projects.FirstOrDefault(p =>
+            GraphifyDiscovery.PathComparer.Equals(
+                GraphifyDiscovery.Canonical(UiProjectCatalog.Text(p, "root")),
+                GraphifyDiscovery.Canonical(root)
+            )
+        );
+
+    private static string ProjectId(JsonObject? project) =>
+        project is null ? "" : UiProjectCatalog.Text(project, "id");
+
+    private static JsonObject WithProject(JsonObject view, JsonObject? project)
+    {
+        if (project is not null)
+        {
+            view["project_id"] = UiProjectCatalog.Text(project, "id");
+            view["project_name"] = UiProjectCatalog.Text(project, "name");
+        }
+        return view;
     }
 }

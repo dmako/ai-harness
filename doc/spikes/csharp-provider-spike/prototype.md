@@ -113,3 +113,22 @@ What this shows:
 4. **Ask upstream for incremental updates.** Applying a changed document to the loaded solution, instead of reloading
    the workspace, would remove the per-edit wait and the memory growth. Also ask for `impact_analysis` to work and
    go past one hop, which would make harness's walk unnecessary.
+
+## Shared server (TASK-0232)
+
+Recommendation 2 is built: the pack now sets `shared = true` and `memory_mb = 3072`, and harness runs one broker per
+solution (`harness providers serve`) that holds the server and forwards every session's calls to it. Two
+`harness mcp` sessions started together on ai-harness-cs, each asking the five questions above, measured with the
+Debug CLI and roslynmcp 5.2.0:
+
+| | Result |
+|---|---|
+| roslynmcp processes while both sessions ran | 1 |
+| roslynmcp processes after both sessions ended | 1 (the same, kept warm) |
+| workspace loads | 1 (30 calls served) |
+| each session's first question | 27 s, both waiting on the one load |
+| a third session's first question, after both ended | 0.17 s |
+| server memory after the 30 calls | 0.6 GB |
+
+`harness providers sessions` listed it as `roslyn-backed-mcp (shared): ready, 0 sessions, 0.6 GB`;
+`harness providers sessions stop <key>` stopped the broker and the server with it.

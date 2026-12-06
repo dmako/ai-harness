@@ -1,0 +1,837 @@
+using System.Diagnostics;
+using System.IO.Pipes;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Harness.Core.Providers;
+
+namespace Harness.Infrastructure.Processes.Shared;
+
+/// <summary>
+/// The broker of one shared MCP server (<c>harness providers serve &lt;spec&gt;</c>): it holds the server process and
+/// answers every harness process that connects to its pipe. The first initialize goes to the server and later ones are
+/// answered with its result; request ids are renumbered so answers find their connection; the load tool's successful
+/// answer is kept per argument set while the server process lives. Without a call for the idle time the broker stops;
+/// past the memory bound it restarts the server, closing the connections, whose providers connect and load again.
+/// </summary>
+public sealed class SharedServerHost : IDisposable
+{
+    private const int PipeBuffer = 64 * 1024;
+    private static readonly UTF8Encoding Utf8 = new(false);
+
+    private readonly ProviderProcessOptions _options;
+    private readonly SharedServerOptions _shared;
+    private readonly SharedServerFiles _files;
+    private readonly IProviderProcessFactory _processes;
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Usage",
+        "CA2213:Disposable fields should be disposed",
+        Justification = "The caller owns the log."
+    )]
+    private readonly TextWriter _log;
+    private readonly TimeSpan _check;
+    private readonly object _gate = new();
+    private readonly object _recording = new();
+    private bool _closed;
+    private readonly CancellationTokenSource _stop = new();
+    private readonly Dictionary<long, Pending> _pending = [];
+    private readonly Dictionary<string, Task<JsonObject>> _loads = new(StringComparer.Ordinal);
+    private readonly List<Connection> _connections = [];
+    private readonly DateTimeOffset _startedAt = DateTimeOffset.UtcNow;
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Usage",
+        "CA2213:Disposable fields should be disposed",
+        Justification = "RunAsync and ServerGoneAsync dispose each server when it ends."
+    )]
+    private Server? _server;
+    private Task<JsonNode>? _initializing;
+    private long _nextId;
+    private long _calls;
+    private int _loadCount;
+    private int _restarts;
+    private long _memory;
+    private long _peakMemory;
+    private DateTimeOffset _lastCall = DateTimeOffset.UtcNow;
+    private DateTimeOffset? _lastCallRecorded;
+
+    public SharedServerHost(
+        ProviderProcessOptions options,
+        SharedServerFiles files,
+        TextWriter log,
+        IProviderProcessFactory? processes = null,
+        TimeSpan? check = null
+    )
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        _shared = options.Shared ?? throw new ArgumentException("Not a shared server.", nameof(options));
+        _options = options with { Shared = null };
+        _files = files;
+        _log = log;
+        _processes = processes ?? new ProviderProcessFactory();
+        _check = check ?? TimeSpan.FromTicks(Math.Clamp(_shared.Idle.Ticks / 4, TimeSpan.TicksPerSecond, 30 * TimeSpan.TicksPerSecond));
+    }
+
+    public void Dispose() => _stop.Dispose();
+
+    private Task LogAsync(string text) => _log.WriteLineAsync(text.AsMemory(), CancellationToken.None);
+
+    /// <summary>Runs the broker the spec file describes; 0 also when another broker already serves it.</summary>
+    public static async Task<int> RunAsync(string spec, TextWriter log, CancellationToken cancellationToken)
+    {
+        var options = SharedServers.ReadSpec(spec);
+        using var host = new SharedServerHost(options, new(Path.GetDirectoryName(Path.GetFullPath(spec))!), log);
+        return await host.RunAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Serves until stopped, idle or cancelled; 0 also when another broker holds the lock.</summary>
+    public async Task<int> RunAsync(CancellationToken cancellationToken)
+    {
+        Directory.CreateDirectory(_files.Directory);
+        await using var held = TryLock();
+        if (held is null)
+        {
+            // Another broker serves this key.
+            return 0;
+        }
+
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _stop.Token);
+        Record("starting");
+        await LogAsync($"{DateTimeOffset.UtcNow:O} serving {_shared.Provider} for {_shared.Root}").ConfigureAwait(false);
+        var accepting = AcceptAsync(linked.Token);
+        try
+        {
+            await WatchAsync(linked.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Stopped.
+        }
+
+        await linked.CancelAsync().ConfigureAwait(false);
+        await accepting.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        Server? server;
+        Connection[] connections;
+        lock (_gate)
+        {
+            // Detached here, so the server's reader, ending with it, neither cleans up again nor writes the record.
+            server = _server;
+            _server = null;
+            _closed = true;
+            connections = [.. _connections];
+        }
+
+        foreach (var connection in connections)
+        {
+            connection.Close();
+        }
+
+        if (server is not null)
+        {
+            await server.DisposeAsync().ConfigureAwait(false);
+        }
+
+        TryDelete(_files.Record(_shared.Key));
+        await LogAsync($"{DateTimeOffset.UtcNow:O} stopped").ConfigureAwait(false);
+
+        return 0;
+    }
+
+    private FileStream? TryLock()
+    {
+        try
+        {
+            return new(_files.Lock(_shared.Key), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The idle stop, the memory bound and the record, every check interval.</summary>
+    private async Task WatchAsync(CancellationToken token)
+    {
+        while (true)
+        {
+            await Task.Delay(_check, token).ConfigureAwait(false);
+            var (stop, restart) = Inspect();
+            if (stop)
+            {
+                return;
+            }
+
+            if (restart is not null)
+            {
+                Restart(restart);
+            }
+
+            Record();
+        }
+    }
+
+    /// <summary>Whether the broker sat idle long enough to stop, and the server to restart past the memory bound.</summary>
+    private (bool Stop, Server? Restart) Inspect()
+    {
+        lock (_gate)
+        {
+            if (DateTimeOffset.UtcNow - _lastCall > _shared.Idle && _pending.Count is 0)
+            {
+                _log.WriteLine($"{DateTimeOffset.UtcNow:O} idle for {_shared.Idle}; stopping");
+                return (true, null);
+            }
+
+            if (_server is not { } server)
+            {
+                return (false, null);
+            }
+
+            var memory = WorkingSet(server.Process.Id);
+            if (memory <= 0)
+            {
+                return (false, null);
+            }
+
+            _memory = memory;
+            _peakMemory = Math.Max(_peakMemory, memory);
+            if (_shared.MemoryLimit <= 0 || memory <= _shared.MemoryLimit || _pending.Count > 0)
+            {
+                return (false, null);
+            }
+
+            _log.WriteLine(
+                $"{DateTimeOffset.UtcNow:O} server uses {memory / 1048576} MiB, more than "
+                    + $"{_shared.MemoryLimit / 1048576} MiB; restarting it"
+            );
+            return (false, server);
+        }
+    }
+
+    private static long WorkingSet(int id)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(id);
+            process.Refresh();
+            return process.WorkingSet64;
+        }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException)
+        {
+            return 0;
+        }
+    }
+
+    /// <summary>Ends the server process; its connections close and the next one starts a new server.</summary>
+    private void Restart(Server server)
+    {
+        lock (_gate)
+        {
+            if (!ReferenceEquals(_server, server))
+            {
+                return;
+            }
+
+            _restarts++;
+        }
+
+        server.Process.KillTree();
+    }
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Reliability",
+        "CA2000:Dispose objects before losing scope",
+        Justification = "A connected pipe belongs to its Connection, which ServeAsync closes."
+    )]
+    private async Task AcceptAsync(CancellationToken token)
+    {
+        List<Task> serving = [];
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                NamedPipeServerStream? pipe = new(
+                    SharedServerFiles.Pipe(_shared.Key),
+                    PipeDirection.InOut,
+                    NamedPipeServerStream.MaxAllowedServerInstances,
+                    PipeTransmissionMode.Byte,
+                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly,
+                    // with no buffer a write waits for the reader (Windows)
+                    PipeBuffer,
+                    PipeBuffer
+                );
+                try
+                {
+                    await pipe.WaitForConnectionAsync(token).ConfigureAwait(false);
+                    serving.RemoveAll(task => task.IsCompleted);
+                    serving.Add(ServeAsync(new Connection(pipe), token));
+                    pipe = null;
+                }
+                finally
+                {
+                    if (pipe is not null)
+                    {
+                        await pipe.DisposeAsync().ConfigureAwait(false);
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Stopping.
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            await LogAsync($"{DateTimeOffset.UtcNow:O} the pipe failed: {error.Message}").ConfigureAwait(false);
+            await _stop.CancelAsync().ConfigureAwait(false);
+        }
+
+        await Task.WhenAll(serving).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+    }
+
+    /// <summary>One connection: a harness process's MCP messages, or a single control line.</summary>
+    private async Task ServeAsync(Connection connection, CancellationToken token)
+    {
+        lock (_gate)
+        {
+            _connections.Add(connection);
+        }
+
+        Record();
+        try
+        {
+            using var reader = new StreamReader(connection.Pipe, Utf8, false, PipeBuffer, leaveOpen: true);
+            while (await reader.ReadLineAsync(token).ConfigureAwait(false) is { } line)
+            {
+                if (JsonNode.Parse(line) is not JsonObject message)
+                {
+                    continue;
+                }
+
+                if (message["harness"] is JsonValue control)
+                {
+                    await ControlAsync(connection, control.GetValue<string>()).ConfigureAwait(false);
+                    return;
+                }
+
+                _ = HandleAsync(connection, message);
+            }
+        }
+        catch (Exception error) when (error is IOException or ObjectDisposedException or JsonException
+            or OperationCanceledException or InvalidOperationException)
+        {
+            // The connection went away, sent something that is not JSON-RPC, or the broker stops.
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                _connections.Remove(connection);
+            }
+
+            connection.Close();
+            Record();
+        }
+    }
+
+    private async Task ControlAsync(Connection connection, string command)
+    {
+        Server? server;
+        lock (_gate)
+        {
+            server = _server;
+        }
+
+        switch (command)
+        {
+            case "stop":
+                await connection.SendAsync(new JsonObject { ["ok"] = true }).ConfigureAwait(false);
+                await _stop.CancelAsync().ConfigureAwait(false);
+                break;
+            case "restart":
+                // answered first: a restart closes every connection, this one too
+                await connection.SendAsync(new JsonObject { ["ok"] = true }).ConfigureAwait(false);
+                if (server is not null)
+                {
+                    Restart(server);
+                }
+
+                break;
+            default:
+                await connection.SendAsync(Snapshot("").ToJson()).ConfigureAwait(false);
+                break;
+        }
+    }
+
+    /// <summary>One message from a connection; requests are answered on it, notifications forwarded or dropped.</summary>
+    private async Task HandleAsync(Connection connection, JsonObject message)
+    {
+        var method = message["method"]?.GetValue<string>();
+        var id = message["id"];
+        if (method is null)
+        {
+            // An answer to a request of the server's; the broker answers those itself.
+            return;
+        }
+
+        if (id is null)
+        {
+            if (method is "notifications/cancelled" && message["params"] is JsonObject cancelled)
+            {
+                long? mapped = null;
+                lock (_gate)
+                {
+                    mapped = _pending
+                        .Where(pair =>
+                            pair.Value.Connection == connection
+                            && JsonNode.DeepEquals(pair.Value.Id, cancelled["requestId"])
+                        )
+                        .Select(pair => (long?)pair.Key)
+                        .FirstOrDefault();
+                }
+
+                if (mapped is { } brokerId && Current() is { } server)
+                {
+                    var forwarded = (JsonObject)message.DeepClone();
+                    forwarded["params"]!["requestId"] = brokerId;
+                    await server.SendAsync(forwarded).ConfigureAwait(false);
+                }
+            }
+
+            return;
+        }
+
+        JsonObject answer;
+        try
+        {
+            lock (_gate)
+            {
+                _calls++;
+                _lastCall = DateTimeOffset.UtcNow;
+            }
+
+            answer = method switch
+            {
+                "initialize" => Result(await InitializeAsync(message).ConfigureAwait(false)),
+                "ping" => Result(new JsonObject()),
+                "tools/call" when _shared.LoadTool.Length > 0
+                    && message["params"]?["name"]?.GetValue<string>() == _shared.LoadTool =>
+                    await LoadAsync(connection, message).ConfigureAwait(false),
+                _ => await ForwardAsync(connection, message).ConfigureAwait(false),
+            };
+        }
+        catch (Exception error) when (error is not OperationCanceledException || !_stop.IsCancellationRequested)
+        {
+            answer = Failure(error.Message);
+        }
+
+        answer["jsonrpc"] = "2.0";
+        answer["id"] = id.DeepClone();
+        await connection.SendAsync(answer).ConfigureAwait(false);
+    }
+
+    private static JsonObject Result(JsonNode result) => new() { ["result"] = result.DeepClone() };
+
+    private static JsonObject Failure(string message) =>
+        new() { ["error"] = new JsonObject { ["code"] = -32603, ["message"] = message } };
+
+    private Server? Current()
+    {
+        lock (_gate)
+        {
+            return _server;
+        }
+    }
+
+    /// <summary>The server's initialize result: its first initialize starts the server.</summary>
+    private async Task<JsonNode> InitializeAsync(JsonObject message)
+    {
+        Task<JsonNode> initializing;
+        lock (_gate)
+        {
+            initializing = _initializing ??= StartAsync(message);
+        }
+
+        try
+        {
+            return await initializing.ConfigureAwait(false);
+        }
+        catch
+        {
+            lock (_gate)
+            {
+                if (ReferenceEquals(_initializing, initializing))
+                {
+                    _initializing = null;
+                }
+            }
+
+            throw;
+        }
+    }
+
+    private async Task<JsonNode> StartAsync(JsonObject initialize)
+    {
+        var server = new Server(_processes.Start(_options), _log);
+        lock (_gate)
+        {
+            _server = server;
+        }
+
+        _ = ReadServerAsync(server);
+        _ = server.DrainErrorsAsync();
+        await LogAsync($"{DateTimeOffset.UtcNow:O} server {server.Process.Id} started").ConfigureAwait(false);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        JsonObject answer;
+        try
+        {
+            answer = await CallAsync(server, null, initialize).WaitAsync(deadline.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException error)
+        {
+            server.Process.KillTree();
+            throw new TimeoutException("the shared server did not answer initialize", error);
+        }
+
+        if (answer["result"] is not { } result)
+        {
+            server.Process.KillTree();
+            throw new IOException("the shared server refused initialize: " + answer["error"]?.ToJsonString());
+        }
+
+        await server.SendAsync(new JsonObject { ["jsonrpc"] = "2.0", ["method"] = "notifications/initialized" })
+            .ConfigureAwait(false);
+        server.StartedAt = DateTimeOffset.UtcNow;
+        Record("ready");
+        return result;
+    }
+
+    /// <summary>The load tool's answer for these arguments: asked once per server process while it succeeds.</summary>
+    private async Task<JsonObject> LoadAsync(Connection connection, JsonObject message)
+    {
+        var arguments = message["params"]?["arguments"]?.ToJsonString() ?? "{}";
+        Task<JsonObject> loading;
+        Server? server;
+        lock (_gate)
+        {
+            server = _server;
+            if (!_loads.TryGetValue(arguments, out loading!))
+            {
+                _loadCount++;
+                loading = ForwardAsync(connection, message);
+                _loads[arguments] = loading;
+            }
+        }
+
+        var answer = await loading.ConfigureAwait(false);
+        if (answer["result"] is not JsonObject result || result["isError"]?.GetValue<bool>() is true)
+        {
+            lock (_gate)
+            {
+                if (ReferenceEquals(_server, server) && _loads.TryGetValue(arguments, out var kept) && kept == loading)
+                {
+                    _loads.Remove(arguments);
+                }
+            }
+        }
+
+        return (JsonObject)answer.DeepClone();
+    }
+
+    private Task<JsonObject> ForwardAsync(Connection connection, JsonObject message)
+    {
+        var server = Current() ?? throw new IOException("the shared server is not running; initialize first");
+        return CallAsync(server, connection, message);
+    }
+
+    /// <summary>Sends a request under a broker id; its answer without jsonrpc and id.</summary>
+    private async Task<JsonObject> CallAsync(Server server, Connection? connection, JsonObject message)
+    {
+        var pending = new Pending(connection, message["id"]?.DeepClone());
+        long id;
+        lock (_gate)
+        {
+            id = ++_nextId;
+            _pending[id] = pending;
+        }
+
+        var forwarded = (JsonObject)message.DeepClone();
+        forwarded["id"] = id;
+        try
+        {
+            await server.SendAsync(forwarded).ConfigureAwait(false);
+            var answer = await pending.Answer.Task.ConfigureAwait(false);
+            answer.Remove("jsonrpc");
+            answer.Remove("id");
+            return answer;
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                _pending.Remove(id);
+            }
+        }
+    }
+
+    /// <summary>The server's messages until it exits: answers go to their requests, its own requests are answered.</summary>
+    private async Task ReadServerAsync(Server server)
+    {
+        try
+        {
+            using var reader = new StreamReader(server.Process.Output, Utf8, false, PipeBuffer, leaveOpen: true);
+            while (await reader.ReadLineAsync(CancellationToken.None).ConfigureAwait(false) is { } line)
+            {
+                if (line.Length is 0 || JsonNode.Parse(line) is not JsonObject message)
+                {
+                    continue;
+                }
+
+                if (message["method"] is null && message["id"] is JsonValue value && value.TryGetValue<long>(out var id))
+                {
+                    Pending? pending;
+                    lock (_gate)
+                    {
+                        _pending.TryGetValue(id, out pending);
+                    }
+
+                    pending?.Answer.TrySetResult(message);
+                }
+                else if (message["method"] is not null && message["id"] is { } request)
+                {
+                    var answer = message["method"]!.GetValue<string>() is "ping"
+                        ? Result(new JsonObject())
+                        : new JsonObject
+                        {
+                            ["error"] = new JsonObject { ["code"] = -32601, ["message"] = "not supported by harness" },
+                        };
+                    answer["jsonrpc"] = "2.0";
+                    answer["id"] = request.DeepClone();
+                    await server.SendAsync(answer).ConfigureAwait(false);
+                }
+            }
+        }
+        catch (Exception error) when (error is IOException or ObjectDisposedException or JsonException
+            or InvalidOperationException)
+        {
+            await LogAsync($"{DateTimeOffset.UtcNow:O} reading the server failed: {error.Message}").ConfigureAwait(false);
+        }
+
+        await ServerGoneAsync(server).ConfigureAwait(false);
+    }
+
+    /// <summary>The server exited: every waiting request fails, every connection closes, the next one starts afresh.</summary>
+    private async Task ServerGoneAsync(Server server)
+    {
+        Pending[] waiting;
+        Connection[] connections;
+        lock (_gate)
+        {
+            if (!ReferenceEquals(_server, server))
+            {
+                return;
+            }
+
+            _server = null;
+            _initializing = null;
+            _loads.Clear();
+            _memory = 0;
+            waiting = [.. _pending.Values];
+            connections = [.. _connections];
+        }
+
+        foreach (var pending in waiting)
+        {
+            pending.Answer.TrySetResult(Failure("the shared server exited"));
+        }
+
+        foreach (var connection in connections)
+        {
+            connection.Close();
+        }
+
+        await server.DisposeAsync().ConfigureAwait(false);
+        await LogAsync($"{DateTimeOffset.UtcNow:O} server {server.Process.Id} exited").ConfigureAwait(false);
+        Record("starting");
+    }
+
+    /// <summary>
+    /// Writes the record. Connections, the watch loop and the server's end all write it, so the snapshot and the write
+    /// are made under one lock: the last write is the latest state, and no two share the temporary file.
+    /// </summary>
+    private void Record(string? state = null)
+    {
+        lock (_recording)
+        {
+            SharedServerRecord record;
+            lock (_gate)
+            {
+                if (_closed)
+                {
+                    // The broker is stopping and has removed its record.
+                    return;
+                }
+
+                record = Snapshot(state ?? Ready());
+            }
+
+            try
+            {
+                SharedServerFiles.WriteAtomically(_files.Record(_shared.Key), record.ToJson().ToJsonString());
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                _log.WriteLine($"{DateTimeOffset.UtcNow:O} cannot write the record: {error.Message}");
+            }
+        }
+    }
+
+    private string Ready() => _server is { StartedAt: not null } ? "ready" : "starting";
+
+    private SharedServerRecord Snapshot(string state)
+    {
+        lock (_gate)
+        {
+            if (_calls > 0)
+            {
+                _lastCallRecorded = _lastCall;
+            }
+
+            return new()
+            {
+                Key = _shared.Key,
+                Provider = _shared.Provider,
+                Root = _shared.Root,
+                Command = _options.Command,
+                State = state.Length > 0 ? state : Ready(),
+                BrokerPid = Environment.ProcessId,
+                ServerPid = _server?.Process.Id ?? 0,
+                StartedAt = _startedAt,
+                ServerStartedAt = _server?.StartedAt,
+                LastCallAt = _lastCallRecorded,
+                Clients = _connections.Count,
+                Calls = _calls,
+                Loads = _loadCount,
+                Restarts = _restarts,
+                MemoryBytes = _memory,
+                PeakMemoryBytes = _peakMemory,
+                MemoryLimit = _shared.MemoryLimit,
+                Idle = _shared.Idle,
+            };
+        }
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // Left behind; listings check the broker is alive.
+        }
+    }
+
+    private sealed record Pending(Connection? Connection, JsonNode? Id)
+    {
+        public TaskCompletionSource<JsonObject> Answer { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    /// <summary>The server process and its standard input, one message at a time.</summary>
+    private sealed class Server(IProviderProcess process, TextWriter log) : IAsyncDisposable
+    {
+        private const int ErrorLimit = 1024 * 1024;
+        private readonly SemaphoreSlim _writes = new(1, 1);
+
+        public IProviderProcess Process { get; } = process;
+        public DateTimeOffset? StartedAt { get; set; }
+
+        public async Task SendAsync(JsonObject message)
+        {
+            var bytes = Utf8.GetBytes(message.ToJsonString() + "\n");
+            await _writes.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+            try
+            {
+                await Process.Input.WriteAsync(bytes, CancellationToken.None).ConfigureAwait(false);
+                await Process.Input.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            finally
+            {
+                _writes.Release();
+            }
+        }
+
+        /// <summary>The server's error output into the broker's log, the first MiB of it.</summary>
+        public async Task DrainErrorsAsync()
+        {
+            var written = 0;
+            try
+            {
+                using var reader = new StreamReader(Process.Error, Utf8, false, 4096, leaveOpen: true);
+                while (await reader.ReadLineAsync(CancellationToken.None).ConfigureAwait(false) is { } line)
+                {
+                    if (written < ErrorLimit)
+                    {
+                        written += line.Length + 1;
+                        await log.WriteLineAsync(("server: " + line).AsMemory(), CancellationToken.None)
+                            .ConfigureAwait(false);
+                    }
+                }
+            }
+            catch (Exception error) when (error is IOException or ObjectDisposedException)
+            {
+                // The server exited.
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            Process.KillTree();
+            await Process.DisposeAsync().ConfigureAwait(false);
+            _writes.Dispose();
+        }
+    }
+
+    /// <summary>One connected harness process; answers are written one at a time.</summary>
+    private sealed class Connection(NamedPipeServerStream pipe) : IDisposable
+    {
+        private readonly SemaphoreSlim _writes = new(1, 1);
+        private int _closed;
+
+        public NamedPipeServerStream Pipe { get; } = pipe;
+
+        public async Task SendAsync(JsonObject message)
+        {
+            var bytes = Utf8.GetBytes(message.ToJsonString() + "\n");
+            try
+            {
+                await _writes.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+                try
+                {
+                    await Pipe.WriteAsync(bytes, CancellationToken.None).ConfigureAwait(false);
+                    await Pipe.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+                }
+                finally
+                {
+                    _writes.Release();
+                }
+            }
+            catch (Exception error) when (error is IOException or ObjectDisposedException)
+            {
+                // The connection went away; its answer has no reader.
+            }
+        }
+
+        /// <summary>Closes the pipe (closing, not cancelling, ends a pending read on Windows).</summary>
+        public void Close()
+        {
+            if (Interlocked.Exchange(ref _closed, 1) is 0)
+            {
+                Pipe.Dispose();
+                _writes.Dispose();
+            }
+        }
+
+        public void Dispose() => Close();
+    }
+}

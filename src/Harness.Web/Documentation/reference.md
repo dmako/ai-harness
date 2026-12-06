@@ -65,7 +65,7 @@ uninstall` alone lets you pick what to remove.
 | `harness workspace` | Groups related repositories for cross-project search and knowledge. |
 | `harness scm` | This machine's SCM connections (GitLab, Forgejo, GitHub): `list`, `add`, `set`, `remove`, `test`, `alias`, `use`, `which` (see SCM connections). |
 | `harness search <query>` | Code search here, or across the workspace (`--workspace`). |
-| `harness providers sessions` | graphify-csharp's warm C# sessions: list, start, restart, stop. |
+| `harness providers sessions` | The warm C# sessions (graphify-csharp's) and shared provider servers: list, start, restart, stop. |
 | `harness report` | What you can act on so harness serves your agents better (providers, hooks, instructions, knowledge), each with a suggested action. How harness itself gathers and serves is for its developer: it reaches them only in the opt-in telemetry. |
 | `harness ui` | Opens the local GUI over every project on this machine. |
 | `harness docs [section]` | This documentation. |
@@ -197,7 +197,13 @@ says what is missing.
   question waits for the load (seconds, or minutes for a hundred projects);
   the server then follows edits itself. It knows symbols by their qualified
   name (`Namespace.Type.Member`), not a short one. Callers and references
-  come from the server; impact walks the callers four hops.
+  come from the server; impact walks the callers four hops. The pack shares
+  one server per solution (`shared = true`): every agent session on the
+  solution talks to it, so it loads once. It outlives the sessions, stops
+  after `idle_minutes` (120) without a question and is restarted when it
+  uses more than `memory_mb` (3072). `harness providers sessions` and
+  harness ui (Machine) list it as *roslyn-backed-mcp (shared)* and restart
+  or stop it.
 - **nuget** answers `package_api` (a package's public API at the version
   you use). Packages from a private feed need the feed and its credentials
   in your NuGet configuration (`dotnet nuget update source <name> -u <user>

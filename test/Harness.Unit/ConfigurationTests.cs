@@ -144,6 +144,15 @@ public sealed class ConfigurationTests
     [InlineData(
         "[providers.x]\ntype = 'mcp'\ncommand = 'x'\n[providers.x.capabilities.'code.callers']\ntool = 'x'\n[providers.x.capabilities.'code.callers'.overloads]\ntool = 'list'\nitems = 'candidates'\nvalue = 'handle'"
     )]
+    [InlineData(
+        "[providers.x]\ntype = 'harness'\ncommand = 'x'\nshared = true"
+    )]
+    [InlineData(
+        "[providers.x]\ntype = 'mcp'\ncommand = 'x'\nidle_minutes = 5\n[providers.x.capabilities.'code.callers']\ntool = 'x'"
+    )]
+    [InlineData(
+        "[providers.x]\ntype = 'mcp'\ncommand = 'x'\nshared = true\nidle_minutes = 10081\n[providers.x.capabilities.'code.callers']\ntool = 'x'"
+    )]
     [InlineData("[storage")]
     [InlineData("[architecture.complexity]\nnote = 0")]
     [InlineData("[architecture.complexity]\nnote = 30\nwarn = 21")]
@@ -232,6 +241,8 @@ public sealed class ConfigurationTests
         provider.Capabilities["code.callers"].Args["metadataName"].GetString().Should().Be("{query}");
         provider.Capabilities["code.callers"].Overloads!.Arg.Should().Be("symbolHandle");
         provider.Capabilities["code.references"].Overloads!.Items.Should().Be("candidates");
+        provider.Shared.Should().BeTrue();
+        provider.MemoryMb.Should().Be(3072);
     }
 
     [Fact]
