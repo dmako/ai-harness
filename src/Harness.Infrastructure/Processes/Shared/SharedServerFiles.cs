@@ -26,11 +26,42 @@ public sealed class SharedServerFiles(string directory)
     public string Log(string key) => Path.Combine(Directory, Checked(key) + ".log");
 
     /// <summary>
-    /// The broker's pipe: harness-shared-&lt;key&gt; on Windows. Elsewhere .NET makes a pipe a Unix socket at
-    /// $TMPDIR/CoreFxPipe_&lt;name&gt;, limited to 104 bytes on macOS, so the name there is hs- and 16 of the key's digits.
+    /// The broker's pipe: harness-shared-&lt;key&gt; on Windows. Elsewhere .NET makes a pipe a Unix socket, by default
+    /// under $TMPDIR, and harness's processes do not share an environment: an MCP client may start harness mcp without
+    /// TMPDIR (macOS sets a per-user one), a test or a sandbox gives one its own HOME. The pipe is therefore an
+    /// absolute path that depends on the user alone (its name comes from the user database, not the environment):
+    /// /tmp/harness-&lt;user&gt;/&lt;key&gt;, within macOS's 104 bytes.
     /// </summary>
-    public static string Pipe(string key) =>
-        OperatingSystem.IsWindows() ? "harness-shared-" + Checked(key) : "hs-" + Checked(key)[..16];
+    public static string Pipe(string key)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return "harness-shared-" + Checked(key);
+        }
+
+        return Path.Combine(PrivateDirectory(), Checked(key));
+    }
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Security",
+        "S5443:Use a directory that is not publicly writable",
+        Justification = "A per-user directory created 0700 and refused otherwise; the pipe is CurrentUserOnly, so "
+            + "a socket another user put there is refused too: at worst another user keeps the broker from starting."
+    )]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    private static string PrivateDirectory()
+    {
+        var user = new string([.. Environment.UserName.Where(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_')]);
+        var directory = "/tmp/harness-" + (user.Length is 0 ? "user" : user);
+        const UnixFileMode Private = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+        System.IO.Directory.CreateDirectory(directory, Private);
+        if (File.GetUnixFileMode(directory) != Private)
+        {
+            throw new IOException(directory + " is not private to this user (mode 700): remove it");
+        }
+
+        return directory;
+    }
 
     /// <summary>A key: 32 lowercase hex digits, the only form a file or pipe name is built from.</summary>
     public static bool IsKey(string key) => key.Length is 32 && key.All(char.IsAsciiHexDigitLower);

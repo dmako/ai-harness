@@ -210,6 +210,27 @@ public sealed class SharedServerTests
     }
 
     [Fact]
+    public void AUnixPipeIsTheSameForEveryProcessOfTheUserWhateverItsEnvironment()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows names a pipe, not a socket file.");
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var key = Guid.NewGuid().ToString("N");
+        var pipe = SharedServerFiles.Pipe(key);
+
+        // .NET puts a relative pipe name under $TMPDIR, which harness mcp may be started without (macOS CI); a HOME
+        // differs as well (harness ui in the tests)
+        pipe.Should().StartWith("/tmp/harness-");
+        System.Text.Encoding.UTF8.GetByteCount(pipe).Should().BeLessThan(104, "macOS limits a socket path");
+        File.GetUnixFileMode(Path.GetDirectoryName(pipe)!)
+            .Should()
+            .Be(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+
+    [Fact]
     public async Task HarnessUiListsASharedServerUnderItsProjectAndRestartsAndStopsIt()
     {
         using var sync = await SyncFixture.CreateAsync();
