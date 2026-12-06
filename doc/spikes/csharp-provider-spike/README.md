@@ -4,10 +4,27 @@ The task asked about roslynkit; at the user's request, RoslynMcpServer, MadQ.Ros
 claude-roslyn-lsp were evaluated against the same criteria and symbols. How it was measured is in
 [measurements.md](measurements.md); the raw output is in [results/](results/), one file per solution.
 
-**Recommendation: keep graphify-csharp for now, and plan to replace it. Prototype the replacement on one of two
-candidates: [MadQ.RoslynMcp](#madqroslynmcp), once it ships a release that loads solutions, or
-[claude-roslyn-lsp](#claude-roslyn-lsp), with harness resolving names to positions. Do not adopt roslynkit 0.2.0,
-RoslynMcpServer 0.19.0 or Roslyn-Backed-MCP 5.2.0.**
+**Recommendation: prototype a replacement for graphify-csharp on [Roslyn-Backed-MCP](#roslyn-backed-mcp) 5.2.0, the
+candidate with the best answer quality among released versions, and keep graphify-csharp until the prototype is
+proven. Do not adopt roslynkit 0.2.0, RoslynMcpServer 0.19.0 or claude-roslyn-lsp 1.2.1 now.
+[MadQ.RoslynMcp](#madqroslynmcp) answers as well on its unreleased `dev` branch and is worth a rerun once a release
+loads solutions.**
+
+The deciding criterion is the quality of the answers today, in a released version:
+
+- Roslyn-Backed-MCP answered all eight ai-harness-cs symbols with graphify's callers and references, plus Roslyn's
+  calls through concrete types and target-typed `new(...)`. On ComplexProject, where graphify never became ready, it
+  agreed with roslynkit and MadQ on every symbol, with calls through interfaces included by default.
+- MadQ.RoslynMcp gives the same answers, but only when built from `dev`: its 0.8.1-beta release cannot load a solution.
+- claude-roslyn-lsp answered five of eight and missed calls made on an implementing class.
+- RoslynMcpServer failed on ComplexProject, and roslynkit has no callers.
+
+Roslyn-Backed-MCP's costs are operational, and the prototype has to measure them:
+
+- it reloads the whole workspace after every edit (13–18 s on ai-harness-cs, not measured on ComplexProject);
+- `impact_analysis` failed, so harness walks callers for `code.impact`;
+- the pack format needs an environment variable and a `workspace_load` step;
+- each server process holds its own workspace (0.5–1.1 GB).
 
 The question: can another tool serve harness's compiler-exact C# answers (`code.callers`, `code.references`,
 `code.impact`) in place of graphify-csharp through `harness-graphify` / `GraphifyProvider`? It would have to give the
@@ -51,8 +68,8 @@ is how they work during an agent's session:
   - incremental edits and new files.
 
   Its name resolution would have to be replaced by a harness-side step that resolves names to `path:line:col`.
-- **Roslyn-Backed-MCP** is released and closest to a pack. But it reloads the whole workspace after every edit, so a
-  callers or impact query right after an agent's change waits a full load.
+- **Roslyn-Backed-MCP** is released, answers best today and is closest to a pack. But it reloads the whole workspace
+  after every edit, so a callers or impact query right after an agent's change waits a full load.
 
 **RoslynMcpServer** has the right shape (an MCP server with compiler-exact `find_callers` that names each calling
 member) but opens the whole solution on every call, and refuses ComplexProject outright because of its XAML errors.
@@ -199,9 +216,9 @@ Integration as a `type = "mcp"` pack:
 Of all the candidates, its answers suit a `type = "mcp"` pack best: `items` and `containingMember` map straight onto
 references and callers, and `metadataName = "{query}"` takes harness's qualified names. Two small pack-format additions
 are needed: an environment variable for the server, and a load step whose result (the `workspaceId`) later calls use.
-`impact_analysis` refused every call with a parameter-binding error, so impact would be walked in harness. The
-disqualifying part is freshness: every edit makes the next answer wait for a full reload, and in an agent's session the
-question usually follows an edit.
+`impact_analysis` refused every call with a parameter-binding error, so impact would be walked in harness. Its weak
+part is freshness: every edit makes the next answer wait for a full reload, and in an agent's session the question
+usually follows an edit. The answer is still correct; it costs time, not quality.
 
 ## claude-roslyn-lsp
 
@@ -258,17 +275,13 @@ Proposed, not created; each needs the user's approval as a task for BP-011.
    harness rewrites (`backups/`, `harness.db.findings-inputs`, the database's `-wal`/`-shm`, if not ignored) show as
    untracked changes. Decide whether `harness init` should ignore everything in `.harness/` except the committed
    `config.toml`.
-3. **Prototype a replacement provider** for `code.callers`, `code.references` and `code.impact`, run beside
-   graphify-csharp on ai-harness-cs and ComplexProject, then decide the switch and the removal of the graphify code.
-   Two ways:
-   - **claude-roslyn-lsp, usable now:** an adapter that resolves qualified names to positions (steps 1–4 of
-     [its integration](#claude-roslyn-lsp)) and relies on its shared Roslyn;
-   - **MadQ.RoslynMcp, once a release loads solutions (0.9.0 or later):** a pack with `isDirect=false` and qualified
-     names, a mapping that reads enclosing levels, impact walked in harness, and one server per solution shared
-     across sessions.
-
-   Choosing between them is the user's decision.
-4. **Report claude-roslyn-lsp's name matching upstream:** a qualified name should match whole dot-separated
-   segments, and a namespace-qualified type should resolve.
+3. **Prototype a Roslyn-Backed-MCP provider** for `code.callers`, `code.references` and `code.impact`: a
+   `type = "mcp"` pack with `metadataName = "{query}"`, the pack-format additions it needs (a server environment
+   variable, a `workspace_load` step whose `workspaceId` later calls use), and impact walked in harness. Run it beside
+   graphify-csharp on ai-harness-cs and ComplexProject, measure the reload after an edit on ComplexProject and the
+   memory of one server per session, then decide the switch and the removal of the graphify code.
+4. **Rerun MadQ.RoslynMcp** when a release loads solutions (0.9.0 or later), and report claude-roslyn-lsp's name
+   matching upstream (a qualified name should match whole dot-separated segments, and a namespace-qualified type
+   should resolve).
 5. **Revisit roslynkit** when a release ships `symbol-context` and a warm query path without a full reload per Git
    change, and **RoslynMcpServer** when its navigation tools keep a warm workspace and load past failed projects.
