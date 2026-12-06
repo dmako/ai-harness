@@ -24,8 +24,8 @@ public sealed class UiLiveTests
         response.Content.Headers.ContentType!.MediaType.Should().Be("text/event-stream");
         using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(Token));
         (await FrameAsync(reader)).Should().Contain("retry: 3000");
-        // The shared watcher establishes its read-only baseline off the request thread.
-        await Task.Delay(TimeSpan.FromSeconds(2), Token);
+        // The shared watcher takes its read-only baseline off the request thread and says when it has it.
+        (await FrameAsync(reader)).Should().Be("event: ready\ndata: {}");
         using (var database = fixture.Database())
         {
             new MemoryStore(database).Put(
