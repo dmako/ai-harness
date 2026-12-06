@@ -326,6 +326,13 @@ public sealed class WorkspaceViewTests
         s.SelectedName.Should().Be("NavAdmin-WebAPI");
         UiChecks.Check(window).Should().BeEmpty();
 
+        // hidden (a page kept for a quick return, TASK-0018), the lines stop flowing until it is shown again
+        map.IsVisible = false;
+        await Ui.UntilAsync(() => !map.Flowing);
+        map.IsVisible = true;
+        map.Resume();
+        map.Flowing.Should().BeTrue();
+
         s.Selected = null;
         Ui.Settle();
         map.Flowing.Should().BeFalse();

@@ -247,8 +247,33 @@ gone; motion stays only on small things (tile lift, chevrons, revealed actions, 
 Runs vary by about ±0.5 s, so what remains is within noise of `main`.
 
 What remains is the Board itself: `main` also freezes for about 3.3 s building 92 cards. Keeping built pages
-alive between visits, opening a task's dialog from what its card already holds, and building a Board's cards in
-batches are the next steps.
+alive between visits (TASK-0018, below), opening a task's dialog from what its card already holds, and building a
+Board's cards in batches are the next steps.
+
+### Pages kept built for a quick return (TASK-0018)
+
+The page frame and a project's or workspace's page show their content through `KeptContent`
+(`src/Harness.Ui/Controls/KeptContent.cs`) instead of a `ContentControl`. It builds a view model's view from its
+DataTemplate as before, but keeps the views of the few pages (`MainViewModel.KeptPageCount`, 4) and of each page's
+views (`KeptViewCount`, 3) shown last, hidden, and shows the same controls again when the address comes back to
+them. `Recent<T>` keeps the view models and disposes the oldest beyond those counts; its view goes with it.
+
+A hidden view is neither measured nor drawn. Its sections hold their live reloads (`SectionViewModel.Hold`): a
+change they would reload for is noted and runs once when the view is shown again, so a hidden Board does not
+rebuild cards for every change. Animations pause while hidden too (`IPausedWhileHidden`, the service map's
+flowing lines).
+
+Measured like the table above (92-card Board, interpreter bundle, Edge headless), "back again" is Home, then the
+page again, after opening it from Home; two runs:
+
+| Page | Back again, before | Back again, kept | Longest stall, kept |
+| --- | ---: | ---: | ---: |
+| Board | 2892 ms | 151–157 ms | 140–145 ms |
+| Work | 654 ms | 197–198 ms | 199–200 ms |
+| Overview | 898 ms | 156–165 ms | 143–156 ms |
+| A workspace's overview | 354 ms | 37–40 ms | – |
+
+A page opened for the first time is unchanged; the UI holds more visuals while pages are kept (Home's ~300 here).
 
 ### AOT for the UI's own assemblies only (TASK-0011)
 

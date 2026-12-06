@@ -212,7 +212,8 @@ public sealed class BoardViewTests
         await Ui.UntilAsync(() => model.Board is { HasError: true });
         var board = model.Board!;
 
-        window.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "Failure").IsEffectivelyVisible.Should().BeTrue();
+        // Health, shown before, is kept hidden with its own (empty) failure line
+        window.GetVisualDescendants().OfType<Border>().Where(b => b.Name == "Failure").Should().ContainSingle(b => b.IsEffectivelyVisible);
         api.Failures.Clear();
         await board.RetryCommand.ExecuteAsync(null);
         board.Columns.Should().HaveCount(7);

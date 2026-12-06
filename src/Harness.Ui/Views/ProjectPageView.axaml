@@ -70,6 +70,6 @@
         </ItemsControl>
       </ScrollViewer>
     </Border>
-    <ContentControl Name="Body" Content="{Binding Body}" />
+    <c:KeptContent Name="Body" Content="{Binding Body}" Kept="{Binding KeptBodies}" />
   </DockPanel>
 </UserControl>

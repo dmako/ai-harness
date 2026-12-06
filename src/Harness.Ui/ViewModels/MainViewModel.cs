@@ -210,7 +210,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         Services.Live.Applied -= Applied;
         Navigation.Changed -= Navigated;
-        Page?.Dispose();
+        _pages.Dispose();
     }
 
     private void Navigated(object? sender, EventArgs e) => Show(Navigation.Current);
@@ -292,71 +292,70 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         switch (route.Page)
         {
             case "project" when _projects.FirstOrDefault(p => p.Id == route.Id) is { } project:
-                if (Page is ProjectPage shown && shown.Id == project.Id)
+                if (_pages.Find("project:" + project.Id) is ProjectPage kept)
                 {
-                    shown.Update(project, route);
-                    shown.Show(route);
+                    kept.Update(project, route);
+                    kept.Show(route);
+                    Page = kept;
                 }
                 else
                 {
-                    Replace(new ProjectPage(Services, project, route));
+                    Keep("project:" + project.Id, new ProjectPage(Services, project, route));
                 }
                 break;
             case "project":
-                Replace(new MessagePage($"Project {route.Id} is not registered on this machine."));
+                Page = new MessagePage($"Project {route.Id} is not registered on this machine.");
                 break;
             case "workspace" when _workspaces.FirstOrDefault(w => w.Name == route.Workspace) is { } workspace:
-                if (Page is WorkspacePage open && open.Name == workspace.Name)
+                if (_pages.Find("workspace:" + workspace.Name) is WorkspacePage open)
                 {
                     open.Update(workspace, _projects, route);
+                    Page = open;
                 }
                 else
                 {
-                    Replace(new WorkspacePage(Services, workspace, _projects, route));
+                    Keep("workspace:" + workspace.Name, new WorkspacePage(Services, workspace, _projects, route));
                 }
                 break;
             case "workspace":
-                Replace(new MessagePage($"There is no workspace {route.Workspace} on this machine."));
+                Page = new MessagePage($"There is no workspace {route.Workspace} on this machine.");
                 break;
             case "knowledge":
-                if (Page is not UserKnowledgePage)
-                {
-                    Replace(new UserKnowledgePage(Services));
-                }
+                Page = _pages.Find("knowledge") ?? Keep("knowledge", new UserKnowledgePage(Services));
                 break;
             case "machine":
-                if (Page is not MachinePage)
-                {
-                    Replace(new MachinePage(Services));
-                }
+                Page = _pages.Find("machine") ?? Keep("machine", new MachinePage(Services));
                 break;
             case "search":
-                if (Page is SearchPage search)
+                if (_pages.Find("search") is SearchPage search)
                 {
                     search.Show(route);
+                    Page = search;
                 }
                 else
                 {
-                    Replace(new SearchPage(Services, route));
+                    Keep("search", new SearchPage(Services, route));
                 }
                 break;
             case "docs":
-                if (Page is DocsPage docs)
+                if (_pages.Find("docs") is DocsPage docs)
                 {
                     _ = docs.ShowAsync(route);
+                    Page = docs;
                 }
                 else
                 {
-                    Replace(new DocsPage(Services, route));
+                    Keep("docs", new DocsPage(Services, route));
                 }
                 break;
             default:
-                if (Page is not HomePage home)
+                if (_pages.Find("home") is not HomePage home)
                 {
                     home = new HomePage(Services) { NewWorkspaceCommand = NewWorkspaceCommand };
-                    Replace(home);
+                    Keep("home", home);
                 }
                 home.Update(_projects, _workspaces, route);
+                Page = home;
                 break;
         }
         OnPropertyChanged(nameof(Board));
@@ -379,10 +378,20 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void Replace(PageViewModel page)
+    /// <summary>How many pages are kept built for a quick return (TASK-0018).</summary>
+    public const int KeptPageCount = 4;
+
+    private readonly Recent<PageViewModel> _pages = new(KeptPageCount);
+
+    /// <summary>The pages kept built, the shown one among them, for the page frame to keep their controls.</summary>
+    public System.Collections.ObjectModel.ObservableCollection<object> KeptPages => _pages.Kept;
+
+    /// <summary>Shows a new page and keeps it for a quick return; the oldest kept page beyond the few is disposed.</summary>
+    private PageViewModel Keep(string key, PageViewModel page)
     {
-        Page?.Dispose();
+        _pages.Add(key, page);
         Page = page;
+        return page;
     }
 
     /// <summary>The sidebar's first projects of a workspace (app.js NAV_CAP).</summary>

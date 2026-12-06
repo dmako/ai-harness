@@ -76,9 +76,37 @@ public abstract partial class SectionViewModel : ObservableObject, ILiveSection,
         _registration = live.Register(this);
     }
 
+    private int _holds;
+    private bool? _missed;
+
+    /// <summary>
+    /// Whether the section is on a page kept hidden for a quick return (KeptContent, TASK-0018): a reload asked for
+    /// meanwhile waits until it is shown again, so a hidden Board does not rebuild its cards for every live change.
+    /// </summary>
+    public bool Held => _holds > 0;
+
+    /// <summary>The section is hidden: reloads wait (holds nest, a page and the view inside it).</summary>
+    public void Hold() => _holds++;
+
+    /// <summary>The section is shown again: the reload it missed while hidden, if any, runs once now.</summary>
+    public void Release()
+    {
+        if (_holds is 0 || --_holds > 0 || _missed is not { } force)
+        {
+            return;
+        }
+        _missed = null;
+        _ = RefreshAsync(force);
+    }
+
     /// <summary>Loads; a newer load wins over an older one still running, and a failure is shown, not thrown.</summary>
     public async Task RefreshAsync(bool force)
     {
+        if (Held && HasContent)
+        {
+            _missed = force || _missed is true;
+            return;
+        }
         var sequence = ++_sequence;
         Loading = !HasContent;
         Refreshing = HasContent;

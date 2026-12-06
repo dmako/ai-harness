@@ -370,10 +370,13 @@ public sealed class OverviewViewTests
         model.Navigate(Address);
         await Ui.UntilAsync(() => model.Page is ProjectPage { Body: OverviewViewModel { Summary.HasContent: true } });
         Ui.Settle();
+        // the view is kept for a quick return (TASK-0018): the same rings, already full, do not fill again
         var (_, again, _) = RingParts(window);
-        Overview(model).Summary.AnimateRings.Should().BeFalse("a revisit does not fill them again");
-        again.Animate.Should().BeFalse();
+        again.Should().BeSameAs(rings);
         again.Fill.Should().Be(Rings.FillTime, "drawn full at once");
+        await Task.Delay(100);
+        Ui.Settle();
+        again.Fill.Should().Be(Rings.FillTime);
     });
 
     [Fact]
