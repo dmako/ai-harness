@@ -12,7 +12,16 @@
        content on a narrow screen. Delete… and Edit… are the dialog's footer actions (TaskDialog.Actions); the
        blueprint is changed in the facts' Blueprint. -->
   <StackPanel Spacing="12">
-    <TextBlock Classes="muted" Text="Loading…" IsVisible="{Binding !HasTask}" />
+    <TextBlock Classes="muted" Text="Loading…" IsVisible="{Binding Waiting}" />
+    <!-- what the card showed, at once, while the task is read (TASK-0019) -->
+    <StackPanel Name="Preview" Spacing="10" IsVisible="{Binding Previewing}">
+      <TextBlock Classes="muted" Text="{Binding Preview.Line}" />
+      <StackPanel Classes="skel" AutomationProperties.Name="Loading">
+        <Border Classes="bar" />
+        <Border Classes="bar" />
+        <Border Classes="bar" />
+      </StackPanel>
+    </StackPanel>
     <Border Classes="error" IsVisible="{Binding LoadError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
       <TextBlock Text="{Binding LoadError}" />
     </Border>

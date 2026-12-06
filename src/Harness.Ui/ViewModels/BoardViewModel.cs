@@ -59,7 +59,7 @@ public sealed record BoardItem(
 /// tasks); a card's id opens the task's dialog. A workspace's Board shows every member's tasks, each card naming its
 /// project in the project's colour, and picks a member instead of a blueprint.
 /// </summary>
-public sealed partial class BoardViewModel : SectionViewModel
+public sealed partial class BoardViewModel : SectionViewModel, Controls.IHoverIntent
 {
     private static readonly string[] ProjectKinds = ["tasks"];
     private static readonly string[] WorkspaceKinds = ["tasks", "workspaces", "registry"];
@@ -141,6 +141,22 @@ public sealed partial class BoardViewModel : SectionViewModel
     [ObservableProperty]
     public partial Choice? Project { get; set; }
 
+    /// <summary>A card pointed at (TASK-0019): its project's tasks and its sessions are read ahead of a click.</summary>
+    public IDisposable? Intend(object? parameter)
+    {
+        if (parameter is not string key)
+        {
+            return null;
+        }
+        var item = _items.Lookup(key);
+        if (!item.HasValue)
+        {
+            return null;
+        }
+        var project = item.Value.Project.Length > 0 ? item.Value.Project : ProjectId;
+        return project is null ? null : _services.TaskDetails.Prefetch(project, item.Value.Id);
+    }
+
     /// <summary>A card's id (its key): the task's dialog, as Work › Tasks opens it, in the task's own project.</summary>
     [RelayCommand]
     private async Task OpenTaskAsync(string key)
@@ -163,6 +179,7 @@ public sealed partial class BoardViewModel : SectionViewModel
                 Wide = true,
                 HasCancel = false,
                 AcceptLabel = "Close",
+                Preview = item.HasValue ? new TaskPreview(item.Value.Status, item.Value.Priority, item.Value.Type) : null,
             }
         );
     }

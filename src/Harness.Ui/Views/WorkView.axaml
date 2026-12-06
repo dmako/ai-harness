@@ -293,7 +293,9 @@
                                   <c:Icon Kind="trash" />
                                 </Button>
                                 <Button Classes="row" AutomationProperties.Name="{Binding AccessibleName}"
-                                        Command="{Binding $parent[views:WorkView].((vm:WorkViewModel)DataContext).Plan.OpenTaskCommand}" CommandParameter="{Binding Id}">
+                                        Command="{Binding $parent[views:WorkView].((vm:WorkViewModel)DataContext).Plan.OpenTaskCommand}" CommandParameter="{Binding Id}"
+                                        c:HoverIntent.Target="{Binding $parent[views:WorkView].((vm:WorkViewModel)DataContext).Plan}"
+                                        c:HoverIntent.Parameter="{Binding Id}">
                                   <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="6">
                                     <Grid Classes="task-heading" ColumnDefinitions="90,Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="6">
                                       <TextBlock Classes="mono small muted" Text="{Binding Id}" TextWrapping="Wrap" VerticalAlignment="Top" />

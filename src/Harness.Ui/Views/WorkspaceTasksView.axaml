@@ -63,7 +63,9 @@
                     </Button>
                     <Button Classes="row" AutomationProperties.Name="{Binding AccessibleName}"
                             Command="{Binding $parent[views:WorkspaceTasksView].((vm:WorkspaceTasksViewModel)DataContext).OpenTaskCommand}"
-                            CommandParameter="{Binding}">
+                            CommandParameter="{Binding}"
+                            c:HoverIntent.Target="{Binding $parent[views:WorkspaceTasksView].((vm:WorkspaceTasksViewModel)DataContext)}"
+                            c:HoverIntent.Parameter="{Binding}">
                       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                         <Grid Classes="task-heading" ColumnDefinitions="90,Auto,*" ColumnSpacing="6">
                           <TextBlock Classes="mono small muted" Text="{Binding Task.Id}" TextWrapping="Wrap" VerticalAlignment="Top" />

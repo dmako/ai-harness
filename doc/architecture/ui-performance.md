@@ -275,6 +275,21 @@ page again, after opening it from Home; two runs:
 
 A page opened for the first time is unchanged; the UI holds more visuals while pages are kept (Home's ~300 here).
 
+### A task's dialog opens at once (TASK-0019)
+
+From the Board, a task's dialog used to show "Loading…" until it had read the project's whole task list and
+blueprints, then the task's agent sessions, one after the other. Now:
+
+- the dialog shows the card's status, priority and type, with a still skeleton, until the task is read
+  (`TaskDialog.Preview`);
+- a mouse resting on a card or task row for 150 ms reads both ahead (`HoverIntent`, `TaskDetails.Prefetch`), and
+  leaving before they are read cancels the requests unless a dialog already waits for them;
+- what was read is reused for 30 s (4 projects' task lists, 24 tasks' sessions) and dropped at once when a live
+  change touches that project's tasks or its agents' activity (`Services/TaskDetails.cs`);
+- the task list and the sessions are read at the same time.
+
+Building the dialog's own controls is unchanged.
+
 ### AOT for the UI's own assemblies only (TASK-0011)
 
 `src/Harness.Ui.Browser` can AOT-compile just the assemblies that build, lay out and bind the UI: the `HarnessUiAot`

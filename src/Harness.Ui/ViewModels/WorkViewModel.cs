@@ -405,7 +405,7 @@ public sealed partial class WorkViewModel : ObservableObject, IDisposable
 /// The plan of Work: the tasks and blueprints, read together (tasks, blueprints), shown as Blueprints cards or as
 /// Tasks grouped by blueprint, with the summary, what is stuck, and every write on them.
 /// </summary>
-public sealed partial class WorkPlan : SectionViewModel
+public sealed partial class WorkPlan : SectionViewModel, Controls.IHoverIntent
 {
     private readonly UiServices _services;
     private readonly HashSet<string> _statuses = [.. TaskStates.Open];
@@ -797,6 +797,10 @@ public sealed partial class WorkPlan : SectionViewModel
         _services.Host.Navigation.Go(Route.ProjectHref(ProjectId!, "work", "tasks"));
         DrawTasks();
     }
+
+    /// <summary>A task row pointed at (TASK-0019): its sessions are read ahead of a click; its task is here already.</summary>
+    public IDisposable? Intend(object? parameter) =>
+        parameter is string id && ProjectId is { } project ? _services.TaskDetails.Prefetch(project, id, plan: !HasContent) : null;
 
     [RelayCommand]
     private async Task OpenTaskAsync(string id)
