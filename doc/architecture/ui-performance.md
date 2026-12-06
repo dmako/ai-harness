@@ -227,3 +227,78 @@ two to stay interpreted makes it build. List them in the SDK's internal
 Per-frame costs about halve, but the larger download and runtime start take the
 gain back, so from opening the page to Home being ready is unchanged. Re-evaluate
 when the AOT compiler handles SkiaSharp and HarfBuzzSharp itself.
+
+### AOT for the UI's own assemblies only (TASK-0011)
+
+`src/Harness.Ui.Browser` can AOT-compile just the assemblies that build, lay out and bind the UI: the `HarnessUiAot`
+list in its project (System.Private.CoreLib, System.Linq, System.Collections, System.ObjectModel, System.Runtime,
+System.Text.Json, System.Reactive, DynamicData, CommunityToolkit.Mvvm, Avalonia.Base, Avalonia.Controls,
+Avalonia.Markup.Xaml, Avalonia.Skia, Avalonia.Browser, Avalonia.Themes.Fluent, Harness.Ui, Harness.Ui.Browser).
+The other 51 stay interpreted through the SDK's internal `_AOT_InternalForceInterpretAssemblies` item. That list
+also keeps SkiaSharp and HarfBuzzSharp interpreted, since .NET 11.0.0's compiler crashes on them; they are the
+newest stable packages (SkiaSharp 4.159.0, HarfBuzzSharp 15.0.0.100) and no newer .NET 11 is out. It is off
+unless published with `-p:RunAOTCompilation=true`.
+
+Measured on BEAST (Windows 11, Edge headless, the seeded fixture, `UiPageTimingTests`), with the motion, on-demand
+folds and lighter cards of BP-001 in both bundles. Milliseconds; "opened first" is navigation to the page settled.
+
+| Page | Interpreter: opened first | AOT: opened first | Interpreter: from Home | AOT: from Home |
+| --- | ---: | ---: | ---: | ---: |
+| Home | 2095 | 1684 | – | – |
+| Project Overview | 2598 | 1832 | 970 | 339 |
+| Project Architecture | 2347 | 1708 | 643 | 304 |
+| Project Knowledge | 2775 | 1930 | 978 | 461 |
+| Project Work | 2235 | 1792 | 777 | 390 |
+| Project Board | 2506 | 2069 | 882 | 495 |
+| Project Agents | 2166 | 1926 | 726 | 361 |
+| Project Health | 1961 | 1882 | 514 | 245 |
+| Machine | 2528 | 1954 | 930 | 412 |
+| Search | 1530 | 1605 | 193 | 115 |
+| Docs | 1635 | 1679 | 196 | 113 |
+
+| | Interpreter | AOT, UI assemblies | AOT, everything (SkiaSharp and HarfBuzz interpreted) |
+| --- | ---: | ---: | ---: |
+| Brotli payload | 7.80 MB | 13.20 MB | 15.66 MB |
+| Navigation to `runtimeReady` | 195–265 ms | 387–481 ms | 511–563 ms |
+| Publish time | ~1.5 min | ~6 min | ~6 min |
+
+Switching pages is about twice as fast on every page, and the longest stalls halve. Opening a page first is
+10–30 % faster on the heavier pages, because the runtime's slower start (+0.2 s) is more than paid back; the light
+pages (Search, Docs, Health) come out even. This differs from TASK-0225's measurement above, which saw no gain in
+time to Home: that compiled everything, on another machine, and measured only the first page.
+
+Shipping it is a decision still open: it needs the bundle budget raised from 10 MB to about 14 MB (here and in
+`scripts/ui_bundle.py`), makes the release and CI's `ui` job about 5 minutes slower, embeds about 5.4 MB more in the
+`harness` executable, and leans on an internal SDK item. Until then the shipped bundle stays interpreted.
+
+### What the startup download is made of (TASK-0014)
+
+The interpreted bundle is 80 files, 27.6 MB raw and 7.80 MB Brotli. Its largest parts, in KB of Brotli:
+
+| File | KB |
+| --- | ---: |
+| `dotnet.native.wasm` (runtime, Skia, HarfBuzz) | 2174 |
+| Harness.Ui | 621 |
+| System.Private.CoreLib | 602 |
+| Avalonia.Base | 481 |
+| Avalonia.Fonts.Inter | 463 |
+| Svg.SceneGraph, Svg.Custom, Svg.Skia, Svg.Model, Svg.Animation, Svg.Controls.Skia.Avalonia, ShimSkiaSharp, ExCSS | ~1000 |
+| Avalonia.Controls | 265 |
+| Mermaider | 247 |
+| System.Private.Xml (+ Linq) | ~150 |
+| MarkView.Avalonia, Markdig | 217 |
+
+Candidates, and why none was applied:
+
+- **Load the Mermaid stack only when a document has a diagram** (Mermaider, the Svg assemblies, ExCSS, ShimSkiaSharp,
+  System.Private.Xml: about 1.3 MB Brotli). The runtime supports it (`BlazorWebAssemblyLazyLoad` items are honoured
+  by the WebAssembly SDK, and `loadLazyAssembly` loads one on demand). Rejected: `harness ui` serves on loopback
+  only, and the whole bundle's download and the runtime's start take 195–265 ms from navigation, so removing a
+  sixth of the bytes could save some tens of milliseconds. It would cost a lazy `UseMermaid`, and adding
+  MermaidTheme's styles at run time, which the trim analysis refuses (IL2026) in the desktop app's Native AOT build.
+- **Ship fewer Inter weights or a subset of the font** (463 KB). Rejected for the same reason, and a subset risks
+  missing glyphs in user content (names, paths, Markdown).
+- **Drop unused Fluent resources.** Not separable: Avalonia.Themes.Fluent is one assembly (about 80 KB Brotli).
+
+On loopback the time goes to the runtime's work, not to the download: see "Where a first open goes" and the AOT
+measurements above.
