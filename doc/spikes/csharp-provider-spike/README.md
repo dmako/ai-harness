@@ -10,6 +10,11 @@ proven. Do not adopt roslynkit 0.2.0, RoslynMcpServer 0.19.0 or claude-roslyn-ls
 [MadQ.RoslynMcp](#madqroslynmcp) answers as well on its unreleased `dev` branch and is worth a rerun once a release
 loads solutions.**
 
+**Prototype result (TASK-0231, [prototype.md](prototype.md)):** the pack `roslyn-backed-mcp` gives these answers through
+`search_project` and answers on ComplexProject. An edit costs a full reload (17 s on ai-harness-cs, 73 s on
+ComplexProject), and each server holds 0.6–1.7 GB. Switch to it once one server per solution is shared across
+sessions, then remove the graphify-csharp code.
+
 The deciding criterion is the quality of the answers today, in a released version:
 
 - Roslyn-Backed-MCP answered all eight ai-harness-cs symbols with graphify's callers and references, plus Roslyn's
@@ -275,7 +280,7 @@ Proposed, not created; each needs the user's approval as a task for BP-011.
    harness rewrites (`backups/`, `harness.db.findings-inputs`, the database's `-wal`/`-shm`, if not ignored) show as
    untracked changes. Decide whether `harness init` should ignore everything in `.harness/` except the committed
    `config.toml`.
-3. **Prototype a Roslyn-Backed-MCP provider** for `code.callers`, `code.references` and `code.impact`: a
+3. **Prototype a Roslyn-Backed-MCP provider** (done in TASK-0231, see [prototype.md](prototype.md)) for `code.callers`, `code.references` and `code.impact`: a
    `type = "mcp"` pack with `metadataName = "{query}"`, the pack-format additions it needs (a server environment
    variable, a `workspace_load` step whose `workspaceId` later calls use), and impact walked in harness. Run it beside
    graphify-csharp on ai-harness-cs and ComplexProject, measure the reload after an edit on ComplexProject and the
