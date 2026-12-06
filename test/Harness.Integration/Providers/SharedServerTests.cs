@@ -40,6 +40,10 @@ public sealed class SharedServerTests
         await File.WriteAllTextAsync(
             Path.Combine(config, "config.toml"),
             $"""
+            # as on a machine without graphify-csharp: shared servers are listed and stopped all the same
+            [providers.graphify-csharp]
+            args = ["--graphify", '{Path.Combine(fixture.Root, "missing-graphify")}']
+
             [providers.fake]
             type = "mcp"
             command = "dotnet"
@@ -79,6 +83,7 @@ public sealed class SharedServerTests
             Alive(server).Should().BeTrue();
             var listed = await CliAsync(config, project, "providers", "sessions", "--json");
             listed.Code.Should().Be(0, listed.Error);
+            listed.Error.Should().Contain("graphify-csharp's sessions are not listed");
             var shared = JsonNode.Parse(listed.Output)!["shared"]!.AsArray().Should().ContainSingle().Subject!;
             shared["provider"]!.GetValue<string>().Should().Be("fake");
             shared["state"]!.GetValue<string>().Should().Be("ready");

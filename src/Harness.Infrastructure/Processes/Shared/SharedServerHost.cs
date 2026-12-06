@@ -343,12 +343,12 @@ public sealed class SharedServerHost : IDisposable
         switch (command)
         {
             case "stop":
-                await connection.SendAsync(new JsonObject { ["ok"] = true }).ConfigureAwait(false);
+                await connection.AnswerBeforeClosingAsync(new JsonObject { ["ok"] = true }).ConfigureAwait(false);
                 await _stop.CancelAsync().ConfigureAwait(false);
                 break;
             case "restart":
                 // answered first: a restart closes every connection, this one too
-                await connection.SendAsync(new JsonObject { ["ok"] = true }).ConfigureAwait(false);
+                await connection.AnswerBeforeClosingAsync(new JsonObject { ["ok"] = true }).ConfigureAwait(false);
                 if (server is not null)
                 {
                     Restart(server);
@@ -819,6 +819,34 @@ public sealed class SharedServerHost : IDisposable
             catch (Exception error) when (error is IOException or ObjectDisposedException)
             {
                 // The connection went away; its answer has no reader.
+            }
+        }
+
+        /// <summary>
+        /// Answers a control line whose action closes this connection: closing the pipe before the client has read
+        /// can drop the answer, so this waits (a few seconds at most) for the client, which closes after its one line.
+        /// The read is not cancelled: closing the pipe ends it (Windows).
+        /// </summary>
+        public async Task AnswerBeforeClosingAsync(JsonObject message)
+        {
+            await SendAsync(message).ConfigureAwait(false);
+            var read = DrainAsync();
+            await Task.WhenAny(read, Task.Delay(TimeSpan.FromSeconds(3), CancellationToken.None)).ConfigureAwait(false);
+        }
+
+        private async Task DrainAsync()
+        {
+            var buffer = new byte[256];
+            try
+            {
+                while (await Pipe.ReadAsync(buffer, CancellationToken.None).ConfigureAwait(false) > 0)
+                {
+                    // The client sends nothing more; it closes.
+                }
+            }
+            catch (Exception error) when (error is IOException or ObjectDisposedException)
+            {
+                // Closed.
             }
         }
 
