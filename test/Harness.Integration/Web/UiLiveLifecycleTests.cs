@@ -89,6 +89,33 @@ public sealed class UiLiveLifecycleTests
         await app.StopAsync(Token);
     }
 
+    [Fact]
+    public async Task ReadyFollowsTheWatchersBaselineSoAWriteAfterItIsReported()
+    {
+        await using var source = new GatedSource();
+        await using var app = UiHost.Create("127.0.0.1:0", _ => new Reads(), changes: () => source);
+        await app.StartAsync(Token);
+        using var handler = new SocketsHttpHandler { UseProxy = false, MaxResponseDrainSize = 0 };
+        using var client = new HttpClient(handler, disposeHandler: false) { BaseAddress = new(UiHost.Address(app)) };
+        using (var response = await client.GetAsync("/api/events", HttpCompletionOption.ResponseHeadersRead, Token))
+        {
+            using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(Token));
+            (await UiLiveTests.FrameAsync(reader)).Should().Contain("retry: 3000");
+            await source.Started.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            // awaited below, before the reader is disposed
+#pragma warning disable CA2025
+            var ready = UiLiveTests.FrameAsync(reader);
+#pragma warning restore CA2025
+            await Task.Delay(TimeSpan.FromMilliseconds(300), Token);
+            ready.IsCompleted.Should().BeFalse("a write now would be folded into the baseline, not reported");
+            source.Baseline.SetResult();
+            (await ready).Should().Be("event: ready\ndata: {}");
+            source.Changes.Writer.TryWrite(new JsonObject { ["registry"] = true });
+            (await UiLiveTests.FrameAsync(reader)).Should().Be("event: change\ndata: {\"registry\":true}");
+        }
+        await app.StopAsync(Token);
+    }
+
     private static async Task<Source> NextSourceAsync(ChannelReader<Source> created)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
@@ -102,6 +129,29 @@ public sealed class UiLiveLifecycleTests
     {
         public Task<JsonNode?> ReadAsync(UiReadRequest request, CancellationToken token) =>
             Task.FromResult<JsonNode?>(null);
+    }
+
+    /// <summary>A source whose first poll, the baseline, waits for the test; later polls return what it writes.</summary>
+    private sealed class GatedSource : IUiChangeSource
+    {
+        private bool _started;
+        internal TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource Baseline { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal Channel<JsonObject> Changes { get; } = Channel.CreateUnbounded<JsonObject>();
+
+        public async Task<JsonObject> PollAsync(CancellationToken token)
+        {
+            if (!_started)
+            {
+                _started = true;
+                Started.TrySetResult();
+                await Baseline.Task.WaitAsync(token);
+                return [];
+            }
+            return Changes.Reader.TryRead(out var change) ? change : [];
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private sealed class Source : IUiChangeSource

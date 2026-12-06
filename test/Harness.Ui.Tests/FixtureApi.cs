@@ -175,7 +175,7 @@ internal sealed class FixtureApi : HttpMessageHandler
     /// <summary>A never-ending response body fed from a channel, like /api/events.</summary>
     private sealed class EventStream(ChannelReader<string> reader) : Stream
     {
-        private byte[] _buffer = Encoding.UTF8.GetBytes(": harness live updates\nretry: 3000\n\n");
+        private byte[] _buffer = Encoding.UTF8.GetBytes(": harness live updates\nretry: 3000\n\nevent: ready\ndata: {}\n\n");
         private int _offset;
 
         public override bool CanRead => true;

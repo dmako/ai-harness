@@ -28,6 +28,11 @@ if (mode is "descendant")
     return;
 }
 var directory = args.Length > 1 ? args[1] : "";
+// HARNESS_PROVIDER_STARTS: a file that gets this process's id, one line per start (shared server tests).
+if (Environment.GetEnvironmentVariable("HARNESS_PROVIDER_STARTS") is { Length: > 0 } starts)
+{
+    await File.AppendAllTextAsync(starts, Environment.ProcessId + Environment.NewLine);
+}
 if (mode is "stderr")
 {
     await Console.Error.WriteAsync(new string('x', 1024 * 1024));
@@ -100,7 +105,7 @@ async Task HandleAsync(string line)
                     ? Directory
                         .GetFiles(directory, "*.json")
                         .Select(Path.GetFileNameWithoutExtension)
-                        .Select(name => name!.Replace(".result", "", StringComparison.Ordinal))
+                        .Select(name => name!.Replace(".result", "", StringComparison.Ordinal).Replace(".keyed", "", StringComparison.Ordinal))
                     : [];
                 var tools = names
                     .Concat(new[] { "echo", "hang", "crash", "oversized", "spawn", "exit-after-spawn" })
@@ -126,6 +131,19 @@ async Task HandleAsync(string line)
             }
 
             var arguments = request["params"]?["arguments"]?.DeepClone() ?? new JsonObject();
+            // HARNESS_PROVIDER_CALLS: a file that gets each called tool's name, one line per call.
+            if (Environment.GetEnvironmentVariable("HARNESS_PROVIDER_CALLS") is { Length: > 0 } calls)
+            {
+                await writes.WaitAsync(CancellationToken.None);
+                try
+                {
+                    await File.AppendAllTextAsync(calls, tool + Environment.NewLine);
+                }
+                finally
+                {
+                    writes.Release();
+                }
+            }
             if (Directory.Exists(directory))
             {
                 await writes.WaitAsync(CancellationToken.None);
@@ -186,9 +204,27 @@ async Task HandleAsync(string line)
                 return;
             }
             var fullResult = Path.Combine(directory, tool + ".result.json");
+            // <tool>.keyed.json: {"key": argument name, or names (the first given counts),
+            // "answers": {argument value: answer}, "default": answer}
+            var keyed = Path.Combine(directory, tool + ".keyed.json");
             if (File.Exists(fullResult))
             {
                 result = JsonNode.Parse(await File.ReadAllTextAsync(fullResult))!;
+            }
+            else if (File.Exists(keyed))
+            {
+                var table = JsonNode.Parse(await File.ReadAllTextAsync(keyed))!;
+                var keys = table["key"] is JsonArray names
+                    ? names.Select(name => name!.GetValue<string>()).ToArray()
+                    : [table["key"]!.GetValue<string>()];
+                var value = keys.Select(key => arguments[key]?.GetValue<string>()).FirstOrDefault(found => found is not null) ?? "";
+                var answer = table["answers"]?[value] ?? table["default"];
+                result = new JsonObject
+                {
+                    ["content"] = new JsonArray(
+                        new JsonObject { ["type"] = "text", ["text"] = answer?.ToJsonString() ?? "{}" }
+                    ),
+                };
             }
             else
             {

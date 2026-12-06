@@ -272,7 +272,7 @@
       <views:SectionView.Body>
         <StackPanel Spacing="8" x:DataType="vm:GraphifySection">
           <TextBlock Classes="hint" TextWrapping="Wrap"
-                     Text="Warm sessions keep a C# solution compiled for callers, references and impact; loading a large one takes minutes. Sessions harness starts stay warm for the next agent session and stop after 2 hours without queries; ones started by hand are left alone." />
+                     Text="Warm sessions keep a C# solution compiled for callers, references and impact; loading a large one takes minutes. Sessions harness starts stay warm for the next agent session and stop after 2 hours without queries; ones started by hand are left alone. A shared provider server (shared = true) serves every agent session on its solution and is restarted past its memory bound." />
           <TextBlock Classes="error" Text="{Binding ServerError}" IsVisible="{Binding ServerError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
           <Border Classes="card" Padding="0">
             <StackPanel>
@@ -282,7 +282,7 @@
                     <Border Classes="trow" Padding="12,8">
                       <DockPanel>
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                          <Button Classes="ghost small" Content="Restart" AutomationProperties.Name="Restart" IsVisible="{Binding HasProject}"
+                          <Button Classes="ghost small" Content="Restart" AutomationProperties.Name="Restart" IsVisible="{Binding CanRestart}"
                                   Command="{Binding $parent[views:MachineView].((vm:MachinePage)DataContext).Graphify.RestartCommand}" CommandParameter="{Binding}" />
                           <Button Classes="ghost small" Content="Stop" AutomationProperties.Name="Stop"
                                   Command="{Binding $parent[views:MachineView].((vm:MachinePage)DataContext).Graphify.StopCommand}" CommandParameter="{Binding}" />

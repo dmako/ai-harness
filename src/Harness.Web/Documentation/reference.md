@@ -65,7 +65,7 @@ uninstall` alone lets you pick what to remove.
 | `harness workspace` | Groups related repositories for cross-project search and knowledge. |
 | `harness scm` | This machine's SCM connections (GitLab, Forgejo, GitHub): `list`, `add`, `set`, `remove`, `test`, `alias`, `use`, `which` (see SCM connections). |
 | `harness search <query>` | Code search here, or across the workspace (`--workspace`). |
-| `harness providers sessions` | graphify-csharp's warm C# sessions: list, start, restart, stop. |
+| `harness providers sessions` | The warm C# sessions (graphify-csharp's) and shared provider servers: list, start, restart, stop. |
 | `harness report` | What you can act on so harness serves your agents better (providers, hooks, instructions, knowledge), each with a suggested action. How harness itself gathers and serves is for its developer: it reaches them only in the opt-in telemetry. |
 | `harness ui` | Opens the local GUI over every project on this machine. |
 | `harness docs [section]` | This documentation. |
@@ -157,6 +157,9 @@ command = "/path/to/ripwire"
 command = "/path/to/harness-graphify"
 args = ["--graphify", "~/.dotnet/tools/graphify-csharp.exe"]
 
+[providers.roslyn-backed-mcp]      # prototype: compiler-exact C# callers, references, impact
+command = "roslynmcp"
+
 [providers.nuget]                  # package_api for C# packages
 command = "dnx"
 args = ["DimonSmart.NugetMcpServer@1.1.10", "--yes", "--source", "https://api.nuget.org/v3/index.json"]
@@ -185,6 +188,22 @@ says what is missing.
   line says *discovery incomplete*, graphify could not read part of the
   solution and every query runs slowly; the line names the cause (seen:
   the `Microsoft.AspNetCore.OpenApi` package) and the fix.
+- **roslyn-backed-mcp** (prototype beside graphify-csharp; `dotnet tool
+  install -g Darylmcd.RoslynMcp`) loads the repository's solution into the
+  server on the first question: the single `.slnx`, `.sln` or `.csproj` at
+  the root, else the single one up to two folders below it. Name another
+  with `[providers.roslyn-backed-mcp.load]` and `args = { path = "src/App.slnx" }`
+  plus `tool = "workspace_load"` and `value = "workspaceId"`. That first
+  question waits for the load (seconds, or minutes for a hundred projects);
+  the server then follows edits itself. It knows symbols by their qualified
+  name (`Namespace.Type.Member`), not a short one. Callers and references
+  come from the server; impact walks the callers four hops. The pack shares
+  one server per solution (`shared = true`): every agent session on the
+  solution talks to it, so it loads once. It outlives the sessions, stops
+  after `idle_minutes` (120) without a question and is restarted when it
+  uses more than `memory_mb` (3072). `harness providers sessions` and
+  harness ui (Machine) list it as *roslyn-backed-mcp (shared)* and restart
+  or stop it.
 - **nuget** answers `package_api` (a package's public API at the version
   you use). Packages from a private feed need the feed and its credentials
   in your NuGet configuration (`dotnet nuget update source <name> -u <user>
@@ -403,7 +422,7 @@ check = true                      # false: the Machine page does not ask GitHub
 prerelease = false                # true: prereleases count as updates
 
 [architecture.complexity]         # cyclomatic complexity of functions
-languages = ["csharp", "go"]      # add "typescript" for TypeScript/JavaScript
+languages = ["csharp", "go", "typescript"] # list only "csharp", "go" to leave TypeScript/JavaScript out
 note = 11                         # lowest value reported as a note
 warn = 21                         # ... as a warning
 problem = 51                      # ... as a problem
@@ -820,6 +839,28 @@ Changes made there (approving proposals, adding knowledge, sharing it with
 the team or withdrawing it, creating,
 editing, moving or deleting tasks and blueprints, marking findings,
 workspace membership, graphify sessions, Fix it) are recorded as yours.
+
+You are recorded as `human:<who>`, in harness ui and in the CLI alike
+(`harness tasks`, `harness memory`, `harness proposals`). `<who>` is the
+first of these that is known:
+
+1. **Git's `user.email`** for the project, as `git config user.email` gives
+   it there: local, worktree, global and system configuration, with
+   `include` and `includeIf` files. For a workspace (its knowledge and
+   findings), harness uses the first member project that is in Git.
+2. **Git's `user.name`**, when Git has no email.
+3. **The email the operating system has for you**, when the project is not
+   in Git or Git knows neither. On Windows this is your work or school
+   account (the user principal name of a domain or Entra ID sign-in). If
+   there is none, it is the Microsoft account signed in to Windows, but
+   only when exactly one is. Linux and macOS offer none.
+4. **Your operating system account**: `DOMAIN\user` on Windows, the user
+   name elsewhere.
+
+If none of these is known, you are recorded as plain `human`. Knowledge
+at the user level belongs to no project, so it starts at step 3.
+harness keeps Git's answer while the configuration files it read are
+unchanged, so a change to them applies to your next action.
 
 ## Troubleshooting
 

@@ -10,6 +10,7 @@ using Harness.Infrastructure.Configuration;
 using Harness.Infrastructure.Findings;
 using Harness.Infrastructure.Graphify;
 using Harness.Infrastructure.Memory;
+using Harness.Infrastructure.Processes.Shared;
 using Harness.Infrastructure.Storage;
 using Harness.Infrastructure.Tasks;
 
@@ -107,6 +108,7 @@ internal sealed partial class UiReadService
         JsonObject project,
         HarnessDatabase database,
         UiWriteRequest request,
+        string human,
         CancellationToken token
     )
     {
@@ -129,6 +131,7 @@ internal sealed partial class UiReadService
             false,
             "this project",
             "",
+            human,
             token
         );
     }
@@ -146,6 +149,7 @@ internal sealed partial class UiReadService
             projectId = found.FirstOrDefault(f => f.Key == body.Text("key"))?.Project ?? "";
         }
         var member = members.FirstOrDefault(m => m.Id == projectId);
+        var human = await HumanActor.ForWorkspaceAsync(members.Select(m => m.Root), token);
         if (request.Route.Value("action") is not "task")
         {
             return Triage(
@@ -158,6 +162,7 @@ internal sealed partial class UiReadService
                 true,
                 "workspace " + workspace.Name,
                 "",
+                human,
                 token
             );
         }
@@ -176,6 +181,7 @@ internal sealed partial class UiReadService
             true,
             "workspace " + workspace.Name,
             member.Title.Length > 0 ? member.Title : member.Name,
+            human,
             token
         );
     }
@@ -190,12 +196,12 @@ internal sealed partial class UiReadService
         bool wider,
         string where,
         string member,
+        string human,
         CancellationToken token
     )
     {
         var review = new FindingReview(marks, tasks, projectId);
         var key = body.Text("key");
-        var human = HumanActor.Current();
         if (action is "unmark")
         {
             review.Unmark(key, human, token);
@@ -269,6 +275,7 @@ internal sealed partial class UiReadService
         JsonObject project,
         HarnessDatabase database,
         UiWriteRequest request,
+        string human,
         CancellationToken token
     )
     {
@@ -279,13 +286,7 @@ internal sealed partial class UiReadService
             database,
             lifecycle.GlobalConfigurationPath,
             lifecycle.Registry
-        ).ApproveAsync(
-            request.Route.Value("pid"),
-            HumanActor.Current(),
-            fields.Text("title"),
-            fields.Text("body"),
-            token
-        );
+        ).ApproveAsync(request.Route.Value("pid"), human, fields.Text("title"), fields.Text("body"), token);
         return UiJson.Node(new JsonObjectMap { ["proposal"] = proposal });
     }
 
@@ -298,6 +299,20 @@ internal sealed partial class UiReadService
         }
         var fields = new UiWriteBody(request.Body, "project", "session");
         var sessionId = fields.Text("session");
+        var shared = SharedServerListing.Files(lifecycle.GlobalConfigurationPath);
+        if (SharedServerFiles.IsKey(sessionId))
+        {
+            // a shared provider server (TASK-0232): its broker stops or restarts it
+            if (action is "start")
+            {
+                throw new UiRequestException(400, "a shared server starts with its first agent session");
+            }
+            var record =
+                shared.Running().FirstOrDefault(r => r.Key == sessionId)
+                ?? throw new UiRequestException(400, "no such session");
+            var done = await SharedServerListing.ChangeAsync(record, action, token) ? 1 : 0;
+            return UiJson.Node(new JsonObjectMap { [action is "stop" ? "stopped" : "changed"] = done });
+        }
         var root =
             sessionId.Length > 0
                 ? GlobalDirectory
@@ -340,6 +355,16 @@ internal sealed partial class UiReadService
         var changed = 0;
         if (action is "stop" or "restart")
         {
+            foreach (var record in shared.Running())
+            {
+                if (
+                    GraphifyDiscovery.PathComparer.Equals(GraphifyDiscovery.Canonical(record.Root), manager.Root)
+                    && await SharedServerListing.ChangeAsync(record, action, token)
+                )
+                {
+                    changed++;
+                }
+            }
             foreach (var session in mine)
             {
                 await manager.StopAsync(session.Id, deadline.Token);

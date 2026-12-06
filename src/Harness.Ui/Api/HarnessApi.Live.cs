@@ -9,7 +9,7 @@ public sealed partial class HarnessApi
     /// <summary>
     /// /api/events as it comes: each "change" event, until <paramref name="token"/> ends it or the stream drops
     /// (the caller reconnects). Agent events are delivered separately, in order; <paramref name="connected"/>
-    /// is called once the stream is open.
+    /// is called on the server's "ready" event: from then on every write is reported.
     /// </summary>
     public async IAsyncEnumerable<LiveChange> ChangesAsync(
         Action? connected,
@@ -22,10 +22,13 @@ public sealed partial class HarnessApi
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
         await EnsureAsync(response, token);
         await using var stream = await response.Content.ReadAsStreamAsync(token);
-        connected?.Invoke();
         await foreach (var (name, data) in ServerSentEvents.ReadAsync(stream, token))
         {
-            if (name is "change" && JsonSerializer.Deserialize(data, UiJsonContext.Default.LiveChange) is { } change)
+            if (name is "ready")
+            {
+                connected?.Invoke();
+            }
+            else if (name is "change" && JsonSerializer.Deserialize(data, UiJsonContext.Default.LiveChange) is { } change)
             {
                 yield return change;
             }

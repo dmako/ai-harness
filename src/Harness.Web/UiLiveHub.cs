@@ -71,11 +71,13 @@ internal sealed class UiLiveHub(Func<IUiChangeSource> source) : IAsyncDisposable
     private readonly HashSet<Subscriber> _subscribers = [];
     private readonly List<Task> _watchers = [];
     private CancellationTokenSource? _watcherCancellation;
+    private Task _baseline = Task.CompletedTask;
     private bool _disposed;
 
     public async Task ServeAsync(HttpContext context)
     {
         Subscriber subscriber;
+        Task baseline;
         lock (_gate)
         {
             if (_disposed || _subscribers.Count >= 16)
@@ -89,8 +91,11 @@ internal sealed class UiLiveHub(Func<IUiChangeSource> source) : IAsyncDisposable
                 _watchers.RemoveAll(t => t.IsCompletedSuccessfully);
                 _watcherCancellation = new();
                 var token = _watcherCancellation.Token;
-                _watchers.Add(Task.Run(() => WatchAsync(token), CancellationToken.None));
+                var taken = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                _baseline = taken.Task;
+                _watchers.Add(Task.Run(() => WatchAsync(taken, token), CancellationToken.None));
             }
+            baseline = _baseline;
         }
         context.Response.ContentType = "text/event-stream";
         context.Response.Headers["X-Accel-Buffering"] = "no";
@@ -98,6 +103,12 @@ internal sealed class UiLiveHub(Func<IUiChangeSource> source) : IAsyncDisposable
         try
         {
             await SendAsync(context, ": harness live updates\nretry: 3000\n\n");
+            // "ready" once the watcher holds its baseline: a write after it is reported, one before it is not
+            while (!await ReadyAsync(baseline, context.RequestAborted))
+            {
+                await SendAsync(context, ": heartbeat\n\n");
+            }
+            await SendAsync(context, "event: ready\ndata: {}\n\n");
             while (!context.RequestAborted.IsCancellationRequested)
             {
                 var ready = await WaitAsync(subscriber, context.RequestAborted);
@@ -150,6 +161,19 @@ internal sealed class UiLiveHub(Func<IUiChangeSource> source) : IAsyncDisposable
         }
     }
 
+    private static async Task<bool> ReadyAsync(Task baseline, CancellationToken token)
+    {
+        try
+        {
+            await baseline.WaitAsync(TimeSpan.FromSeconds(20), token);
+            return true;
+        }
+        catch (TimeoutException)
+        {
+            return false;
+        }
+    }
+
     private static async Task SendAsync(HttpContext context, string frame)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
@@ -158,12 +182,26 @@ internal sealed class UiLiveHub(Func<IUiChangeSource> source) : IAsyncDisposable
         await context.Response.Body.FlushAsync(deadline.Token);
     }
 
-    private async Task WatchAsync(CancellationToken token)
+    private async Task WatchAsync(TaskCompletionSource baseline, CancellationToken token)
     {
-        await using var watcher = source();
+        try
+        {
+            await PollAsync(source(), baseline, token);
+        }
+        finally
+        {
+            // a watcher that could not start still lets its streams open; they just see no changes
+            baseline.TrySetResult();
+        }
+    }
+
+    private async Task PollAsync(IUiChangeSource created, TaskCompletionSource baseline, CancellationToken token)
+    {
+        await using var watcher = created;
         try
         {
             await watcher.PollAsync(token);
+            baseline.TrySetResult();
             using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(1500));
             while (await timer.WaitForNextTickAsync(token))
             {

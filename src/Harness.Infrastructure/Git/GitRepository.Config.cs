@@ -16,10 +16,14 @@ public sealed partial record GitRepository
         public bool Unchanged => Of(Path) == this;
     }
 
-    /// <summary>A setting as git read it, and what its answer depends on.</summary>
-    private sealed record ConfigAnswer(string Value, FileStamp[] Files, string Environment);
+    /// <summary>The settings as git read them (the last value of each key), and what the answer depends on.</summary>
+    private sealed record ConfigAnswer(
+        IReadOnlyDictionary<string, string> Values,
+        FileStamp[] Files,
+        string Environment
+    );
 
-    private static readonly ConcurrentDictionary<string, ConfigAnswer> HooksPaths = new(PathComparer);
+    private static readonly ConcurrentDictionary<string, ConfigAnswer> Configs = new(PathComparer);
 
     /// <summary>The environment variables that change which configuration git reads.</summary>
     private static readonly string[] ConfigVariables =
@@ -40,16 +44,36 @@ public sealed partial record GitRepository
     /// local, worktree and included ones), the files it would read if they appeared, HEAD (for onbranch includes)
     /// and the configuration environment stay as they were.
     /// </summary>
-    public async Task<string> HooksPathAsync(CancellationToken token = default)
+    public async Task<string> HooksPathAsync(CancellationToken token = default) =>
+        (await ConfigAsync(token).ConfigureAwait(false)).GetValueOrDefault("core.hookspath", "");
+
+    /// <summary>
+    /// <c>user.email</c> and <c>user.name</c> as <c>git config --get</c> gives them in this repository (local,
+    /// worktree, global, system and included files, conditional includes too), "" when unset or unreadable. Read
+    /// with core.hooksPath in one cached git call (TASK-0233).
+    /// </summary>
+    public async Task<(string Email, string Name)> UserAsync(CancellationToken token = default)
+    {
+        var values = await ConfigAsync(token).ConfigureAwait(false);
+        return (values.GetValueOrDefault("user.email", "").Trim(), values.GetValueOrDefault("user.name", "").Trim());
+    }
+
+    /// <summary>
+    /// The repository's configuration as <c>git config --list</c> gives it, the last value of each key (keys in
+    /// lower case as git writes them; empty when git cannot be read). git answers once; the answer is kept while every
+    /// configuration file git read (system, global, local, worktree and included ones), the files it would read if
+    /// they appeared, HEAD (for onbranch includes) and the configuration environment stay as they were.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<string, string>> ConfigAsync(CancellationToken token)
     {
         var environment = ConfigEnvironment();
         if (
-            HooksPaths.TryGetValue(GitDir, out var known)
+            Configs.TryGetValue(GitDir, out var known)
             && known.Environment == environment
             && known.Files.All(file => file.Unchanged)
         )
         {
-            return known.Value;
+            return known.Values;
         }
 
         // stamped before git reads them, so a change made meanwhile is seen on the next call
@@ -61,23 +85,25 @@ public sealed partial record GitRepository
         }
         catch (IOException)
         {
-            return "";
+            return EmptyConfig;
         }
 
         if (result.Code is not 0)
         {
-            return "";
+            return EmptyConfig;
         }
 
-        var (value, origins) = ParseConfigList(result.Output, "core.hookspath");
+        var (values, origins) = ParseConfigEntries(result.Output);
         var read = origins
             .Select(path => Path.GetFullPath(path, Root))
             .Where(path => !candidates.Any(stamp => PathComparer.Equals(stamp.Path, path)))
             .Distinct(PathComparer)
             .Select(FileStamp.Of);
-        HooksPaths[GitDir] = new(value, [.. candidates, .. read], environment);
-        return value;
+        Configs[GitDir] = new(values, [.. candidates, .. read], environment);
+        return values;
     }
+
+    private static readonly IReadOnlyDictionary<string, string> EmptyConfig = new Dictionary<string, string>();
 
     /// <summary>
     /// The last value of <paramref name="key"/> in <c>git config --list --show-origin -z</c> output (what
@@ -85,7 +111,17 @@ public sealed partial record GitRepository
     /// </summary>
     internal static (string Value, IReadOnlyList<string> Files) ParseConfigList(string output, string key)
     {
-        var value = "";
+        var (values, files) = ParseConfigEntries(output);
+        return (values.GetValueOrDefault(key, ""), files);
+    }
+
+    /// <summary>
+    /// Every key's last value in <c>git config --list --show-origin -z</c> output (keys compared ignoring case), and
+    /// the files the entries came from.
+    /// </summary>
+    private static (Dictionary<string, string> Values, IReadOnlyList<string> Files) ParseConfigEntries(string output)
+    {
+        Dictionary<string, string> values = new(StringComparer.OrdinalIgnoreCase);
         List<string> files = [];
         var fields = output.Split('\0');
         for (var i = 0; i + 1 < fields.Length; i += 2)
@@ -97,14 +133,10 @@ public sealed partial record GitRepository
 
             var entry = fields[i + 1];
             var feed = entry.IndexOf('\n', StringComparison.Ordinal);
-            var name = feed < 0 ? entry : entry[..feed];
-            if (string.Equals(name, key, StringComparison.OrdinalIgnoreCase))
-            {
-                value = feed < 0 ? "" : entry[(feed + 1)..];
-            }
+            values[feed < 0 ? entry : entry[..feed]] = feed < 0 ? "" : entry[(feed + 1)..];
         }
 
-        return (value, files);
+        return (values, files);
     }
 
     /// <summary>The configuration files git reads for this repository, whether or not they exist yet.</summary>

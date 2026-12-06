@@ -422,6 +422,42 @@ public sealed class FindingsProcessTests
     }
 
     [Fact]
+    public async Task SyncReportsScriptComplexityWithoutALanguagesSetting()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        fixture.Write("package.json", """{"name": "web", "devDependencies": {"typescript": "5.9.0"}}""");
+        fixture.Write(
+            "web/busy.ts",
+            "export function busy(a: number) {\n"
+                + string.Concat(Enumerable.Repeat("  if (a > 0) { a--; }\n", 13))
+                + "  return a;\n}\n"
+        );
+        using var db = fixture.Database();
+        var synced = await fixture.RunAsync();
+        var sets = new FindingSets(
+            fixture.Root,
+            synced.Registration.Project.Id,
+            db,
+            fixture.Lifecycle.GlobalConfigurationPath,
+            fixture.Lifecycle.Registry
+        );
+        var busy = (await sets.ReadAsync("project", Token))
+            .Groups.SelectMany(group => group.Findings)
+            .Should()
+            .ContainSingle(f => f.Kind == "complexity")
+            .Which;
+        busy.Key.Should().Be("complexity:web/busy.ts#busy");
+        busy.Measure.Should().Be(14);
+
+        fixture.Write(".harness/config.toml", "[architecture.complexity]\nlanguages = ['csharp', 'go']\n");
+        await fixture.RunAsync();
+        (await sets.ReadAsync("project", Token))
+            .Groups.SelectMany(group => group.Findings)
+            .Should()
+            .NotContain(f => f.Kind == "complexity" && f.Status != "gone");
+    }
+
+    [Fact]
     public async Task WorkspaceProposalsKeepMarksInWorkspaceAndTasksInCurrentProject()
     {
         using var fixture = await WorkspaceFixture.CreateAsync();

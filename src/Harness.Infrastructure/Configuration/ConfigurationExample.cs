@@ -40,7 +40,11 @@ public static partial class ConfigurationExample
             "architecture.complexity",
             "cyclomatic complexity of functions",
             [
-                new("languages", "[\"csharp\", \"go\"]", "add \"typescript\" for TypeScript/JavaScript"),
+                new(
+                    "languages",
+                    "[\"csharp\", \"go\", \"typescript\"]",
+                    "list only \"csharp\", \"go\" to leave TypeScript/JavaScript out"
+                ),
                 new("note", "11", "lowest value reported as a note"),
                 new("warn", "21", "... as a warning"),
                 new("problem", "51", "... as a problem"),
@@ -130,6 +134,10 @@ public static partial class ConfigurationExample
                 new("dir", "\"project\"", "start it in the project root"),
                 new("freshness", "\"indexed\"", "live | indexed"),
                 new("index_worktrees", "false", "an index per worktree (needs refresh and resolve)"),
+                new("env", "{ SERVER_ROOTS = \"{root}\" }", "variables for the server process"),
+                new("shared", "false", "one server per project, kept for every session"),
+                new("idle_minutes", "120", "a shared server stops after this long unused"),
+                new("memory_mb", "0", "a shared server restarts past this working set; 0 no bound"),
                 new("rg", "\"rg\"", "[providers.search] only: its ripgrep"),
                 new("fd", "\"fd\"", "[providers.search] only: its fd"),
             ]
@@ -151,6 +159,28 @@ public static partial class ConfigurationExample
                 new("miss", "\"not found\"", "an answer meaning no results"),
                 new("chain", "[]"),
                 new("combine", "\"first\"", "first | all"),
+                new("walk", "\"\"", "instead of tool: ask another capability again for each answer (impact)"),
+                new("depth", "4", "a walk's hops"),
+            ]
+        ),
+        new(
+            Mapping + ".overloads",
+            "lists the symbols an overloaded name stands for; the call is then made for each",
+            [
+                new("tool", "\"find_references\""),
+                new("args", "{ name = \"{query}\" }"),
+                new("items", "\"candidates\"", "where the list is; none means one symbol"),
+                new("value", "\"handle\"", "where a listed symbol's handle is"),
+                new("arg", "\"handle\"", "gets the handle instead of the arguments using {query}"),
+            ]
+        ),
+        new(
+            "providers.<name>.load",
+            "called once per server process; later calls use its value as {load}",
+            [
+                new("tool", "\"workspace_load\""),
+                new("args", "{ path = \"{solution}\" }", "{root}, or {solution}: the .slnx, .sln or .csproj found"),
+                new("value", "\"workspaceId\"", "where the value is in the answer"),
             ]
         ),
         new(
@@ -223,10 +253,16 @@ public static partial class ConfigurationExample
                 "refresh",
                 "resolve",
                 "index_worktrees",
+                "env",
+                "load",
+                "shared",
+                "idle_minutes",
+                "memory_mb",
                 "rg",
                 "fd",
             ]
         ),
+        ("providers.*.env", null),
         ("providers.*.capabilities", null),
         ("providers.*.capabilities.*", MappingKeys),
         ("providers.*.capabilities.*.chain", MappingKeys),
@@ -236,10 +272,14 @@ public static partial class ConfigurationExample
         ("providers.*.capabilities.*.chain.args", null),
         ("providers.*.capabilities.*.chain.fields", null),
         ("providers.*.capabilities.*.chain.where", null),
+        ("providers.*.capabilities.*.overloads", ["tool", "args", "items", "value", "arg"]),
+        ("providers.*.capabilities.*.overloads.args", null),
         ("providers.*.refresh", ["tool", "args", "skip"]),
         ("providers.*.refresh.args", null),
         ("providers.*.resolve", ["tool", "args", "items", "match", "value", "fix", "index"]),
         ("providers.*.resolve.args", null),
+        ("providers.*.load", ["tool", "args", "value"]),
+        ("providers.*.load.args", null),
     ];
 
     private static string[] Levels => ["note", "warn", "problem"];
@@ -259,6 +299,9 @@ public static partial class ConfigurationExample
             "miss",
             "chain",
             "combine",
+            "walk",
+            "depth",
+            "overloads",
         ];
 
     /// <summary>

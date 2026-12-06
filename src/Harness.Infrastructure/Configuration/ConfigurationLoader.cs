@@ -221,11 +221,12 @@ public static class ConfigurationLoader
             var expanded = Parse(reader.ReadToEnd());
             foreach (var (key, setting) in table)
             {
-                if (key == "capabilities" && expanded[key] is JsonObject capabilities)
+                // a capability or variable set here replaces the pack's; the others stay
+                if (key is "capabilities" or "env" && expanded[key] is JsonObject merged)
                 {
-                    foreach (var (capability, mapping) in setting!.AsObject())
+                    foreach (var (entry, entrySetting) in setting!.AsObject())
                     {
-                        capabilities[capability] = mapping?.DeepClone();
+                        merged[entry] = entrySetting?.DeepClone();
                     }
                 }
                 else

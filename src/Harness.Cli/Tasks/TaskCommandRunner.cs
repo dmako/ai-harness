@@ -40,7 +40,12 @@ internal sealed partial class TaskCommandRunner(ProjectLifecycle lifecycle, Text
                 cancellationToken
             );
             var store = new TaskStore(database);
-            var actor = new TaskActor(HumanActor.Current(), Privileged: true);
+            // reads record no one: git is asked only for a write
+            var reads = verb is "proposals" or "import" or "export" or "list" or "blueprints" or "next" or "show";
+            var actor = new TaskActor(
+                reads ? "" : await HumanActor.ForProjectAsync(location.Root, cancellationToken),
+                Privileged: true
+            );
             await (
                 verb switch
                 {

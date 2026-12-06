@@ -5,6 +5,7 @@ using Harness.Cli.Memory;
 using Harness.Core.Graphify;
 using Harness.Core.Serialization;
 using Harness.Infrastructure.Graphify;
+using Harness.Infrastructure.Processes.Shared;
 using Harness.Infrastructure.Projects;
 using Harness.Web;
 
@@ -103,28 +104,30 @@ internal sealed class SessionCommandRunner(ProjectLifecycle lifecycle, TextWrite
                     StartedBy = "harness providers sessions (by hand)",
                 }
             );
-            var sessions = await manager.ListAsync(false, deadline.Token);
+            var shared = SharedServerListing.Files(lifecycle.GlobalConfigurationPath).Running();
+            // Shared servers need no graphify-csharp: without it (not installed, failing) they are still listed
+            // and changed, and graphify's sessions are left out with its error.
+            Graphify graphify;
+            try
+            {
+                graphify = new(manager, await manager.ListAsync(false, deadline.Token), null);
+            }
+            catch (Exception exception) when (Failure(exception) && shared.Count > 0 && verb is not "start")
+            {
+                graphify = new(manager, [], exception);
+            }
+
             return await (
                 verb switch
                 {
-                    "list" => ListAsync(sessions, json),
-                    "stop" when id.Length > 0 => StopIdAsync(manager, sessions, id, deadline.Token),
-                    "start" or "restart" or "stop" => ChangeAsync(manager, sessions, verb, deadline.Token),
+                    "list" => ListAsync(graphify, shared, json),
+                    "stop" when id.Length > 0 => StopIdAsync(graphify, shared, id, deadline.Token),
+                    "start" or "restart" or "stop" => ChangeAsync(graphify, shared, verb, deadline.Token),
                     _ => throw new InvalidOperationException("unknown session operation"),
                 }
             );
         }
-        catch (Exception exception)
-            when (exception
-                    is IOException
-                        or UnauthorizedAccessException
-                        or InvalidDataException
-                        or InvalidOperationException
-                        or TimeoutException
-                        or OperationCanceledException
-                        or System.ComponentModel.Win32Exception
-                        or JsonException
-            )
+        catch (Exception exception) when (Failure(exception))
         {
             await error.Writer.WriteLineAsync(
                 "harness providers sessions" + (verb is "list" ? "" : " " + verb) + ": " + exception.Message,
@@ -134,57 +137,156 @@ internal sealed class SessionCommandRunner(ProjectLifecycle lifecycle, TextWrite
         }
     }
 
-    private async Task<int> ListAsync(IReadOnlyList<GraphifySession> sessions, bool json)
+    private static bool Failure(Exception exception) =>
+        exception
+            is IOException
+                or UnauthorizedAccessException
+                or InvalidDataException
+                or InvalidOperationException
+                or TimeoutException
+                or OperationCanceledException
+                or System.ComponentModel.Win32Exception
+                or JsonException;
+
+    /// <summary>graphify-csharp's sessions, or why they could not be listed (then there are none).</summary>
+    private sealed record Graphify(
+        GraphifySessionManager Manager,
+        IReadOnlyList<GraphifySession> Sessions,
+        Exception? Error
+    )
     {
-        if (json)
+        /// <summary>The sessions, or graphify's error when an operation needs graphify-csharp itself.</summary>
+        public IReadOnlyList<GraphifySession> Required()
         {
-            await output.WriteLineAsync(
-                new JsonObject
-                {
-                    ["sessions"] = new JsonArray(sessions.Select(SessionJson).Cast<JsonNode?>().ToArray()),
-                }.ToJsonString(new JsonSerializerOptions { WriteIndented = true })
+            if (Error is not null)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(Error);
+            }
+
+            return Sessions;
+        }
+    }
+
+    private async Task<int> ListAsync(Graphify graphify, IReadOnlyList<SharedServerRecord> shared, bool json)
+    {
+        var sessions = graphify.Sessions;
+        if (graphify.Error is { } failed)
+        {
+            await error.Writer.WriteLineAsync(
+                "harness providers sessions: graphify-csharp's sessions are not listed: " + failed.Message,
+                CancellationToken.None
             );
         }
-        else if (sessions.Count is 0)
+
+        if (json)
+        {
+            var view = new JsonObject
+            {
+                ["sessions"] = new JsonArray(sessions.Select(SessionJson).Cast<JsonNode?>().ToArray()),
+                ["shared"] = new JsonArray(shared.Select(SharedServerListing.Json).Cast<JsonNode?>().ToArray()),
+            };
+            if (graphify.Error is not null)
+            {
+                view["graphify_error"] = graphify.Error.Message;
+            }
+
+            await output.WriteLineAsync(view.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            return 0;
+        }
+
+        if (sessions.Count is 0 && graphify.Error is null)
         {
             await output.WriteLineAsync("No graphify sessions.");
         }
-        else
+
+        foreach (var session in sessions)
         {
-            foreach (var session in sessions)
-            {
-                await output.WriteLineAsync($"{Short(session.Id), -9} {Home(session.Root), -46} {Summary(session)}");
-            }
+            await output.WriteLineAsync($"{Short(session.Id), -9} {Home(session.Root), -46} {Summary(session)}");
         }
+
+        foreach (var server in shared)
+        {
+            await output.WriteLineAsync(SharedServerListing.Line(server, Home));
+        }
+
         return 0;
     }
 
     private async Task<int> StopIdAsync(
-        GraphifySessionManager manager,
-        IReadOnlyList<GraphifySession> sessions,
+        Graphify graphify,
+        IReadOnlyList<SharedServerRecord> shared,
         string id,
         CancellationToken token
     )
     {
+        if (shared.FirstOrDefault(server => server.Key.StartsWith(id, StringComparison.Ordinal)) is { } server)
+        {
+            if (!await SharedServerListing.ChangeAsync(server, "stop", token))
+            {
+                throw new InvalidOperationException("the shared server " + id + " does not answer");
+            }
+
+            await output.WriteLineAsync(
+                $"Stopped {server.Key[..8]} ({server.Provider}, {Home(server.Root)}).",
+                CancellationToken.None
+            );
+            return 0;
+        }
+
         var session =
-            sessions.FirstOrDefault(s => s.Id.StartsWith(id, StringComparison.Ordinal))
+            graphify.Required().FirstOrDefault(s => s.Id.StartsWith(id, StringComparison.Ordinal))
             ?? throw new InvalidOperationException("no session " + id);
-        await manager.StopAsync(session.Id, token);
+        await graphify.Manager.StopAsync(session.Id, token);
         await output.WriteLineAsync($"Stopped {Short(session.Id)} ({Home(session.Root)}).", CancellationToken.None);
         return 0;
     }
 
     private async Task<int> ChangeAsync(
-        GraphifySessionManager manager,
-        IReadOnlyList<GraphifySession> sessions,
+        Graphify graphify,
+        IReadOnlyList<SharedServerRecord> shared,
         string verb,
         CancellationToken token
     )
     {
-        var mine = sessions
+        var manager = graphify.Manager;
+        var mine = graphify.Sessions
             .Where(s => s.Reachable && GraphifyDiscovery.PathComparer.Equals(s.Root, manager.Root))
             .ToArray();
         var changed = 0;
+        var sharedChanged = 0;
+        if (verb is "stop" or "restart")
+        {
+            // A shared server restarts its server process in place; the next question loads it again.
+            foreach (
+                var server in shared.Where(server => GraphifyDiscovery.PathComparer.Equals(
+                    GraphifyDiscovery.Canonical(server.Root),
+                    manager.Root
+                ))
+            )
+            {
+                sharedChanged += await SharedServerListing.ChangeAsync(server, verb, token) ? 1 : 0;
+            }
+        }
+
+        if (sharedChanged > 0)
+        {
+            await output.WriteLineAsync(
+                $"{(verb is "stop" ? "Stopped" : "Restarted")} {sharedChanged} shared server(s) of {Home(manager.Root)}.",
+                CancellationToken.None
+            );
+        }
+
+        if (graphify.Error is not null)
+        {
+            // Only the shared servers could be changed; without one of the root's, graphify's error is the answer.
+            if (sharedChanged is 0)
+            {
+                graphify.Required();
+            }
+
+            return 0;
+        }
+
         if (verb is "stop" or "restart")
         {
             foreach (var session in mine)

@@ -38,6 +38,26 @@ empty answers.
   repository adds a file there) and for a day at most, for indexes made through
   channels harness cannot see. A successful resolve forgets it. MCP sessions and
   doctor do not use the memo.
+- A pack's `env` is added to the server's environment (`{root}` filled in). Its
+  `load` mapping runs one tool before the first question of each server process
+  and gives the named value of its answer to every mapping as `{load}`; `{solution}`
+  in its arguments is `SolutionDiscovery.Find` (TASK-0231). A capability with `walk`
+  has no tool: `GenericMcpProvider` asks the walked capability again for every new
+  member, up to `depth` hops (default 4), each member once at its first hop. A mapping's
+  `overloads` call lists the symbols an overloaded name stands for; when it lists them, the
+  mapping's call is made once per symbol with its handle in place of every `{query}` argument.
+- A provider with `shared = true` (TASK-0232) has one server process per key, the SHA-256 of its name, command,
+  arguments, directory, canonical root and environment, for every harness process on the machine.
+  `ProviderProcessFactory` hands `McpSupervisor` a `SharedServerConnection` (an `IProviderProcess` over a
+  current-user named pipe) instead of starting the server; the first connection starts the broker, a detached
+  `harness providers serve <spec>` (`SharedServerHost`), whose `<key>.lock` lets one broker run per key. Its files
+  live in `<global config dir>/shared-servers` (spec, record, lock, log). The broker starts the server, forwards the
+  first `initialize` and answers later ones from it, renumbers request ids per connection, answers `ping` itself,
+  forwards `notifications/cancelled` and drops other notifications. It keeps the `load` tool's answer per arguments
+  for the life of the server process, so each server process loads once. With no question for `idle_minutes` (120)
+  it stops; past `memory_mb` with nothing pending it kills the server. A server that ends closes every connection
+  and the sessions' supervisors reconnect and load again. `harness providers sessions` and harness ui list the
+  brokers' records and send them `stop` or `restart` lines on the pipe.
 
 ## Built-in search
 
@@ -69,7 +89,8 @@ explicit `[providers.search]` entry. The `[providers.search]` table without a
 `timeout_ms`, `only`, `languages` and `context` on it.
 
 Embedded packs provide defaults for codebase-memory, graphify-csharp, NuGet,
-rg/fd (optional; superseded by the built-in search) and ripwire. They configure external tools rather than bundling those tools.
+rg/fd (optional; superseded by the built-in search), ripwire and
+Roslyn-Backed-MCP (a prototype beside graphify-csharp). They configure external tools rather than bundling those tools.
 Users can override commands, filters and capability mappings in TOML. Protocol
 and process-worker tests run with deterministic local test servers; installed
 backends have separately enabled smoke tests.

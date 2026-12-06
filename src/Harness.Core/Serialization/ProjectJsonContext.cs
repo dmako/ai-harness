@@ -98,6 +98,8 @@ namespace Harness.Core.Serialization;
 [JsonSerializable(typeof(Harness.Core.Projects.WorktreeIdentity))]
 [JsonSerializable(typeof(Harness.Core.Providers.CapabilityInfo))]
 [JsonSerializable(typeof(Harness.Core.Providers.CapabilityMapping))]
+[JsonSerializable(typeof(Harness.Core.Providers.LoadMapping))]
+[JsonSerializable(typeof(Harness.Core.Providers.OverloadMapping))]
 [JsonSerializable(typeof(Harness.Core.Providers.ProviderConfiguration))]
 [JsonSerializable(typeof(Harness.Core.Providers.ProviderHealth))]
 [JsonSerializable(typeof(Harness.Core.Providers.ProviderItem))]

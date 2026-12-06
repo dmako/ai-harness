@@ -176,7 +176,10 @@ public sealed class ScmForm
     public IReadOnlyList<string>? Aliases { get; init; }
 }
 
-/// <summary>GET /api/graphify/sessions: graphify-csharp's warm sessions, the machine's or one project's.</summary>
+/// <summary>
+/// GET /api/graphify/sessions: the warm C# sessions, the machine's or one project's: graphify-csharp's and the shared
+/// provider servers.
+/// </summary>
 public sealed class GraphifySessions
 {
     public required IReadOnlyList<GraphifySession> Sessions { get; init; }
@@ -195,9 +198,15 @@ public sealed class GraphifySession
 
     public string? ProjectId { get; init; }
     public string? ProjectName { get; init; }
+
+    /// <summary>A shared provider server's provider (roslyn-backed-mcp); null for a graphify-csharp session.</summary>
+    public string? Provider { get; init; }
 }
 
-/// <summary>POST /api/graphify/sessions/{start|restart|stop}: the project (start, restart) or the session (stop).</summary>
+/// <summary>
+/// POST /api/graphify/sessions/{start|restart|stop}: the project (start, restart), or the session (stop; restart too
+/// for a shared server, whose ID is its key).
+/// </summary>
 public sealed class GraphifyAction
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

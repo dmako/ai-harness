@@ -1,0 +1,74 @@
+# Roslyn-Backed-MCP (https://github.com/sight-picture/Roslyn-Backed-MCP),
+# verified with 5.2.0 (dotnet tool install --global Darylmcd.RoslynMcp):
+# compiler-exact C# references and callers from an MSBuild workspace the
+# server holds and reloads after a change. A prototype beside
+# graphify-csharp (TASK-0231): symbols are asked by their qualified name
+# (Namespace.Type.Member), a short name is not found.
+type = "mcp"
+command = "roslynmcp"
+dir = "project"
+only = ["code.callers", "code.references", "code.impact"]
+context = false
+languages = ["csharp"]
+# The first call loads the solution: seconds on a small one, about two
+# minutes on one of a hundred projects; later calls take milliseconds.
+timeout_ms = 300000
+# One server per solution for every session on the machine: a large
+# solution's load (about 1.5 minutes and 1 GB for a hundred projects) and
+# each reload after an edit are paid once. It grows with reloads, so it is
+# restarted past 3 GiB.
+shared = true
+memory_mb = 3072
+# Every path-taking tool refuses a path outside these roots.
+env = { ROSLYNMCP_SANCTIONED_ROOTS = "{root}" }
+
+# The workspace every later call names; loaded again by a restarted server.
+[load]
+tool = "workspace_load"
+args = { path = "{solution}" }
+value = "workspaceId"
+
+# One item per reference, named by the member it is in.
+[capabilities."code.references"]
+tool = "find_references"
+args = { workspaceId = "{load}", metadataName = "{query}", limit = "{limit}" }
+items = "items"
+fields = { qualified_name = "containingMember", path = "filePath", start_line = "startLine", snippet = "previewText", label = "classification" }
+truncated = "hasMore"
+miss = '"category":\s*"NotFound"'
+evidence = "exact"
+
+# An overloaded name: find_references lists its overloads instead of
+# answering, and callers_callees answers the first only; ask each by handle.
+[capabilities."code.references".overloads]
+tool = "find_references"
+args = { workspaceId = "{load}", metadataName = "{query}", limit = 1 }
+items = "candidates"
+value = "symbolHandle"
+arg = "symbolHandle"
+
+# One item per call site, named by the calling member; calls on an
+# implementing class count for an interface member.
+[capabilities."code.callers"]
+tool = "callers_callees"
+args = { workspaceId = "{load}", metadataName = "{query}", callersLimit = "{limit}", calleesLimit = 1 }
+items = "callers"
+fields = { qualified_name = "containingMember", path = "filePath", start_line = "startLine", snippet = "previewText" }
+truncated = "hasMoreCallers"
+miss = '"category":\s*"NotFound"'
+evidence = "exact"
+
+# An overloaded name: find_references lists its overloads instead of
+# answering, and callers_callees answers the first only; ask each by handle.
+[capabilities."code.callers".overloads]
+tool = "find_references"
+args = { workspaceId = "{load}", metadataName = "{query}", limit = 1 }
+items = "candidates"
+value = "symbolHandle"
+arg = "symbolHandle"
+
+# Its impact_analysis is one hop (and refused its arguments in 5.2.0):
+# harness walks the callers instead, four hops.
+[capabilities."code.impact"]
+walk = "code.callers"
+depth = 4
