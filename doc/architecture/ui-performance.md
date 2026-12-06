@@ -308,6 +308,28 @@ Measured like the tables above (92-card Board, 73 of them done; interpreter bund
 "Loaded" is now the first cards. The rest arrive over the next 2–3 seconds, in stalls short enough to scroll and
 click through.
 
+### AOT by default (TASK-0017)
+
+Every Release publish of `src/Harness.Ui.Browser` now compiles the `HarnessUiAot` assemblies ahead of time (next
+section), so the bundle CI tests and releases ship is the AOT one. That was decided for speed over size:
+
+- the bundle is 13.1 MB with Brotli instead of 7.8 MB, so the budget went from 10 to 14 MB (`UiBundleBudgetTests`,
+  `scripts/ui_bundle.py`);
+- the publish takes about 5 minutes instead of 1 (the CI and release jobs' timeouts were raised);
+- `-p:RunAOTCompilation=false` still publishes the interpreted bundle in under a minute, for demos and local work;
+- Debug restores and builds are unaffected, and the solution build still skips the project.
+
+The 92-card project with everything of BP-001 (Edge headless, its own `harness ui`, two runs):
+
+| Page | Interpreter: from Home | AOT: from Home | AOT: longest stall | AOT: back again |
+| --- | ---: | ---: | ---: | ---: |
+| Board | 1492–1509 ms | 612–691 ms | 336–406 ms | 60–62 ms |
+| Work | 850–861 ms | 357–384 ms | 223–227 ms | 71–73 ms |
+| Overview | 1098–1178 ms | 469–494 ms | 211–222 ms | 56–57 ms |
+
+On the AOT bundle the Board's batches leave no stall over 100 ms after its first cards. Before BP-001 the same
+Board took 3.8–3.9 s from Home with a 3.3 s freeze.
+
 ### AOT for the UI's own assemblies only (TASK-0011)
 
 `src/Harness.Ui.Browser` can AOT-compile just the assemblies that build, lay out and bind the UI: the `HarnessUiAot`
@@ -316,8 +338,9 @@ System.Text.Json, System.Reactive, DynamicData, CommunityToolkit.Mvvm, Avalonia.
 Avalonia.Markup.Xaml, Avalonia.Skia, Avalonia.Browser, Avalonia.Themes.Fluent, Harness.Ui, Harness.Ui.Browser).
 The other 51 stay interpreted through the SDK's internal `_AOT_InternalForceInterpretAssemblies` item. That list
 also keeps SkiaSharp and HarfBuzzSharp interpreted, since .NET 11.0.0's compiler crashes on them; they are the
-newest stable packages (SkiaSharp 4.159.0, HarfBuzzSharp 15.0.0.100) and no newer .NET 11 is out. It is off
-unless published with `-p:RunAOTCompilation=true`.
+newest stable packages (SkiaSharp 4.159.0, HarfBuzzSharp 15.0.0.100) and no newer .NET 11 is out. Since TASK-0017
+every Release publish uses it (see "AOT by default" below); `-p:RunAOTCompilation=false` publishes the interpreted
+bundle.
 
 Measured on BEAST (Windows 11, Edge headless, the seeded fixture, `UiPageTimingTests`), with the motion, on-demand
 folds and lighter cards of BP-001 in both bundles. Milliseconds; "opened first" is navigation to the page settled.

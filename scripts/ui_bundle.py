@@ -2,7 +2,9 @@
 
 Its size is what a browser downloads the first time: each file's Brotli copy (.br) when the publish wrote one,
 else the file itself; .gz copies are not counted. The budget is BUDGET_MB (TASK-0163: 25 % over the 4.81 MB the
-TASK-0144 spike measured); a bundle above it fails, so growth is a decision, not an accident.
+TASK-0144 spike measured, raised from 10 to 14 MB when the bundle shipped with AOT for the UI's own assemblies,
+TASK-0017: 13.2 MB instead of 7.8 MB for pages about twice as fast); a bundle above it fails, so growth is a decision,
+not an accident.
 """
 import argparse
 import hashlib
@@ -10,7 +12,7 @@ import json
 import sys
 from pathlib import Path
 
-BUDGET_MB = 10.0
+BUDGET_MB = 14.0
 
 
 def describe(root):

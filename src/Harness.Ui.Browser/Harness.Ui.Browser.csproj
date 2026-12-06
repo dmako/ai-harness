@@ -13,10 +13,15 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <!-- served by harness ui on loopback: the .br and .gz copies are what the size measurement compares -->
     <CompressionEnabled>true</CompressionEnabled>
+    <!-- a Release publish compiles the UI's own assemblies ahead of time (TASK-0017, the list below; it needs the
+         wasm-tools workload and takes about 6 minutes). -p:RunAOTCompilation=false publishes the interpreted bundle
+         in under a minute, for demos and local work. Debug restores and builds are unaffected; the solution build
+         skips this project. -->
+    <RunAOTCompilation Condition="'$(RunAOTCompilation)' == '' and '$(Configuration)' == 'Release'">true</RunAOTCompilation>
   </PropertyGroup>
   <!-- AOT for the code that builds, lays out and binds the UI (TASK-0011): only these assemblies are compiled ahead of
        time; the rest (Markdown, Mermaid, SVG, XML, the font) stays interpreted, keeping most of the speed for about half
-       the size. Only with -p:RunAOTCompilation=true. -->
+       the size. Off with -p:RunAOTCompilation=false. -->
   <ItemGroup>
     <HarnessUiAot Include="System.Private.CoreLib;System.Linq;System.Collections;System.ObjectModel;System.Runtime;System.Text.Json;System.Reactive;DynamicData;CommunityToolkit.Mvvm;Avalonia.Base;Avalonia.Controls;Avalonia.Markup.Xaml;Avalonia.Skia;Avalonia.Browser;Avalonia.Themes.Fluent;Harness.Ui;Harness.Ui.Browser" />
   </ItemGroup>
