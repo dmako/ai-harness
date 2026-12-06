@@ -228,6 +228,28 @@ Per-frame costs about halve, but the larger download and runtime start take the
 gain back, so from opening the page to Home being ready is unchanged. Re-evaluate
 when the AOT compiler handles SkiaSharp and HarfBuzzSharp itself.
 
+### Motion on a large Board (TASK-0009 follow-up)
+
+Measured on a real project with 92 cards on its Board (73 done), interpreted bundle, Edge headless, a running
+`harness ui`; "from Home" is the address change to the Board settled, two runs each:
+
+| Bundle | Opened first | From Home | Longest stall |
+| --- | ---: | ---: | ---: |
+| `main` before BP-001 | 5848–6083 ms | 3839–3942 ms | 3227–3324 ms |
+| BP-001 with the section rise and the skeleton's pulse | 5602–5880 ms | 4381–4857 ms | 3674–4111 ms |
+| BP-001 with all motion off | 5338–5603 ms | 3712–3868 ms | 3274–3404 ms |
+| BP-001 without the rise only | 5910–6477 ms | 4038–4096 ms | 3435–3489 ms |
+| BP-001 without the rise and the pulse (shipped) | 5673–5998 ms | 3969–4452 ms | 3513–3960 ms |
+
+Animating a whole section (the rise) and pulsing the skeleton for the seconds a Board takes to build both repaint
+the section every frame, on the one thread that is building it, and cost about half a second together. Both are
+gone; motion stays only on small things (tile lift, chevrons, revealed actions, dialogs, toasts, the week's bars).
+Runs vary by about ±0.5 s, so what remains is within noise of `main`.
+
+What remains is the Board itself: `main` also freezes for about 3.3 s building 92 cards. Keeping built pages
+alive between visits, opening a task's dialog from what its card already holds, and building a Board's cards in
+batches are the next steps.
+
 ### AOT for the UI's own assemblies only (TASK-0011)
 
 `src/Harness.Ui.Browser` can AOT-compile just the assemblies that build, lay out and bind the UI: the `HarnessUiAot`

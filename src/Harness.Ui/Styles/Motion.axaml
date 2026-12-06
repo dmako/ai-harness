@@ -1,58 +1,23 @@
-<!-- Motion (style.css's transitions): hover and state changes fade instead of snapping, a tile that leads somewhere
-     lifts when pointed at, fold chevrons turn. Only colours, opacity and transforms move: nothing here changes
-     layout, so the browser's one thread stays smooth. MainView adds these styles unless the user asked for reduced
-     motion (UiHostContext.ReducedMotion); every state they animate is still reached without them. -->
+<!-- Motion (style.css's transitions and animations): a tile that leads somewhere lifts when pointed at, fold
+     chevrons turn, actions shown on hover fade in, what appears comes up into place. Only opacity and transforms
+     move: nothing here changes layout, so the browser's one thread stays smooth. MainView adds these styles unless
+     the user asked for reduced motion (UiHostContext.ReducedMotion); every state they animate is still reached
+     without them. -->
 <Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="Harness.Ui.Styles.MotionStyles"
         xmlns:c="using:Harness.Ui.Controls"
         xmlns:views="using:Harness.Ui.Views">
-  <!-- every button, toggle, tab and link: its fill, outline and words fade between states (style.css .attn.rows li,
-       .rowdel, .tyseg) -->
-  <Style Selector=":is(Button) /template/ ContentPresenter#PART_ContentPresenter">
+  <!-- Hover itself is instant, as it was in the JavaScript UI: buttons, rows, tabs, chips and fields change at once.
+       Fading every fill, outline and word made a quick pass along a list trail highlights behind the pointer. Only
+       what style.css animated moves: the tile lift and its shadow, revealed actions, chevrons, the switch, the dim. -->
+  <Style Selector="Button.tilelink /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Transitions">
       <Transitions>
-        <BrushTransition Property="Background" Duration="{StaticResource MotionQuick}" Easing="CubicEaseOut" />
-        <BrushTransition Property="BorderBrush" Duration="{StaticResource MotionFast}" Easing="CubicEaseOut" />
-        <BrushTransition Property="Foreground" Duration="{StaticResource MotionFast}" Easing="CubicEaseOut" />
         <BoxShadowsTransition Property="BoxShadow" Duration="{StaticResource MotionFast}" Easing="CubicEaseOut" />
       </Transitions>
     </Setter>
   </Style>
-  <!-- list rows and segmented choices -->
-  <Style Selector="ListBoxItem /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Transitions">
-      <Transitions>
-        <BrushTransition Property="Background" Duration="{StaticResource MotionQuick}" Easing="CubicEaseOut" />
-        <BrushTransition Property="BorderBrush" Duration="{StaticResource MotionFast}" Easing="CubicEaseOut" />
-        <BrushTransition Property="Foreground" Duration="{StaticResource MotionFast}" Easing="CubicEaseOut" />
-      </Transitions>
-    </Setter>
-  </Style>
-  <!-- fields: the outline comes up when pointed at or focused -->
-  <Style Selector="TextBox /template/ Border#PART_BorderElement">
-    <Setter Property="Transitions">
-      <Transitions>
-        <BrushTransition Property="Background" Duration="{StaticResource MotionFast}" Easing="CubicEaseOut" />
-        <BrushTransition Property="BorderBrush" Duration="{StaticResource MotionFast}" Easing="CubicEaseOut" />
-      </Transitions>
-    </Setter>
-  </Style>
-  <Style Selector="ComboBox /template/ Border#Background">
-    <Setter Property="Transitions">
-      <Transitions>
-        <BrushTransition Property="Background" Duration="{StaticResource MotionFast}" Easing="CubicEaseOut" />
-        <BrushTransition Property="BorderBrush" Duration="{StaticResource MotionFast}" Easing="CubicEaseOut" />
-      </Transitions>
-    </Setter>
-  </Style>
-  <!-- a fold's header row and its chevron (style.css .mhead, summary::after's 0.15 s turn) -->
-  <Style Selector="Expander /template/ ToggleButton#ExpanderHeader /template/ Border#ToggleButtonBackground">
-    <Setter Property="Transitions">
-      <Transitions>
-        <BrushTransition Property="Background" Duration="{StaticResource MotionQuick}" Easing="CubicEaseOut" />
-      </Transitions>
-    </Setter>
-  </Style>
+  <!-- a fold's chevron turns (style.css summary::after's 0.15 s turn) -->
   <Style Selector="Expander /template/ ToggleButton#ExpanderHeader /template/ :is(Control)#ExpandCollapseChevron">
     <Setter Property="Transitions">
       <Transitions>
@@ -108,32 +73,9 @@
 
   <!-- ===== entrances (style.css @keyframes): what appears comes up into place; opacity and transforms only ===== -->
 
-  <!-- a page just opened: its sections rise in, one after another (main.enter > *: 6 px, 0.35 s, 40 ms apart). Live
-       reloads keep the sections, so they do not rise again. -->
-  <Style Selector="views|SectionView:nth-child(1)">
-    <Style.Animations>
-      <Animation Duration="0:0:0.35" Easing="0.2,0.8,0.2,1" FillMode="Backward">
-        <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0" /><Setter Property="TranslateTransform.Y" Value="6" /></KeyFrame>
-        <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /><Setter Property="TranslateTransform.Y" Value="0" /></KeyFrame>
-      </Animation>
-    </Style.Animations>
-  </Style>
-  <Style Selector="views|SectionView:nth-child(2)">
-    <Style.Animations>
-      <Animation Duration="0:0:0.35" Delay="0:0:0.04" Easing="0.2,0.8,0.2,1" FillMode="Backward">
-        <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0" /><Setter Property="TranslateTransform.Y" Value="6" /></KeyFrame>
-        <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /><Setter Property="TranslateTransform.Y" Value="0" /></KeyFrame>
-      </Animation>
-    </Style.Animations>
-  </Style>
-  <Style Selector="views|SectionView:nth-child(n+3)">
-    <Style.Animations>
-      <Animation Duration="0:0:0.35" Delay="0:0:0.08" Easing="0.2,0.8,0.2,1" FillMode="Backward">
-        <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0" /><Setter Property="TranslateTransform.Y" Value="6" /></KeyFrame>
-        <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /><Setter Property="TranslateTransform.Y" Value="0" /></KeyFrame>
-      </Animation>
-    </Style.Animations>
-  </Style>
+  <!-- No rise for a page's sections (main.enter > *) and no shimmer on the loading skeleton: in the browser every
+     frame of either repaints the whole section on the one thread that is still building it, which made a 92-card
+     Board half a second slower to open (doc/architecture/ui-performance.md, TASK-0009). -->
 
   <!-- a dialog pops in each time one opens (.dlg[open]: up 8 px from 0.98, 0.22 s); the layer is kept, so its open
        class starts it -->
@@ -182,16 +124,6 @@
   </Style>
 
   <!-- ===== loading and live feedback (app.js mount/put) ===== -->
-
-  <!-- the skeleton's bars shimmer while the first load runs (style.css .skel > span: shimmer 1.4 s) -->
-  <Style Selector="StackPanel.skel Border.bar">
-    <Style.Animations>
-      <Animation Duration="0:0:0.7" IterationCount="Infinite" PlaybackDirection="Alternate" Easing="SineEaseInOut">
-        <KeyFrame Cue="0%"><Setter Property="Opacity" Value="1" /></KeyFrame>
-        <KeyFrame Cue="100%"><Setter Property="Opacity" Value="0.45" /></KeyFrame>
-      </Animation>
-    </Style.Animations>
-  </Style>
 
   <!-- a reload that changed a section glows it once (flash: 1.4 s, the ring fading out); the wash stays faint -->
   <Style Selector="views|SectionView.flash Border#FlashRing">

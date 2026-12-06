@@ -47,6 +47,13 @@ public abstract partial class SectionViewModel : ObservableObject, ILiveSection,
     [ObservableProperty]
     public partial bool Dimmed { get; private set; }
 
+    /// <summary>
+    /// Whether a reload that changed what the section shows glows it once (app.js put: .msec.flash). Only small summary
+    /// sections opt in: in a long list (a Board, a task list) any reload changes some text, an age at least, and the
+    /// glow over the whole list reads as noise.
+    /// </summary>
+    public virtual bool GlowsOnChange => false;
+
     /// <summary>How long a reload runs before its content dims (150 ms, as app.js's busy class waited).</summary>
     public static TimeSpan DimDelay { get; set; } = TimeSpan.FromMilliseconds(150);
 

@@ -65,7 +65,7 @@ public sealed partial class SectionView : UserControl
         }
         if (section.Refreshing)
         {
-            _before = Motion.IsOn(this) ? Shown() : null;
+            _before = section.GlowsOnChange && Motion.IsOn(this) ? Shown() : null;
             return;
         }
         if (_before is not { } before || section.HasError)

@@ -33,17 +33,11 @@ public sealed class SectionFeedbackTests
         loading.Classes.Should().Contain("skel");
         loading.Children.OfType<Border>().Should().HaveCount(3, "three lines to come, as .skel had");
         view.GetVisualDescendants().OfType<ProgressBar>().Should().BeEmpty("no spinner any more");
+        // still, with or without motion: a pulse repainting the section while it loads slowed a large Board down
         var bar = loading.Children.OfType<Border>().First();
-        if (motion)
-        {
-            await Ui.UntilAsync(() => bar.Opacity < 0.9);
-        }
-        else
-        {
-            await Task.Delay(300);
-            Ui.Settle();
-            bar.Opacity.Should().BeGreaterThan(0.999, "reduced motion keeps the skeleton still");
-        }
+        await Task.Delay(300);
+        Ui.Settle();
+        bar.Opacity.Should().BeGreaterThan(0.999, motion ? "the skeleton does not pulse" : "reduced motion keeps it still");
 
         section.Open();
         await load;
@@ -102,6 +96,26 @@ public sealed class SectionFeedbackTests
         await section.RefreshAsync(force: false);
         await Ui.UntilAsync(() => view.Flashes == 1);
         await Ui.UntilAsync(() => view.Classes.Contains("flash"));
+        window.Close();
+    });
+
+    [Fact]
+    public Task AListSectionDoesNotGlowWhenAReloadChangedIt() => Ui.RunAsync(async () =>
+    {
+        // a Board or a task list: any reload changes some text (an age at least), so only summaries opt in
+        var text = new TextBlock { Text = "3 open" };
+        var section = new GatedSection { Glows = false };
+        section.Open();
+        var view = new SectionView { DataContext = section, Body = text };
+        var host = new Border { Child = view };
+        Motion.Apply(host, true);
+        var window = Ui.Show(host, 600, 300);
+        await section.LoadAsync();
+        section.Loaded = () => text.Text = "4 open";
+        await section.RefreshAsync(force: false);
+        await Task.Delay(50);
+        Ui.Settle();
+        view.Flashes.Should().Be(0);
         window.Close();
     });
 
@@ -167,6 +181,11 @@ public sealed class SectionFeedbackTests
     /// <summary>A section whose load waits until <see cref="Open"/> and then runs <see cref="Loaded"/>.</summary>
     private sealed class GatedSection() : SectionViewModel("Gated")
     {
+        /// <summary>Whether this test section is one of the small summaries that glow when a reload changed them.</summary>
+        public bool Glows { get; init; } = true;
+
+        public override bool GlowsOnChange => Glows;
+
         private TaskCompletionSource _gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Action? Loaded { get; set; }

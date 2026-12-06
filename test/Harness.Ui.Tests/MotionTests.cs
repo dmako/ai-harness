@@ -26,7 +26,7 @@ public sealed class MotionTests
         var (window, _, _) = await Ui.OpenMainAsync(1280, 800, reducedMotion: false);
         var main = window.GetVisualDescendants().OfType<MainView>().Single();
         Motion.IsApplied(main).Should().BeTrue("motion is allowed when the host does not know the user's preference");
-        FirstButtonPresenter(main).Transitions!.OfType<BrushTransition>().Should().Contain(b => b.Property == ContentPresenter.BackgroundProperty);
+        (FirstButtonPresenter(main).Transitions ?? []).Should().BeEmpty("hover itself is instant, as in the JavaScript UI");
         window.Close();
 
         var (reduced, _, _) = await Ui.OpenMainAsync(1280, 800, reducedMotion: true);
@@ -37,19 +37,19 @@ public sealed class MotionTests
     });
 
     [Fact]
-    public Task StateChangesFadeWithTheSharedDurations() => Ui.RunAsync(() =>
+    public Task HoverIsInstantAndOnlyATilesShadowFades() => Ui.RunAsync(() =>
     {
-        var host = new Border { Child = new Button { Content = "Fade" } };
+        var button = new Button { Content = "Plain" };
+        var tile = new Button { Classes = { "tilelink" }, Content = "3 waiting" };
+        var host = new StackPanel { Children = { button, tile } };
         Motion.Apply(host, true);
         var window = Ui.Show(host, 400, 200);
-        var presenter = FirstButtonPresenter(host);
-        var background = presenter.Transitions!.OfType<BrushTransition>().Single(t => t.Property == ContentPresenter.BackgroundProperty);
-        background.Duration.Should().Be(
-            (TimeSpan)Application.Current!.FindResource("MotionQuick")!,
-            "the fill fades in the shared quick duration (style.css: 0.12 s)"
-        );
-        presenter.Transitions!.OfType<BrushTransition>().Single(t => t.Property == ContentPresenter.BorderBrushProperty)
-            .Duration.Should().Be(TimeSpan.FromSeconds(0.15));
+
+        // a quick pass along a list must not trail highlights: fills, outlines and words change at once
+        (FirstButtonPresenter(button).Transitions ?? []).Should().BeEmpty();
+        // the tile's raised shadow comes with its lift, in the shared fast duration (style.css: 0.15 s)
+        FirstButtonPresenter(tile).Transitions!.OfType<BoxShadowsTransition>().Should().ContainSingle()
+            .Which.Duration.Should().Be((TimeSpan)Application.Current!.FindResource("MotionFast")!);
         window.Close();
         return Task.CompletedTask;
     });
@@ -124,30 +124,22 @@ public sealed class MotionTests
     });
 
     [Fact]
-    public Task AnOpenedPagesSectionsRiseInOnceAndNotOnLiveReloads() => Ui.RunAsync(async () =>
+    public Task AnOpenedPageShowsItsSectionsAtOnceAndLiveReloadsKeepThem() => Ui.RunAsync(async () =>
     {
-        var (window, api, model) = await Ui.OpenMainAsync(1280, 800, address: "#/machine", fastLive: true, reducedMotion: false);
-        var sections = window.GetVisualDescendants().OfType<SectionView>().Where(s => s.IsEffectivelyVisible).ToList();
-        sections.Should().NotBeEmpty();
-        // the rise (main.enter > *): its animator gives each new section the translate it moves it by, and the section
-        // settles in place, opaque. Checked by that transform, not by catching a frame mid-rise, which a busy machine
-        // can step over.
-        model.Navigate("#/search");
-        await Ui.UntilAsync(() => model.Page is SearchPage);
+        // no rise: animating a whole section repaints it every frame on the thread still building it (TASK-0009)
+        var (window, api, model) = await Ui.OpenMainAsync(1280, 800, address: "#/search", fastLive: true, reducedMotion: false);
         model.Navigate("#/machine");
+        await Ui.UntilAsync(() => model.Page is MachinePage);
         Ui.Settle();
-        var rising = window.GetVisualDescendants().OfType<SectionView>().First(s => s.IsEffectivelyVisible);
-        await Ui.UntilAsync(() => Rise(rising) is not null);
-        await Ui.UntilAsync(() => rising.Opacity > 0.999 && Rise(rising)!.Y > -0.01 && Rise(rising)!.Y < 0.01);
-        await Ui.UntilAsync(() => window.GetVisualDescendants().OfType<SectionView>().All(s => s.Opacity > 0.999));
+        window.GetVisualDescendants().OfType<SectionView>().Should().NotBeEmpty()
+            .And.OnlyContain(s => s.Opacity > 0.999 && Rise(s) == null);
 
-        // a live change reloads the page's sections in place: they keep their controls and do not rise again
+        // a live change reloads the page's sections in place: they keep their controls
         var kept = window.GetVisualDescendants().OfType<SectionView>().ToList();
         api.Change("""{"kind":"scm"}""");
         await Task.Delay(400);
         Ui.Settle();
         window.GetVisualDescendants().OfType<SectionView>().Should().Equal(kept);
-        kept.Should().OnlyContain(s => s.Opacity > 0.999);
         window.Close();
     });
 
@@ -212,6 +204,6 @@ public sealed class MotionTests
         };
 
     private static ContentPresenter FirstButtonPresenter(Visual root) =>
-        root.GetVisualDescendants().OfType<Button>().First()
+        (root as Button ?? root.GetVisualDescendants().OfType<Button>().First())
             .GetVisualDescendants().OfType<ContentPresenter>().First(p => p.Name == "PART_ContentPresenter");
 }
