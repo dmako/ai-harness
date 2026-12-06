@@ -73,7 +73,7 @@ public sealed record ComplexityConfiguration
 {
     public static IReadOnlyList<string> Known { get; } = ["csharp", "go", "typescript"];
 
-    public string[] Languages { get; set; } = ["csharp", "go"];
+    public string[] Languages { get; set; } = ["csharp", "go", "typescript"];
     public int Note { get; set; } = 11;
     public int Warn { get; set; } = 21;
     public int Problem { get; set; } = 51;

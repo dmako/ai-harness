@@ -403,7 +403,7 @@ check = true                      # false: the Machine page does not ask GitHub
 prerelease = false                # true: prereleases count as updates
 
 [architecture.complexity]         # cyclomatic complexity of functions
-languages = ["csharp", "go"]      # add "typescript" for TypeScript/JavaScript
+languages = ["csharp", "go", "typescript"] # list only "csharp", "go" to leave TypeScript/JavaScript out
 note = 11                         # lowest value reported as a note
 warn = 21                         # ... as a warning
 problem = 51                      # ... as a problem

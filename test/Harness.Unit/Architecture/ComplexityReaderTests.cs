@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Harness.Core.Architecture;
 using Harness.Infrastructure.Architecture.Clones;
 using Harness.Infrastructure.Architecture.Complexity;
+using Harness.Infrastructure.Configuration;
 using Harness.Infrastructure.Findings;
 using Xunit;
 
@@ -379,8 +380,18 @@ public sealed class ComplexityReaderTests
         using var tree = new ReaderTree(new() { ["server/busy.go"] = go, ["web/busy.ts"] = script });
         var reader = new ComplexityReader(new CloneExtractor(tree.Repository()));
 
-        var defaults = reader.Read(new Dictionary<string, ComplexityThresholds> { ["csharp"] = new(), ["go"] = new() });
-        var busy = defaults.Should().ContainSingle().Which;
+        // Without a languages setting TypeScript/JavaScript is counted too.
+        reader
+            .Read(new ComplexityConfiguration().Thresholds())
+            .Select(finding => (finding.Key, finding.Language))
+            .Should()
+            .BeEquivalentTo(
+                new[] { ("complexity:server/busy.go#Busy", "go"), ("complexity:web/busy.ts#busy", "typescript") }
+            );
+
+        // An explicit list still wins: csharp and go alone leave TypeScript/JavaScript out.
+        var explicitList = new ComplexityConfiguration { Languages = ["csharp", "go"] };
+        var busy = reader.Read(explicitList.Thresholds()).Should().ContainSingle().Which;
         busy.Key.Should().Be("complexity:server/busy.go#Busy");
         busy.Language.Should().Be("go");
         busy.Level.Should().Be("info");

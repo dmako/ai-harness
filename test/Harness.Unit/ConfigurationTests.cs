@@ -19,8 +19,14 @@ public sealed class ConfigurationTests
             .Value.Architecture.Complexity.Thresholds()
             .Should()
             .BeEquivalentTo(
-                new Dictionary<string, ComplexityThresholds> { ["csharp"] = new(11, 21, 51), ["go"] = new(11, 21, 51) }
+                new Dictionary<string, ComplexityThresholds>
+                {
+                    ["csharp"] = new(11, 21, 51),
+                    ["go"] = new(11, 21, 51),
+                    ["typescript"] = new(11, 21, 51),
+                }
             );
+        new ComplexityConfiguration().Languages.Should().Equal("csharp", "go", "typescript");
         loaded.Sources.Global.Should().BeEmpty();
         Directory.Exists(path).Should().BeFalse();
     }
@@ -165,6 +171,14 @@ public sealed class ConfigurationTests
                     ["typescript"] = new(16, 31, 51),
                 }
             );
+
+        // Listing only csharp and go turns TypeScript/JavaScript off.
+        File.WriteAllText(directory.Project, "[architecture.complexity]\nlanguages = ['csharp', 'go']\n");
+        ConfigurationLoader
+            .LoadFiles("", directory.Project)
+            .Value.Architecture.Complexity.Thresholds()
+            .Keys.Should()
+            .BeEquivalentTo("csharp", "go");
     }
 
     [Fact]

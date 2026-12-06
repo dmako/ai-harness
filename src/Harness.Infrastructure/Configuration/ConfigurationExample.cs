@@ -40,7 +40,11 @@ public static partial class ConfigurationExample
             "architecture.complexity",
             "cyclomatic complexity of functions",
             [
-                new("languages", "[\"csharp\", \"go\"]", "add \"typescript\" for TypeScript/JavaScript"),
+                new(
+                    "languages",
+                    "[\"csharp\", \"go\", \"typescript\"]",
+                    "list only \"csharp\", \"go\" to leave TypeScript/JavaScript out"
+                ),
                 new("note", "11", "lowest value reported as a note"),
                 new("warn", "21", "... as a warning"),
                 new("problem", "51", "... as a problem"),
