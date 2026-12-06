@@ -109,6 +109,8 @@ public sealed class BoardViewTests
     {
         var (window, api, model) = await Ui.OpenMainAsync(1280, 600, Fixtures.Board(moreDone: 30));
         await Ui.UntilAsync(() => model.Services.Live.State is "live");
+        // a large Board builds its later cards in batches (TASK-0020): compare against the whole Board
+        await Ui.UntilAsync(() => model.Board!.Pending == 0);
         var done = window
             .GetVisualDescendants()
             .OfType<Border>()
