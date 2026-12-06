@@ -100,7 +100,7 @@ async Task HandleAsync(string line)
                     ? Directory
                         .GetFiles(directory, "*.json")
                         .Select(Path.GetFileNameWithoutExtension)
-                        .Select(name => name!.Replace(".result", "", StringComparison.Ordinal))
+                        .Select(name => name!.Replace(".result", "", StringComparison.Ordinal).Replace(".keyed", "", StringComparison.Ordinal))
                     : [];
                 var tools = names
                     .Concat(new[] { "echo", "hang", "crash", "oversized", "spawn", "exit-after-spawn" })
@@ -186,9 +186,27 @@ async Task HandleAsync(string line)
                 return;
             }
             var fullResult = Path.Combine(directory, tool + ".result.json");
+            // <tool>.keyed.json: {"key": argument name, or names (the first given counts),
+            // "answers": {argument value: answer}, "default": answer}
+            var keyed = Path.Combine(directory, tool + ".keyed.json");
             if (File.Exists(fullResult))
             {
                 result = JsonNode.Parse(await File.ReadAllTextAsync(fullResult))!;
+            }
+            else if (File.Exists(keyed))
+            {
+                var table = JsonNode.Parse(await File.ReadAllTextAsync(keyed))!;
+                var keys = table["key"] is JsonArray names
+                    ? names.Select(name => name!.GetValue<string>()).ToArray()
+                    : [table["key"]!.GetValue<string>()];
+                var value = keys.Select(key => arguments[key]?.GetValue<string>()).FirstOrDefault(found => found is not null) ?? "";
+                var answer = table["answers"]?[value] ?? table["default"];
+                result = new JsonObject
+                {
+                    ["content"] = new JsonArray(
+                        new JsonObject { ["type"] = "text", ["text"] = answer?.ToJsonString() ?? "{}" }
+                    ),
+                };
             }
             else
             {

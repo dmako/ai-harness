@@ -120,6 +120,30 @@ public sealed class ConfigurationTests
     [InlineData(
         "[providers.x]\ntype = 'mcp'\ncommand = 'x'\n[providers.x.capabilities.'code.text_search']\ntool = 'x'\nunknown = true"
     )]
+    [InlineData(
+        "[providers.x]\ntype = 'harness'\ncommand = 'x'\nenv = { A = '1' }"
+    )]
+    [InlineData(
+        "[providers.x]\ntype = 'mcp'\ncommand = 'x'\nenv = { 'A=B' = '1' }\n[providers.x.capabilities.'code.callers']\ntool = 'x'"
+    )]
+    [InlineData(
+        "[providers.x]\ntype = 'mcp'\ncommand = 'x'\n[providers.x.load]\ntool = 'load'\n[providers.x.capabilities.'code.callers']\ntool = 'x'"
+    )]
+    [InlineData(
+        "[providers.x]\ntype = 'mcp'\ncommand = 'x'\n[providers.x.capabilities.'code.impact']\nwalk = 'code.callers'"
+    )]
+    [InlineData(
+        "[providers.x]\ntype = 'mcp'\ncommand = 'x'\n[providers.x.capabilities.'code.callers']\ntool = 'x'\n[providers.x.capabilities.'code.impact']\nwalk = 'code.callers'\ntool = 'y'"
+    )]
+    [InlineData(
+        "[providers.x]\ntype = 'mcp'\ncommand = 'x'\n[providers.x.capabilities.'code.callers']\ntool = 'x'\n[providers.x.capabilities.'code.impact']\nwalk = 'code.callers'\ndepth = 9"
+    )]
+    [InlineData(
+        "[providers.x]\ntype = 'mcp'\ncommand = 'x'\n[providers.x.capabilities.'code.callers']\ntool = 'x'\ndepth = 2"
+    )]
+    [InlineData(
+        "[providers.x]\ntype = 'mcp'\ncommand = 'x'\n[providers.x.capabilities.'code.callers']\ntool = 'x'\n[providers.x.capabilities.'code.callers'.overloads]\ntool = 'list'\nitems = 'candidates'\nvalue = 'handle'"
+    )]
     [InlineData("[storage")]
     [InlineData("[architecture.complexity]\nnote = 0")]
     [InlineData("[architecture.complexity]\nnote = 30\nwarn = 21")]
@@ -182,10 +206,39 @@ public sealed class ConfigurationTests
     }
 
     [Fact]
+    public void APackLoadStepEnvironmentAndWalkLoadAndAProjectSetsOneVariableWithoutLosingTheOthers()
+    {
+        using var directory = new ConfigurationDirectory();
+        File.WriteAllText(
+            directory.Project,
+            """
+            [providers.roslyn-backed-mcp]
+            env = { EXTRA = "1" }
+            [providers.roslyn-backed-mcp.load]
+            tool = "workspace_load"
+            args = { path = "src/App.slnx" }
+            value = "workspaceId"
+            """
+        );
+        var provider = ConfigurationLoader.LoadFiles("", directory.Project).Value.Providers["roslyn-backed-mcp"];
+        provider.Env.Should().Equal(
+            new Dictionary<string, string> { ["ROSLYNMCP_SANCTIONED_ROOTS"] = "{root}", ["EXTRA"] = "1" }
+        );
+        provider.Load!.Tool.Should().Be("workspace_load");
+        provider.Load.Args["path"].GetString().Should().Be("src/App.slnx");
+        provider.Load.Value.Should().Be("workspaceId");
+        provider.Capabilities["code.impact"].Walk.Should().Be("code.callers");
+        provider.Capabilities["code.impact"].Depth.Should().Be(4);
+        provider.Capabilities["code.callers"].Args["metadataName"].GetString().Should().Be("{query}");
+        provider.Capabilities["code.callers"].Overloads!.Arg.Should().Be("symbolHandle");
+        provider.Capabilities["code.references"].Overloads!.Items.Should().Be("candidates");
+    }
+
+    [Fact]
     public void EveryEmbeddedPackLoadsAndMalformedUtf8IsRejected()
     {
         using var directory = new ConfigurationDirectory();
-        ConfigurationLoader.Packs.Count.Should().Be(5);
+        ConfigurationLoader.Packs.Count.Should().Be(6);
         foreach (var pack in ConfigurationLoader.Packs)
         {
             File.WriteAllText(directory.Project, $"[providers.\"{pack}\"]\n");

@@ -157,6 +157,9 @@ command = "/path/to/ripwire"
 command = "/path/to/harness-graphify"
 args = ["--graphify", "~/.dotnet/tools/graphify-csharp.exe"]
 
+[providers.roslyn-backed-mcp]      # prototype: compiler-exact C# callers, references, impact
+command = "roslynmcp"
+
 [providers.nuget]                  # package_api for C# packages
 command = "dnx"
 args = ["DimonSmart.NugetMcpServer@1.1.10", "--yes", "--source", "https://api.nuget.org/v3/index.json"]
@@ -185,6 +188,16 @@ says what is missing.
   line says *discovery incomplete*, graphify could not read part of the
   solution and every query runs slowly; the line names the cause (seen:
   the `Microsoft.AspNetCore.OpenApi` package) and the fix.
+- **roslyn-backed-mcp** (prototype beside graphify-csharp; `dotnet tool
+  install -g Darylmcd.RoslynMcp`) loads the repository's solution into the
+  server on the first question: the single `.slnx`, `.sln` or `.csproj` at
+  the root, else the single one up to two folders below it. Name another
+  with `[providers.roslyn-backed-mcp.load]` and `args = { path = "src/App.slnx" }`
+  plus `tool = "workspace_load"` and `value = "workspaceId"`. That first
+  question waits for the load (seconds, or minutes for a hundred projects);
+  the server then follows edits itself. It knows symbols by their qualified
+  name (`Namespace.Type.Member`), not a short one. Callers and references
+  come from the server; impact walks the callers four hops.
 - **nuget** answers `package_api` (a package's public API at the version
   you use). Packages from a private feed need the feed and its credentials
   in your NuGet configuration (`dotnet nuget update source <name> -u <user>

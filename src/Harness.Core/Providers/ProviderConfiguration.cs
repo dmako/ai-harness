@@ -20,6 +20,12 @@ public sealed record ProviderConfiguration
     public ResolveMapping? Resolve { get; set; }
     public bool IndexWorktrees { get; set; }
 
+    /// <summary>Environment variables for the server process (type mcp); <c>{root}</c> is the project root.</summary>
+    public Dictionary<string, string> Env { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>A call made once per server process before any capability call (type mcp); its value is <c>{load}</c>.</summary>
+    public LoadMapping? Load { get; set; }
+
     /// <summary>The built-in search's ripgrep (type builtin): a path or a name on PATH; empty finds rg.</summary>
     public string Rg { get; set; } = "";
 
@@ -46,6 +52,47 @@ public sealed record CapabilityMapping
     public string Miss { get; set; } = "";
     public CapabilityMapping[] Chain { get; set; } = [];
     public string Combine { get; set; } = "";
+
+    /// <summary>
+    /// Instead of a tool: another mapped capability (code.callers) that harness asks again for each answer it gives,
+    /// up to <see cref="Depth"/> hops; how code.impact is served by a server without a transitive tool.
+    /// </summary>
+    public string Walk { get; set; } = "";
+
+    /// <summary>The hops of a walk; 0 means 4.</summary>
+    public int Depth { get; set; }
+
+    /// <summary>
+    /// A call that lists the symbols an overloaded name stands for; when it lists them, the capability's call is made
+    /// once for each instead of once for the name.
+    /// </summary>
+    public OverloadMapping? Overloads { get; set; }
+}
+
+public sealed record OverloadMapping
+{
+    public string Tool { get; set; } = "";
+    public Dictionary<string, JsonElement> Args { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>Where the list of symbols is in the answer; an answer without it means the name is one symbol.</summary>
+    public string Items { get; set; } = "";
+
+    /// <summary>Where in a listed symbol its handle is.</summary>
+    public string Value { get; set; } = "";
+
+    /// <summary>The argument that gets the handle, in place of every argument that uses <c>{query}</c>.</summary>
+    public string Arg { get; set; } = "";
+}
+
+public sealed record LoadMapping
+{
+    public string Tool { get; set; } = "";
+
+    /// <summary>The call's arguments: <c>{root}</c> the project root, <c>{solution}</c> the .slnx, .sln or .csproj found in it.</summary>
+    public Dictionary<string, JsonElement> Args { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>Where in the answer the value later calls use as <c>{load}</c> is, such as a workspace id.</summary>
+    public string Value { get; set; } = "";
 }
 
 public sealed record RefreshMapping

@@ -263,7 +263,7 @@ internal static class McpMapping
         var qualifiedName = String(Get("qualified_name"));
         if (name.Length is 0 && qualifiedName.Length > 0 && kind is not "file")
         {
-            name = LastSegment(qualifiedName);
+            name = LastSegment(Member(qualifiedName));
         }
         if (kind is "file" && name.Length is 0 && path.Length > 0)
         {
@@ -420,6 +420,13 @@ internal static class McpMapping
                 CultureInfo.InvariantCulture,
                 out end
             );
+    }
+
+    /// <summary>A member's qualified name without its parameter list: Ns.Type.Method(int, string) is Ns.Type.Method.</summary>
+    internal static string Member(string text)
+    {
+        var open = text.IndexOf('(', StringComparison.Ordinal);
+        return (open > 0 ? text[..open] : text).Trim();
     }
 
     internal static string LastSegment(string text)

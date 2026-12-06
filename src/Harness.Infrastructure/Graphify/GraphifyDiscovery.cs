@@ -1,3 +1,4 @@
+using Harness.Core.Projects;
 using Harness.Core.Providers;
 
 namespace Harness.Infrastructure.Graphify;
@@ -18,10 +19,6 @@ public sealed record GraphifyInput(bool AtRoot = false, string Path = "", IReadO
 
 public static class GraphifyDiscovery
 {
-    private static readonly HashSet<string> Skipped = new(
-        ["bin", "obj", "node_modules", "packages", "artifacts", "TestResults", "vendor"],
-        StringComparer.Ordinal
-    );
     public static StringComparer PathComparer =>
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
@@ -79,60 +76,13 @@ public static class GraphifyDiscovery
 
     public static GraphifyInput FindInput(string root)
     {
-        string[] entries;
-        try
-        {
-            entries = Directory.GetFileSystemEntries(root);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            return new();
-        }
-        if (entries.Any(path => !Directory.Exists(path) && IsInput(path)))
+        if (SolutionDiscovery.AtRoot(root).Count > 0)
         {
             return new(true);
         }
 
-        List<string> solutions = [],
-            projects = [];
-        void Walk(string directory, int depth)
-        {
-            try
-            {
-                foreach (var entry in Directory.EnumerateFileSystemEntries(directory))
-                {
-                    if (Directory.Exists(entry))
-                    {
-                        if (depth < 2 && KeepDirectory(entry))
-                        {
-                            Walk(entry, depth + 1);
-                        }
-                    }
-                    else if (IsSolution(entry))
-                    {
-                        solutions.Add(System.IO.Path.GetRelativePath(root, entry).Replace('\\', '/'));
-                    }
-                    else if (System.IO.Path.GetExtension(entry).Equals(".csproj", StringComparison.OrdinalIgnoreCase))
-                    {
-                        projects.Add(System.IO.Path.GetRelativePath(root, entry).Replace('\\', '/'));
-                    }
-                }
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-            { /* Unreadable folders are not input candidates. */
-            }
-        }
-        foreach (var entry in entries.Where(Directory.Exists).Where(KeepDirectory))
-        {
-            Walk(entry, 1);
-        }
-
-        var both = solutions.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        solutions.RemoveAll(path =>
-            path.EndsWith(".sln", StringComparison.OrdinalIgnoreCase) && both.Contains(path + "x")
-        );
-        var found = (solutions.Count > 0 ? solutions : projects).Order(StringComparer.Ordinal).ToArray();
-        return found.Length switch
+        var found = SolutionDiscovery.Below(root);
+        return found.Count switch
         {
             0 => new(),
             1 => new(Path: found[0]),
@@ -192,19 +142,4 @@ public static class GraphifyDiscovery
             return full;
         }
     }
-
-    private static bool KeepDirectory(string path) =>
-        !System.IO.Path.GetFileName(path).StartsWith('.', StringComparison.Ordinal)
-        && !Skipped.Contains(System.IO.Path.GetFileName(path))
-        && new DirectoryInfo(path).LinkTarget is null;
-
-    private static bool IsSolution(string path) =>
-        System.IO.Path.GetExtension(path) is var extension
-        && (
-            extension.Equals(".sln", StringComparison.OrdinalIgnoreCase)
-            || extension.Equals(".slnx", StringComparison.OrdinalIgnoreCase)
-        );
-
-    private static bool IsInput(string path) =>
-        IsSolution(path) || System.IO.Path.GetExtension(path).Equals(".csproj", StringComparison.OrdinalIgnoreCase);
 }

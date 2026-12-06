@@ -146,7 +146,9 @@ internal static class ConfigurationValidation
                     && provider.Freshness.Length == 0
                     && provider.Refresh is null
                     && provider.Resolve is null
-                    && !provider.IndexWorktrees,
+                    && !provider.IndexWorktrees
+                    && provider.Env.Count == 0
+                    && provider.Load is null,
                 $"{key}: harness providers report capabilities, freshness and refresh themselves"
             );
             return;
@@ -170,7 +172,9 @@ internal static class ConfigurationValidation
                 && provider.Freshness.Length == 0
                 && provider.Refresh is null
                 && provider.Resolve is null
-                && !provider.IndexWorktrees,
+                && !provider.IndexWorktrees
+                && provider.Env.Count == 0
+                && provider.Load is null,
             $"{key}: the built-in search takes enabled, rg, fd, timeout_ms, only, languages and context"
         );
         Require(
@@ -203,26 +207,106 @@ internal static class ConfigurationValidation
             CheckRegex(refresh.Skip, $"{key}.refresh.skip");
         }
 
+        Require(
+            provider.Env.Keys.All(name =>
+                name.Length > 0 && !name.Contains('=', StringComparison.Ordinal) && !name.Any(char.IsWhiteSpace)
+            ),
+            $"{key}.env: a variable name must not be empty or contain '=' or spaces"
+        );
+        if (provider.Load is { } load)
+        {
+            Require(
+                !string.IsNullOrWhiteSpace(load.Tool) && !string.IsNullOrWhiteSpace(load.Value),
+                $"{key}.load: tool and value are required"
+            );
+            CheckArguments(load.Args, $"{key}.load.args");
+        }
+
         foreach (var (capability, mapping) in provider.Capabilities.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
-            ValidateMapping($"{key}.capabilities.{capability}", capability, mapping);
+            ValidateMapping($"{key}.capabilities.{capability}", capability, mapping, provider.Capabilities);
         }
     }
 
-    private static void ValidateMapping(string key, string capability, CapabilityMapping mapping)
+    private static void ValidateMapping(
+        string key,
+        string capability,
+        CapabilityMapping mapping,
+        IReadOnlyDictionary<string, CapabilityMapping> mapped
+    )
     {
         Require(Capabilities.Contains(capability, StringComparer.Ordinal), $"{key}: unknown capability");
+        if (mapping.Walk.Length > 0)
+        {
+            ValidateWalk(key, mapping, mapped);
+            return;
+        }
+
+        Require(mapping.Depth == 0, $"{key}.depth needs walk");
         CheckCall(mapping, key, capability);
+        if (mapping.Overloads is { } overloads)
+        {
+            Require(
+                !string.IsNullOrWhiteSpace(overloads.Tool)
+                    && overloads.Items.Length > 0
+                    && overloads.Value.Length > 0
+                    && overloads.Arg.Length > 0,
+                $"{key}.overloads needs tool, items, value and arg"
+            );
+            CheckArguments(overloads.Args, $"{key}.overloads.args");
+        }
+
         Require(mapping.Combine is "" or "first" or "all", $"{key}.combine must be first or all");
         foreach (var call in mapping.Chain)
         {
             Require(
-                call.Chain.Length == 0 && call.Combine.Length == 0,
-                $"{key}.chain: nested chain/combine is not allowed"
+                call.Chain.Length == 0
+                    && call.Combine.Length == 0
+                    && call.Walk.Length == 0
+                    && call.Depth == 0
+                    && call.Overloads is null,
+                $"{key}.chain: nested chain/combine/walk/overloads is not allowed"
             );
             CheckCall(call, $"{key}.chain", capability);
         }
     }
+
+    /// <summary>A walk names another capability of the provider that has a tool, and nothing a call has.</summary>
+    private static void ValidateWalk(
+        string key,
+        CapabilityMapping mapping,
+        IReadOnlyDictionary<string, CapabilityMapping> mapped
+    )
+    {
+        Require(
+            mapped.TryGetValue(mapping.Walk, out var walked) && walked.Walk.Length == 0,
+            $"{key}.walk must name another capability of this provider that has a tool"
+        );
+        Require(mapping.Depth is >= 0 and <= 8, $"{key}.depth must be between 1 and 8 (0 means 4)");
+        Require(
+            mapping.Tool.Length == 0
+                && mapping.Args.Count == 0
+                && mapping.Items.Length == 0
+                && mapping.Fields.Count == 0
+                && mapping.Pattern.Length == 0
+                && mapping.Chain.Length == 0
+                && mapping.Combine.Length == 0
+                && mapping.Overloads is null,
+            $"{key}: a walk takes walk, depth and evidence only; the walked capability's mapping makes the calls"
+        );
+    }
+
+    private static void CheckArguments(Dictionary<string, JsonElement> args, string key) =>
+        Require(
+            args.Values.All(value =>
+                value.ValueKind
+                    is JsonValueKind.String
+                        or JsonValueKind.Number
+                        or JsonValueKind.True
+                        or JsonValueKind.False
+            ),
+            $"{key}: only strings, numbers and booleans are supported"
+        );
 
     private static void CheckCall(CapabilityMapping mapping, string key, string capability)
     {
@@ -238,16 +322,7 @@ internal static class ConfigurationValidation
             mapping.Kind is "" or "symbol" or "match" or "file" or "package" or "relation",
             $"{key}.kind is invalid"
         );
-        Require(
-            mapping.Args.Values.All(value =>
-                value.ValueKind
-                    is JsonValueKind.String
-                        or JsonValueKind.Number
-                        or JsonValueKind.True
-                        or JsonValueKind.False
-            ),
-            $"{key}.args: only strings, numbers and booleans are supported"
-        );
+        CheckArguments(mapping.Args, $"{key}.args");
         if (capability is "package.info" or "package.type_definition")
         {
             Require(
