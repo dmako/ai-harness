@@ -89,6 +89,10 @@ public sealed partial class WorkspaceTasksViewModel : SectionViewModel
         Draw();
     }
 
+    /// <summary>A row pointed at (TASK-0019): its project's tasks and its sessions are read ahead of a click.</summary>
+    public IDisposable? Intend(object? parameter) =>
+        parameter is WorkspaceTaskRow row ? _services.TaskDetails.Prefetch(row.Project, row.Task.Id) : null;
+
     /// <summary>A row: the task's dialog, in the task's own project.</summary>
     [RelayCommand]
     private async Task OpenTaskAsync(WorkspaceTaskRow row)
@@ -104,6 +108,7 @@ public sealed partial class WorkspaceTasksViewModel : SectionViewModel
                 Wide = true,
                 HasCancel = false,
                 AcceptLabel = "Close",
+                Preview = new TaskPreview(row.Task.Status, row.Task.Priority, row.Task.Type),
             }
         );
     }

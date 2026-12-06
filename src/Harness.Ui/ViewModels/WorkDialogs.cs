@@ -195,6 +195,12 @@ public sealed partial class SessionRow(
     };
 }
 
+/// <summary>What the card or row that opens a task's dialog already shows, shown at once while the task is read.</summary>
+public sealed record TaskPreview(string Status, string Priority, string Type)
+{
+    public string Line => string.Join(" · ", new[] { TaskStates.Words(Status), Priority, Type }.Where(p => p.Length > 0));
+}
+
 /// <summary>
 /// A task (app.js taskDetail, auditBlock, sessionsBlock): why it is blocked or deferred, its goal, criteria,
 /// completion and notes, the agent sessions that worked on it, its audit trail on request, and the facts beside;
@@ -239,13 +245,23 @@ public sealed partial class TaskDialog : DialogViewModel<bool>
     }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasTask))]
+    [NotifyPropertyChangedFor(nameof(HasTask), nameof(Previewing), nameof(Waiting))]
     public partial TaskSummary? Task { get; private set; }
 
     public bool HasTask => Task is not null;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Previewing), nameof(Waiting))]
     public partial string? LoadError { get; private set; }
+
+    /// <summary>What the card that opened it shows (TASK-0019): its status, priority and type at once, not a blank wait.</summary>
+    public TaskPreview? Preview { get; init; }
+
+    /// <summary>The task is being read and the card's preview stands in for it.</summary>
+    public bool Previewing => Preview is not null && Task is null && LoadError is null;
+
+    /// <summary>The task is being read and nothing about it is known yet.</summary>
+    public bool Waiting => Preview is null && Task is null && LoadError is null;
 
     public ObservableCollection<CheckRow> Criteria { get; } = [];
     public ObservableCollection<CheckRow> Checks { get; } = [];
@@ -424,13 +440,14 @@ public sealed partial class TaskDialog : DialogViewModel<bool>
 
     private async Task LoadAsync()
     {
+        // both at once, and through the kept reads: a card pointed at a moment ago has fetched them already
+        var plan = _tasks.Count is 0 ? _services.TaskDetails.PlanAsync(_projectId) : null;
+        var sessions = _services.TaskDetails.SessionsAsync(_projectId, _taskId);
         try
         {
-            if (_tasks.Count is 0)
+            if (plan is not null)
             {
-                var blueprints = _services.Api.BlueprintsAsync(_projectId, CancellationToken.None);
-                _tasks = (await _services.Api.TasksAsync(_projectId, CancellationToken.None)).Tasks;
-                _blueprints = (await blueprints).Blueprints;
+                (_tasks, _blueprints) = await plan;
             }
             if (_tasks.FirstOrDefault(t => t.Id == _taskId) is not { } task)
             {
@@ -446,7 +463,7 @@ public sealed partial class TaskDialog : DialogViewModel<bool>
         }
         try
         {
-            ShowSessions(await _services.Api.TaskSessionsAsync(_projectId, _taskId, CancellationToken.None));
+            ShowSessions(await sessions);
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {

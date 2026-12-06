@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Headless;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
 using AwesomeAssertions;
@@ -186,6 +187,60 @@ public sealed class MachinePagesTests
         page.Tools.Rows.Single().StateLabel.Should().Be("Set up");
         page.Tools.HasOffer.Should().BeFalse();
         model.Services.Toasts.Items.Should().Contain(t => t.Text == "set [providers.ripwire] in config.toml");
+    });
+
+    [Fact]
+    public Task EverySettingShowsItsChoicesAtOnceAndKeepsOneChosen() => Ui.RunAsync(async () =>
+    {
+        var preferences = new InMemoryPreferences();
+        var (window, _, model) = await Ui.OpenMainAsync(1280, 800, address: "#/machine", preferences: preferences);
+        var page = model.Page.Should().BeOfType<MachinePage>().Subject;
+        await Ui.UntilAsync(() => page.Board.HasContent);
+        Ui.Settle();
+        ListBox Picker(string name) => window.GetVisualDescendants().OfType<ListBox>().Single(l => l.Name == name);
+
+        // the JavaScript UI's .seg radiogroups: every option in view, the chosen one lit, no dropdowns left
+        window.GetVisualDescendants().OfType<MachineView>().Single().GetVisualDescendants().OfType<ComboBox>()
+            .Should().BeEmpty();
+        foreach (var (name, label, count) in new[]
+        {
+            ("ThemePicker", "Theme", 3),
+            ("ViewPicker", "Default project view", 7),
+            ("SortDefault", "Sort cards by", page.Board.Sorts.Count),
+            ("AgeDefault", "Hide done tasks older than", 4),
+        })
+        {
+            var picker = Picker(name);
+            picker.Classes.Should().Contain("seg");
+            Avalonia.Automation.AutomationProperties.GetName(picker).Should().Be(label);
+            picker.GetRealizedContainers().Count().Should().Be(count, $"{label} shows every option");
+            picker.GetRealizedContainers().All(c => c.IsEffectivelyVisible).Should().BeTrue();
+            picker.SelectedItem.Should().NotBeNull($"{label} always has one chosen");
+        }
+
+        // picked by keyboard: the arrow keys move the choice, and it is kept as the dropdown kept it
+        var theme = Picker("ThemePicker");
+        theme.ContainerFromIndex(theme.SelectedIndex)!.Focus(Avalonia.Input.NavigationMethod.Tab);
+        window.KeyPressQwerty(Avalonia.Input.PhysicalKey.ArrowRight, Avalonia.Input.RawInputModifiers.None);
+        Ui.Settle();
+        page.Theme.Value.Should().Be("light");
+        preferences.Get("theme").Should().Be("light");
+
+        // a click on another view chooses it; ctrl-click on the chosen one cannot leave none chosen
+        var views = Picker("ViewPicker");
+        var board = views.ContainerFromIndex(page.ProjectViews.ToList().FindIndex(v => v.Value == "board"))!;
+        window.MouseDown(board.TranslatePoint(new Point(4, 4), window)!.Value, Avalonia.Input.MouseButton.Left);
+        window.MouseUp(board.TranslatePoint(new Point(4, 4), window)!.Value, Avalonia.Input.MouseButton.Left);
+        Ui.Settle();
+        preferences.Get("projectView").Should().Be("board");
+        window.MouseDown(board.TranslatePoint(new Point(4, 4), window)!.Value, Avalonia.Input.MouseButton.Left, Avalonia.Input.RawInputModifiers.Control);
+        window.MouseUp(board.TranslatePoint(new Point(4, 4), window)!.Value, Avalonia.Input.MouseButton.Left, Avalonia.Input.RawInputModifiers.Control);
+        Ui.Settle();
+        views.SelectedItem.Should().NotBeNull();
+
+        page.Theme = MachinePage.Themes.Single(t => t.Value == "system");
+        page.ProjectView = page.ProjectViews.Single(v => v.Value == "overview");
+        window.Close();
     });
 
     [Fact]

@@ -6,7 +6,7 @@
              xmlns:c="using:Harness.Ui.Controls"
              x:Class="Harness.Ui.Views.DialogLayer"
              x:DataType="s:DialogService"
-             IsVisible="{Binding IsOpen}"
+             IsVisible="{Binding IsOpen}" Classes.open="{Binding IsOpen}"
              d:DataContext="{x:Static preview:PreviewData.Dialog}">
   <UserControl.Styles>
     <Style Selector="Button.primary.evidence-close">

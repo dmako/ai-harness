@@ -126,22 +126,26 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
-            <Expander IsVisible="{Binding HasIdle}" AutomationProperties.Name="{Binding IdleHead}" HorizontalAlignment="Stretch">
+            <Expander IsVisible="{Binding HasIdle}" AutomationProperties.Name="{Binding IdleHead}" HorizontalAlignment="Stretch" c:OnDemand.Content="{Binding}">
               <Expander.Header><TextBlock Text="{Binding IdleHead}" TextWrapping="Wrap" /></Expander.Header>
-              <ItemsControl ItemsSource="{Binding Idle}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:ContractRow">
-                    <Border Classes="trow">
-                      <StackPanel Spacing="2">
-                        <SelectableTextBlock Classes="mono small" Text="{Binding Name}" ToolTip.Tip="{Binding Declared}" TextWrapping="Wrap" />
-                        <TextBlock Classes="muted small" TextWrapping="Wrap">
-                          <Run Text="declared in " /><Run Text="{Binding Owner, Mode=OneWay}" /><Run Text=" · served by " /><Run Text="{Binding Servers, Mode=OneWay}" /><Run Text=" · used by " /><Run Text="{Binding Clients, Mode=OneWay}" />
-                        </TextBlock>
-                      </StackPanel>
-                    </Border>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
+              <c:OnDemand.Template>
+                <DataTemplate x:DataType="vm:SystemSection">
+                  <ItemsControl ItemsSource="{Binding Idle}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:ContractRow">
+                        <Border Classes="trow">
+                          <StackPanel Spacing="2">
+                            <SelectableTextBlock Classes="mono small" Text="{Binding Name}" ToolTip.Tip="{Binding Declared}" TextWrapping="Wrap" />
+                            <TextBlock Classes="muted small" TextWrapping="Wrap">
+                              <Run Text="declared in " /><Run Text="{Binding Owner, Mode=OneWay}" /><Run Text=" · served by " /><Run Text="{Binding Servers, Mode=OneWay}" /><Run Text=" · used by " /><Run Text="{Binding Clients, Mode=OneWay}" />
+                            </TextBlock>
+                          </StackPanel>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </DataTemplate>
+              </c:OnDemand.Template>
             </Expander>
           </StackPanel>
         </StackPanel>
@@ -358,14 +362,19 @@
         </WrapPanel>
         <TextBlock Classes="muted small" Text="{Binding ContractsLine}" IsVisible="{Binding HasContracts}" TextWrapping="Wrap" />
         <TextBlock Classes="muted small" Text="{Binding DeclaredLine}" IsVisible="{Binding HasDeclared}" TextWrapping="Wrap" />
-        <Expander Header="{Binding EvidenceHead}" AutomationProperties.Name="{Binding EvidenceHead}" IsVisible="{Binding HasEvidence}" HorizontalAlignment="Stretch">
-          <ItemsControl ItemsSource="{Binding EvidencePlaces}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="x:String"><Button Classes="ghost small" HorizontalContentAlignment="Left"
-                  AutomationProperties.Name="{Binding}" Command="{Binding $parent[views:MainView].((vm:MainViewModel)DataContext).ShowEvidenceCommand}" CommandParameter="{Binding}">
-                <TextBlock Text="{Binding}" TextWrapping="Wrap" /></Button></DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
+        <Expander Header="{Binding EvidenceHead}" AutomationProperties.Name="{Binding EvidenceHead}" IsVisible="{Binding HasEvidence}" HorizontalAlignment="Stretch"
+                  c:OnDemand.Content="{Binding}">
+          <c:OnDemand.Template>
+            <DataTemplate x:DataType="vm:CallRow">
+              <ItemsControl ItemsSource="{Binding EvidencePlaces}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="x:String"><Button Classes="ghost small" HorizontalContentAlignment="Left"
+                      AutomationProperties.Name="{Binding}" Command="{Binding $parent[views:MainView].((vm:MainViewModel)DataContext).ShowEvidenceCommand}" CommandParameter="{Binding}">
+                    <TextBlock Text="{Binding}" TextWrapping="Wrap" /></Button></DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </DataTemplate>
+          </c:OnDemand.Template>
         </Expander>
       </StackPanel>
     </DataTemplate>

@@ -7,9 +7,10 @@ namespace Harness.Ui.Views;
 /// <summary>
 /// A task's card; its priority, blueprint colour and (on a workspace's Board) project colour become style classes
 /// (p-high, bp-teal), kept current while the
-/// card is updated in place by live reloads. Its id opens the task's dialog.
+/// card is updated in place by live reloads. Its id opens the task's dialog. The card is its own Border.bcard rather
+/// than a UserControl around one, which spares each card a template's border and presenter.
 /// </summary>
-public sealed partial class TaskCard : UserControl
+public sealed partial class TaskCard : Border
 {
     private TaskCardViewModel? _card;
 
@@ -19,6 +20,9 @@ public sealed partial class TaskCard : UserControl
         // the id opens the dialog here; Open in new tab and Copy link give the task's page in the current UI
         OpenTask.ContextMenu = Harness.Ui.Controls.Links.MenuFor(OpenTask, () => _card?.Link);
     }
+
+    /// <summary>Styled as the Border it is, so Board.axaml's Border.bcard selectors apply.</summary>
+    protected override Type StyleKeyOverride => typeof(Border);
 
     protected override void OnDataContextChanged(EventArgs e)
     {

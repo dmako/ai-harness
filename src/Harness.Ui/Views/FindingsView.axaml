@@ -23,7 +23,7 @@
               <ItemsControl ItemsSource="{Binding Shown}" ItemTemplate="{StaticResource FindingRowTemplate}" IsVisible="{Binding !IsGroup}" />
               <!-- three or more: one row opening to the list -->
               <Border Classes="smell group" IsVisible="{Binding IsGroup}">
-                <Expander HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding Title}">
+                <Expander HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding Title}" c:OnDemand.Content="{Binding}">
                   <Expander.Header>
                     <StackPanel Spacing="2">
                       <WrapPanel ItemSpacing="8" LineSpacing="4">
@@ -36,41 +36,55 @@
                       <TextBlock Classes="path" Text="{Binding Summary}" />
                     </StackPanel>
                   </Expander.Header>
-                  <StackPanel Spacing="6">
-                    <SelectableTextBlock Classes="sfix" IsVisible="{Binding HasSameFix}"><Run Text="Could help: " FontWeight="SemiBold" Foreground="{DynamicResource Accent}" /><Run Text="{Binding SameFix, Mode=OneWay}" /></SelectableTextBlock>
-                    <SelectableTextBlock Classes="muted small" Text="{Binding Why}" TextWrapping="Wrap" />
-                    <ItemsControl ItemsSource="{Binding Chips}" IsVisible="{Binding HasChips}">
-                      <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate><WrapPanel ItemSpacing="6" LineSpacing="6" /></ItemsPanelTemplate>
-                      </ItemsControl.ItemsPanel>
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:FilterChip">
-                          <ToggleButton Classes="chip" IsChecked="{Binding On}" Content="{Binding Label}" AutomationProperties.Name="{Binding Label}" />
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                    <ItemsControl ItemsSource="{Binding Shown}" ItemTemplate="{StaticResource FindingRowTemplate}" />
-                    <Expander Header="{Binding MoreHead}" AutomationProperties.Name="{Binding MoreHead}" IsVisible="{Binding HasMore}" HorizontalAlignment="Stretch">
-                      <ItemsControl ItemsSource="{Binding More}" ItemTemplate="{StaticResource FindingRowTemplate}" />
-                    </Expander>
-                  </StackPanel>
+                  <c:OnDemand.Template>
+                    <DataTemplate x:DataType="vm:FindingGroup">
+                      <StackPanel Spacing="6">
+                        <SelectableTextBlock Classes="sfix" IsVisible="{Binding HasSameFix}"><Run Text="Could help: " FontWeight="SemiBold" Foreground="{DynamicResource Accent}" /><Run Text="{Binding SameFix, Mode=OneWay}" /></SelectableTextBlock>
+                        <SelectableTextBlock Classes="muted small" Text="{Binding Why}" TextWrapping="Wrap" />
+                        <ItemsControl ItemsSource="{Binding Chips}" IsVisible="{Binding HasChips}">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><WrapPanel ItemSpacing="6" LineSpacing="6" /></ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:FilterChip">
+                              <ToggleButton Classes="chip" IsChecked="{Binding On}" Content="{Binding Label}" AutomationProperties.Name="{Binding Label}" />
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <ItemsControl ItemsSource="{Binding Shown}" ItemTemplate="{StaticResource FindingRowTemplate}" />
+                        <Expander Header="{Binding MoreHead}" AutomationProperties.Name="{Binding MoreHead}" IsVisible="{Binding HasMore}" HorizontalAlignment="Stretch"
+                                  c:OnDemand.Content="{Binding}">
+                          <c:OnDemand.Template>
+                            <DataTemplate x:DataType="vm:FindingGroup">
+                              <ItemsControl ItemsSource="{Binding More}" ItemTemplate="{StaticResource FindingRowTemplate}" />
+                            </DataTemplate>
+                          </c:OnDemand.Template>
+                        </Expander>
+                      </StackPanel>
+                    </DataTemplate>
+                  </c:OnDemand.Template>
                 </Expander>
               </Border>
             </StackPanel>
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
-      <Expander Name="Gone" Header="{Binding GoneHead}" AutomationProperties.Name="{Binding GoneHead}" IsVisible="{Binding HasGone}" HorizontalAlignment="Stretch">
-        <ItemsControl ItemsSource="{Binding Gone}">
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="api:Finding">
-              <WrapPanel ItemSpacing="8" Margin="0,2">
-                <TextBlock Classes="small" Text="{Binding Title}" TextWrapping="Wrap" />
-                <TextBlock Classes="muted small" Text="{Binding Mark.TaskId, FallbackValue=''}" />
-              </WrapPanel>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
+      <Expander Name="Gone" Header="{Binding GoneHead}" AutomationProperties.Name="{Binding GoneHead}" IsVisible="{Binding HasGone}" HorizontalAlignment="Stretch"
+                c:OnDemand.Content="{Binding}">
+        <c:OnDemand.Template>
+          <DataTemplate x:DataType="vm:FindingsBoard">
+            <ItemsControl ItemsSource="{Binding Gone}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="api:Finding">
+                  <WrapPanel ItemSpacing="8" Margin="0,2">
+                    <TextBlock Classes="small" Text="{Binding Title}" TextWrapping="Wrap" />
+                    <TextBlock Classes="muted small" Text="{Binding Mark.TaskId, FallbackValue=''}" />
+                  </WrapPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </DataTemplate>
+        </c:OnDemand.Template>
       </Expander>
   </StackPanel>
 
@@ -91,22 +105,27 @@
           <SelectableTextBlock Classes="sfix" IsVisible="{Binding HasFix}"><Run Text="Could help: " FontWeight="SemiBold" Foreground="{DynamicResource Accent}" /><Run Text="{Binding Finding.Fix, Mode=OneWay}" /></SelectableTextBlock>
           <SelectableTextBlock Classes="muted small" Text="{Binding Finding.Why}" IsVisible="{Binding HasWhy}" TextWrapping="Wrap" />
           <SelectableTextBlock Classes="small" Text="{Binding RuleLine}" IsVisible="{Binding HasRule}" TextWrapping="Wrap" />
-          <Expander Header="{Binding EvidenceHead}" AutomationProperties.Name="{Binding EvidenceHead}" IsVisible="{Binding HasEvidence}" HorizontalAlignment="Stretch">
-            <StackPanel>
-            <WrapPanel ItemSpacing="6">
-              <Button Classes="ghost small" Content="Compare 2 places" AutomationProperties.Name="Compare 2 places" IsVisible="{Binding CanCompare}"
-                      Command="{Binding $parent[views:MainView].((vm:MainViewModel)DataContext).CompareEvidenceCommand}" CommandParameter="{Binding}" />
-              <Button Classes="ghost small" Content="Compare 3 places" AutomationProperties.Name="Compare 3 places" IsVisible="{Binding CanCompareThree}"
-                      Command="{Binding $parent[views:MainView].((vm:MainViewModel)DataContext).CompareThreeEvidenceCommand}" CommandParameter="{Binding}" />
-            </WrapPanel>
-            <ItemsControl ItemsSource="{Binding EvidencePlaces}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="x:String"><Button Classes="ghost small" HorizontalContentAlignment="Left"
-                    AutomationProperties.Name="{Binding}" Command="{Binding $parent[views:MainView].((vm:MainViewModel)DataContext).ShowEvidenceCommand}" CommandParameter="{Binding}">
-                  <TextBlock Text="{Binding}" TextWrapping="Wrap" /></Button></DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            </StackPanel>
+          <Expander Header="{Binding EvidenceHead}" AutomationProperties.Name="{Binding EvidenceHead}" IsVisible="{Binding HasEvidence}" HorizontalAlignment="Stretch"
+                    c:OnDemand.Content="{Binding}">
+            <c:OnDemand.Template>
+              <DataTemplate x:DataType="vm:FindingRow">
+                <StackPanel>
+                <WrapPanel ItemSpacing="6">
+                  <Button Classes="ghost small" Content="Compare 2 places" AutomationProperties.Name="Compare 2 places" IsVisible="{Binding CanCompare}"
+                          Command="{Binding $parent[views:MainView].((vm:MainViewModel)DataContext).CompareEvidenceCommand}" CommandParameter="{Binding}" />
+                  <Button Classes="ghost small" Content="Compare 3 places" AutomationProperties.Name="Compare 3 places" IsVisible="{Binding CanCompareThree}"
+                          Command="{Binding $parent[views:MainView].((vm:MainViewModel)DataContext).CompareThreeEvidenceCommand}" CommandParameter="{Binding}" />
+                </WrapPanel>
+                <ItemsControl ItemsSource="{Binding EvidencePlaces}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="x:String"><Button Classes="ghost small" HorizontalContentAlignment="Left"
+                        AutomationProperties.Name="{Binding}" Command="{Binding $parent[views:MainView].((vm:MainViewModel)DataContext).ShowEvidenceCommand}" CommandParameter="{Binding}">
+                      <TextBlock Text="{Binding}" TextWrapping="Wrap" /></Button></DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                </StackPanel>
+              </DataTemplate>
+            </c:OnDemand.Template>
           </Expander>
           <TextBlock Classes="muted small" Text="{Binding FoundBy}" IsVisible="{Binding HasFoundBy}" TextWrapping="Wrap" />
           <TextBlock Classes="small" Text="{Binding MarkStory}" IsVisible="{Binding HasMarkStory}" TextWrapping="Wrap" />

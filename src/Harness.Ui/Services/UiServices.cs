@@ -18,6 +18,7 @@ public sealed class UiServices : IDisposable
         Dialogs = new DialogService();
         Toasts = toasts ?? new ToastService();
         Live = live ?? new LiveUpdates(() => Dialogs.IsOpen);
+        TaskDetails = new TaskDetails(api, Live);
     }
 
     public HarnessApi Api { get; }
@@ -25,6 +26,9 @@ public sealed class UiServices : IDisposable
     public DialogService Dialogs { get; }
     public ToastService Toasts { get; }
     public LiveUpdates Live { get; }
+
+    /// <summary>What a task's dialog reads, kept briefly and fetched ahead when a card is pointed at.</summary>
+    public TaskDetails TaskDetails { get; }
 
     /// <summary>
     /// A write from the page (app.js post() then afterWrite()): sent through the API's one write path, then "Done"
@@ -52,5 +56,9 @@ public sealed class UiServices : IDisposable
         }
     }
 
-    public void Dispose() => Live.Dispose();
+    public void Dispose()
+    {
+        TaskDetails.Dispose();
+        Live.Dispose();
+    }
 }

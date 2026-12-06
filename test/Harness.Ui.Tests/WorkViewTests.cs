@@ -153,11 +153,9 @@ public sealed class WorkViewTests
         button.TryFindResource("Critical", button.ActualThemeVariant, out var critical).Should().BeTrue();
         button.GetVisualDescendants().OfType<Harness.Ui.Controls.Icon>().Single().Foreground.Should().BeEquivalentTo(critical);
         window.MouseMove(new Point(1, 1));
-        Ui.Settle();
-        button.Opacity.Should().Be(0);
+        await Ui.UntilAsync(() => button.Opacity < 0.01);
         button.Focus();
-        Ui.Settle();
-        button.Opacity.Should().Be(1);
+        await Ui.UntilAsync(() => button.Opacity > 0.99);
         window.MouseMove(Center(button, window));
         Ui.Settle();
         button.Opacity.Should().Be(1);
@@ -166,6 +164,18 @@ public sealed class WorkViewTests
         button.GetVisualDescendants().OfType<ContentPresenter>().Single(p => p.Name == "PART_ContentPresenter")
             .BorderBrush.Should().BeEquivalentTo(critical);
         window.Close();
+    });
+
+    // a blueprint's task rows are not virtualized: each row is laid out in Grids, 28 visuals before TASK-0015 and 25
+    // since (its item presenter aside)
+    [Fact]
+    public Task ATaskRowIsBuiltFromFewVisuals() => Ui.RunAsync(async () =>
+    {
+        var (window, _, _) = await OpenAsync("tasks");
+
+        var rows = window.GetVisualDescendants().OfType<Border>().Where(b => b.Classes.Contains("drag-task")).ToArray();
+        rows.Should().NotBeEmpty();
+        rows.Should().AllSatisfy(r => r.GetSelfAndVisualDescendants().Count().Should().BeLessThanOrEqualTo(25));
     });
 
     [Theory]
@@ -443,7 +453,8 @@ public sealed class WorkViewTests
             await ClickAsync();
         }
         Reads().Should().Be(4, "every show reads the transcript again");
-        layer.GetVisualDescendants().OfType<SelectableTextBlock>().Count(t => t.Name == "Transcript").Should().Be(1);
+        layer.GetVisualDescendants().OfType<SelectableTextBlock>().Count(t => t.Name == "Transcript")
+            .Should().Be(0, "a hidden transcript is not built (TASK-0013)");
 
         // A slow read shows that it is loading; hiding meanwhile drops it, so it never shows when it arrives
         api.Delays[Tail] = TimeSpan.FromMilliseconds(300);
@@ -990,6 +1001,51 @@ public sealed class WorkViewTests
                 return window;
             })
         );
+
+    [Fact]
+    public Task TheAgentFormAndATranscriptAreBuiltOnlyWhenOpened() => Ui.RunAsync(async () =>
+    {
+        var api = new FixtureApi();
+        api.Answers[Root + "/tasks/{task}/sessions"] = """
+            {"sessions":[{"client":"claude-code","session_id":"0123456789abcdef","origin":"hooks","status":"working","started_at":"2026-11-13T09:00:00Z","ended_at":"2026-11-13T09:30:00Z"}],
+             "totals":{}}
+            """;
+        api.Answers[Root + "/tasks/TASK-0003/sessions/claude-code/0123456789abcdef/tail"] = """{"entries":[{"kind":"user","text":"First"}],"resume":""}""";
+        var (window, _, model) = await OpenAsync("tasks", api);
+        _ = Work(model).Plan.OpenTaskCommand.ExecuteAsync("TASK-0003");
+        var dialog = await DialogAsync<TaskDialog>(model);
+        await dialog.Loaded;
+        Ui.Settle();
+        var layer = window.GetVisualDescendants().OfType<DialogLayer>().Single();
+        var form = layer.GetVisualDescendants().OfType<Expander>().Single(e => Equals(e.Header, "Start an agent on this task"));
+        Border? Well() => layer.GetVisualDescendants().OfType<Border>().SingleOrDefault(b => b.Name == "TranscriptWell");
+
+        // the form to start an agent: its fields come with the open fold (TASK-0013)
+        OnDemandChecks.Body(form).Should().BeNull("the closed form is not built");
+        form.GetVisualDescendants().OfType<ComboBox>().Should().BeEmpty();
+        dialog.AgentSessions.FormOpen = true;
+        Ui.Settle();
+        form.GetVisualDescendants().OfType<ComboBox>().Select(c => c.GetValue(AutomationProperties.NameProperty))
+            .Should().Equal("Agent", "Model", "Permission mode");
+        form.GetVisualDescendants().OfType<Button>().Should().Contain(b => Equals(b.Content, "Start") && b.IsEffectivelyVisible);
+        dialog.AgentSessions.FormOpen = false;
+        Ui.Settle();
+        OnDemandChecks.Body(form).Should().BeNull("closing the fold drops the form");
+
+        // a session's transcript: its well comes with Show transcript
+        var session = dialog.Sessions.Single();
+        Well().Should().BeNull("a hidden transcript is not built");
+        session.ToggleTranscriptCommand.Execute(null);
+        await session.TranscriptLoaded;
+        Ui.Settle();
+        Well().Should().NotBeNull();
+        Well()!.IsEffectivelyVisible.Should().BeTrue();
+        Well()!.GetVisualDescendants().OfType<SelectableTextBlock>().Single(t => t.Name == "Transcript").Text.Should().Contain("First");
+        session.ToggleTranscriptCommand.Execute(null);
+        Ui.Settle();
+        Well().Should().BeNull("hiding the transcript drops its well");
+        window.Close();
+    });
 
     private static async Task<(Window Window, FixtureApi Api, MainViewModel Model)> OpenAsync(
         string section,

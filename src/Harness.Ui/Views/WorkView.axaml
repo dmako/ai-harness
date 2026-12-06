@@ -277,31 +277,34 @@
                       <ItemsControl ItemsSource="{Binding Rows}" IsVisible="{Binding Open}">
                         <ItemsControl.ItemTemplate>
                           <DataTemplate x:DataType="vm:TaskRow">
+                            <!-- a task row (app.js taskRow): the row itself a button that opens the task, Edit and
+                                 Delete right of it (first in the Grid, so Tab reaches them first as before). Laid out
+                                 in Grids rather than nested panels, so each row builds as few visuals as it can
+                                 (doc/architecture/ui-performance.md). -->
                             <Border Classes="trow drag-task" Padding="4,10">
-                              <DockPanel>
-                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="2">
-                                  <Button Classes="icon" IsEnabled="{Binding Editable}" ToolTip.Tip="{Binding EditTip}"
-                                          AutomationProperties.Name="{Binding Id, StringFormat='Edit {0}'}"
-                                          Command="{Binding $parent[views:WorkView].((vm:WorkViewModel)DataContext).Plan.EditTaskCommand}" CommandParameter="{Binding Id}">
-                                    <c:Icon Kind="edit" />
-                                  </Button>
-                                  <Button Classes="icon hover-remove destructive" AutomationProperties.Name="{Binding Id, StringFormat='Delete {0}'}"
-                                          Command="{Binding $parent[views:WorkView].((vm:WorkViewModel)DataContext).Plan.DeleteTaskCommand}" CommandParameter="{Binding Id}">
-                                    <c:Icon Kind="trash" />
-                                  </Button>
-                                </StackPanel>
+                              <Grid ColumnDefinitions="*,Auto,Auto">
+                                <Button Grid.Column="1" Classes="icon" IsEnabled="{Binding Editable}" ToolTip.Tip="{Binding EditTip}"
+                                        AutomationProperties.Name="{Binding Id, StringFormat='Edit {0}'}"
+                                        Command="{Binding $parent[views:WorkView].((vm:WorkViewModel)DataContext).Plan.EditTaskCommand}" CommandParameter="{Binding Id}">
+                                  <c:Icon Kind="edit" />
+                                </Button>
+                                <Button Grid.Column="2" Classes="icon hover-remove destructive" Margin="2,0,0,0" AutomationProperties.Name="{Binding Id, StringFormat='Delete {0}'}"
+                                        Command="{Binding $parent[views:WorkView].((vm:WorkViewModel)DataContext).Plan.DeleteTaskCommand}" CommandParameter="{Binding Id}">
+                                  <c:Icon Kind="trash" />
+                                </Button>
                                 <Button Classes="row" AutomationProperties.Name="{Binding AccessibleName}"
-                                        Command="{Binding $parent[views:WorkView].((vm:WorkViewModel)DataContext).Plan.OpenTaskCommand}" CommandParameter="{Binding Id}">
+                                        Command="{Binding $parent[views:WorkView].((vm:WorkViewModel)DataContext).Plan.OpenTaskCommand}" CommandParameter="{Binding Id}"
+                                        c:HoverIntent.Target="{Binding $parent[views:WorkView].((vm:WorkViewModel)DataContext).Plan}"
+                                        c:HoverIntent.Parameter="{Binding Id}">
                                   <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="6">
-                                    <Grid Classes="task-heading" ColumnDefinitions="90,Auto,*" ColumnSpacing="6">
+                                    <Grid Classes="task-heading" ColumnDefinitions="90,Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="6">
                                       <TextBlock Classes="mono small muted" Text="{Binding Id}" TextWrapping="Wrap" VerticalAlignment="Top" />
                                       <c:Icon Grid.Column="1" Classes="type" c:StyleClass.Name="{Binding TypeIcon, StringFormat='ty-{0}'}" Kind="{Binding TypeIcon}" ToolTip.Tip="{Binding Type}" Margin="0" VerticalAlignment="Top" />
-                                      <StackPanel Grid.Column="2" Spacing="4">
-                                      <TextBlock Text="{Binding Title}" TextWrapping="Wrap" />
-                                      <Border Classes="claimtag" Classes.warn="{Binding ClaimWarn}" Classes.bad="{Binding ClaimBad}" IsVisible="{Binding HasClaim}">
+                                      <TextBlock Grid.Column="2" Text="{Binding Title}" TextWrapping="Wrap" />
+                                      <Border Grid.Column="2" Grid.Row="1" Classes="claimtag" Classes.warn="{Binding ClaimWarn}" Classes.bad="{Binding ClaimBad}" IsVisible="{Binding HasClaim}"
+                                              Margin="0,4,0,0">
                                         <TextBlock Classes="small" Text="{Binding Claim}" TextWrapping="Wrap" />
                                       </Border>
-                                      </StackPanel>
                                     </Grid>
                                     <Grid Classes="task-metadata" ColumnDefinitions="60,95,120" VerticalAlignment="Top" HorizontalAlignment="Right">
                                     <TextBlock Classes="muted small" Text="{Binding Acceptance}"
@@ -310,16 +313,16 @@
                                       <c:Icon Classes="prio" c:StyleClass.Name="{Binding PriorityClass}" Kind="{Binding PriorityIcon}" />
                                       <TextBlock Classes="small" Text="{Binding Priority}" />
                                     </StackPanel>
+                                    <!-- the status pill's icon sits in its words' TextBlock, one panel fewer per row -->
                                     <Border Grid.Column="2" Classes="pill" c:StyleClass.Name="{Binding StatusClass}" HorizontalAlignment="Left">
-                                      <StackPanel Orientation="Horizontal">
-                                        <c:Icon Kind="{Binding StatusIcon}" />
-                                        <TextBlock Text="{Binding StatusWords}" />
-                                      </StackPanel>
+                                      <TextBlock>
+                                        <InlineUIContainer BaselineAlignment="Center"><c:Icon Kind="{Binding StatusIcon}" Margin="0,-1,4,-1" /></InlineUIContainer><Run Text="{Binding StatusWords, Mode=OneWay}" />
+                                      </TextBlock>
                                     </Border>
                                     </Grid>
                                   </Grid>
                                 </Button>
-                              </DockPanel>
+                              </Grid>
                             </Border>
                           </DataTemplate>
                         </ItemsControl.ItemTemplate>

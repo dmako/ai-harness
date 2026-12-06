@@ -109,6 +109,8 @@ public sealed class BoardViewTests
     {
         var (window, api, model) = await Ui.OpenMainAsync(1280, 600, Fixtures.Board(moreDone: 30));
         await Ui.UntilAsync(() => model.Services.Live.State is "live");
+        // a large Board builds its later cards in batches (TASK-0020): compare against the whole Board
+        await Ui.UntilAsync(() => model.Board!.Pending == 0);
         var done = window
             .GetVisualDescendants()
             .OfType<Border>()
@@ -154,6 +156,16 @@ public sealed class BoardViewTests
         dialog.EditCommand.Should().NotBeNull();
         dialog.DeleteCommand.Should().NotBeNull();
         dialog.HasCancel.Should().BeFalse();
+    });
+
+    // a Board holds hundreds of cards and cannot be virtualized yet (doc/architecture/ui-performance.md): each card
+    // is its own Border with one Grid inside, 20 visuals before TASK-0015 and 14 since (its item presenter aside)
+    [Fact]
+    public Task ACardIsBuiltFromFewVisuals() => Ui.RunAsync(async () =>
+    {
+        var (window, _, _) = await Ui.OpenMainAsync(1280, 800);
+
+        Cards(window).Should().AllSatisfy(c => c.GetSelfAndVisualDescendants().Count().Should().BeLessThanOrEqualTo(14));
     });
 
     [Fact]
@@ -202,7 +214,8 @@ public sealed class BoardViewTests
         await Ui.UntilAsync(() => model.Board is { HasError: true });
         var board = model.Board!;
 
-        window.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "Failure").IsEffectivelyVisible.Should().BeTrue();
+        // Health, shown before, is kept hidden with its own (empty) failure line
+        window.GetVisualDescendants().OfType<Border>().Where(b => b.Name == "Failure").Should().ContainSingle(b => b.IsEffectivelyVisible);
         api.Failures.Clear();
         await board.RetryCommand.ExecuteAsync(null);
         board.Columns.Should().HaveCount(7);

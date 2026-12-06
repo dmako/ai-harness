@@ -59,7 +59,7 @@ public sealed record BoardItem(
 /// tasks); a card's id opens the task's dialog. A workspace's Board shows every member's tasks, each card naming its
 /// project in the project's colour, and picks a member instead of a blueprint.
 /// </summary>
-public sealed partial class BoardViewModel : SectionViewModel
+public sealed partial class BoardViewModel : SectionViewModel, Controls.IHoverIntent
 {
     private static readonly string[] ProjectKinds = ["tasks"];
     private static readonly string[] WorkspaceKinds = ["tasks", "workspaces", "registry"];
@@ -141,6 +141,22 @@ public sealed partial class BoardViewModel : SectionViewModel
     [ObservableProperty]
     public partial Choice? Project { get; set; }
 
+    /// <summary>A card pointed at (TASK-0019): its project's tasks and its sessions are read ahead of a click.</summary>
+    public IDisposable? Intend(object? parameter)
+    {
+        if (parameter is not string key)
+        {
+            return null;
+        }
+        var item = _items.Lookup(key);
+        if (!item.HasValue)
+        {
+            return null;
+        }
+        var project = item.Value.Project.Length > 0 ? item.Value.Project : ProjectId;
+        return project is null ? null : _services.TaskDetails.Prefetch(project, item.Value.Id);
+    }
+
     /// <summary>A card's id (its key): the task's dialog, as Work › Tasks opens it, in the task's own project.</summary>
     [RelayCommand]
     private async Task OpenTaskAsync(string key)
@@ -163,6 +179,7 @@ public sealed partial class BoardViewModel : SectionViewModel
                 Wide = true,
                 HasCancel = false,
                 AcceptLabel = "Close",
+                Preview = item.HasValue ? new TaskPreview(item.Value.Status, item.Value.Priority, item.Value.Type) : null,
             }
         );
     }
@@ -202,13 +219,13 @@ public sealed partial class BoardViewModel : SectionViewModel
             HideDone = HideDoneOptions.FirstOrDefault(c => c.Value == Text(board.Settings.HideDoneDays));
             Blueprint = Blueprints.FirstOrDefault(c => c.Value == (board.Settings.Blueprint ?? ""));
             ShowColumns(board.Columns.Select(c => c.Status).ToArray());
+            Count(board.Columns.Select(c => (c.Status, c.Tasks.Count)));
             var info = board.Blueprints.ToDictionary(b => b.Id, StringComparer.Ordinal);
             // a project's own Board names no project: its cards are keyed by their ids
-            _items.EditDiff(
+            Show(
                 board.Columns.SelectMany(column =>
                     column.Tasks.Select((task, order) => Item(task, order, info.GetValueOrDefault, "", null))
-                ),
-                EqualityComparer<BoardItem>.Default
+                )
             );
         }
         finally
@@ -243,9 +260,10 @@ public sealed partial class BoardViewModel : SectionViewModel
                 board.Projects.Where(p => p.Note is { Length: > 0 }).Select(p => $"{p.DisplayName}: {p.Note}")
             );
             ShowColumns(board.Columns.Select(c => c.Status).ToArray());
+            Count(board.Columns.Select(c => (c.Status, c.Tasks.Count)));
             var members = board.Projects.Select((p, i) => (p, i)).ToDictionary(x => x.p.Id, StringComparer.Ordinal);
             var info = board.Blueprints.ToDictionary(b => (b.Project ?? "", b.Id));
-            _items.EditDiff(
+            Show(
                 board.Columns.SelectMany(column =>
                     column.Tasks.Select(
                         (task, order) =>
@@ -261,8 +279,7 @@ public sealed partial class BoardViewModel : SectionViewModel
                             );
                         }
                     )
-                ),
-                EqualityComparer<BoardItem>.Default
+                )
             );
         }
         finally
@@ -271,10 +288,81 @@ public sealed partial class BoardViewModel : SectionViewModel
         }
     }
 
+    /// <summary>How many cards of each column are built at once; the rest follow in batches (TASK-0020).</summary>
+    public static int FirstCards { get; set; } = 6;
+
+    /// <summary>How many cards a later batch builds.</summary>
+    public static int BatchCards { get; set; } = 4;
+
+    /// <summary>The pause between batches: a frame, so the browser paints and takes input between them.</summary>
+    public static TimeSpan BatchGap { get; set; } = TimeSpan.FromMilliseconds(16);
+
+    private List<BoardItem> _pending = [];
+    private bool _batching;
+    private bool _disposed;
+
+    /// <summary>Cards still to be built (tests, timing).</summary>
+    public int Pending => _pending.Count;
+
+    /// <summary>
+    /// Shows <paramref name="items"/>: the cards already built are updated in place, and of the others only each
+    /// column's first <see cref="FirstCards"/> are built now, the rest in batches between frames. On the browser's
+    /// interpreter a card costs about 20 ms, so a 92-card Board built at once froze the page for about 3 s
+    /// (doc/architecture/ui-performance.md). A reload while batches are still coming plans the rest anew.
+    /// </summary>
+    private void Show(IEnumerable<BoardItem> items)
+    {
+        var all = items.ToList();
+        var built = _items.Keys.ToHashSet(StringComparer.Ordinal);
+        var now = all.Where(i => built.Contains(i.Key) || i.Order < FirstCards).ToList();
+        _items.EditDiff(now, EqualityComparer<BoardItem>.Default);
+        // row by row across the columns, so every column fills downwards at the same pace
+        _pending = [.. all.Where(i => !built.Contains(i.Key) && i.Order >= FirstCards).OrderBy(i => i.Order)];
+        OnPropertyChanged(nameof(Pending));
+        if (_pending.Count > 0 && !_batching)
+        {
+            _ = BuildRestAsync();
+        }
+    }
+
+    private async Task BuildRestAsync()
+    {
+        _batching = true;
+        try
+        {
+            while (_pending.Count > 0)
+            {
+                await Task.Delay(BatchGap);
+                if (_disposed)
+                {
+                    return;
+                }
+                var batch = _pending.Take(BatchCards).ToList();
+                _pending.RemoveRange(0, batch.Count);
+                _items.AddOrUpdate(batch);
+                OnPropertyChanged(nameof(Pending));
+            }
+        }
+        finally
+        {
+            _batching = false;
+        }
+    }
+
+    /// <summary>Each column's count, from the whole answer: right while its cards are still being built.</summary>
+    private void Count(IEnumerable<(string Status, int Count)> counts)
+    {
+        foreach (var (status, count) in counts)
+        {
+            Columns.FirstOrDefault(c => c.Status == status)?.Total = count;
+        }
+    }
+
     protected override void Dispose(bool disposing)
     {
         if (disposing)
         {
+            _disposed = true;
             foreach (var column in Columns)
             {
                 column.Dispose();
@@ -432,12 +520,6 @@ public sealed partial class BoardColumnViewModel : ObservableObject, IDisposable
             )
             .SortAndBind(out _cards, SortExpressionComparer<TaskCardViewModel>.Ascending(card => card.Order))
             .Subscribe();
-        ((INotifyCollectionChanged)_cards).CollectionChanged += (_, _) =>
-        {
-            OnPropertyChanged(nameof(Count));
-            OnPropertyChanged(nameof(IsEmpty));
-            OnPropertyChanged(nameof(AccessibleName));
-        };
     }
 
     public string Status { get; }
@@ -445,8 +527,14 @@ public sealed partial class BoardColumnViewModel : ObservableObject, IDisposable
     public string StatusClass => "st-" + Status;
     public string StatusIcon => TaskStates.Icon(Status);
     public ReadOnlyObservableCollection<TaskCardViewModel> Tasks => _cards;
-    public int Count => _cards.Count;
-    public bool IsEmpty => _cards.Count is 0;
+
+    /// <summary>How many tasks the column has, built or still to come (the Board's answer says).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Count), nameof(IsEmpty), nameof(AccessibleName))]
+    public partial int Total { get; set; }
+
+    public int Count => Total;
+    public bool IsEmpty => Total is 0;
     public string AccessibleName => $"{Label}: {Count}";
 
     public void Dispose() => _subscription.Dispose();

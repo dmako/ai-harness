@@ -63,22 +63,30 @@
       <TextBlock Classes="hint" Text="Kept for this page." />
       <Border Classes="card" Padding="14,10">
         <StackPanel Spacing="12">
-          <DockPanel>
-            <ComboBox Name="ThemePicker" DockPanel.Dock="Right" ItemsSource="{x:Static vm:MachinePage.Themes}" SelectedItem="{Binding Theme}"
-                      MinWidth="140" AutomationProperties.Name="Theme" />
-            <StackPanel Margin="0,0,12,0">
+          <StackPanel Spacing="6">
+            <StackPanel>
               <TextBlock FontWeight="SemiBold" Text="Theme" />
               <TextBlock Classes="muted small" Text="Follow the system, or always light or dark." TextWrapping="Wrap" />
             </StackPanel>
-          </DockPanel>
-          <DockPanel>
-            <ComboBox Name="ViewPicker" DockPanel.Dock="Right" ItemsSource="{Binding ProjectViews}" SelectedItem="{Binding ProjectView}"
-                      MinWidth="140" AutomationProperties.Name="Default project view" />
-            <StackPanel Margin="0,0,12,0">
+            <ListBox Name="ThemePicker" Classes="seg" c:SingleChoice.KeepOne="True" ItemsSource="{x:Static vm:MachinePage.Themes}" SelectedItem="{Binding Theme}"
+                     AutomationProperties.Name="Theme">
+              <ListBox.ItemsPanel>
+                <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+              </ListBox.ItemsPanel>
+            </ListBox>
+          </StackPanel>
+          <StackPanel Spacing="6">
+            <StackPanel>
               <TextBlock FontWeight="SemiBold" Text="Open projects on" />
               <TextBlock Classes="muted small" Text="The view a project opens on from the sidebar." TextWrapping="Wrap" />
             </StackPanel>
-          </DockPanel>
+            <ListBox Name="ViewPicker" Classes="seg" c:SingleChoice.KeepOne="True" ItemsSource="{Binding ProjectViews}" SelectedItem="{Binding ProjectView}"
+                     AutomationProperties.Name="Default project view">
+              <ListBox.ItemsPanel>
+                <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+              </ListBox.ItemsPanel>
+            </ListBox>
+          </StackPanel>
         </StackPanel>
       </Border>
     </StackPanel>
@@ -88,22 +96,30 @@
         <Border Classes="card" Padding="14,10" x:DataType="vm:BoardDefaultsSection">
           <StackPanel Spacing="12">
             <TextBlock Classes="hint" Text="Kept on this machine: how a project's Board starts until it is set there." />
-            <DockPanel>
-              <ComboBox Name="SortDefault" DockPanel.Dock="Right" ItemsSource="{Binding Sorts}" SelectedItem="{Binding Sort}"
-                        MinWidth="140" AutomationProperties.Name="Sort cards by" />
-              <StackPanel Margin="0,0,12,0">
+            <StackPanel Spacing="6">
+              <StackPanel>
                 <TextBlock FontWeight="SemiBold" Text="Sort cards by" />
                 <TextBlock Classes="muted small" Text="Within every column." />
               </StackPanel>
-            </DockPanel>
-            <DockPanel>
-              <ComboBox Name="AgeDefault" DockPanel.Dock="Right" ItemsSource="{Binding Ages}" SelectedItem="{Binding Age}"
-                        MinWidth="140" AutomationProperties.Name="Hide done tasks older than" />
-              <StackPanel Margin="0,0,12,0">
+              <ListBox Name="SortDefault" Classes="seg" c:SingleChoice.KeepOne="True" ItemsSource="{Binding Sorts}" SelectedItem="{Binding Sort}"
+                       AutomationProperties.Name="Sort cards by">
+                <ListBox.ItemsPanel>
+                  <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                </ListBox.ItemsPanel>
+              </ListBox>
+            </StackPanel>
+            <StackPanel Spacing="6">
+              <StackPanel>
                 <TextBlock FontWeight="SemiBold" Text="Hide done tasks older than" TextWrapping="Wrap" />
                 <TextBlock Classes="muted small" Text="By when each was done." />
               </StackPanel>
-            </DockPanel>
+              <ListBox Name="AgeDefault" Classes="seg" c:SingleChoice.KeepOne="True" ItemsSource="{Binding Ages}" SelectedItem="{Binding Age}"
+                       AutomationProperties.Name="Hide done tasks older than">
+                <ListBox.ItemsPanel>
+                  <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                </ListBox.ItemsPanel>
+              </ListBox>
+            </StackPanel>
           </StackPanel>
         </Border>
       </views:SectionView.Body>

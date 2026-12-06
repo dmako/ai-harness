@@ -37,7 +37,7 @@
                     <StackPanel>
                       <WrapPanel ItemSpacing="8">
                         <TextBlock Text="{Binding Label}" />
-                        <TextBlock FontWeight="SemiBold" Text="{Binding Percent}" />
+                        <TextBlock FontWeight="SemiBold" Text="{Binding Percent}" c:CountUp.Enabled="True" />
                       </WrapPanel>
                       <WrapPanel>
                         <TextBlock Classes="muted small" Text="{Binding Text}" />
@@ -92,7 +92,7 @@
                  AutomationProperties.Name="{Binding Proposals, StringFormat='Proposals to review: {0}'}">
         <StackPanel Spacing="2">
           <TextBlock Classes="label" Text="Proposals to review" TextWrapping="Wrap" />
-          <TextBlock Classes="value" Text="{Binding Proposals}" />
+          <TextBlock Classes="value" Text="{Binding Proposals}" c:CountUp.Enabled="True" />
           <TextBlock Classes="muted small" Text="{Binding ProposalsNote}" TextWrapping="Wrap" />
         </StackPanel>
       </c:AppLink>

@@ -7,12 +7,14 @@ namespace Harness.Integration.Web;
 /// <summary>
 /// The Avalonia UI's WebAssembly bundle stays within its size budget (TASK-0163): what a browser downloads the first
 /// time, each file's Brotli copy when the publish wrote one (scripts/ui_bundle.py counts the same way). The budget is
-/// 10.0 MB: growing past it is a decision, made by raising <see cref="BudgetBytes"/> here and BUDGET_MB in the script.
+/// 14.0 MB: growing past it is a decision, made by raising <see cref="BudgetBytes"/> here and BUDGET_MB in the script.
+/// It was 10.0 MB until the bundle shipped with AOT for the UI's own assemblies (TASK-0017): 13.2 MB instead of 7.8 MB,
+/// for pages that open and switch about twice as fast (doc/architecture/ui-performance.md).
 /// Skipped without a published bundle.
 /// </summary>
 public sealed class UiBundleBudgetTests
 {
-    public const long BudgetBytes = 10_000_000;
+    public const long BudgetBytes = 14_000_000;
 
     [Fact]
     public void TheBundleStaysWithinItsSizeBudget()

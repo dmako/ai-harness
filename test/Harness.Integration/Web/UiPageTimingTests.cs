@@ -12,7 +12,9 @@ namespace Harness.Integration.Web;
 /// Per-page timing of the Avalonia UI in a real browser (TASK-0226), opt-in: set HARNESS_UI_PAGE_TIMING to the Markdown
 /// file it writes. Every page is opened twice in a fresh browser context: first as the page the browser opens (navigation
 /// to runtimeReady, runtimeReady to the page's settled mark), then by changing the address from a settled Home (the
-/// address change to the page's settled mark, and the longest main-thread stall meanwhile). Both also report the stalls
+/// address change to the page's settled mark, and the longest main-thread stall meanwhile), then back to Home and to the
+/// page again (a page kept built for a quick return, TASK-0018: the address change to its settled mark and the longest
+/// stall). Both also report the stalls
 /// over 100 ms in the 2.5 s after the page settled and the visuals the UI held then. The settled mark is the shell's
 /// (UiHostContext.PageSettled: the page's sections finished their first load) in harnessTimings.pages.
 /// With HARNESS_UI_PAGE_TIMING_URL it measures that running harness ui (its own data, its own bundle), else a seeded
@@ -74,15 +76,15 @@ public sealed class UiPageTimingTests(SharedBrowser browser)
             rows.Add(
                 $"| `{route}` | {Ms(first.Runtime)} | {Ms(first.Loaded)} | {Stalls(first.Later)} | {first.Visuals} "
                 + (route is "#/"
-                    ? "| – | – | – | – |"
-                    : $"| {Ms(fromHome.Loaded)} | {Ms(fromHome.Longest)} | {Stalls(fromHome.Later)} | {fromHome.Visuals} |")
+                    ? "| – | – | – | – | – | – |"
+                    : $"| {Ms(fromHome.Loaded)} | {Ms(fromHome.Longest)} | {Stalls(fromHome.Later)} | {fromHome.Visuals} | {Ms(fromHome.Back)} | {Ms(fromHome.BackLongest)} |")
             );
         }
         var report = new StringBuilder()
             .AppendLine(CultureInfo.InvariantCulture, $"Per-page timing of {address} on {Environment.MachineName}, {DateTimeOffset.UtcNow:yyyy-MM-dd HH:mm} UTC.")
             .AppendLine()
-            .AppendLine("| Page | Opened first: navigation → runtime | runtime → loaded | stalls after | visuals | From Home: address → loaded | longest stall | stalls after | visuals |")
-            .AppendLine("| --- | ---: | ---: | --- | ---: | ---: | ---: | --- | ---: |");
+            .AppendLine("| Page | Opened first: navigation → runtime | runtime → loaded | stalls after | visuals | From Home: address → loaded | longest stall | stalls after | visuals | Back again: address → loaded | longest stall |")
+            .AppendLine("| --- | ---: | ---: | --- | ---: | ---: | ---: | --- | ---: | ---: | ---: |");
         rows.ForEach(row => report.AppendLine(row));
         Directory.CreateDirectory(Path.GetDirectoryName(output)!);
         await File.WriteAllTextAsync(output, report.ToString(), Token);
@@ -153,7 +155,26 @@ public sealed class UiPageTimingTests(SharedBrowser browser)
         var loaded = await NumberAsync(page, $"harnessTimings.pages[{key}].at");
         var longest = await NumberAsync(page, $"Math.max(0, ...__stalls.filter(s => s.end > {Num(start)} && s.end - s.ms < {Num(loaded)}).map(s => s.ms))");
         await Task.Delay(After, Token);
-        return new Timing(0, loaded - start, longest, await StallsAsync(page, loaded), (int)await NumberAsync(page, $"harnessTimings.pages[{key}].visuals"));
+        var later = await StallsAsync(page, loaded);
+        var visuals = (int)await NumberAsync(page, $"harnessTimings.pages[{key}].visuals");
+        await GoAsync(page, "#/");
+        await Task.Delay(After, Token);
+        var (back, backLongest) = await GoAsync(page, route);
+        return new Timing(0, loaded - start, longest, later, visuals) { Back = back, BackLongest = backLongest };
+    }
+
+    /// <summary>Changes the address to <paramref name="route"/>: how long until it settled, and the longest stall meanwhile.</summary>
+    private static async Task<(double Loaded, double Longest)> GoAsync(BrowserPage page, string route)
+    {
+        var start = await NumberAsync(
+            page,
+            $"(() => {{ harnessTimings.pages = {{}}; const t = performance.now(); location.hash = {JsonSerializer.Serialize(route)}; return t; }})()"
+        );
+        var key = JsonSerializer.Serialize(route);
+        await page.WaitAsync($"harnessTimings.pages[{key}] !== undefined");
+        var loaded = await NumberAsync(page, $"harnessTimings.pages[{key}].at");
+        var longest = await NumberAsync(page, $"Math.max(0, ...__stalls.filter(s => s.end > {Num(start)} && s.end - s.ms < {Num(loaded)}).map(s => s.ms))");
+        return (loaded - start, longest);
     }
 
     /// <summary>A measurement, or <see cref="Timing.TimedOut"/> when the page never settled (a row says so, the rest still run).</summary>
@@ -205,6 +226,11 @@ public sealed class UiPageTimingTests(SharedBrowser browser)
 
     private sealed record Timing(double Runtime, double Loaded, double Longest, (int Count, double Longest) Later, int Visuals)
     {
+        /// <summary>Back to the page after Home: the address change to its settled mark (a kept page).</summary>
+        public double Back { get; init; }
+
+        public double BackLongest { get; init; }
+
         public static Timing None { get; } = new(0, 0, 0, (0, 0), 0);
 
         /// <summary>Never settled within the wait (Loaded is -1).</summary>
