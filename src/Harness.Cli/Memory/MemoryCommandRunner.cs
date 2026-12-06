@@ -24,18 +24,23 @@ internal sealed class MemoryCommandRunner(ProjectLifecycle lifecycle, TextWriter
             var location = await lifecycle.LocateAsync(settings.Project, cancellationToken: cancellationToken);
             using var database = Open(location, cancellationToken);
             var service = Service(database, location);
+            // reads record no one: git is asked only for a write
+            var human =
+                settings is MemoryPromoteSettings or MemoryRetireSettings || verb is "share" or "withdraw"
+                    ? await HumanActor.ForProjectAsync(location.Root, cancellationToken)
+                    : "";
             if (settings is MemoryPromoteSettings promote)
             {
-                return await PromoteAsync(service, promote, target!, cancellationToken);
+                return await PromoteAsync(service, promote, target!, human, cancellationToken);
             }
 
             if (verb is "share" or "withdraw")
             {
-                return await ShareAsync(service, location.Root, verb, settings, cancellationToken);
+                return await ShareAsync(service, location.Root, verb, settings, human, cancellationToken);
             }
 
             var detail = settings is MemoryRetireSettings retire
-                ? await service.RetireAsync(settings.Id, HumanActor.Current(), retire.Reason, cancellationToken)
+                ? await service.RetireAsync(settings.Id, human, retire.Reason, cancellationToken)
                 : await service.ReadCliAsync(settings.Id, cancellationToken);
             if (settings.Json)
             {
@@ -67,8 +72,18 @@ internal sealed class MemoryCommandRunner(ProjectLifecycle lifecycle, TextWriter
                 {
                     "list" => ListProposalsAsync((ProposalListSettings)settings, store, cancellationToken),
                     "show" => ShowProposalAsync((MemoryIdSettings)settings, store, cancellationToken),
-                    "approve" => ApproveProposalAsync((ProposalApproveSettings)settings, store, cancellationToken),
-                    _ => RejectProposalAsync((ProposalNoteSettings)settings, store, cancellationToken),
+                    "approve" => ApproveProposalAsync(
+                        (ProposalApproveSettings)settings,
+                        store,
+                        await HumanActor.ForProjectAsync(location.Root, cancellationToken),
+                        cancellationToken
+                    ),
+                    _ => RejectProposalAsync(
+                        (ProposalNoteSettings)settings,
+                        store,
+                        await HumanActor.ForProjectAsync(location.Root, cancellationToken),
+                        cancellationToken
+                    ),
                 }
             );
             if (verb is "approve")
@@ -91,13 +106,14 @@ internal sealed class MemoryCommandRunner(ProjectLifecycle lifecycle, TextWriter
         string root,
         string verb,
         MemoryIdSettings settings,
+        string human,
         CancellationToken cancellationToken
     )
     {
         var shared = verb is "share";
         var memory = shared
-            ? await service.ShareAsync(settings.Id, HumanActor.Current(), cancellationToken)
-            : await service.WithdrawAsync(settings.Id, HumanActor.Current(), cancellationToken);
+            ? await service.ShareAsync(settings.Id, human, cancellationToken)
+            : await service.WithdrawAsync(settings.Id, human, cancellationToken);
         var rule = shared ? await SharedKnowledgeSync.IgnoreRuleAsync(root, cancellationToken) : "";
         if (settings.Json)
         {
@@ -151,16 +167,11 @@ internal sealed class MemoryCommandRunner(ProjectLifecycle lifecycle, TextWriter
         MemoryService service,
         MemoryPromoteSettings settings,
         MemoryScope target,
+        string human,
         CancellationToken cancellationToken
     )
     {
-        var result = await service.PromoteAsync(
-            settings.Id,
-            target,
-            HumanActor.Current(),
-            settings.Force,
-            cancellationToken
-        );
+        var result = await service.PromoteAsync(settings.Id, target, human, settings.Force, cancellationToken);
         if (result.Status is "needs_decision")
         {
             await error.Writer.WriteLineAsync(
@@ -300,6 +311,7 @@ internal sealed class MemoryCommandRunner(ProjectLifecycle lifecycle, TextWriter
     private async Task<int> ApproveProposalAsync(
         ProposalApproveSettings settings,
         MemoryStore store,
+        string human,
         CancellationToken cancellationToken
     )
     {
@@ -311,7 +323,7 @@ internal sealed class MemoryCommandRunner(ProjectLifecycle lifecycle, TextWriter
                 Content = settings.Content,
                 Supersedes = settings.Supersede,
                 KeepBoth = settings.KeepBoth,
-                By = HumanActor.Current(),
+                By = human,
                 Note = settings.Note,
             },
             cancellationToken
@@ -355,11 +367,12 @@ internal sealed class MemoryCommandRunner(ProjectLifecycle lifecycle, TextWriter
     private async Task<int> RejectProposalAsync(
         ProposalNoteSettings settings,
         MemoryStore store,
+        string human,
         CancellationToken cancellationToken
     )
     {
         var id = settings.Id;
-        var rejected = store.Reject(id, HumanActor.Current(), settings.Note, cancellationToken);
+        var rejected = store.Reject(id, human, settings.Note, cancellationToken);
         if (settings.Json)
         {
             await JsonAsync(MemoryCliViews.Proposal(rejected));

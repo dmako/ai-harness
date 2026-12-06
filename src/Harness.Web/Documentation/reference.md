@@ -840,6 +840,28 @@ the team or withdrawing it, creating,
 editing, moving or deleting tasks and blueprints, marking findings,
 workspace membership, graphify sessions, Fix it) are recorded as yours.
 
+You are recorded as `human:<who>`, in harness ui and in the CLI alike
+(`harness tasks`, `harness memory`, `harness proposals`). `<who>` is the
+first of these that is known:
+
+1. **Git's `user.email`** for the project, as `git config user.email` gives
+   it there: local, worktree, global and system configuration, with
+   `include` and `includeIf` files. For a workspace (its knowledge and
+   findings), harness uses the first member project that is in Git.
+2. **Git's `user.name`**, when Git has no email.
+3. **The email the operating system has for you**, when the project is not
+   in Git or Git knows neither. On Windows this is your work or school
+   account (the user principal name of a domain or Entra ID sign-in). If
+   there is none, it is the Microsoft account signed in to Windows, but
+   only when exactly one is. Linux and macOS offer none.
+4. **Your operating system account**: `DOMAIN\user` on Windows, the user
+   name elsewhere.
+
+If none of these is known, you are recorded as plain `human`. Knowledge
+at the user level belongs to no project, so it starts at step 3.
+harness keeps Git's answer while the configuration files it read are
+unchanged, so a change to them applies to your next action.
+
 ## Troubleshooting
 
 - **Start with `harness doctor`** in the repository: every problem comes

@@ -12,7 +12,7 @@ internal sealed partial class UiReadService
     /// The author's own knowledge for the project, at a project, path, subsystem or branch scope (a wider level is
     /// added on its own page); something similar already recorded is answered instead (needs_decision).
     /// </summary>
-    private static JsonObject AddMemory(MemoryStore store, JsonObject body, CancellationToken token)
+    private static JsonObject AddMemory(MemoryStore store, JsonObject body, string human, CancellationToken token)
     {
         var fields = new UiWriteBody(body, "type", "content", "scope", "source_ref");
         var text = fields.Text("scope").Trim();
@@ -32,7 +32,7 @@ internal sealed partial class UiReadService
                 Type = MemoryText.ParseType(fields.Text("type")),
                 Content = fields.Text("content"),
                 Scope = scope,
-                Source = new("user", reference.Length is 0 ? "harness ui" : reference, HumanActor.Current()),
+                Source = new("user", reference.Length is 0 ? "harness ui" : reference, human),
             },
             token
         );
