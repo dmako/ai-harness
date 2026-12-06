@@ -290,6 +290,24 @@ blueprints, then the task's agent sessions, one after the other. Now:
 
 Building the dialog's own controls is unchanged.
 
+### A large Board built in batches (TASK-0020)
+
+`BoardViewModel.Show` builds only each column's first `FirstCards` (6) cards with the answer. The rest follow in
+batches of `BatchCards` (4), row by row across the columns, with a frame (`BatchGap`, 16 ms) between batches, so
+the browser paints and takes input meanwhile. A column's count comes from the answer, so it is right from the
+start. A reload while batches are still coming updates the built cards in place and plans the rest anew.
+
+Measured like the tables above (92-card Board, 73 of them done; interpreter bundle, Edge headless), two runs each:
+
+| Board | Opened first: runtime → loaded | From Home: address → loaded | Longest stall | Stalls after loaded |
+| --- | ---: | ---: | ---: | --- |
+| All cards at once | 4523–4555 ms | 3120–3165 ms | 2616–2665 ms | none |
+| First 8, then batches of 8 | 3336–3809 ms | 1720–1760 ms | 1026–1035 ms | 6, longest 286–424 ms |
+| First 6, then batches of 4 (shipped) | 2942–3343 ms | 1492–1509 ms | 917–988 ms | 13, longest 158–210 ms |
+
+"Loaded" is now the first cards. The rest arrive over the next 2–3 seconds, in stalls short enough to scroll and
+click through.
+
 ### AOT for the UI's own assemblies only (TASK-0011)
 
 `src/Harness.Ui.Browser` can AOT-compile just the assemblies that build, lay out and bind the UI: the `HarnessUiAot`
