@@ -166,6 +166,10 @@ so.
 **harness ui** (`Harness.Cli/Ui/UiAgents`):
 - It starts hosts through `DetachedProcess`, so they outlive harness ui. `HARNESS_AGENTS_PATH`,
   `HARNESS_CLAUDE_COMMAND` and `HARNESS_CODEX_COMMAND` override the executables.
+- Which clients can start comes from `Harness.Core.Agents.AgentAvailability` (TASK-0239): the command (override, else
+  `claude`/`codex`) looked up through `ToolLocator`, kept 30 s (`Refresh()` forgets it). The task sessions payload
+  carries `agent_clients` (`{client, label, available, command, path, hint}`), each `agent-models` catalog `available`
+  (a missing client is never probed), and a start for a missing client is refused with 409 and the hint.
 - It connects to every live host of a task it shows, and finds hosts again after a restart by their state files.
 - Events reach the page as `event: agent` on `/api/events` (`{project, key, events}`, drained at each live tick).
   Without the stream, the open panel polls `GET /api/projects/{id}/agents/{key}/log?after=<seq>`.

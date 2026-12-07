@@ -20,7 +20,8 @@ public sealed class ClaudeRunner(IProviderProcessFactory processes, AgentCommand
 {
     public const string TaskVariable = "HARNESS_TASK_ID";
 
-    private readonly AgentCommand _command = command ?? AgentCommand.Of("claude");
+    private readonly AgentCommand _command =
+        command ?? AgentCommand.Of(AgentAvailability.DefaultCommand(AgentClients.Claude));
 
     public string Client => AgentClients.Claude;
 

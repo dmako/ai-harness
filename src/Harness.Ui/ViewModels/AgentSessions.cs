@@ -28,13 +28,27 @@ public sealed partial class AgentSessionsViewModel : ObservableObject, IDisposab
         Prompt = $"Work on task {task}: claim it with harness (task_claim), then do it.";
     }
 
-    public ObservableCollection<Choice> Clients { get; } = [new("claude-code", "Claude Code"), new("codex", "Codex")];
+    private static readonly Choice[] KnownClients = [new("claude-code", "Claude Code"), new("codex", "Codex")];
+
+    /// <summary>The clients the form offers: those the server found installed (all until it says).</summary>
+    public ObservableCollection<Choice> Clients { get; } = [.. KnownClients];
     public ObservableCollection<Choice> Models { get; } = [];
     public ObservableCollection<AgentMode> Modes { get; } = [];
     public ObservableCollection<AgentPanel> Hosts { get; } = [];
 
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(StartCommand))]
     public partial Choice? Client { get; set; }
+
+    /// <summary>Why no agent can be started (no client installed), with how to fix it; null while one can.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanStartAgents))]
+    [NotifyCanExecuteChangedFor(nameof(StartCommand))]
+    public partial string? Unavailable { get; private set; }
+
+    /// <summary>At least one client is installed: the start form is enabled.</summary>
+    public bool CanStartAgents => Unavailable is null;
+    private bool CanStart() => CanStartAgents && Client is not null;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(OtherModelVisible))]
     public partial Choice? Model { get; set; }
@@ -77,11 +91,35 @@ public sealed partial class AgentSessionsViewModel : ObservableObject, IDisposab
             return;
         }
         _modes = sessions.PermissionModes;
-        Client ??= Clients[0];
+        SetClients(sessions.AgentClients);
         SetModes();
         foreach (var host in sessions.Hosts.Where(host => !Hosts.Any(p => p.Key == host.Key)))
         {
             Hosts.Add(new AgentPanel(_services, _project, _task, host, RefreshAsync));
+        }
+    }
+
+    /// <summary>
+    /// Offers only the installed clients, keeping the chosen one while it stays; with none, the form closes and says
+    /// why. A server that does not say (no states) leaves every client offered.
+    /// </summary>
+    private void SetClients(IReadOnlyList<AgentClientState> states)
+    {
+        var offered = states.Count is 0
+            ? KnownClients
+            : [.. KnownClients.Where(c => states.Any(s => s.Client == c.Value && s.Available))];
+        Lists.Sync(Clients, offered);
+        if (Client is null || !Clients.Contains(Client))
+        {
+            Client = Clients.FirstOrDefault();
+        }
+        Unavailable = offered.Length is 0
+            ? "No agent can be started on this machine. "
+                + string.Join(" ", states.Where(s => s.Hint.Length > 0).Select(s => s.Hint + "."))
+            : null;
+        if (Unavailable is not null)
+        {
+            FormOpen = false;
         }
     }
 
@@ -131,7 +169,7 @@ public sealed partial class AgentSessionsViewModel : ObservableObject, IDisposab
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanStart))]
     private async Task StartAsync()
     {
         if (Client is not { } client)

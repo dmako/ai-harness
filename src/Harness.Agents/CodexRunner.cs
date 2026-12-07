@@ -12,7 +12,8 @@ namespace Harness.Agents;
 /// </summary>
 public sealed class CodexRunner(IProviderProcessFactory processes, AgentCommand? command = null) : IAgentRunner
 {
-    private readonly AgentCommand _command = command ?? AgentCommand.Of("codex");
+    private readonly AgentCommand _command =
+        command ?? AgentCommand.Of(AgentAvailability.DefaultCommand(AgentClients.Codex));
 
     public string Client => AgentClients.Codex;
 

@@ -575,6 +575,73 @@ public sealed class WorkViewTests
         dialog.Cancel();
     });
 
+    private const string NoAgentSessions = """
+        {"sessions":[],"totals":{},"hosts":[],
+         "permission_modes":{"claude-code":[{"id":"auto","label":"Auto","description":"Automatic","default":true}],
+                             "codex":[{"id":"auto","label":"Auto","description":"Automatic","default":true}]},
+         "agent_clients":[
+           {"client":"claude-code","label":"Claude Code","available":false,"command":"claude",
+            "hint":"Claude Code (claude) was not found: install it so that 'claude' is on PATH, or set HARNESS_CLAUDE_COMMAND to its executable, then restart harness ui"},
+           {"client":"codex","label":"Codex","available":false,"command":"codex",
+            "hint":"Codex (codex) was not found: install it so that 'codex' is on PATH, or set HARNESS_CODEX_COMMAND to its executable, then restart harness ui"}]}
+        """;
+
+    [Fact]
+    public Task TheStartFormOffersOnlyTheInstalledAgents() => Ui.RunAsync(async () =>
+    {
+        var api = new FixtureApi();
+        api.Answers[Root + "/agent-models"] = """{"clients":{}}""";
+        api.Answers[Root + "/tasks/{task}/sessions"] = NoAgentSessions.Replace(
+            "\"codex\",\"label\":\"Codex\",\"available\":false", "\"codex\",\"label\":\"Codex\",\"available\":true",
+            StringComparison.Ordinal);
+        var (window, _, model) = await OpenAsync("tasks", api);
+        _ = Work(model).Plan.OpenTaskCommand.ExecuteAsync("TASK-0001");
+        var dialog = await DialogAsync<TaskDialog>(model);
+        await dialog.Loaded;
+        var form = dialog.AgentSessions;
+        form.Clients.Select(c => c.Label).Should().Equal("Codex");
+        form.Client!.Value.Should().Be("codex");
+        (form.CanStartAgents, form.Unavailable, form.StartCommand.CanExecute(null)).Should().Be((true, null, true));
+        form.FormOpen = true;
+        Ui.Settle();
+        var layer = window.GetVisualDescendants().OfType<DialogLayer>().Single();
+        var expander = layer.GetVisualDescendants().OfType<Expander>().Single(e => Equals(e.Header, "Start an agent on this task"));
+        expander.IsEffectivelyEnabled.Should().BeTrue();
+        expander.GetVisualDescendants().OfType<ComboBox>().First().Items.Cast<Choice>().Select(c => c.Label)
+            .Should().Equal("Codex");
+        window.Close();
+    });
+
+    [Fact]
+    public Task WithoutAnInstalledAgentTheStartFormIsDisabledAndSaysWhy() => Ui.RunAsync(() =>
+        UiChecks.AssertAsync(async (width, height) =>
+        {
+            var api = new FixtureApi();
+            api.Answers[Root + "/agent-models"] = """{"clients":{}}""";
+            api.Answers[Root + "/tasks/{task}/sessions"] = NoAgentSessions;
+            var (window, _, model) = await OpenAsync("tasks", api, width, height);
+            _ = Work(model).Plan.OpenTaskCommand.ExecuteAsync("TASK-0001");
+            var dialog = await DialogAsync<TaskDialog>(model);
+            await dialog.Loaded;
+            var form = dialog.AgentSessions;
+            form.Clients.Should().BeEmpty();
+            form.Client.Should().BeNull();
+            form.CanStartAgents.Should().BeFalse();
+            form.StartCommand.CanExecute(null).Should().BeFalse();
+            form.Unavailable.Should().StartWith("No agent can be started on this machine.")
+                .And.Contain("HARNESS_CLAUDE_COMMAND").And.Contain("HARNESS_CODEX_COMMAND");
+            Ui.Settle();
+            var layer = window.GetVisualDescendants().OfType<DialogLayer>().Single();
+            var expander = layer.GetVisualDescendants().OfType<Expander>()
+                .Single(e => Equals(e.Header, "Start an agent on this task"));
+            expander.IsEffectivelyEnabled.Should().BeFalse("no agent can be started");
+            expander.IsExpanded.Should().BeFalse();
+            layer.GetVisualDescendants().OfType<TextBlock>()
+                .Single(t => Equals(t.GetValue(AutomationProperties.NameProperty), "No agent available"))
+                .IsEffectivelyVisible.Should().BeTrue();
+            return window;
+        }));
+
     [Fact]
     public Task AgentLogReplaysThenFollowsAndAcceptsCommands() => Ui.RunAsync(async () =>
     {

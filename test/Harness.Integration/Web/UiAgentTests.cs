@@ -152,6 +152,50 @@ public sealed class UiAgentTests
     }
 
     [Fact]
+    public async Task AClientThatIsNotInstalledIsReportedAndRefusedBeforeAnythingStarts()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        Tasks(fixture);
+        var calls = Directory.CreateTempSubdirectory("harness-ui-agent-").FullName;
+        try
+        {
+            var environment = Environment(calls);
+            environment["HARNESS_CODEX_COMMAND"] = Path.Combine(calls, "no-such-codex");
+            await using var server = await UiFixture.StartAsync(fixture, environment: environment);
+            var id = (await Read(server.Client, "/api/projects"))["projects"]![0]!["id"]!.GetValue<string>();
+            var project = "/api/projects/" + id;
+
+            var clients = (await Read(server.Client, project + "/tasks/TASK-0001/sessions"))["agent_clients"]!
+                .AsArray()
+                .OfType<JsonObject>()
+                .ToDictionary(c => c["client"]!.GetValue<string>(), c => c);
+            clients["claude-code"]["available"]!.GetValue<bool>().Should().BeTrue("HARNESS_CLAUDE_COMMAND names the fake");
+            clients["codex"]["available"]!.GetValue<bool>().Should().BeFalse();
+            clients["codex"]["hint"]!.GetValue<string>().Should().Contain("HARNESS_CODEX_COMMAND");
+            (await Read(server.Client, project + "/agent-models"))["clients"]!["codex"]!["available"]!
+                .GetValue<bool>()
+                .Should()
+                .BeFalse();
+
+            using var refused = await Post(
+                server.Client,
+                project + "/tasks/TASK-0001/agents",
+                new() { ["client"] = "codex", ["prompt"] = "first" }
+            );
+            refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            JsonNode.Parse(await refused.Content.ReadAsStringAsync(Token))!["error"]!
+                .GetValue<string>()
+                .Should()
+                .StartWith("Codex (" + Path.Combine(calls, "no-such-codex") + ") was not found");
+            AgentHostFiles.States(AgentHostFiles.Directory(fixture.DatabasePath)).Should().BeEmpty();
+        }
+        finally
+        {
+            TestDirectory.Delete(calls);
+        }
+    }
+
+    [Fact]
     public async Task ASessionStartedElsewhereShowsTheEndOfItsTranscriptAndHowToResumeIt()
     {
         using var fixture = await SyncFixture.CreateAsync();

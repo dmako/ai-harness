@@ -76,6 +76,8 @@ internal sealed partial class UiReadService
             ["hosts"] = hosts,
             // what the start dialog offers per client (TASK-0135)
             ["permission_modes"] = UiAgents.PermissionModes(),
+            // which clients can be started here (TASK-0239)
+            ["agent_clients"] = UiAgents.ClientAvailability(),
             ["totals"] = totals,
             ["price_basis"] = "API-equivalent",
         };

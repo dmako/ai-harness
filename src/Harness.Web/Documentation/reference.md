@@ -822,6 +822,11 @@ started detached beside `harness`:
 - `HARNESS_CLAUDE_COMMAND` and `HARNESS_CODEX_COMMAND` name the client when
   it is not on PATH as `claude` or `codex`; `HARNESS_AGENTS_PATH` names the
   host when it is not beside `harness`.
+- The **Agent** box offers only the agents harness ui finds: the command
+  above on its PATH (it looks again every 30 seconds and before a start).
+  With neither found, Start an agent is disabled and says how to install
+  one or which variable to set; harness ui reads PATH and the variables when
+  it starts, so restart it after installing.
 
 ## harness ui
 

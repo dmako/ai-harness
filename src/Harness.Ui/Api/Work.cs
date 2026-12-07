@@ -46,6 +46,8 @@ public sealed class TaskSessions
     public IReadOnlyList<AgentHost> Hosts { get; init; } = [];
     public IReadOnlyDictionary<string, IReadOnlyList<AgentMode>> PermissionModes { get; init; } =
         new Dictionary<string, IReadOnlyList<AgentMode>>(StringComparer.Ordinal);
+    /// <summary>Which clients can be started; empty from a server that does not say (every client is offered).</summary>
+    public IReadOnlyList<AgentClientState> AgentClients { get; init; } = [];
     public string? ClaimedAt { get; init; }
     public string? CompletedAt { get; init; }
     public string? RefreshError { get; init; }
