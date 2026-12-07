@@ -395,31 +395,67 @@ public sealed partial class StructureSection : SectionViewModel
         var all = a?.Projects ?? [];
         var byPath = all.ToDictionary(x => x.Path, StringComparer.Ordinal);
         Unit = Selected is { } path ? byPath.GetValueOrDefault(path) : null;
-        var noun = a?.Noun ?? "project";
+        SideHint = SideHintOf(a?.Noun ?? "project", all.Any(x => x.BuildOrder.Count > 0));
+        SyncRelated(byPath);
+        Lists.Sync(Users, UsersOf(Unit));
+        ShowUnit();
+        NotifySide();
+    }
+
+    /// <summary>The selected unit's packages with their notes, and its kind, role and layer in a line.</summary>
+    private void ShowUnit()
+    {
+        Lists.Sync(Packages, (Unit?.Packages ?? []).Select(Package));
+        if (Unit is { } u)
+        {
+            UnitLine = UnitLineOf(u);
+        }
+        PackageNotes = Unit is { Packages.Count: > 0 } && _marks is { Notes.Count: > 0 } m ? string.Join("; ", m.Notes) : null;
+    }
+
+    /// <summary>How to use the side panel: select a row or column of the matrix, or a node of the graph.</summary>
+    private string SideHintOf(string noun, bool buildOrder)
+    {
         var verb = Imports ? "imports" : "references";
+        if (Matrix)
+        {
+            return $"Select a row or column to see what the {noun} {verb}, what {verb} it, its packages and who uses it.";
+        }
         var opening = Big ? $"Point at a {noun} to see its lines; select" : "Select";
-        var buildHint = all.Any(x => x.BuildOrder.Count > 0) ? "; a dashed one to a project it only builds first." : ".";
-        SideHint = Matrix
-            ? $"Select a row or column to see what the {noun} {verb}, what {verb} it, its packages and who uses it."
-            : $"{opening} a {noun} to see what it {verb}, what {verb} it, its packages and who uses it. Lines point from a {noun} to the {noun}s it {verb}"
-                + buildHint;
+        var buildHint = buildOrder ? "; a dashed one to a project it only builds first." : ".";
+        return $"{opening} a {noun} to see what it {verb}, what {verb} it, its packages and who uses it. Lines point from a {noun} to the {noun}s it {verb}"
+            + buildHint;
+    }
+
+    /// <summary>The units the selected one references, is referenced by and builds after.</summary>
+    private void SyncRelated(Dictionary<string, ArchProject> byPath)
+    {
         RelatedRow Related(string p) => new(p, byPath.TryGetValue(p, out var x) ? Short(x) : p);
         Lists.Sync(References, (Unit?.References ?? []).Select(Related));
         Lists.Sync(ReferencedBy, (Unit?.ReferencedBy ?? []).Select(Related));
         Lists.Sync(BuildsBefore, (Unit?.BuildOrder ?? []).Select(Related));
-        var users = Unit?.Package is { } package && _structure!.PackageUsers.TryGetValue(package, out var us) ? us : [];
-        Lists.Sync(
-            Users,
-            users.GroupBy(u => u.Member)
-                .Select(g => new UserRow(g.Key, string.Join(", ", g.Select(u => Path.GetFileNameWithoutExtension(u.Project.Split('/')[^1])))))
-        );
-        Lists.Sync(Packages, (Unit?.Packages ?? []).Select(Package));
-        if (Unit is { } u)
+    }
+
+    /// <summary>The workspace members that use the unit's package, with their projects.</summary>
+    private IEnumerable<UserRow> UsersOf(ArchProject? unit)
+    {
+        if (unit?.Package is not { } package || !_structure!.PackageUsers.TryGetValue(package, out var users))
         {
-            var role = u.Role is { Length: > 0 } r && r is not "test" ? $"{r} (from its name)" : null;
-            UnitLine = string.Join(" · ", new[] { u.Kind, role, $"layer {u.Layer}" }.Where(x => x is { Length: > 0 }));
+            return [];
         }
-        PackageNotes = Unit is { Packages.Count: > 0 } && _marks is { Notes.Count: > 0 } m ? string.Join("; ", m.Notes) : null;
+        return users
+            .GroupBy(u => u.Member)
+            .Select(g => new UserRow(g.Key, string.Join(", ", g.Select(u => Path.GetFileNameWithoutExtension(u.Project.Split('/')[^1])))));
+    }
+
+    private static string UnitLineOf(ArchProject u)
+    {
+        var role = u.Role is { Length: > 0 } r && r is not "test" ? $"{r} (from its name)" : null;
+        return string.Join(" · ", new[] { u.Kind, role, $"layer {u.Layer}" }.Where(x => x is { Length: > 0 }));
+    }
+
+    private void NotifySide()
+    {
         foreach (
             var name in new[]
             {
