@@ -43,37 +43,6 @@ public static class GraphifyDiscovery
         return File.Exists(tool) ? tool : "graphify-csharp";
     }
 
-    public static (string Command, IReadOnlyList<string> Watch) FromConfig(
-        IReadOnlyDictionary<string, ProviderConfiguration> providers
-    )
-    {
-        var command = Command();
-        if (!providers.TryGetValue("graphify-csharp", out var provider))
-        {
-            return (command, []);
-        }
-
-        var i = 0;
-        while (i < provider.Args.Length)
-        {
-            var argument = provider.Args[i++];
-            if (argument is "--")
-            {
-                return (command, provider.Args[i..]);
-            }
-
-            if (argument is "--graphify" && i < provider.Args.Length)
-            {
-                command = provider.Args[i++];
-            }
-            else if (argument.StartsWith("--graphify=", StringComparison.Ordinal))
-            {
-                command = argument["--graphify=".Length..];
-            }
-        }
-        return (command, []);
-    }
-
     public static GraphifyInput FindInput(string root)
     {
         if (SolutionDiscovery.AtRoot(root).Count > 0)
@@ -123,7 +92,7 @@ public static class GraphifyDiscovery
         }
 
         var hint = input.Candidates is { Count: > 0 }
-            ? ": set [providers.graphify-csharp] args = [\"--\", \"--input\", \""
+            ? ": set the harness-graphify provider's args = [\"--\", \"--input\", \""
                 + input.Candidates[0]
                 + "\"] in .harness/config.toml"
             : "";

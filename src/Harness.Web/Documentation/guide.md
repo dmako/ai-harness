@@ -12,7 +12,7 @@ forgotten and answers agents' questions about the code in one place:
 
 - **Code**: `get_context` answers a task in words with the code that
   matters, its callers and impact, from the providers configured
-  (codebase-memory, graphify for C#, ripwire) and harness's built-in text
+  (codebase-memory, roslyn-backed-mcp for C#, ripwire) and harness's built-in text
   and file search merged into one answer. `search_project`, `package_api`
   and `architecture_findings` drill down.
 - **Knowledge**: goals, constraints, decisions, conventions and warnings,

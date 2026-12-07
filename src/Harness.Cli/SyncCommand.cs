@@ -55,7 +55,7 @@ internal sealed class SyncCommand(
         var location = await lifecycle.LocateAsync(directory, cancellationToken: cancellationToken);
         // A live graphify watch maintains itself; sync must never start it just to ask whether it refreshes.
         var configured = location
-            .Configuration.Value.Providers.Where(pair => pair.Value.Pack is not "graphify-csharp")
+            .Configuration.Value.Providers.Where(pair => !Harness.Core.Graphify.GraphifyAdapter.Runs(pair.Value))
             .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
         // A provider that answered it does not know this repository is not started again for it (TASK-0103).
         var notIndexed = new Harness.Providers.Mcp.NotIndexedMemo(

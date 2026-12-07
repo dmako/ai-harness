@@ -178,6 +178,21 @@ public static class ConfigurationLoader
             )!
             .AsObject();
 
+    /// <summary>Packs harness no longer ships, and what replaced them.</summary>
+    private static readonly Dictionary<string, string> RemovedPacks = new(StringComparer.Ordinal)
+    {
+        ["graphify-csharp"] =
+            "the graphify-csharp pack was removed: use the roslyn-backed-mcp pack for C# callers, references and "
+            + "impact ([providers.roslyn-backed-mcp], dotnet tool install -g Darylmcd.RoslynMcp), or run "
+            + "harness-graphify yourself with type = \"harness\" and command = \"harness-graphify\"",
+    };
+
+    /// <summary>Why a table naming a removed pack is refused; null when it does not, or only turns it off.</summary>
+    private static string? Removed(string name, string pack, JsonObject table) =>
+        RemovedPacks.TryGetValue(pack, out var replacement) && table["enabled"]?.GetValue<bool>() is not false
+            ? $"providers.{name}: {replacement}"
+            : null;
+
     private static void ExpandPacks(JsonObject layer)
     {
         if (layer["providers"] is not JsonObject providers)
@@ -198,6 +213,11 @@ public static class ConfigurationLoader
                 pack = name;
             }
 
+            if (pack.Length == 0 && string.IsNullOrEmpty(table["type"]?.GetValue<string>()))
+            {
+                pack = RemovedPacks.ContainsKey(name) ? name : "";
+            }
+
             if (pack.Length == 0)
             {
                 // [providers.search] without a type is the built-in search.
@@ -206,6 +226,18 @@ public static class ConfigurationLoader
                     table["type"] = SearchTools.ProviderType;
                 }
 
+                continue;
+            }
+
+            if (RemovedPacks.ContainsKey(pack))
+            {
+                // a removed pack that is only turned off is dropped; one still in use says what replaced it
+                if (Removed(name, pack, table) is { } removed)
+                {
+                    throw new InvalidDataException(removed);
+                }
+
+                providers.Remove(name);
                 continue;
             }
 

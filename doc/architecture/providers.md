@@ -26,7 +26,10 @@ empty answers.
 - Protocol adapters speak `harness-provider/1` and use advertised capabilities,
   explicit JSON requests and bounded responses.
 - The Graphify adapter exposes compiler-oriented symbol, caller, reference and
-  impact capabilities while session discovery/lifetime lives in Infrastructure.
+  impact capabilities while session discovery/lifetime lives in Infrastructure. It has
+  no pack (TASK-0234): a provider runs it when its command is `harness-graphify`
+  (`GraphifyAdapter.Runs`), which lets its warm watch outlive the process and keeps
+  `harness sync` from starting it.
 - A generic MCP provider with a `resolve` mapping finds the repository's project
   in the provider's index. `harness sync` gives it a `NotIndexedMemo` (one file
   per provider and repository under `<global config dir>/providers/not-indexed`):
@@ -88,9 +91,10 @@ explicit `[providers.search]` entry. The `[providers.search]` table without a
 `type` loads as type `builtin`; validation allows only `enabled`, `rg`, `fd`,
 `timeout_ms`, `only`, `languages` and `context` on it.
 
-Embedded packs provide defaults for codebase-memory, graphify-csharp, NuGet,
-rg/fd (optional; superseded by the built-in search), ripwire and
-Roslyn-Backed-MCP (a prototype beside graphify-csharp). They configure external tools rather than bundling those tools.
+Embedded packs provide defaults for codebase-memory, NuGet, rg/fd (optional;
+superseded by the built-in search), ripwire and Roslyn-Backed-MCP, which replaced
+the graphify-csharp pack (TASK-0234). A table naming a removed pack is refused
+with what replaced it, unless it only sets `enabled = false`. They configure external tools rather than bundling those tools.
 Users can override commands, filters and capability mappings in TOML. Protocol
 and process-worker tests run with deterministic local test servers; installed
 backends have separately enabled smoke tests.

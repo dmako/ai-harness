@@ -40,10 +40,6 @@ public sealed class SharedServerTests
         await File.WriteAllTextAsync(
             Path.Combine(config, "config.toml"),
             $"""
-            # as on a machine without graphify-csharp: shared servers are listed and stopped all the same
-            [providers.graphify-csharp]
-            args = ["--graphify", '{Path.Combine(fixture.Root, "missing-graphify")}']
-
             [providers.fake]
             type = "mcp"
             command = "dotnet"
@@ -83,7 +79,6 @@ public sealed class SharedServerTests
             Alive(server).Should().BeTrue();
             var listed = await CliAsync(config, project, "providers", "sessions", "--json");
             listed.Code.Should().Be(0, listed.Error);
-            listed.Error.Should().Contain("graphify-csharp's sessions are not listed");
             var shared = JsonNode.Parse(listed.Output)!["shared"]!.AsArray().Should().ContainSingle().Subject!;
             shared["provider"]!.GetValue<string>().Should().Be("fake");
             shared["state"]!.GetValue<string>().Should().Be("ready");
@@ -251,16 +246,16 @@ public sealed class SharedServerTests
             await using var server = await UiFixture.StartAsync(sync);
             var project = UiWriteTests.ProjectId(sync);
             var listed = JsonNode.Parse(
-                await server.Client.GetStringAsync("/api/graphify/sessions?project=" + project, Token)
+                await server.Client.GetStringAsync("/api/shared-servers?project=" + project, Token)
             )!;
-            var row = listed["sessions"]!.AsArray().Should().ContainSingle().Subject!;
+            var row = listed["servers"]!.AsArray().Should().ContainSingle().Subject!;
             row["id"]!.GetValue<string>().Should().Be(key);
             row["provider"]!.GetValue<string>().Should().Be("fixture");
             row["project_id"]!.GetValue<string>().Should().Be(project);
-            row["summary"]!.GetValue<string>().Should().StartWith("ready, fixture (shared), ");
+            row["summary"]!.GetValue<string>().Should().StartWith("ready, ");
 
-            var session = new JsonObject { ["session"] = key }.ToJsonString();
-            (await UiWriteTests.PostAsync(server.Client, "/api/graphify/sessions/restart", session))["changed"]!
+            var session = new JsonObject { ["server"] = key }.ToJsonString();
+            (await UiWriteTests.PostAsync(server.Client, "/api/shared-servers/restart", session))["changed"]!
                 .GetValue<int>()
                 .Should()
                 .Be(1);
@@ -268,14 +263,14 @@ public sealed class SharedServerTests
             var first = int.Parse(Lines(starts).Single(), System.Globalization.CultureInfo.InvariantCulture);
             await ProviderFixture.EventuallyAsync(() => !Alive(first));
 
-            (await UiWriteTests.PostAsync(server.Client, "/api/graphify/sessions/stop", session))["stopped"]!
+            (await UiWriteTests.PostAsync(server.Client, "/api/shared-servers/stop", session))["stopped"]!
                 .GetValue<int>()
                 .Should()
                 .Be(1);
             (await running.WaitAsync(TimeSpan.FromSeconds(20), Token)).Should().Be(0);
             JsonNode.Parse(
-                await server.Client.GetStringAsync("/api/graphify/sessions?project=" + project, Token)
-            )!["sessions"]!
+                await server.Client.GetStringAsync("/api/shared-servers?project=" + project, Token)
+            )!["servers"]!
                 .AsArray()
                 .Should()
                 .BeEmpty();

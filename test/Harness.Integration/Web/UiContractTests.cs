@@ -197,7 +197,7 @@ public sealed class UiContractTests
         approval.Status.Should().NotBe("needs_decision");
         (await api.MemoryProposalsAsync(id, "approved", Token)).Proposals.Should().ContainSingle(p => p.MemoryId != null);
 
-        // Machine, Search and Docs: the installation, Board defaults, telemetry, SCM connections and graphify; a search
+        // Machine, Search and Docs: the installation, Board defaults, telemetry, SCM connections and shared servers; a search
         // across the machine; a docs section
         var machine = await api.MachineAsync(Token);
         machine.Build.Version.Should().NotBeNullOrEmpty();
@@ -229,7 +229,7 @@ public sealed class UiContractTests
         await api.SaveScmAsync(null, new ScmForm { Name = "spare", Type = "forgejo", Address = "https://forgejo.example.com", Token = "t" }, Token);
         await api.RemoveScmAsync("spare", Token);
         (await api.ScmAsync(Token)).Scm.Select(e => e.Name).Should().Equal("work");
-        (await api.GraphifySessionsAsync(id, Token)).Sessions.Should().NotBeNull();
+        (await api.SharedServersAsync(id, Token)).Servers.Should().NotBeNull();
         var found = await api.SearchAsync("Fixture", Token);
         found.Hits.Should().Contain(h => h.Kind == "project" && h.ProjectId == id);
         found.PerKind.Should().BePositive();

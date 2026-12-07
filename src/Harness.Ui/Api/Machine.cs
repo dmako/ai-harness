@@ -3,8 +3,8 @@ using System.Text.Json.Serialization;
 namespace Harness.Ui.Api;
 
 // The machine area (UiReadService.Machine, Scm, Writes): GET /api/machine, /api/board-defaults, /api/scm,
-// /api/graphify/sessions[?project=…], /api/search?q=…, /api/docs/{slug}, and the writes on board defaults, telemetry,
-// SCM connections and graphify sessions. Required members are always in the server's answer.
+// /api/shared-servers[?project=…], /api/search?q=…, /api/docs/{slug}, and the writes on board defaults, telemetry,
+// SCM connections and shared provider servers. Required members are always in the server's answer.
 
 /// <summary>GET /api/machine: this installation, where its state lives, and the telemetry opt-in.</summary>
 public sealed class MachineInfo
@@ -176,44 +176,38 @@ public sealed class ScmForm
     public IReadOnlyList<string>? Aliases { get; init; }
 }
 
-/// <summary>
-/// GET /api/graphify/sessions: the warm C# sessions, the machine's or one project's: graphify-csharp's and the shared
-/// provider servers.
-/// </summary>
-public sealed class GraphifySessions
+/// <summary>GET /api/shared-servers: the shared provider servers (shared = true), the machine's or a project's.</summary>
+public sealed class SharedServers
 {
-    public required IReadOnlyList<GraphifySession> Sessions { get; init; }
-    public string? Error { get; init; }
+    public required IReadOnlyList<SharedServer> Servers { get; init; }
 }
 
-public sealed class GraphifySession
+public sealed class SharedServer
 {
+    /// <summary>Its key, which the broker's files and pipe are named by.</summary>
     public required string Id { get; init; }
     public required string Root { get; init; }
+
+    /// <summary>The provider it serves (roslyn-backed-mcp).</summary>
+    public required string Provider { get; init; }
     public string? State { get; init; }
     public bool Ready { get; init; }
 
-    /// <summary>"ready, 0.1 GB, up 2h, started by harness": the state first, then what it says.</summary>
+    /// <summary>"ready, 2 sessions, 1.2 GB": the state first, then what it says.</summary>
     public string? Summary { get; init; }
 
     public string? ProjectId { get; init; }
     public string? ProjectName { get; init; }
-
-    /// <summary>A shared provider server's provider (roslyn-backed-mcp); null for a graphify-csharp session.</summary>
-    public string? Provider { get; init; }
 }
 
-/// <summary>
-/// POST /api/graphify/sessions/{start|restart|stop}: the project (start, restart), or the session (stop; restart too
-/// for a shared server, whose ID is its key).
-/// </summary>
-public sealed class GraphifyAction
+/// <summary>POST /api/shared-servers/{restart|stop}: one server by its key, or a project's servers.</summary>
+public sealed class SharedServerAction
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Project { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? Session { get; init; }
+    public string? Server { get; init; }
 }
 
 /// <summary>GET /api/search?q=…: projects, workspaces, memories, tasks and blueprints, up to per_kind each.</summary>

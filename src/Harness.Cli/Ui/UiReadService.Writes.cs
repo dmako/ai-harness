@@ -48,9 +48,9 @@ internal sealed partial class UiReadService : IUiWriteApi
             {
                 return await SetUpToolAsync(request, token);
             }
-            if (endpoint is "/api/graphify/sessions/{action}")
+            if (endpoint is "/api/shared-servers/{action}")
             {
-                return await WriteGraphifyAsync(request, token);
+                return await WriteSharedServerAsync(request, token);
             }
             return await WriteWorkspaceAsync(request, token);
         }

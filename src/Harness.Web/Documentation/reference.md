@@ -9,8 +9,8 @@ how to work with it.
 Harness needs Git and nothing else: no Node, no Python, no network access
 (only `harness update` and the Machine page's release check ask GitHub).
 
-1. Put `harness` (and `harness-graphify`, only needed for C# projects) on
-   your `PATH`, e.g. `~/.local/bin`. On macOS and Linux make them
+1. Put `harness` (and `harness-graphify`, only if you configure it: see
+   Providers) on your `PATH`, e.g. `~/.local/bin`. On macOS and Linux make them
    executable (`chmod +x`); on macOS the first run may need
    `xattr -d com.apple.quarantine harness`.
 2. In a repository you work on:
@@ -65,7 +65,7 @@ uninstall` alone lets you pick what to remove.
 | `harness workspace` | Groups related repositories for cross-project search and knowledge. |
 | `harness scm` | This machine's SCM connections (GitLab, Forgejo, GitHub): `list`, `add`, `set`, `remove`, `test`, `alias`, `use`, `which` (see SCM connections). |
 | `harness search <query>` | Code search here, or across the workspace (`--workspace`). |
-| `harness providers sessions` | The warm C# sessions (graphify-csharp's) and shared provider servers: list, start, restart, stop. |
+| `harness providers sessions` | The shared provider servers (roslyn-backed-mcp's): list, restart, stop. |
 | `harness report` | What you can act on so harness serves your agents better (providers, hooks, instructions, knowledge), each with a suggested action. How harness itself gathers and serves is for its developer: it reaches them only in the opt-in telemetry. |
 | `harness ui` | Opens the local GUI over every project on this machine. |
 | `harness docs [section]` | This documentation. |
@@ -153,11 +153,7 @@ command = "/path/to/codebase-memory-mcp"
 [providers.ripwire]                # ranked symbol and text search, name-based callers
 command = "/path/to/ripwire"
 
-[providers.graphify-csharp]        # compiler-exact C# callers, references, impact
-command = "/path/to/harness-graphify"
-args = ["--graphify", "~/.dotnet/tools/graphify-csharp.exe"]
-
-[providers.roslyn-backed-mcp]      # prototype: compiler-exact C# callers, references, impact
+[providers.roslyn-backed-mcp]      # compiler-exact C# callers, references, impact
 command = "roslynmcp"
 
 [providers.nuget]                  # package_api for C# packages
@@ -165,8 +161,8 @@ command = "dnx"
 args = ["DimonSmart.NugetMcpServer@1.1.10", "--yes", "--source", "https://api.nuget.org/v3/index.json"]
 ```
 
-Install each tool as its own documentation says (graphify-csharp and
-NugetMcpServer are .NET tools: `dotnet tool install -g graphify-csharp`,
+Install each tool as its own documentation says (Roslyn-Backed-MCP and
+NugetMcpServer are .NET tools: `dotnet tool install -g Darylmcd.RoslynMcp`,
 `dotnet tool install -g DimonSmart.NugetMcpServer`). Every provider also takes
 `enabled = false` and `timeout_ms`. `harness doctor` checks each one and
 says what is missing.
@@ -178,18 +174,7 @@ says what is missing.
   until a repository is indexed in its index directory (`CBM_CACHE_DIR`, or
   `~/.cache/codebase-memory-mcp`), its configuration changes, or a day has
   passed.
-- **graphify-csharp** keeps a C# solution compiled in a warm session.
-  Loading a large solution takes a minute or more; harness keeps the
-  session warm for the next agent session and stops it after 2 hours
-  without queries. `harness providers sessions` and harness ui (Machine, and
-  the project's Tools & providers) show the sessions and restart them. When
-  several solutions sit below the repository root, choose one by adding
-  `"--", "--input", "App.slnx"` to `args`. If doctor's "graphify session"
-  line says *discovery incomplete*, graphify could not read part of the
-  solution and every query runs slowly; the line names the cause (seen:
-  the `Microsoft.AspNetCore.OpenApi` package) and the fix.
-- **roslyn-backed-mcp** (prototype beside graphify-csharp; `dotnet tool
-  install -g Darylmcd.RoslynMcp`) loads the repository's solution into the
+- **roslyn-backed-mcp** (`dotnet tool install -g Darylmcd.RoslynMcp`) loads the repository's solution into the
   server on the first question: the single `.slnx`, `.sln` or `.csproj` at
   the root, else the single one up to two folders below it. Name another
   with `[providers.roslyn-backed-mcp.load]` and `args = { path = "src/App.slnx" }`
@@ -202,8 +187,18 @@ says what is missing.
   solution talks to it, so it loads once. It outlives the sessions, stops
   after `idle_minutes` (120) without a question and is restarted when it
   uses more than `memory_mb` (3072). `harness providers sessions` and
-  harness ui (Machine) list it as *roslyn-backed-mcp (shared)* and restart
-  or stop it.
+  harness ui (Machine, and the project's Tools & providers) list it as
+  *roslyn-backed-mcp (shared)* and restart or stop it.
+- **harness-graphify** (in the release archive) serves graphify-csharp's
+  warm sessions over the provider protocol. roslyn-backed-mcp replaced its
+  built-in mapping, so a table named `[providers.graphify-csharp]` is
+  refused with a message saying so (one with only `enabled = false` is
+  ignored). To keep using it, configure it in full: `type = "harness"`,
+  `command = "harness-graphify"`, `args = ["--graphify", "<path to
+  graphify-csharp>"]`, `only = ["code.callers", "code.references",
+  "code.impact"]`, `context = false` and `languages = ["csharp"]`. Its
+  sessions stop after 2 hours without queries; harness does not list them,
+  so stop one by hand with `graphify-csharp stop <id>`.
 - **nuget** answers `package_api` (a package's public API at the version
   you use). Packages from a private feed need the feed and its credentials
   in your NuGet configuration (`dotnet nuget update source <name> -u <user>
@@ -479,7 +474,7 @@ a workspace's Knowledge). The type says how it binds an agent:
 | constraint | A hard limit set from outside: what must or must not happen, not ours to change. | Keycloak must not be changed for now. | `get_context`, `decisions_for`, `constraints_current` |
 | decision | A choice made between alternatives, with its reason. | Live updates use Server-Sent Events, not WebSocket. | `get_context`, `decisions_for` |
 | convention | How code and work are done here, in every new change. | CancellationToken is always the last parameter. | `get_context`, `decisions_for`; offered to other projects |
-| warning | A trap: what breaks or misleads, and how to avoid it. | graphify-csharp ignores SIGTERM: stop sessions by id. | `get_context`, `decisions_for` |
+| warning | A trap: what breaks or misleads, and how to avoid it. | A named Mutex does not exclude other processes under Native AOT on Linux: use a lock file. | `get_context`, `decisions_for` |
 | fact | Something true that the code does not show. | Tenant GUIDs originate in a Confluence table. | `get_context` where it applies or matches the task; `memory_search` |
 | open_question | Not decided yet: what is open and what it waits for. | Do roles exist on the organization server? | `get_context` where it applies or matches the task (agents ask rather than decide it); `memory_search` |
 
@@ -838,7 +833,7 @@ harness developer's, from opt-in telemetry, and not part of harness ui.
 Changes made there (approving proposals, adding knowledge, sharing it with
 the team or withdrawing it, creating,
 editing, moving or deleting tasks and blueprints, marking findings,
-workspace membership, graphify sessions, Fix it) are recorded as yours.
+workspace membership, shared servers, Fix it) are recorded as yours.
 
 You are recorded as `human:<who>`, in harness ui and in the CLI alike
 (`harness tasks`, `harness memory`, `harness proposals`). `<who>` is the
@@ -875,7 +870,7 @@ unchanged, so a change to them applies to your next action.
   `harness doctor` in the repository shows the right ID; `harness projects
   forget <the other id>` removes the extra one (the real one registers
   itself again at the next sync anyway).
-- **Slow or empty C# answers:** see graphify-csharp under Providers.
+- **Slow or empty C# answers:** see roslyn-backed-mcp under Providers.
 - **Windows:** use Windows Terminal, PowerShell or cmd for the wizard; Git
   hooks need Git for Windows; shell completion is PowerShell's
   (`harness completion install`).

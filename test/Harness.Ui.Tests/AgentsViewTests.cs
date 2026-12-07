@@ -98,7 +98,7 @@ public sealed class AgentsViewTests
     private const string Providers = """
         {"languages":["csharp"],
          "providers":[
-           {"name":"graphify-csharp","type":"harness","command":"graphify-csharp serve","enabled":true,"pack":"graphify-csharp",
+           {"name":"graphify-csharp","type":"harness","command":"graphify-csharp serve","enabled":true,"pack":"graphify-csharp","shared":true,
             "capabilities":[{"capability":"code.callers","declared":true,"metrics":{"calls":10,"errors":1,"error_rate":0.1}},{"capability":"code.impact","declared":true,"tool":"impact"},{"capability":"project.overview","declared":true}],
             "check":{"name":"nuget-config","level":"warn","detail":"the company feed is not configured","fix":"harness doctor --fix nuget-config","fixable":true}},
            {"name":"pyright","type":"mcp","command":"pyright","enabled":true,"inactive":"not used here: serves python","languages":["python"]},
@@ -164,7 +164,7 @@ public sealed class AgentsViewTests
         graphify.Quiet.Should().Be("Not called in 30 days: impact (impact), project.overview");
         graphify.HasCheck.Should().BeTrue();
         graphify.CanIndex.Should().BeTrue();
-        graphify.IsGraphify.Should().BeTrue();
+        graphify.IsShared.Should().BeTrue();
         tools.Idle.Select(i => (i.Info.Name, i.Reason)).Should().Equal(("pyright", "serves python"), ("old", "disabled"));
         tools.Missing.Select(m => m.Capability).Should().Equal("change coupling");
         tools.Complete.Should().Be("✓ Complete: dependencies, duplicates (codebase-memory)");

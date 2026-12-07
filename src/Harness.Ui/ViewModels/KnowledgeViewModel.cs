@@ -37,7 +37,7 @@ public static partial class MemoryTypes
             "constraint" => ("A hard limit set from outside: what must or must not happen, not ours to change.", "Keycloak must not be changed for now.", "get_context, decisions_for and constraints_current"),
             "decision" => ("A choice made between alternatives, with its reason: why the design is this way.", "Live updates use Server-Sent Events, not WebSocket: the page only needs to know what changed.", "get_context and decisions_for"),
             "convention" => ("How code and work are done here, in every new change.", "CancellationToken is always the last parameter of an async method.", "get_context and decisions_for; offered to other projects as a convention they may adopt"),
-            "warning" => ("A trap: what breaks or misleads, and how to avoid it.", "graphify-csharp ignores SIGTERM: stop its sessions by id.", "get_context and decisions_for"),
+            "warning" => ("A trap: what breaks or misleads, and how to avoid it.", "A named Mutex does not exclude other processes under Native AOT on Linux: use a lock file.", "get_context and decisions_for"),
             "fact" => ("Something true that the code does not show: who uses what, where data comes from.", "Tenant GUIDs originate in a Confluence table.", "get_context, where it applies or matches the task, and memory_search"),
             _ => ("Not decided yet: what is open and what it waits for.", "Do roles exist on the organization server, and who approves?", "get_context, where it applies or matches the task (an agent asks rather than decides it), and memory_search"),
         };

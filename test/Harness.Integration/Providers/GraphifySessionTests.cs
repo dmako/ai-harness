@@ -214,7 +214,11 @@ public sealed class GraphifySessionTests
     {
         using var fixture = new GraphifyFixture();
         var config = Path.Combine(fixture.DirectoryRoot, "config.toml");
-        await File.WriteAllTextAsync(config, "[providers.graphify-csharp]\n", Token);
+        await File.WriteAllTextAsync(
+            config,
+            "[providers.graphify]\ntype = \"harness\"\ncommand = \"harness-graphify\"\ncontext = false\n",
+            Token
+        );
         var configuration = ConfigurationLoader.LoadFiles("", config).Value;
         var factory = new CountingFactory();
         await using var light = ConfiguredProviders.Build(configuration.Providers, fixture.Root, factory, light: true);

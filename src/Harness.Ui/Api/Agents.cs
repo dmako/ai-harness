@@ -27,6 +27,9 @@ public sealed class ProviderInfo
     public required bool Enabled { get; init; }
     public string? Pack { get; init; }
 
+    /// <summary>One warm server per solution serves every agent session (shared = true).</summary>
+    public bool Shared { get; init; }
+
     /// <summary>Why it is not used here (disabled, or serving other languages); absent when it is.</summary>
     public string? Inactive { get; init; }
 

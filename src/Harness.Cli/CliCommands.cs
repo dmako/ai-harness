@@ -270,16 +270,6 @@ internal static class CliCommands
         );
         Add(
             Group(root, groups, "providers sessions"),
-            "start",
-            null,
-            CommandBindings.BindProjectSettings,
-            (settings, token) =>
-                ActivatorUtilities
-                    .CreateInstance<Harness.Cli.SessionStartCommand>(services)
-                    .ExecuteAsync(settings, token)
-        );
-        Add(
-            Group(root, groups, "providers sessions"),
             "restart",
             null,
             CommandBindings.BindProjectSettings,

@@ -249,7 +249,7 @@ public sealed class ConfigurationTests
     public void EveryEmbeddedPackLoadsAndMalformedUtf8IsRejected()
     {
         using var directory = new ConfigurationDirectory();
-        ConfigurationLoader.Packs.Count.Should().Be(6);
+        ConfigurationLoader.Packs.Count.Should().Be(5);
         foreach (var pack in ConfigurationLoader.Packs)
         {
             File.WriteAllText(directory.Project, $"[providers.\"{pack}\"]\n");
@@ -263,6 +263,37 @@ public sealed class ConfigurationTests
             .Invoking(() => ConfigurationLoader.LoadFiles("", directory.Project))
             .Should()
             .ThrowExactly<InvalidDataException>();
+    }
+
+    [Theory]
+    [InlineData("[providers.graphify-csharp]\n")]
+    [InlineData("[providers.csharp]\npack = \"graphify-csharp\"\n")]
+    public void TheRemovedGraphifyPackIsRefusedWithWhatReplacedIt(string toml)
+    {
+        using var directory = new ConfigurationDirectory();
+        File.WriteAllText(directory.Project, toml);
+        FluentActions
+            .Invoking(() => ConfigurationLoader.LoadFiles("", directory.Project))
+            .Should()
+            .ThrowExactly<InvalidDataException>()
+            .WithMessage("*the graphify-csharp pack was removed*roslyn-backed-mcp*harness-graphify*");
+    }
+
+    [Fact]
+    public void TheRemovedGraphifyPackTurnedOffIsIgnoredAndHarnessGraphifyRunsWhenConfiguredInFull()
+    {
+        using var directory = new ConfigurationDirectory();
+        File.WriteAllText(
+            directory.Project,
+            "[providers.graphify-csharp]\nenabled = false\n\n"
+                + "[providers.graphify]\ntype = \"harness\"\ncommand = \"C:/tools/harness-graphify.exe\"\n\n"
+                + "[providers.other]\ntype = \"harness\"\ncommand = \"harness-graphify-old\"\n"
+        );
+        var providers = ConfigurationLoader.LoadFiles("", directory.Project).Value.Providers;
+
+        providers.Should().NotContainKey("graphify-csharp");
+        Harness.Core.Graphify.GraphifyAdapter.Runs(providers["graphify"]).Should().BeTrue();
+        Harness.Core.Graphify.GraphifyAdapter.Runs(providers["other"]).Should().BeFalse();
     }
 
     private sealed class ConfigurationDirectory : IDisposable

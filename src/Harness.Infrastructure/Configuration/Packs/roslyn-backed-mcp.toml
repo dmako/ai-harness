@@ -1,8 +1,8 @@
 # Roslyn-Backed-MCP (https://github.com/sight-picture/Roslyn-Backed-MCP),
 # verified with 5.2.0 (dotnet tool install --global Darylmcd.RoslynMcp):
 # compiler-exact C# references and callers from an MSBuild workspace the
-# server holds and reloads after a change. A prototype beside
-# graphify-csharp (TASK-0231): symbols are asked by their qualified name
+# server holds and reloads after a change. It replaced the graphify-csharp
+# pack (TASK-0231, TASK-0234): symbols are asked by their qualified name
 # (Namespace.Type.Member), a short name is not found.
 type = "mcp"
 command = "roslynmcp"

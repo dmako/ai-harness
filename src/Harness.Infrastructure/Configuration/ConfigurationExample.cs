@@ -100,12 +100,9 @@ public static partial class ConfigurationExample
             ]
         ),
         new(
-            "providers.graphify-csharp",
+            "providers.roslyn-backed-mcp",
             "compiler-exact C# callers, references, impact",
-            [
-                new("command", "\"/path/to/harness-graphify\""),
-                new("args", "[\"--graphify\", \"~/.dotnet/tools/graphify-csharp.exe\"]"),
-            ]
+            [new("command", "\"roslynmcp\"", "dotnet tool install -g Darylmcd.RoslynMcp")]
         ),
         new(
             "providers.nuget",

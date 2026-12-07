@@ -9,7 +9,7 @@
              x:DataType="vm:MachinePage"
              d:DataContext="{x:Static preview:PreviewData.Machine}">
   <!-- Machine (app.js renderMachine): this page's settings, updates, the Board's defaults, SCM connections, telemetry,
-       graphify-csharp's sessions, where the state lives, and the build -->
+       the shared provider servers, where the state lives, and the build -->
   <StackPanel>
     <!-- the installation's version and its update state beside the page's name (as a project's health is); a newer
          release gets a banner with its highlights and Update -->
@@ -268,32 +268,31 @@
       </Border>
     </StackPanel>
 
-    <views:SectionView DataContext="{Binding Graphify}">
+    <views:SectionView DataContext="{Binding Servers}">
       <views:SectionView.Body>
-        <StackPanel Spacing="8" x:DataType="vm:GraphifySection">
+        <StackPanel Spacing="8" x:DataType="vm:SharedServerSection">
           <TextBlock Classes="hint" TextWrapping="Wrap"
-                     Text="Warm sessions keep a C# solution compiled for callers, references and impact; loading a large one takes minutes. Sessions harness starts stay warm for the next agent session and stop after 2 hours without queries; ones started by hand are left alone. A shared provider server (shared = true) serves every agent session on its solution and is restarted past its memory bound." />
-          <TextBlock Classes="error" Text="{Binding ServerError}" IsVisible="{Binding ServerError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                     Text="A shared provider server (shared = true) keeps a C# solution loaded for every agent session on it; loading a large one takes minutes. It starts with the first agent session that asks, stays warm for the next one, stops when idle and is restarted past its memory bound." />
           <Border Classes="card" Padding="0">
             <StackPanel>
               <ItemsControl Name="Sessions" ItemsSource="{Binding Rows}">
                 <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:GraphifyRow">
+                  <DataTemplate x:DataType="vm:SharedServerRow">
                     <Border Classes="trow" Padding="12,8">
                       <DockPanel>
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                          <Button Classes="ghost small" Content="Restart" AutomationProperties.Name="Restart" IsVisible="{Binding CanRestart}"
-                                  Command="{Binding $parent[views:MachineView].((vm:MachinePage)DataContext).Graphify.RestartCommand}" CommandParameter="{Binding}" />
+                          <Button Classes="ghost small" Content="Restart" AutomationProperties.Name="Restart"
+                                  Command="{Binding $parent[views:MachineView].((vm:MachinePage)DataContext).Servers.RestartCommand}" CommandParameter="{Binding}" />
                           <Button Classes="ghost small" Content="Stop" AutomationProperties.Name="Stop"
-                                  Command="{Binding $parent[views:MachineView].((vm:MachinePage)DataContext).Graphify.StopCommand}" CommandParameter="{Binding}" />
+                                  Command="{Binding $parent[views:MachineView].((vm:MachinePage)DataContext).Servers.StopCommand}" CommandParameter="{Binding}" />
                         </StackPanel>
                         <c:Icon DockPanel.Dock="Left" Classes="lv" Classes.warn="{Binding Loading}" Classes.problem="{Binding Bad}" Kind="{Binding Icon}" />
                         <StackPanel Spacing="2">
                           <WrapPanel ItemSpacing="8">
                             <c:AppLink Classes="link" Href="{Binding Href}" Content="{Binding Solution}" AutomationProperties.Name="{Binding Solution}" IsVisible="{Binding HasProject}" />
-                            <TextBlock FontWeight="SemiBold" Text="{Binding Solution}" IsVisible="{Binding !HasProject}" ToolTip.Tip="{Binding Session.Root}" />
+                            <TextBlock FontWeight="SemiBold" Text="{Binding Solution}" IsVisible="{Binding !HasProject}" ToolTip.Tip="{Binding Server.Root}" />
                             <TextBlock Classes="small" Text="{Binding StateWord}" VerticalAlignment="Center" />
-                            <SelectableTextBlock Classes="mono small muted" Text="{Binding Session.Id}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <SelectableTextBlock Classes="mono small muted" Text="{Binding Server.Id}" VerticalAlignment="Center" TextWrapping="Wrap" />
                           </WrapPanel>
                           <TextBlock Classes="muted small" Text="{Binding Detail}" TextWrapping="Wrap" />
                         </StackPanel>

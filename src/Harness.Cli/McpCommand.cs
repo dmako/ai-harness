@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using Harness.Core.Graphify;
 using Harness.Core.Projects;
 using Harness.Infrastructure.Configuration;
 using Harness.Infrastructure.Graphify;
@@ -126,7 +127,7 @@ internal sealed class McpCommand(
     {
         var languages = ProviderRouting.DetectLanguages(root);
         if (
-            configuration.Values.Any(provider => provider.Pack is "graphify-csharp" && provider.IsEnabled())
+            configuration.Values.Any(provider => GraphifyAdapter.Runs(provider) && provider.IsEnabled())
             && !languages.Contains("csharp", StringComparer.Ordinal)
         )
         {

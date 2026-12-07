@@ -1,7 +1,7 @@
 using System.Diagnostics;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
+using Harness.Infrastructure.Processes.Shared;
 using Harness.Integration.Providers;
 using Harness.Integration.Web;
 using Xunit;
@@ -61,49 +61,54 @@ public sealed class AuxiliaryCliTests
     }
 
     [Fact]
-    public async Task ProviderSessionCliListsAndControlsOnlyTheRequestedProjectOrPrefix()
+    public async Task ProviderSessionCliListsSharedServersAndRefusesTheRemovedGraphifyPack()
     {
         using var fixture = new GraphifyFixture();
-        fixture.Ready("borrowed-session");
-        var command = Path.ChangeExtension(ProviderFixture.Worker, ".exe");
-        if (!OperatingSystem.IsWindows())
+        var directory = Path.GetDirectoryName(fixture.RecordsPath)!;
+        var files = new SharedServerFiles(Path.Combine(directory, "shared-servers"));
+        Directory.CreateDirectory(files.Directory);
+        // its broker is this test process, alive while the CLI reads it
+        var record = new SharedServerRecord
         {
-            command = Path.Combine(fixture.DirectoryRoot, "backend");
-            await File.WriteAllTextAsync(
-                command,
-                "#!/bin/sh\nexec dotnet \"$HARNESS_GRAPHIFY_TEST_WORKER\" \"$@\"\n",
-                Token
-            );
-            File.SetUnixFileMode(command, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        }
-        var configuration = Path.Combine(Path.GetDirectoryName(fixture.RecordsPath)!, "config.toml");
-        Directory.CreateDirectory(Path.GetDirectoryName(configuration)!);
-        await File.WriteAllTextAsync(
-            configuration,
-            "[providers.graphify-csharp]\npack = 'graphify-csharp'\nargs = "
-                + JsonSerializer.Serialize(new[] { "--graphify", command })
-                + "\n",
-            Token
-        );
+            Key = "0123456789abcdef0123456789abcdef",
+            Provider = "roslyn-backed-mcp",
+            Root = fixture.Root,
+            State = "ready",
+            BrokerPid = Environment.ProcessId,
+            ServerPid = Environment.ProcessId,
+            StartedAt = DateTimeOffset.UtcNow,
+            Clients = 2,
+        };
+        await File.WriteAllTextAsync(files.Record(record.Key), record.ToJson().ToJsonString(), Token);
+
         var list = await RunAsync(fixture, "providers", "--json");
         list.Code.Should().Be(0, list.Error);
-        var sessions = JsonNode.Parse(list.Output)!["sessions"]!.AsArray();
-        sessions.Should().ContainSingle();
-        var session = sessions[0]!;
-        session["id"]!.GetValue<string>().Should().Be("borrowed-session");
-        session.AsObject().Should().NotContainKey("started_by");
-        var stop = await RunAsync(fixture, "providers", "sessions", "stop", "borr");
-        stop.Code.Should().Be(0, stop.Error);
-        stop.Output.Should().Contain("Stopped borrowed");
-        (await RunAsync(fixture, "providers", "sessions")).Output.Should().Contain("No graphify sessions.");
-        (await RunAsync(fixture, "providers", "sessions", "stop", "missing")).Code.Should().Be(1);
-        var start = await RunAsync(fixture, "providers", "sessions", "start", "--project", fixture.Root);
-        start.Code.Should().Be(0, start.Error);
-        await ProviderFixture.EventuallyAsync(() => fixture.Calls().Any(c => c.Length > 0 && c[0] is "watch"));
-        await ProviderFixture.EventuallyAsync(() => fixture.Sessions()["sessions"]!.AsArray().Count > 0);
-        var stopped = await RunAsync(fixture, "providers", "sessions", "stop", "--project", fixture.Root);
-        stopped.Code.Should().Be(0, stopped.Error);
-        stopped.Output.Should().Contain("Stopped 1 session(s)");
+        var answer = JsonNode.Parse(list.Output)!.AsObject();
+        answer.Should().NotContainKey("sessions");
+        answer["shared"]!.AsArray().Should().ContainSingle().Which!["id"]!.GetValue<string>().Should().Be(record.Key);
+        (await RunAsync(fixture, "providers", "sessions")).Output.Should()
+            .Contain("01234567")
+            .And.Contain("roslyn-backed-mcp (shared): ready, 2 sessions");
+        var missing = await RunAsync(fixture, "providers", "sessions", "stop", "fedcba");
+        missing.Code.Should().Be(1);
+        missing.Error.Should().Contain("no shared server fedcba");
+        (await RunAsync(fixture, "providers", "sessions", "start")).Code.Should().NotBe(0, "a shared server starts with its first session");
+
+        File.Delete(files.Record(record.Key));
+        (await RunAsync(fixture, "providers", "sessions")).Output.Should().Contain("No shared provider servers.");
+
+        await File.WriteAllTextAsync(Path.Combine(directory, "config.toml"), "[providers.graphify-csharp]\n", Token);
+        var removed = await RunAsync(fixture, "providers", "sessions", "restart", "--project", fixture.Root);
+        removed.Code.Should().Be(1);
+        removed.Error.Should().Contain("the graphify-csharp pack was removed").And.Contain("roslyn-backed-mcp");
+        await File.WriteAllTextAsync(
+            Path.Combine(directory, "config.toml"),
+            "[providers.graphify-csharp]\nenabled = false\n",
+            Token
+        );
+        var off = await RunAsync(fixture, "providers", "sessions", "restart", "--project", fixture.Root);
+        off.Code.Should().Be(0, off.Error);
+        off.Output.Should().Contain("Restarted 0 shared server(s)");
     }
 
     private static async Task<(int Code, string Output, string Error)> RunAsync(
@@ -128,8 +133,6 @@ public sealed class AuxiliaryCliTests
             process.StartInfo.ArgumentList.Add(argument);
         }
         process.StartInfo.Environment["HARNESS_CONFIG_DIR"] = Path.GetDirectoryName(fixture.RecordsPath);
-        process.StartInfo.Environment["HARNESS_FAKE_GRAPHIFY"] = fixture.Data;
-        process.StartInfo.Environment["HARNESS_GRAPHIFY_TEST_WORKER"] = ProviderFixture.Worker;
         process.StartInfo.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
         process.Start();
         var output = process.StandardOutput.ReadToEndAsync(Token);

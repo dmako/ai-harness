@@ -271,7 +271,7 @@ public sealed partial class GraphifyProvider : IProvider
                 { Ready: false } session => new(
                     "degraded",
                     "warm session " + Short(session.Id) + ": " + Summary(session),
-                    "wait, or restart it: harness providers sessions restart"
+                    "wait, or restart it: graphify-csharp stop " + Short(session.Id)
                 ),
                 { } session => new("ready", "warm session " + Short(session.Id) + ": " + Summary(session)),
             };
@@ -281,7 +281,7 @@ public sealed partial class GraphifyProvider : IProvider
             return new(
                 "unavailable",
                 Safe(error.Message),
-                "install it (dotnet tool install -g graphify-csharp) or correct providers.graphify-csharp.command"
+                "install it (dotnet tool install -g graphify-csharp) or pass its path: args = [\"--graphify\", \"…\"]"
             );
         }
     }

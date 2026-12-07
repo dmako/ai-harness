@@ -82,7 +82,6 @@ public static class CliApplication
         builder.Services.AddSingleton<SetupCommandRunner>();
         builder.Services.AddSingleton<HookCommandRunner>();
         builder.Services.AddSingleton<UiProjectCatalog>();
-        builder.Services.AddSingleton<UiSessions>();
         configureHost?.Invoke(builder);
         var host = builder.Build();
         await using var lifetime = new HostLifetime(host);

@@ -240,26 +240,26 @@
                           </DataTemplate>
                         </c:OnDemand.Template>
                       </Expander>
-                      <StackPanel Spacing="4" IsVisible="{Binding IsGraphify}">
-                        <TextBlock Classes="label" Text="Warm session" />
-                        <ItemsControl ItemsSource="{Binding $parent[views:AgentsView].((vm:AgentsViewModel)DataContext).Graphify.Rows}">
+                      <StackPanel Spacing="4" IsVisible="{Binding IsShared}">
+                        <TextBlock Classes="label" Text="Shared server" />
+                        <ItemsControl ItemsSource="{Binding $parent[views:AgentsView].((vm:AgentsViewModel)DataContext).Servers.Rows}">
                           <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="vm:GraphifyRow">
+                            <DataTemplate x:DataType="vm:SharedServerRow">
                               <DockPanel>
                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4">
                                   <Button Classes="ghost small" Content="Restart" AutomationProperties.Name="Restart"
-                                          Command="{Binding $parent[views:AgentsView].((vm:AgentsViewModel)DataContext).Graphify.RestartCommand}" CommandParameter="{Binding}" />
+                                          Command="{Binding $parent[views:AgentsView].((vm:AgentsViewModel)DataContext).Servers.RestartCommand}" CommandParameter="{Binding}" />
                                   <Button Classes="ghost small" Content="Stop" AutomationProperties.Name="Stop"
-                                          Command="{Binding $parent[views:AgentsView].((vm:AgentsViewModel)DataContext).Graphify.StopCommand}" CommandParameter="{Binding}" />
+                                          Command="{Binding $parent[views:AgentsView].((vm:AgentsViewModel)DataContext).Servers.StopCommand}" CommandParameter="{Binding}" />
                                 </StackPanel>
-                                <TextBlock Classes="small" Text="{Binding Session.Summary}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                <TextBlock Classes="small" Text="{Binding Line}" TextWrapping="Wrap" VerticalAlignment="Center" />
                               </DockPanel>
                             </DataTemplate>
                           </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <Button Classes="ghost small" Content="Start a session" AutomationProperties.Name="Start a session" HorizontalAlignment="Left"
-                                Command="{Binding $parent[views:AgentsView].((vm:AgentsViewModel)DataContext).Graphify.StartCommand}"
-                                IsVisible="{Binding $parent[views:AgentsView].((vm:AgentsViewModel)DataContext).Graphify.IsEmpty}" />
+                        <TextBlock Classes="muted small" TextWrapping="Wrap"
+                                   Text="{Binding $parent[views:AgentsView].((vm:AgentsViewModel)DataContext).Servers.EmptyText}"
+                                   IsVisible="{Binding $parent[views:AgentsView].((vm:AgentsViewModel)DataContext).Servers.IsEmpty}" />
                       </StackPanel>
                     </StackPanel>
                   </Border>

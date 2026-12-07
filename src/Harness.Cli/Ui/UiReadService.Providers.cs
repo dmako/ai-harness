@@ -323,6 +323,10 @@ internal sealed partial class UiReadService
                 }
             }
             Optional("pack", configured.Pack);
+            if (configured.Shared)
+            {
+                view["shared"] = true;
+            }
             Optional(
                 "inactive",
                 configured.IsEnabled() ? ProviderRouting.Inactive(configured.Languages, languages) : "disabled"
@@ -470,40 +474,11 @@ internal sealed partial class UiReadService
         return result;
     }
 
-    /// <summary>
-    /// The machine's or one project's warm C# sessions: graphify-csharp's, and the shared provider servers (TASK-0232),
-    /// listed even when graphify's cannot be.
-    /// </summary>
-    private async Task<JsonNode?> GraphifySessionsAsync(UiReadRequest request, CancellationToken token)
+    /// <summary>The machine's or one project's shared provider servers (TASK-0232).</summary>
+    private JsonNode? SharedServers(UiReadRequest request, IReadOnlyList<JsonObject> projects)
     {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(20));
-        var projects = await catalog.ListAsync(token);
         var only = request.Parameter("project") is { Length: > 0 } id ? id : null;
         List<JsonObject> result = [];
-        string? error = null;
-        try
-        {
-            foreach (var session in await sessions.ListAsync(deadline.Token))
-            {
-                var project = ProjectOf(projects, session.Root);
-                if (only is not null && only != ProjectId(project))
-                {
-                    continue;
-                }
-                var view = UiJson.Node(session)!.AsObject();
-                view["summary"] = GraphifyProvider.Summary(session);
-                result.Add(WithProject(view, project));
-            }
-        }
-        catch (Exception exception)
-            when (ReadError(exception)
-                || exception is TimeoutException
-                || exception is OperationCanceledException && !token.IsCancellationRequested
-            )
-        {
-            error = exception.Message;
-        }
         foreach (var record in SharedServerListing.Files(lifecycle.GlobalConfigurationPath).Running())
         {
             var project = ProjectOf(projects, record.Root);
@@ -516,20 +491,14 @@ internal sealed partial class UiReadService
             {
                 ["id"] = record.Key,
                 ["root"] = record.Root,
+                ["provider"] = record.Provider,
                 ["state"] = state,
                 ["ready"] = state is "ready",
-                ["summary"] = state + ", " + record.Provider + " (shared)"
-                    + SharedServerListing.Summary(record)[state.Length..],
-                ["provider"] = record.Provider,
+                ["summary"] = SharedServerListing.Summary(record),
             };
             result.Add(WithProject(view, project));
         }
-        JsonObjectMap answer = new() { ["sessions"] = result };
-        if (error is not null)
-        {
-            answer["error"] = error;
-        }
-        return UiJson.Node(answer);
+        return UiJson.Node(new JsonObjectMap { ["servers"] = result });
     }
 
     private static JsonObject? ProjectOf(IEnumerable<JsonObject> projects, string root) =>

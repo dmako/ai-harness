@@ -290,92 +290,36 @@ internal sealed partial class UiReadService
         return UiJson.Node(new JsonObjectMap { ["proposal"] = proposal });
     }
 
-    private async Task<JsonNode?> WriteGraphifyAsync(UiWriteRequest request, CancellationToken token)
+    /// <summary>Stops or restarts one shared server (server: its key) or a project's (project: its ID).</summary>
+    private async Task<JsonNode?> WriteSharedServerAsync(UiWriteRequest request, CancellationToken token)
     {
         var action = request.Route.Value("action");
-        if (action is not ("start" or "restart" or "stop"))
+        if (action is not ("restart" or "stop"))
         {
-            throw new UiRequestException(400, "action must be start, restart or stop");
+            throw new UiRequestException(400, "action must be restart or stop");
         }
-        var fields = new UiWriteBody(request.Body, "project", "session");
-        var sessionId = fields.Text("session");
-        var shared = SharedServerListing.Files(lifecycle.GlobalConfigurationPath);
-        if (SharedServerFiles.IsKey(sessionId))
+        var fields = new UiWriteBody(request.Body, "project", "server");
+        var key = fields.Text("server");
+        var running = SharedServerListing.Files(lifecycle.GlobalConfigurationPath).Running();
+        IEnumerable<SharedServerRecord> chosen;
+        if (key.Length > 0)
         {
-            // a shared provider server (TASK-0232): its broker stops or restarts it
-            if (action is "start")
-            {
-                throw new UiRequestException(400, "a shared server starts with its first agent session");
-            }
-            var record =
-                shared.Running().FirstOrDefault(r => r.Key == sessionId)
-                ?? throw new UiRequestException(400, "no such session");
-            var done = await SharedServerListing.ChangeAsync(record, action, token) ? 1 : 0;
-            return UiJson.Node(new JsonObjectMap { [action is "stop" ? "stopped" : "changed"] = done });
+            chosen = [running.FirstOrDefault(r => r.Key == key) ?? throw new UiRequestException(400, "no such server")];
         }
-        var root =
-            sessionId.Length > 0
-                ? GlobalDirectory
-                : UiProjectCatalog.Text(await catalog.FindAsync(fields.Text("project"), token), "root");
-        if (sessionId.Length > 0 && action is not "stop")
+        else
         {
-            throw new UiRequestException(400, "a session by ID can only be stopped");
+            var root = GraphifyDiscovery.Canonical(
+                UiProjectCatalog.Text(await catalog.FindAsync(fields.Text("project"), token), "root")
+            );
+            chosen = running.Where(r =>
+                GraphifyDiscovery.PathComparer.Equals(GraphifyDiscovery.Canonical(r.Root), root)
+            );
         }
-        var configuration = ConfigurationLoader
-            .LoadFiles(
-                lifecycle.GlobalConfigurationPath,
-                sessionId.Length > 0 ? "" : ConfigurationPaths.ProjectPath(root)
-            )
-            .Value;
-        var (command, watch) = GraphifyDiscovery.FromConfig(configuration.Providers);
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(30));
-        await using var manager = new GraphifySessionManager(
-            new GraphifyOptions(root, command)
-            {
-                WatchArguments = watch,
-                StartedBy = "harness ui (by hand)",
-                RecordsPath = Path.Combine(GlobalDirectory, "graphify-sessions.json"),
-            }
-        );
-        var listed = await manager.ListAsync(false, deadline.Token);
-        if (sessionId.Length > 0)
-        {
-            if (!listed.Any(s => s.Id == sessionId))
-            {
-                throw new UiRequestException(400, "no such session");
-            }
-            await manager.StopAsync(sessionId, deadline.Token);
-            sessions.Forget();
-            return UiJson.Node(new JsonObjectMap { ["stopped"] = 1 });
-        }
-        var mine = listed
-            .Where(s => s.Reachable && GraphifyDiscovery.PathComparer.Equals(s.Root, manager.Root))
-            .ToArray();
         var changed = 0;
-        if (action is "stop" or "restart")
+        foreach (var record in chosen)
         {
-            foreach (var record in shared.Running())
-            {
-                if (
-                    GraphifyDiscovery.PathComparer.Equals(GraphifyDiscovery.Canonical(record.Root), manager.Root)
-                    && await SharedServerListing.ChangeAsync(record, action, token)
-                )
-                {
-                    changed++;
-                }
-            }
-            foreach (var session in mine)
-            {
-                await manager.StopAsync(session.Id, deadline.Token);
-                changed++;
-            }
+            changed += await SharedServerListing.ChangeAsync(record, action, token) ? 1 : 0;
         }
-        if (action is "start" or "restart" && (action is "restart" || mine.Length is 0))
-        {
-            changed = await manager.StartAsync(deadline.Token) is not null ? 1 : 0;
-        }
-        sessions.Forget();
-        return UiJson.Node(new JsonObjectMap { ["changed"] = changed });
+        return UiJson.Node(new JsonObjectMap { [action is "stop" ? "stopped" : "changed"] = changed });
     }
 }

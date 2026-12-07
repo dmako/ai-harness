@@ -7,6 +7,9 @@ Source: [`src/Harness.Graphify`](../../src/Harness.Graphify),
 `harness-graphify` is a standalone MCP-facing adapter for the external compiler
 backend. It references Core, Infrastructure and Providers; it ships in the main
 archive but does not bundle the backend or start it for every light request.
+Since the roslyn-backed-mcp pack replaced the graphify-csharp pack (TASK-0234),
+it is configured in full (`type = "harness"`, `command = "harness-graphify"`),
+and `harness providers sessions` and harness ui no longer list its sessions.
 
 Discovery finds repository inputs, resolves duplicate solution formats and
 accepts explicit backend arguments. Sessions expose symbol search, callers,

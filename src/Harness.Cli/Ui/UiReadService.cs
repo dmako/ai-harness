@@ -62,7 +62,6 @@ internal static class UiJson
 internal sealed partial class UiReadService(
     ProjectLifecycle lifecycle,
     UiProjectCatalog catalog,
-    UiSessions sessions,
     ViewCache? views = null,
     UiAgents? agents = null,
     Harness.Infrastructure.Updates.UpdateOptions? updates = null
@@ -96,7 +95,7 @@ internal sealed partial class UiReadService(
                 "/api/activity" => await ActivityAsync(request, token),
                 "/api/stacks" => await StacksAsync(token),
                 "/api/scm" => Scm(),
-                "/api/graphify/sessions" => await GraphifySessionsAsync(request, token),
+                "/api/shared-servers" => SharedServers(request, await catalog.ListAsync(token)),
                 "/api/knowledge" or "/api/knowledge/memories/{mid}" => Knowledge(request, token),
                 _ => throw new UiRequestException(404, "unknown endpoint"),
             };

@@ -216,7 +216,7 @@ public sealed class ProviderFacadeTests
         using var fixture = new ProviderFixture();
         ConfigurationLoader
             .Packs.Should()
-            .Equal("codebase-memory", "graphify-csharp", "nuget", "rg-fd", "ripwire", "roslyn-backed-mcp");
+            .Equal("codebase-memory", "nuget", "rg-fd", "ripwire", "roslyn-backed-mcp");
         var file = Path.Combine(fixture.Root, "config.toml");
         fixture.Write("App.csproj", "<Project />");
         fixture.Write(

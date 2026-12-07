@@ -464,7 +464,7 @@ public sealed class UiHostContext
     /// </summary>
     public Dictionary<string, string> Visits { get; } = new(StringComparer.Ordinal);
 
-    /// <summary>How long a graphify session is given to change state after Start, Restart or Stop (1.5 s).</summary>
+    /// <summary>How long a shared server is given to change state after Restart or Stop (1.5 s).</summary>
     public TimeSpan SessionSettle { get; init; } = TimeSpan.FromMilliseconds(1500);
 
     /// <summary>What the page remembers for its life (app.js state): the Work section last shown.</summary>

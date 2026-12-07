@@ -16,22 +16,20 @@ public sealed class UpdateUiApiTests : IAsyncDisposable
     private readonly FakeReleases _github = new();
     private readonly ProjectLifecycle _lifecycle;
     private readonly UiProjectCatalog _catalog;
-    private readonly UiSessions _sessions;
 
     public UpdateUiApiTests()
     {
         _lifecycle = new ProjectLifecycle(_global.Combine("config.toml"));
         _catalog = new UiProjectCatalog(_lifecycle);
-        _sessions = new UiSessions(_lifecycle);
     }
 
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
-        await _sessions.DisposeAsync();
         _catalog.Dispose();
         _global.Dispose();
         _install.Dispose();
         _github.Dispose();
+        return ValueTask.CompletedTask;
     }
 
     [Fact]
@@ -102,7 +100,7 @@ public sealed class UpdateUiApiTests : IAsyncDisposable
         (await apply.Should().ThrowAsync<UiRequestException>()).Which.Message.Should().Contain("is up to date");
     }
 
-    private UiReadService Service() => new(_lifecycle, _catalog, _sessions, updates: _github.Options(_install.Path));
+    private UiReadService Service() => new(_lifecycle, _catalog, updates: _github.Options(_install.Path));
 
     private static UiReadRequest Read(string endpoint) =>
         new(endpoint, new Dictionary<string, string>(), new Dictionary<string, string>(), true);
