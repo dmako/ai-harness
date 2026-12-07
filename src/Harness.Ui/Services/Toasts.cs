@@ -21,13 +21,17 @@ public sealed partial class Toast(string text, string? detail, bool bad) : Obser
 /// The toasts shown at the bottom corner. A success stays briefly (1.6 s), a failure long enough to read its detail
 /// (6 s), as app.js's toast() does; then it fades out (0.35 s) and goes.
 /// </summary>
-public sealed class ToastService(TimeSpan? good = null, TimeSpan? bad = null)
+public sealed class ToastService(TimeSpan? good = null, TimeSpan? bad = null, TimeSpan? exit = null)
 {
-    /// <summary>How long a toast takes to fade out before it is removed (style.css .toast: 0.35 s).</summary>
+    /// <summary>
+    /// How long a toast takes to fade out before it is removed (style.css .toast: 0.35 s), unless the service is given
+    /// another exit.
+    /// </summary>
     public static TimeSpan Exit { get; } = TimeSpan.FromMilliseconds(350);
 
     private readonly TimeSpan _good = good ?? TimeSpan.FromMilliseconds(1600);
     private readonly TimeSpan _bad = bad ?? TimeSpan.FromSeconds(6);
+    private readonly TimeSpan _exit = exit ?? Exit;
 
     public ObservableCollection<Toast> Items { get; } = [];
 
@@ -42,7 +46,7 @@ public sealed class ToastService(TimeSpan? good = null, TimeSpan? bad = null)
             () =>
             {
                 toast.Leaving = true;
-                DispatcherTimer.RunOnce(() => Items.Remove(toast), Exit);
+                DispatcherTimer.RunOnce(() => Items.Remove(toast), _exit);
             },
             toast.Bad ? _bad : _good
         );

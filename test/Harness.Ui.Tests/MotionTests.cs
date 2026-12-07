@@ -176,7 +176,8 @@ public sealed class MotionTests
     [Fact]
     public Task AToastFadesOutBeforeItGoes() => Ui.RunAsync(async () =>
     {
-        var toasts = new ToastService(good: TimeSpan.FromMilliseconds(100));
+        // it stays 2 s after its 0.35 s fade, so a slow runner still sees it faded before it goes
+        var toasts = new ToastService(good: TimeSpan.FromMilliseconds(100), exit: TimeSpan.FromSeconds(2));
         var layer = new ToastLayer { DataContext = toasts };
         var host = new Panel { Children = { layer } };
         Motion.Apply(host, true);
