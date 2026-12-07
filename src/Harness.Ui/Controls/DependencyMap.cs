@@ -647,85 +647,116 @@ public sealed class DependencyMap : Panel
     {
         var a = _pos[e.From];
         var b = _pos[e.To];
-        const double NW = NodeWidth;
-        const double NH = NodeHeight;
         if (_rail.TryGetValue(e.To, out var r))
         {
-            var bx = r.Jx;
-            var ay = a.Y + (NH / 2);
-            var ly = b.Y + (NH / 2) + r.Track.GetValueOrDefault(e.From);
-            var d = ly > ay ? 10 : -10;
-            if (Math.Abs(ly - ay) < 1)
-            {
-                return (I($"M {a.X + NW} {ay} L {bx + 16} {ly}"), new Point(bx + 16, ly), new Vector(1, 0));
-            }
-            return (
-                I($"M {a.X + NW} {ay} L {bx - 10} {ay} Q {bx} {ay} {bx} {ay + d} L {bx} {ly - d} Q {bx} {ly} {bx + 10} {ly} L {bx + 16} {ly}"),
-                new Point(bx + 16, ly),
-                new Vector(1, 0)
-            );
+            return RailPath(a, b, r.Jx, r.Track.GetValueOrDefault(e.From));
         }
         if (_bus.Contains(e.To) && a.Y < b.Y)
         {
-            var bx = b.X + (NW * 0.72);
-            var y = a.Y + (NH / 2);
-            if (bx > a.X + NW)
-            {
-                return (I($"M {a.X + NW} {y} L {bx - 10} {y} Q {bx} {y} {bx} {y + 10} L {bx} {b.Y}"), new Point(bx, b.Y), new Vector(0, 1));
-            }
-            if (bx < a.X)
-            {
-                return (I($"M {a.X} {y} L {bx + 10} {y} Q {bx} {y} {bx} {y + 10} L {bx} {b.Y}"), new Point(bx, b.Y), new Vector(0, 1));
-            }
-            return (I($"M {bx} {a.Y + NH} L {bx} {b.Y}"), new Point(bx, b.Y), new Vector(0, 1));
+            return BusPath(a, b);
         }
         if (_elbow.TryGetValue(e, out var el) && a.Y < b.Y)
         {
-            var off = (el.K - ((el.N - 1) / 2.0)) * 10;
-            var x = a.X + (NW / 2) + off;
-            var y = b.Y + (NH / 2) + ((el.K - ((el.N - 1) / 2.0)) * 5);
-            if (x < b.X - 12)
-            {
-                return (I($"M {x} {a.Y + NH} L {x} {y - 10} Q {x} {y} {x + 10} {y} L {b.X} {y}"), new Point(b.X, y), new Vector(1, 0));
-            }
-            return (
-                I($"M {x} {a.Y + NH} C {x} {a.Y + NH + (Gl / 2)}, {b.X + (NW / 2)} {b.Y - (Gl / 2)}, {b.X + (NW / 2)} {b.Y}"),
-                new Point(b.X + (NW / 2), b.Y),
-                new Vector(0, 1)
-            );
+            return ElbowPath(a, b, el.K, el.N);
         }
         if (_lane.TryGetValue(e, out var l))
         {
-            var left = _pos.Values.Min(p => p.X);
-            var right = _pos.Values.Max(p => p.X) + NW;
-            var x = l.Side > 0 ? right + 22 + (l.N * LaneWidth) : left - 22 - (l.N * LaneWidth);
-            var ax = l.Side > 0 ? a.X + NW : a.X;
-            var bx = l.Side > 0 ? b.X + NW : b.X;
-            var shift = l.N % 2 == 1 ? 6 : -6;
-            var ay = a.Y + (NH / 2) + shift;
-            var by = b.Y + (NH / 2) + shift;
-            var rr = 10 * l.Side;
-            var dir = by > ay ? 1 : -1;
-            return (
-                I($"M {ax} {ay} L {x - rr} {ay} Q {x} {ay} {x} {ay + (dir * 10)} L {x} {by - (dir * 10)} Q {x} {by} {x - rr} {by} L {bx} {by}"),
-                new Point(bx, by),
-                new Vector(-l.Side, 0)
-            );
+            return LanePath(a, b, l.Side, l.N);
         }
-        if (Math.Abs(a.Y - b.Y) < 0.5)
+        return Math.Abs(a.Y - b.Y) < 0.5 ? SameLayerPath(a, b) : StraightPath(a, b);
+    }
+
+    /// <summary>Into a rail: along the user's row, then along the rail to the user's track on it.</summary>
+    private static (string Path, Point End, Vector Direction) RailPath(Point a, Point b, double bx, double track)
+    {
+        var ay = a.Y + (NodeHeight / 2);
+        var ly = b.Y + (NodeHeight / 2) + track;
+        var end = new Point(bx + 16, ly);
+        if (Math.Abs(ly - ay) < 1)
         {
-            var y = a.Y + NH;
-            return (
-                I($"M {a.X + (NW / 2)} {y} C {a.X + (NW / 2)} {y + 34}, {b.X + (NW / 2)} {y + 34}, {b.X + (NW / 2)} {y}"),
-                new Point(b.X + (NW / 2), y),
-                new Vector(0, -1)
-            );
+            return (I($"M {a.X + NodeWidth} {ay} L {bx + 16} {ly}"), end, new Vector(1, 0));
         }
+        var d = ly > ay ? 10 : -10;
+        return (
+            I($"M {a.X + NodeWidth} {ay} L {bx - 10} {ay} Q {bx} {ay} {bx} {ay + d} L {bx} {ly - d} Q {bx} {ly} {bx + 10} {ly} L {bx + 16} {ly}"),
+            end,
+            new Vector(1, 0)
+        );
+    }
+
+    /// <summary>Into a bus: from the user's side (or straight down when above it) onto the trunk.</summary>
+    private static (string Path, Point End, Vector Direction) BusPath(Point a, Point b)
+    {
+        var bx = b.X + (NodeWidth * 0.72);
+        var y = a.Y + (NodeHeight / 2);
+        var end = new Point(bx, b.Y);
+        if (bx > a.X + NodeWidth)
+        {
+            return (I($"M {a.X + NodeWidth} {y} L {bx - 10} {y} Q {bx} {y} {bx} {y + 10} L {bx} {b.Y}"), end, new Vector(0, 1));
+        }
+        if (bx < a.X)
+        {
+            return (I($"M {a.X} {y} L {bx + 10} {y} Q {bx} {y} {bx} {y + 10} L {bx} {b.Y}"), end, new Vector(0, 1));
+        }
+        return (I($"M {bx} {a.Y + NodeHeight} L {bx} {b.Y}"), end, new Vector(0, 1));
+    }
+
+    /// <summary>An elbow: down from the user, then across into the side of the used member; else a curve.</summary>
+    private static (string Path, Point End, Vector Direction) ElbowPath(Point a, Point b, int k, int n)
+    {
+        var spread = k - ((n - 1) / 2.0);
+        var x = a.X + (NodeWidth / 2) + (spread * 10);
+        var y = b.Y + (NodeHeight / 2) + (spread * 5);
+        if (x < b.X - 12)
+        {
+            return (I($"M {x} {a.Y + NodeHeight} L {x} {y - 10} Q {x} {y} {x + 10} {y} L {b.X} {y}"), new Point(b.X, y), new Vector(1, 0));
+        }
+        var bx = b.X + (NodeWidth / 2);
+        return (
+            I($"M {x} {a.Y + NodeHeight} C {x} {a.Y + NodeHeight + (Gl / 2)}, {bx} {b.Y - (Gl / 2)}, {bx} {b.Y}"),
+            new Point(bx, b.Y),
+            new Vector(0, 1)
+        );
+    }
+
+    /// <summary>A side lane: out of the member's side, along the lane outside the map, back into the used one.</summary>
+    private (string Path, Point End, Vector Direction) LanePath(Point a, Point b, int side, int n)
+    {
+        var left = _pos.Values.Min(p => p.X);
+        var right = _pos.Values.Max(p => p.X) + NodeWidth;
+        var x = side > 0 ? right + 22 + (n * LaneWidth) : left - 22 - (n * LaneWidth);
+        var edge = side > 0 ? NodeWidth : 0;
+        var ax = a.X + edge;
+        var bx = b.X + edge;
+        var shift = n % 2 == 1 ? 6 : -6;
+        var ay = a.Y + (NodeHeight / 2) + shift;
+        var by = b.Y + (NodeHeight / 2) + shift;
+        var rr = 10 * side;
+        var dir = by > ay ? 1 : -1;
+        return (
+            I($"M {ax} {ay} L {x - rr} {ay} Q {x} {ay} {x} {ay + (dir * 10)} L {x} {by - (dir * 10)} Q {x} {by} {x - rr} {by} L {bx} {by}"),
+            new Point(bx, by),
+            new Vector(-side, 0)
+        );
+    }
+
+    /// <summary>Within one layer: a curve below the members.</summary>
+    private static (string Path, Point End, Vector Direction) SameLayerPath(Point a, Point b)
+    {
+        var y = a.Y + NodeHeight;
+        var ax = a.X + (NodeWidth / 2);
+        var bx = b.X + (NodeWidth / 2);
+        return (I($"M {ax} {y} C {ax} {y + 34}, {bx} {y + 34}, {bx} {y}"), new Point(bx, y), new Vector(0, -1));
+    }
+
+    /// <summary>Between layers: a curve from the user's bottom (or top) to the used member's top (or bottom).</summary>
+    private static (string Path, Point End, Vector Direction) StraightPath(Point a, Point b)
+    {
         var down = b.Y > a.Y;
-        var x1 = a.X + (NW / 2);
-        var y1 = down ? a.Y + NH : a.Y;
-        var x2 = b.X + (NW / 2);
-        var y2 = down ? b.Y : b.Y + NH;
+        var x1 = a.X + (NodeWidth / 2);
+        var y1 = down ? a.Y + NodeHeight : a.Y;
+        var x2 = b.X + (NodeWidth / 2);
+        var y2 = down ? b.Y : b.Y + NodeHeight;
         var dd = down ? Gl / 2 : -Gl / 2;
         return (I($"M {x1} {y1} C {x1} {y1 + dd}, {x2} {y2 - dd}, {x2} {y2}"), new Point(x2, y2), new Vector(0, down ? 1 : -1));
     }
