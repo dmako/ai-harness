@@ -134,42 +134,63 @@ public sealed class DependencyModel
         return [.. _components.Where(c => c.Count > 1)];
     }
 
+    /// <summary>
+    /// The columns, users above what they use: depths along the drawn edges, a cycle on one level, each column sorted
+    /// to cross less, and a cycle's members next to each other.
+    /// </summary>
     private List<IReadOnlyList<string>> Arrange(IReadOnlyList<string> ids, Dictionary<string, int> comp)
     {
         var rest = ids.Where(id => !Foundation.Contains(id)).ToArray();
+        var col = Depths(rest, comp);
+        LevelCycles(col);
+        var columns = ColumnsOf(rest, col);
+        Untangle(columns);
+        foreach (var c in columns)
+        {
+            GroupCycle(c, comp);
+        }
+        return [.. columns.Cast<IReadOnlyList<string>>()];
+    }
+
+    /// <summary>How deep each member sits: one above the deepest it uses, cycles aside, until nothing moves.</summary>
+    private Dictionary<string, int> Depths(string[] rest, Dictionary<string, int> comp)
+    {
         var col = rest.ToDictionary(id => id, _ => 0, StringComparer.Ordinal);
+        var lifts = Drawn.Where(e => comp[e.From] != comp[e.To] && !Foundation.Contains(e.From))
+            .Where(e => col.ContainsKey(e.From) && col.ContainsKey(e.To))
+            .ToArray();
         for (var round = 0; round < rest.Length; round++)
         {
             var moved = false;
-            foreach (var e in Drawn)
+            foreach (var e in lifts.Where(e => col[e.From] < col[e.To] + 1))
             {
-                if (comp[e.From] == comp[e.To] || Foundation.Contains(e.From) || !col.ContainsKey(e.From) || !col.ContainsKey(e.To))
-                {
-                    continue;
-                }
-                if (col[e.From] < col[e.To] + 1)
-                {
-                    col[e.From] = col[e.To] + 1;
-                    moved = true;
-                }
+                col[e.From] = col[e.To] + 1;
+                moved = true;
             }
             if (!moved)
             {
                 break;
             }
         }
-        foreach (var c in Cycles)
+        return col;
+    }
+
+    /// <summary>The members of a cycle share the level of its highest one.</summary>
+    private void LevelCycles(Dictionary<string, int> col)
+    {
+        foreach (var inside in Cycles.Select(c => c.Where(col.ContainsKey).ToArray()).Where(i => i.Length > 0))
         {
-            var inside = c.Where(col.ContainsKey).ToArray();
-            if (inside.Length > 0)
+            var m = inside.Max(id => col[id]);
+            foreach (var id in inside)
             {
-                var m = inside.Max(id => col[id]);
-                foreach (var id in inside)
-                {
-                    col[id] = m;
-                }
+                col[id] = m;
             }
         }
+    }
+
+    /// <summary>The members by depth, empty depths dropped, each column sorted by label.</summary>
+    private List<List<string>> ColumnsOf(string[] rest, Dictionary<string, int> col)
+    {
         var columns = new List<List<string>>();
         foreach (var id in rest)
         {
@@ -184,54 +205,67 @@ public sealed class DependencyModel
         {
             c.Sort((a, b) => string.Compare(Label(a), Label(b), StringComparison.OrdinalIgnoreCase));
         }
+        return columns;
+    }
+
+    /// <summary>Six sweeps sort each column by where its neighbours sit, so fewer lines cross.</summary>
+    private void Untangle(List<List<string>> columns)
+    {
         var row = new Dictionary<string, double>(StringComparer.Ordinal);
-        void Place()
-        {
-            foreach (var c in columns)
-            {
-                for (var i = 0; i < c.Count; i++)
-                {
-                    row[c[i]] = i / (double)Math.Max(1, c.Count - 1);
-                }
-            }
-        }
-        Place();
+        Rows(columns, row);
         for (var sweep = 0; sweep < 6; sweep++)
         {
             foreach (var c in columns)
             {
-                var key = new Dictionary<string, double>(StringComparer.Ordinal);
-                foreach (var id in c)
-                {
-                    var nb = Uses[id].Select(e => e.To).Concat(UsedBy[id].Select(e => e.From)).Where(x => row.ContainsKey(x) && x != id).ToArray();
-                    key[id] = nb.Length > 0 ? nb.Average(x => row[x]) : row[id];
-                }
+                var key = c.ToDictionary(id => id, id => Pull(id, row), StringComparer.Ordinal);
                 var sorted = c.OrderBy(id => key[id]).ToList();
                 c.Clear();
                 c.AddRange(sorted);
             }
-            Place();
+            Rows(columns, row);
         }
-        // members of one cycle sit next to each other
+    }
+
+    /// <summary>Each member's place within its column, from 0 to 1.</summary>
+    private static void Rows(List<List<string>> columns, Dictionary<string, double> row)
+    {
         foreach (var c in columns)
         {
-            var groups = new List<List<string>>();
-            foreach (var id in c)
+            for (var i = 0; i < c.Count; i++)
             {
-                var g = groups.FirstOrDefault(x => comp[x[0]] == comp[id] && Cycles.Any(cy => cy.Contains(id)));
-                if (g is not null)
-                {
-                    g.Add(id);
-                }
-                else
-                {
-                    groups.Add([id]);
-                }
+                row[c[i]] = i / (double)Math.Max(1, c.Count - 1);
             }
-            c.Clear();
-            c.AddRange(groups.SelectMany(g => g));
         }
-        return [.. columns.Cast<IReadOnlyList<string>>()];
+    }
+
+    /// <summary>Where a member's neighbours sit on average; its own place when it has none.</summary>
+    private double Pull(string id, Dictionary<string, double> row)
+    {
+        var nb = Uses[id].Select(e => e.To)
+            .Concat(UsedBy[id].Select(e => e.From))
+            .Where(x => row.ContainsKey(x) && x != id)
+            .ToArray();
+        return nb.Length > 0 ? nb.Average(x => row[x]) : row[id];
+    }
+
+    /// <summary>Members of one cycle sit next to each other, where its first one is.</summary>
+    private void GroupCycle(List<string> c, Dictionary<string, int> comp)
+    {
+        var groups = new List<List<string>>();
+        foreach (var id in c)
+        {
+            var g = groups.FirstOrDefault(x => comp[x[0]] == comp[id] && Cycles.Any(cy => cy.Contains(id)));
+            if (g is not null)
+            {
+                g.Add(id);
+            }
+            else
+            {
+                groups.Add([id]);
+            }
+        }
+        c.Clear();
+        c.AddRange(groups.SelectMany(g => g));
     }
 }
 
