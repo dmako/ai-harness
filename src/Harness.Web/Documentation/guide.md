@@ -160,7 +160,12 @@ Work can also start without the backlog file:
 
 Until an agent claims a task, you can restate it in harness ui: Work ›
 Tasks, the pencil in the task's row (disabled once an agent claims it)
-opens the same form as New task; the id, validation and notes stay. A task
+opens the same form as New task; the id, validation and notes stay. An
+agent may correct a task too, while it is ready (`task_edit`: the fields
+it gives replace the task's, the others stay), and tells you what it
+changed; the change is in the task's audit trail under the agent's name.
+A claimed, started, blocked or done task, or one still waiting in the
+backlog, it cannot change. A task
 that is also in the backlog file is restated from the file again at its
 next import. Drag a task onto another blueprint's group to move it there;
 the move is in its audit trail.
@@ -179,8 +184,9 @@ ordered ones.
 To delete a task, use the bin at the end of its row: a dialog says what
 goes (the task, its criteria, its dependencies and its audit trail) before
 anything does. Deleting is refused while an agent holds the task or while
-other tasks depend on it, naming them. Only harness ui deletes a task; no
-command or agent tool does.
+other tasks depend on it, naming them. An agent deletes a task
+(`task_delete`, with the same refusals) only when you ask it to, quoting
+your request; no command deletes one.
 
 Blueprints are kept in harness ui too: Work › Blueprints › New blueprint
 starts with the next free id (M17 after M16, or BP-001); the pencil on a

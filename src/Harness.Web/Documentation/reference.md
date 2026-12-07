@@ -737,7 +737,11 @@ Each task's audit trail (`harness tasks show <id> --events`) says how it
 was made: imported, added with `harness tasks add`, added in harness ui, or
 proposed by an agent and approved by you. A ready or backlog task can be
 edited in harness ui (Work › Tasks, Edit…); the edit is recorded as a
-`definition_updated` event with you as its actor. Removing a blueprint in
+`definition_updated` event with you as its actor. An agent may edit a
+ready task (not one in the backlog) with `task_edit`, recorded the same way
+with the agent as its actor, and deletes a task with `task_delete` only
+when you ask, quoting your request (refused, like harness ui's delete,
+while the task is claimed or other tasks depend on it). Removing a blueprint in
 harness ui records a `moved` event on each task it moves, and a
 `dependency removed` event on each task that lost a dependency on a task
 deleted with it; the deleted tasks' own trails go with them.

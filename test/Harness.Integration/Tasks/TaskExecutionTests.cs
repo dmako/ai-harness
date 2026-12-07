@@ -419,6 +419,73 @@ public sealed class TaskExecutionTests
     }
 
     [Fact]
+    public async Task McpEditsOnlyAReadyTaskAndDeletesOneOnlyWhenAskedAndFree()
+    {
+        using var state = new State();
+        state.Store.Import(
+            [Definition("T-1"), Definition("T-2", "T-1"), Definition("T-3"), Definition("T-4")],
+            "fixture",
+            cancellationToken: Token
+        );
+        await using var client = await StartAsync(state.Directory, "codex");
+        Task<CallToolResult> CallAsync(string tool, Dictionary<string, object?> arguments) =>
+            client.CallToolAsync(tool, arguments, cancellationToken: Token).AsTask();
+        static string Text(CallToolResult result) => ((TextContentBlock)result.Content[0]).Text;
+
+        var edited = await CallAsync(
+            "task_edit",
+            new()
+            {
+                ["id"] = "t-1",
+                ["title"] = "Sharper title",
+                ["acceptance"] = new[] { "only this" },
+                ["priority"] = "high",
+            }
+        );
+        edited.IsError.Should().NotBe(true, Text(edited));
+        var task = state.Store.Get("T-1", Token);
+        task.Definition.Title.Should().Be("Sharper title");
+        task.Definition.Priority.Should().Be("high");
+        task.Definition.Goal.Should().Be("verify execution", "a field left out keeps its value");
+        task.Criteria.Select(a => a.Criterion).Should().Equal("only this");
+        state
+            .Store.Events("T-1", Token)
+            .Should()
+            .ContainSingle(e => e.Event == "definition_updated")
+            .Which.Actor.Should()
+            .StartWith("codex");
+
+        (await CallAsync("task_claim", new() { ["id"] = "T-3" })).IsError.Should().NotBe(true);
+        var before = Snapshot(state.Database);
+        var cycle = await CallAsync("task_edit", new() { ["id"] = "T-1", ["depends_on"] = new[] { "T-2" } });
+        cycle.IsError.Should().BeTrue();
+        Text(cycle).Should().Contain("dependency cycle");
+        var waiting = await CallAsync("task_edit", new() { ["id"] = "T-2", ["title"] = "Not yet" });
+        waiting.IsError.Should().BeTrue("a task waiting on its dependencies is not ready");
+        Text(waiting).Should().Contain("only a ready task can be edited");
+        var claimed = await CallAsync("task_edit", new() { ["id"] = "T-3", ["title"] = "Taken" });
+        claimed.IsError.Should().BeTrue();
+        Text(claimed).Should().Contain("status claimed");
+        Snapshot(state.Database).Should().Be(before, "a refused edit changes nothing");
+
+        var unasked = await CallAsync("task_delete", new() { ["id"] = "T-4", ["requested"] = " " });
+        unasked.IsError.Should().BeTrue();
+        Text(unasked).Should().Contain("user's request");
+        var depended = await CallAsync("task_delete", new() { ["id"] = "T-1", ["requested"] = "delete T-1" });
+        depended.IsError.Should().BeTrue();
+        Text(depended).Should().Contain("T-2 depends on it");
+        var held = await CallAsync("task_delete", new() { ["id"] = "T-3", ["requested"] = "delete T-3" });
+        held.IsError.Should().BeTrue();
+        Text(held).Should().Contain("release the claim");
+        Snapshot(state.Database).Should().Be(before, "a refused delete changes nothing");
+
+        var deleted = await CallAsync("task_delete", new() { ["id"] = "T-4", ["requested"] = "please delete T-4" });
+        deleted.IsError.Should().NotBe(true, Text(deleted));
+        deleted.StructuredContent!.Value.GetProperty("deleted").GetString().Should().Be("T-4");
+        FluentActions.Invoking(() => state.Store.Get("T-4", Token)).Should().Throw<KeyNotFoundException>();
+    }
+
+    [Fact]
     public async Task TaskGetReturnsTheAgentSessionsThatWorkedOnTheTask()
     {
         using var state = new State();

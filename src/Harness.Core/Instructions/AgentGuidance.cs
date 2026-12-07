@@ -39,6 +39,8 @@ public static class AgentGuidance
           you analyse and clarify. `task_update` it to `in_progress` when you start changing code, and to `review` while you
           check the acceptance criteria, constraints and validation (back to `in_progress` if something fails). Finish with
           `task_complete` reporting every acceptance criterion and the validation you ran.
+        - Correct a task that is still `ready` with `task_edit` (fields left out stay) and tell the user what changed; once
+          claimed it stays as it is. Delete a task with `task_delete` only when the user explicitly asks for it.
         - Record settled goals, constraints, decisions, conventions and warnings with `memory_put` (one short statement, with
           `source_ref`), including a task's durable decisions at the end of a task; what the user has not confirmed goes to `memory_propose` (or
           `proposals` of `task_complete`). Never store transcripts, code or temporary notes; if a decision changes, `memory_supersede` it.

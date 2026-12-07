@@ -67,8 +67,9 @@ public sealed partial class TaskStore
     }
 
     /// <summary>
-    /// Deletes a task with its acceptance criteria, dependencies and audit trail: harness ui's only (no command or
-    /// agent tool deletes). Refused while it is claimed or while other tasks depend on it, naming them.
+    /// Deletes a task with its acceptance criteria, dependencies and audit trail: from harness ui, or by an agent's
+    /// task_delete when the user asked for it. Refused while it is claimed or while other tasks depend on it, naming
+    /// them.
     /// </summary>
     public void DeleteTask(string id, CancellationToken cancellationToken = default) =>
         database.WithTransaction(
@@ -122,6 +123,25 @@ public sealed partial class TaskStore
         TaskDefinition definition,
         string by,
         CancellationToken cancellationToken = default
+    ) => Edit(id, definition, by, readyOnly: false, cancellationToken);
+
+    /// <summary>
+    /// Restates a ready task's definition, as an agent may (task_edit): a task in any other status, backlog
+    /// included, is refused and stays as it is.
+    /// </summary>
+    public TaskRecord EditReady(
+        string id,
+        TaskDefinition definition,
+        string by,
+        CancellationToken cancellationToken = default
+    ) => Edit(id, definition, by, readyOnly: true, cancellationToken);
+
+    private TaskRecord Edit(
+        string id,
+        TaskDefinition definition,
+        string by,
+        bool readyOnly,
+        CancellationToken cancellationToken
     )
     {
         ArgumentNullException.ThrowIfNull(definition);
@@ -130,6 +150,13 @@ public sealed partial class TaskStore
             {
                 Refresh(c, t);
                 var current = Get(c, t, id);
+                if (readyOnly && current.Status is not "ready")
+                {
+                    throw new InvalidOperationException(
+                        $"{current.Id}: only a ready task can be edited (status {current.Status.Replace('_', ' ')})"
+                    );
+                }
+
                 if (current.Status is not ("ready" or "backlog"))
                 {
                     throw new InvalidOperationException(
