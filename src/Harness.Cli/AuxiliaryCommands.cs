@@ -1,10 +1,10 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Harness.Cli.Memory;
-using Harness.Core.Graphify;
 using Harness.Core.Serialization;
-using Harness.Infrastructure.Graphify;
+using Harness.Core.Projects;
+using Harness.Infrastructure.Git;
+using Harness.Infrastructure.Processes.Shared;
 using Harness.Infrastructure.Projects;
 using Harness.Web;
 
@@ -64,12 +64,6 @@ internal sealed class SessionsListCommand(SessionCommandRunner runner)
         runner.RunAsync("list", ".", "", settings.Json, cancellationToken);
 }
 
-internal sealed class SessionStartCommand(SessionCommandRunner runner)
-{
-    public Task<int> ExecuteAsync(ProjectSettings settings, CancellationToken cancellationToken) =>
-        runner.RunAsync("start", settings.Project, "", false, cancellationToken);
-}
-
 internal sealed class SessionRestartCommand(SessionCommandRunner runner)
 {
     public Task<int> ExecuteAsync(ProjectSettings settings, CancellationToken cancellationToken) =>
@@ -82,49 +76,27 @@ internal sealed class SessionStopCommand(SessionCommandRunner runner)
         runner.RunAsync("stop", settings.Project, settings.Id, false, cancellationToken);
 }
 
+/// <summary>harness providers sessions: the machine's shared provider servers, listed, restarted and stopped.</summary>
 internal sealed class SessionCommandRunner(ProjectLifecycle lifecycle, TextWriter output, CliErrorOutput error)
 {
     public async Task<int> RunAsync(string verb, string directory, string id, bool json, CancellationToken token)
     {
         try
         {
-            var location = await lifecycle.LocateAsync(directory, allowNonGit: true, token);
-            var (command, watch) = GraphifyDiscovery.FromConfig(location.Configuration.Value.Providers);
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
             deadline.CancelAfter(TimeSpan.FromSeconds(verb is "list" ? 20 : 30));
-            await using var manager = new GraphifySessionManager(
-                new(location.Root, command)
-                {
-                    WatchArguments = watch,
-                    RecordsPath = Path.Combine(
-                        Path.GetDirectoryName(Path.GetFullPath(lifecycle.GlobalConfigurationPath))!,
-                        "graphify-sessions.json"
-                    ),
-                    StartedBy = "harness providers sessions (by hand)",
-                }
-            );
-            var sessions = await manager.ListAsync(false, deadline.Token);
+            var shared = SharedServerListing.Files(lifecycle.GlobalConfigurationPath).Running();
             return await (
                 verb switch
                 {
-                    "list" => ListAsync(sessions, json),
-                    "stop" when id.Length > 0 => StopIdAsync(manager, sessions, id, deadline.Token),
-                    "start" or "restart" or "stop" => ChangeAsync(manager, sessions, verb, deadline.Token),
+                    "list" => ListAsync(shared, json),
+                    "stop" when id.Length > 0 => StopIdAsync(shared, id, deadline.Token),
+                    "restart" or "stop" => ChangeAsync(shared, directory, verb, deadline.Token),
                     _ => throw new InvalidOperationException("unknown session operation"),
                 }
             );
         }
-        catch (Exception exception)
-            when (exception
-                    is IOException
-                        or UnauthorizedAccessException
-                        or InvalidDataException
-                        or InvalidOperationException
-                        or TimeoutException
-                        or OperationCanceledException
-                        or System.ComponentModel.Win32Exception
-                        or JsonException
-            )
+        catch (Exception exception) when (Failure(exception))
         {
             await error.Writer.WriteLineAsync(
                 "harness providers sessions" + (verb is "list" ? "" : " " + verb) + ": " + exception.Message,
@@ -134,174 +106,86 @@ internal sealed class SessionCommandRunner(ProjectLifecycle lifecycle, TextWrite
         }
     }
 
-    private async Task<int> ListAsync(IReadOnlyList<GraphifySession> sessions, bool json)
+    private static bool Failure(Exception exception) =>
+        exception
+            is IOException
+                or UnauthorizedAccessException
+                or InvalidDataException
+                or InvalidOperationException
+                or TimeoutException
+                or OperationCanceledException
+                or System.ComponentModel.Win32Exception
+                or JsonException;
+
+    private async Task<int> ListAsync(IReadOnlyList<SharedServerRecord> shared, bool json)
     {
         if (json)
         {
-            await output.WriteLineAsync(
-                new JsonObject
-                {
-                    ["sessions"] = new JsonArray(sessions.Select(SessionJson).Cast<JsonNode?>().ToArray()),
-                }.ToJsonString(new JsonSerializerOptions { WriteIndented = true })
-            );
-        }
-        else if (sessions.Count is 0)
-        {
-            await output.WriteLineAsync("No graphify sessions.");
-        }
-        else
-        {
-            foreach (var session in sessions)
+            var view = new JsonObject
             {
-                await output.WriteLineAsync($"{Short(session.Id), -9} {Home(session.Root), -46} {Summary(session)}");
-            }
+                ["shared"] = new JsonArray(shared.Select(SharedServerListing.Json).Cast<JsonNode?>().ToArray()),
+            };
+            await output.WriteLineAsync(view.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            return 0;
         }
+
+        if (shared.Count is 0)
+        {
+            await output.WriteLineAsync("No shared provider servers.");
+        }
+
+        foreach (var server in shared)
+        {
+            await output.WriteLineAsync(SharedServerListing.Line(server, Home));
+        }
+
         return 0;
     }
 
-    private async Task<int> StopIdAsync(
-        GraphifySessionManager manager,
-        IReadOnlyList<GraphifySession> sessions,
-        string id,
-        CancellationToken token
-    )
+    private async Task<int> StopIdAsync(IReadOnlyList<SharedServerRecord> shared, string id, CancellationToken token)
     {
-        var session =
-            sessions.FirstOrDefault(s => s.Id.StartsWith(id, StringComparison.Ordinal))
-            ?? throw new InvalidOperationException("no session " + id);
-        await manager.StopAsync(session.Id, token);
-        await output.WriteLineAsync($"Stopped {Short(session.Id)} ({Home(session.Root)}).", CancellationToken.None);
+        var server =
+            shared.FirstOrDefault(server => server.Key.StartsWith(id, StringComparison.Ordinal))
+            ?? throw new InvalidOperationException("no shared server " + id);
+        if (!await SharedServerListing.ChangeAsync(server, "stop", token))
+        {
+            throw new InvalidOperationException("the shared server " + id + " does not answer");
+        }
+
+        await output.WriteLineAsync(
+            $"Stopped {server.Key[..8]} ({server.Provider}, {Home(server.Root)}).",
+            CancellationToken.None
+        );
         return 0;
     }
 
+    /// <summary>Stops or restarts the shared servers of the project holding <paramref name="directory"/>.</summary>
     private async Task<int> ChangeAsync(
-        GraphifySessionManager manager,
-        IReadOnlyList<GraphifySession> sessions,
+        IReadOnlyList<SharedServerRecord> shared,
+        string directory,
         string verb,
         CancellationToken token
     )
     {
-        var mine = sessions
-            .Where(s => s.Reachable && GraphifyDiscovery.PathComparer.Equals(s.Root, manager.Root))
-            .ToArray();
+        var location = await lifecycle.LocateAsync(directory, allowNonGit: true, token);
+        var root = GitRepository.PhysicalPath(location.Root);
         var changed = 0;
-        if (verb is "stop" or "restart")
-        {
-            foreach (var session in mine)
-            {
-                await manager.StopAsync(session.Id, token);
-                changed++;
-            }
-        }
-        if (verb is "start" or "restart" && (verb is "restart" || mine.Length is 0))
-        {
-            changed = await manager.StartAsync(token) is null ? 0 : 1;
-        }
-        var message = verb switch
-        {
-            "stop" => $"Stopped {changed} session(s) of {Home(manager.Root)}.",
-            _ when changed is 0 =>
-                $"{Home(manager.Root)} already has a session (harness providers sessions restart to start afresh).",
-            _ =>
-                $"Started a session for {Home(manager.Root)}; it loads in the background (harness providers sessions).",
-        };
-        await output.WriteLineAsync(message, CancellationToken.None);
-        return 0;
-    }
-
-    private static JsonObject SessionJson(GraphifySession s)
-    {
-        JsonObject view = new()
-        {
-            ["id"] = s.Id,
-            ["pid"] = s.Pid,
-            ["reachable"] = s.Reachable,
-            ["state"] = s.State,
-            ["ready"] = s.Ready,
-            ["root"] = s.Root,
-            ["input"] = s.Input,
-            ["memory_bytes"] = s.MemoryBytes,
-            ["uptime_ms"] = s.UptimeMs,
-        };
+        // A shared server restarts its server process in place; the next question loads it again.
         foreach (
-            var (name, value) in new[]
-            {
-                ("stage", s.Stage),
-                ("started_by", s.StartedBy),
-                ("discovery_incomplete", s.DiscoveryIncomplete),
-                ("last_query", s.LastQuery),
-            }
+            var server in shared.Where(server =>
+                PathIdentity.Comparer.Equals(GitRepository.PhysicalPath(server.Root), root)
+            )
         )
         {
-            if (value.Length > 0)
-            {
-                view[name] = value;
-            }
+            changed += await SharedServerListing.ChangeAsync(server, verb, token) ? 1 : 0;
         }
-        if (s.LoadTookMs is not 0)
-        {
-            view["load_took_ms"] = s.LoadTookMs;
-        }
-        return view;
+
+        await output.WriteLineAsync(
+            $"{(verb is "stop" ? "Stopped" : "Restarted")} {changed} shared server(s) of {Home(root)}.",
+            CancellationToken.None
+        );
+        return 0;
     }
-
-    private static string Summary(GraphifySession s)
-    {
-        List<string> parts =
-        [
-            s switch
-            {
-                { Reachable: false } => "not reachable (process gone)",
-                { Ready: true } => "ready",
-                { Stage.Length: > 0 } => "loading (" + s.Stage + ")",
-                _ => "loading",
-            },
-        ];
-        if (s.Remaining() is { TotalSeconds: > 0 } remaining)
-        {
-            parts[0] += ", about " + Duration((long)Math.Floor(remaining.TotalSeconds + .5)) + " left";
-        }
-        if (s.MemoryBytes > 0)
-        {
-            parts.Add((s.MemoryBytes / (double)(1L << 30)).ToString("F1", CultureInfo.InvariantCulture) + " GB");
-        }
-        if (s.UptimeMs > 0)
-        {
-            parts.Add("up " + Age(TimeSpan.FromMilliseconds(s.UptimeMs)));
-        }
-        if (DateTimeOffset.TryParse(s.LastQuery, CultureInfo.InvariantCulture, out var at))
-        {
-            parts.Add("queried " + Age(DateTimeOffset.UtcNow - at) + " ago");
-        }
-        if (s.DiscoveryIncomplete.Length > 0)
-        {
-            parts.Add("discovery incomplete (" + s.DiscoveryIncomplete + "): queries run slow");
-        }
-        parts.Add(s.StartedBy.Length > 0 ? "started by " + s.StartedBy : "started outside harness");
-        return string.Join(", ", parts);
-    }
-
-    private static string Duration(long seconds) =>
-        seconds switch
-        {
-            >= 3600 => string.Create(
-                CultureInfo.InvariantCulture,
-                $"{seconds / 3600}h{seconds / 60 % 60}m{seconds % 60}s"
-            ),
-            >= 60 => string.Create(CultureInfo.InvariantCulture, $"{seconds / 60}m{seconds % 60}s"),
-            _ => seconds.ToString(CultureInfo.InvariantCulture) + "s",
-        };
-
-    private static string Age(TimeSpan age) =>
-        age.TotalHours switch
-        {
-            >= 48 => ((long)age.TotalDays).ToString(CultureInfo.InvariantCulture) + "d",
-            >= 1 => ((long)age.TotalHours).ToString(CultureInfo.InvariantCulture) + "h",
-            _ when age.TotalMinutes >= 1 => ((long)age.TotalMinutes).ToString(CultureInfo.InvariantCulture) + "m",
-            _ => ((long)age.TotalSeconds).ToString(CultureInfo.InvariantCulture) + "s",
-        };
-
-    private static string Short(string id) => id[..Math.Min(8, id.Length)];
 
     private static string Home(string path)
     {

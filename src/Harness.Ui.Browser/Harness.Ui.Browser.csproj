@@ -13,7 +13,29 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <!-- served by harness ui on loopback: the .br and .gz copies are what the size measurement compares -->
     <CompressionEnabled>true</CompressionEnabled>
+    <!-- a Release publish compiles the UI's own assemblies ahead of time (TASK-0017, the list below; it needs the
+         wasm-tools workload and takes about 6 minutes). -p:RunAOTCompilation=false publishes the interpreted bundle
+         in under a minute, for demos and local work. Debug restores and builds are unaffected; the solution build
+         skips this project. -->
+    <RunAOTCompilation Condition="'$(RunAOTCompilation)' == '' and '$(Configuration)' == 'Release'">true</RunAOTCompilation>
   </PropertyGroup>
+  <!-- AOT for the code that builds, lays out and binds the UI (TASK-0011): only these assemblies are compiled ahead of
+       time; the rest (Markdown, Mermaid, SVG, XML, the font) stays interpreted, keeping most of the speed for about half
+       the size. Off with -p:RunAOTCompilation=false. -->
+  <ItemGroup>
+    <HarnessUiAot Include="System.Private.CoreLib;System.Linq;System.Collections;System.ObjectModel;System.Runtime;System.Text.Json;System.Reactive;DynamicData;CommunityToolkit.Mvvm;Avalonia.Base;Avalonia.Controls;Avalonia.Markup.Xaml;Avalonia.Skia;Avalonia.Browser;Avalonia.Themes.Fluent;Harness.Ui;Harness.Ui.Browser" />
+  </ItemGroup>
+  <!-- .NET 11.0.0's Mono AOT compiler crashes (sgen-alloc.c:409) on SkiaSharp 4.159 and HarfBuzzSharp 15.0: they are
+       not in the list, so they stay interpreted; they are thin wrappers over the native Skia and HarfBuzz anyway -->
+  <Target Name="HarnessUiAotOnlyHotAssemblies" BeforeTargets="_WasmAotCompileApp" Condition="'$(RunAOTCompilation)' == 'true'">
+    <ItemGroup>
+      <_HarnessUiAotNames Include="@(HarnessUiAot->'%(Identity).dll')" />
+      <_HarnessUiInterpreted Include="@(_WasmAssembliesInternal->'%(Filename)%(Extension)')" />
+      <_HarnessUiInterpreted Remove="@(_HarnessUiAotNames)" />
+      <_AOT_InternalForceInterpretAssemblies Include="@(_HarnessUiInterpreted)" />
+    </ItemGroup>
+    <Message Importance="high" Text="AOT: @(_HarnessUiAotNames->Count()) assemblies listed; interpreted: @(_HarnessUiInterpreted->Count())" />
+  </Target>
   <ItemGroup>
     <ProjectReference Include="../Harness.Ui/Harness.Ui.csproj" />
     <PackageReference Include="Avalonia.Browser" />

@@ -44,6 +44,9 @@ independently of the provider cards, and never carries a token (see
 ## Live updates
 
 Server-sent events publish invalidations rather than shipping unrestricted state.
+`/api/events` opens at once, then sends `event: ready` when the shared watcher
+holds its baseline: writes after `ready` are reported, so a client counts itself
+connected (and reloads after a reconnect) only then.
 The browser refreshes relevant sections and has polling fallback. Independent
 SQLite writers, branch transitions and provider/session events invalidate their
 views. Refreshing preserves active forms, confirmations and review selections.

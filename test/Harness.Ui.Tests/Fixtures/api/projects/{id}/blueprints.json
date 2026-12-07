@@ -25,6 +25,7 @@
         "done": 1
       },
       "total": 1,
+      "goal": "Release **v12**:\n\n- the `harness` binary\n- the docs",
       "color": "lime"
     }
   ]

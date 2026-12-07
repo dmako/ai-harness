@@ -87,7 +87,7 @@ public sealed class AccessibilityTests
         var (window, _, _) = await Ui.OpenMainAsync(1280, 800, address: route);
         await Task.Delay(200);
         Ui.Settle();
-        var page = window.GetVisualDescendants().OfType<MainView>().Single().FindControl<ContentControl>("Page")!;
+        var page = window.GetVisualDescendants().OfType<MainView>().Single().FindControl<Control>("Page")!;
         var controls = page.GetVisualDescendants().OfType<Control>()
             .Where(c => c is Button or ToggleButton or TextBox or ComboBox or CheckBox or Expander or AppLink or DependencyMap or ScrollViewer)
             .Where(c => c.IsEffectivelyVisible && c.IsEffectivelyEnabled && c.Focusable && c.IsTabStop)

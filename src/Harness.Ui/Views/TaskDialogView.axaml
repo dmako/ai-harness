@@ -12,7 +12,16 @@
        content on a narrow screen. Delete… and Edit… are the dialog's footer actions (TaskDialog.Actions); the
        blueprint is changed in the facts' Blueprint. -->
   <StackPanel Spacing="12">
-    <TextBlock Classes="muted" Text="Loading…" IsVisible="{Binding !HasTask}" />
+    <TextBlock Classes="muted" Text="Loading…" IsVisible="{Binding Waiting}" />
+    <!-- what the card showed, at once, while the task is read (TASK-0019) -->
+    <StackPanel Name="Preview" Spacing="10" IsVisible="{Binding Previewing}">
+      <TextBlock Classes="muted" Text="{Binding Preview.Line}" />
+      <StackPanel Classes="skel" AutomationProperties.Name="Loading">
+        <Border Classes="bar" />
+        <Border Classes="bar" />
+        <Border Classes="bar" />
+      </StackPanel>
+    </StackPanel>
     <Border Classes="error" IsVisible="{Binding LoadError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
       <TextBlock Text="{Binding LoadError}" />
     </Border>
@@ -24,7 +33,7 @@
           </Border>
           <StackPanel Spacing="6" IsVisible="{Binding HasGoal}">
             <TextBlock Classes="tlabel" Text="GOAL" />
-            <SelectableTextBlock Text="{Binding Task.Goal}" TextWrapping="Wrap" />
+            <c:HarnessMarkdown Name="Goal" Markdown="{Binding Task.Goal}" />
           </StackPanel>
           <StackPanel Spacing="6" IsVisible="{Binding HasCriteria}">
             <WrapPanel ItemSpacing="8">
@@ -79,18 +88,25 @@
                               Command="{Binding ToggleTranscriptCommand}"
                               IsVisible="{Binding CanShowTranscript}" HorizontalAlignment="Left" />
                       <!-- the transcript in a darker well (Well), apart from the session's own lines -->
-                      <Border Name="TranscriptWell" Classes="transcript" IsVisible="{Binding TranscriptShown}">
-                        <StackPanel>
-                          <!-- Ink2, not Muted: Muted is under AA on the light Well -->
-                          <TextBlock Classes="small" Foreground="{DynamicResource Ink2}" Text="Loading the transcript…"
-                                     IsVisible="{Binding TranscriptLoading}" />
-                          <!-- DangerInk: Critical is under AA in dark (DesignSystemTests) -->
-                          <TextBlock Name="TranscriptError" Foreground="{DynamicResource DangerInk}" TextWrapping="Wrap"
-                                     Text="{Binding Transcript}" IsVisible="{Binding TranscriptFailed}" />
-                          <SelectableTextBlock Name="Transcript" Text="{Binding Transcript}" TextWrapping="Wrap"
-                                               IsVisible="{Binding TranscriptRead}" />
-                        </StackPanel>
-                      </Border>
+                      <ContentControl c:OnDemand.Content="{Binding}" c:OnDemand.Shown="{Binding TranscriptShown}" IsVisible="{Binding TranscriptShown}">
+                        <c:OnDemand.Template>
+                          <!-- built only while shown (TASK-0013) -->
+                          <DataTemplate x:DataType="vm:SessionRow">
+                            <Border Name="TranscriptWell" Classes="transcript">
+                              <StackPanel>
+                                <!-- Ink2, not Muted: Muted is under AA on the light Well -->
+                                <TextBlock Classes="small" Foreground="{DynamicResource Ink2}" Text="Loading the transcript…"
+                                           IsVisible="{Binding TranscriptLoading}" />
+                                <!-- DangerInk: Critical is under AA in dark (DesignSystemTests) -->
+                                <TextBlock Name="TranscriptError" Foreground="{DynamicResource DangerInk}" TextWrapping="Wrap"
+                                           Text="{Binding Transcript}" IsVisible="{Binding TranscriptFailed}" />
+                                <SelectableTextBlock Name="Transcript" Text="{Binding Transcript}" TextWrapping="Wrap"
+                                                     IsVisible="{Binding TranscriptRead}" />
+                              </StackPanel>
+                            </Border>
+                          </DataTemplate>
+                        </c:OnDemand.Template>
+                      </ContentControl>
                       <TextBlock Classes="error" Text="{Binding ResumeError}" TextWrapping="Wrap"
                                  IsVisible="{Binding ResumeError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                       <StackPanel IsVisible="{Binding CanResume}" Spacing="6">
@@ -104,31 +120,36 @@
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
               <Expander Header="Start an agent on this task" AutomationProperties.Name="Start an agent on this task"
-                        IsExpanded="{Binding AgentSessions.FormOpen}">
-                <StackPanel DataContext="{Binding AgentSessions}" x:DataType="vm:AgentSessionsViewModel" Spacing="6">
-                  <TextBlock Classes="label" Text="Agent" />
-                  <ComboBox ItemsSource="{Binding Clients}" SelectedItem="{Binding Client}"
-                            AutomationProperties.Name="Agent" HorizontalAlignment="Stretch" />
-                  <TextBlock Classes="label" Text="Model" />
-                  <ComboBox ItemsSource="{Binding Models}" SelectedItem="{Binding Model}"
-                            AutomationProperties.Name="Model"
-                            HorizontalAlignment="Stretch" />
-                  <TextBox Text="{Binding OtherModel}" PlaceholderText="Model id" AutomationProperties.Name="Model id"
-                           IsVisible="{Binding OtherModelVisible}" />
-                  <TextBlock Classes="muted small" Text="{Binding ModelNote}" TextWrapping="Wrap" />
-                  <TextBlock Classes="label" Text="Permission mode" />
-                  <ComboBox ItemsSource="{Binding Modes}" SelectedItem="{Binding Mode}"
-                            AutomationProperties.Name="Permission mode" HorizontalAlignment="Stretch" />
-                  <TextBlock Classes="muted small" Text="{Binding ModeDescription}" TextWrapping="Wrap" />
-                  <TextBlock Classes="label" Text="Prompt" />
-                  <TextBox Text="{Binding Prompt}" AutomationProperties.Name="First prompt" AcceptsReturn="True"
-                           TextWrapping="Wrap" MinHeight="70" />
-                  <TextBlock Classes="muted small"
-                             Text="The agent runs in its own process and continues when this page closes. Tool calls may wait here for approval."
-                             TextWrapping="Wrap" />
-                  <Button Content="Start" AutomationProperties.Name="Start" Command="{Binding StartCommand}"
-                          HorizontalAlignment="Left" />
-                </StackPanel>
+                        IsExpanded="{Binding AgentSessions.FormOpen}" c:OnDemand.Content="{Binding AgentSessions}">
+                <c:OnDemand.Template>
+                  <!-- built only while the fold is open (TASK-0013) -->
+                  <DataTemplate x:DataType="vm:AgentSessionsViewModel">
+                    <StackPanel Spacing="6">
+                      <TextBlock Classes="label" Text="Agent" />
+                      <ComboBox ItemsSource="{Binding Clients}" SelectedItem="{Binding Client}"
+                                AutomationProperties.Name="Agent" HorizontalAlignment="Stretch" />
+                      <TextBlock Classes="label" Text="Model" />
+                      <ComboBox ItemsSource="{Binding Models}" SelectedItem="{Binding Model}"
+                                AutomationProperties.Name="Model"
+                                HorizontalAlignment="Stretch" />
+                      <TextBox Text="{Binding OtherModel}" PlaceholderText="Model id" AutomationProperties.Name="Model id"
+                               IsVisible="{Binding OtherModelVisible}" />
+                      <TextBlock Classes="muted small" Text="{Binding ModelNote}" TextWrapping="Wrap" />
+                      <TextBlock Classes="label" Text="Permission mode" />
+                      <ComboBox ItemsSource="{Binding Modes}" SelectedItem="{Binding Mode}"
+                                AutomationProperties.Name="Permission mode" HorizontalAlignment="Stretch" />
+                      <TextBlock Classes="muted small" Text="{Binding ModeDescription}" TextWrapping="Wrap" />
+                      <TextBlock Classes="label" Text="Prompt" />
+                      <TextBox Text="{Binding Prompt}" AutomationProperties.Name="First prompt" AcceptsReturn="True"
+                               TextWrapping="Wrap" MinHeight="70" />
+                      <TextBlock Classes="muted small"
+                                 Text="The agent runs in its own process and continues when this page closes. Tool calls may wait here for approval."
+                                 TextWrapping="Wrap" />
+                      <Button Content="Start" AutomationProperties.Name="Start" Command="{Binding StartCommand}"
+                              HorizontalAlignment="Left" />
+                    </StackPanel>
+                  </DataTemplate>
+                </c:OnDemand.Template>
               </Expander>
               <ItemsControl ItemsSource="{Binding AgentSessions.Hosts}">
                 <ItemsControl.ItemTemplate>

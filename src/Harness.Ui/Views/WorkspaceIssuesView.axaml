@@ -47,66 +47,70 @@
         <views:SectionView.Body>
           <StackPanel x:DataType="vm:SharedCodeSection" Spacing="10">
             <views:FindingsView Name="SharedFindings" DataContext="{Binding Board}" />
-            <Expander Name="AllCode" AutomationProperties.Name="{Binding AllHead}" HorizontalAlignment="Stretch">
+            <Expander Name="AllCode" AutomationProperties.Name="{Binding AllHead}" HorizontalAlignment="Stretch" c:OnDemand.Content="{Binding}">
               <Expander.Header><TextBlock Text="{Binding AllHead}" TextWrapping="Wrap" /></Expander.Header>
-              <StackPanel Spacing="8">
-                <TextBlock Classes="hint" TextWrapping="Wrap"
-                           Text="The same code in several projects, whether or not a library is involved: types declared in two or more projects, compared by their code, and files with the same content. How alike: the share of code lines the copies have in common (comments, imports and namespaces ignored)." />
-                <WrapPanel ItemSpacing="6" LineSpacing="6">
-                  <ItemsControl ItemsSource="{Binding Chips}">
-                    <ItemsControl.ItemsPanel>
-                      <ItemsPanelTemplate><WrapPanel ItemSpacing="6" LineSpacing="6" /></ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="vm:FilterChip">
-                        <ToggleButton Classes="chip" IsChecked="{Binding On}" AutomationProperties.Name="{Binding AccessibleName}">
-                          <StackPanel Orientation="Horizontal" Spacing="6"><TextBlock Text="{Binding Label}" /><TextBlock Classes="count" Text="{Binding Count}" /></StackPanel>
-                        </ToggleButton>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                  <TextBox Name="SharedFilter" Text="{Binding Query}" PlaceholderText="Filter by name or project" Width="220" AutomationProperties.Name="Filter shared code" />
-                </WrapPanel>
-                <TextBlock Classes="empty" Text="{Binding Empty}" IsVisible="{Binding !HasRows}" />
-                <ItemsControl Name="SharedRows" ItemsSource="{Binding Rows}">
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:DuplicateRow">
-                      <Border Classes="trow">
-                        <StackPanel Spacing="3">
-                          <WrapPanel ItemSpacing="8">
-                            <SelectableTextBlock Classes="mono" FontWeight="SemiBold" Text="{Binding Name}" />
-                            <TextBlock Classes="muted small" Text="{Binding Kind}" VerticalAlignment="Center" />
-                            <Border Classes="tag"><TextBlock Classes="small" Text="{Binding Verdict}" /></Border>
-                            <TextBlock Classes="muted small" Text="{Binding Alike}" VerticalAlignment="Center" />
-                            <TextBlock Classes="muted small" Text="{Binding Copies, StringFormat='{}{0} projects'}" VerticalAlignment="Center" />
-                          </WrapPanel>
-                          <TextBlock Classes="muted small" Text="{Binding Names}" IsVisible="{Binding HasNames}" TextWrapping="Wrap" />
-                          <ItemsControl ItemsSource="{Binding Places}">
-                            <ItemsControl.ItemTemplate>
-                              <DataTemplate x:DataType="vm:DuplicatePlace"><Button Classes="ghost small" Content="{Binding Label}" AutomationProperties.Name="{Binding Label}" HorizontalAlignment="Left"
-                                  Command="{Binding $parent[views:MainView].((vm:MainViewModel)DataContext).ShowEvidenceCommand}" CommandParameter="{Binding Location}" /></DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                          </ItemsControl>
-                          <TextBlock Classes="small" TextWrapping="Wrap">
-                            <Run Text="could live in " /><Run FontWeight="SemiBold" Text="{Binding Home, Mode=OneWay}" />
-                          </TextBlock>
-                          <TextBlock Classes="muted small" Text="{Binding HomeReason}" IsVisible="{Binding HasHomeReason}" TextWrapping="Wrap" />
-                          <ItemsControl ItemsSource="{Binding Knowledge}">
-                            <ItemsControl.ItemTemplate>
-                              <DataTemplate x:DataType="x:String"><TextBlock Classes="muted small" Text="{Binding}" TextWrapping="Wrap" /></DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                          </ItemsControl>
-                        </StackPanel>
-                      </Border>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-                <ItemsControl ItemsSource="{Binding Notes}">
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="x:String"><TextBlock Classes="hint" Text="{Binding}" TextWrapping="Wrap" /></DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-              </StackPanel>
+              <c:OnDemand.Template>
+                <DataTemplate x:DataType="vm:SharedCodeSection">
+                  <StackPanel Spacing="8">
+                    <TextBlock Classes="hint" TextWrapping="Wrap"
+                               Text="The same code in several projects, whether or not a library is involved: types declared in two or more projects, compared by their code, and files with the same content. How alike: the share of code lines the copies have in common (comments, imports and namespaces ignored)." />
+                    <WrapPanel ItemSpacing="6" LineSpacing="6">
+                      <ItemsControl ItemsSource="{Binding Chips}">
+                        <ItemsControl.ItemsPanel>
+                          <ItemsPanelTemplate><WrapPanel ItemSpacing="6" LineSpacing="6" /></ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:FilterChip">
+                            <ToggleButton Classes="chip" IsChecked="{Binding On}" AutomationProperties.Name="{Binding AccessibleName}">
+                              <StackPanel Orientation="Horizontal" Spacing="6"><TextBlock Text="{Binding Label}" /><TextBlock Classes="count" Text="{Binding Count}" /></StackPanel>
+                            </ToggleButton>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                      <TextBox Name="SharedFilter" Text="{Binding Query}" PlaceholderText="Filter by name or project" Width="220" AutomationProperties.Name="Filter shared code" />
+                    </WrapPanel>
+                    <TextBlock Classes="empty" Text="{Binding Empty}" IsVisible="{Binding !HasRows}" />
+                    <ItemsControl Name="SharedRows" ItemsSource="{Binding Rows}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:DuplicateRow">
+                          <Border Classes="trow">
+                            <StackPanel Spacing="3">
+                              <WrapPanel ItemSpacing="8">
+                                <SelectableTextBlock Classes="mono" FontWeight="SemiBold" Text="{Binding Name}" />
+                                <TextBlock Classes="muted small" Text="{Binding Kind}" VerticalAlignment="Center" />
+                                <Border Classes="tag"><TextBlock Classes="small" Text="{Binding Verdict}" /></Border>
+                                <TextBlock Classes="muted small" Text="{Binding Alike}" VerticalAlignment="Center" />
+                                <TextBlock Classes="muted small" Text="{Binding Copies, StringFormat='{}{0} projects'}" VerticalAlignment="Center" />
+                              </WrapPanel>
+                              <TextBlock Classes="muted small" Text="{Binding Names}" IsVisible="{Binding HasNames}" TextWrapping="Wrap" />
+                              <ItemsControl ItemsSource="{Binding Places}">
+                                <ItemsControl.ItemTemplate>
+                                  <DataTemplate x:DataType="vm:DuplicatePlace"><Button Classes="ghost small" Content="{Binding Label}" AutomationProperties.Name="{Binding Label}" HorizontalAlignment="Left"
+                                      Command="{Binding $parent[views:MainView].((vm:MainViewModel)DataContext).ShowEvidenceCommand}" CommandParameter="{Binding Location}" /></DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                              </ItemsControl>
+                              <TextBlock Classes="small" TextWrapping="Wrap">
+                                <Run Text="could live in " /><Run FontWeight="SemiBold" Text="{Binding Home, Mode=OneWay}" />
+                              </TextBlock>
+                              <TextBlock Classes="muted small" Text="{Binding HomeReason}" IsVisible="{Binding HasHomeReason}" TextWrapping="Wrap" />
+                              <ItemsControl ItemsSource="{Binding Knowledge}">
+                                <ItemsControl.ItemTemplate>
+                                  <DataTemplate x:DataType="x:String"><TextBlock Classes="muted small" Text="{Binding}" TextWrapping="Wrap" /></DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                              </ItemsControl>
+                            </StackPanel>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <ItemsControl ItemsSource="{Binding Notes}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="x:String"><TextBlock Classes="hint" Text="{Binding}" TextWrapping="Wrap" /></DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </DataTemplate>
+              </c:OnDemand.Template>
             </Expander>
           </StackPanel>
         </views:SectionView.Body>

@@ -48,9 +48,62 @@ and Workspace Overview opened first (see below).
   (Avalonia 12.2.1 in headless and in the browser). The Board columns sit in
   `BoardScroller`, so they stay non-virtualized. Check any new virtualized list with
   a scroll test before trusting it.
-- **Hidden is not free.** A control with `IsVisible="False"` is still built. A
-  part shown only on request, such as a memory card's history, still costs its
-  visuals until it is created only when shown.
+- **Hidden is not free.** A control with `IsVisible="False"` is still created,
+  styled and bound, and its plain panels and text are in the visual tree. Only its
+  templated parts wait: a hidden `ContentPresenter` or `ItemsControl` is not
+  templated until it is first measured. So the body written inside a folded
+  `Expander` is not drawn, but its controls exist with the page; and once opened
+  and folded again, everything it built stays. A part shown only on request is
+  built with `OnDemand` instead (below).
+
+### Hidden parts built on demand (TASK-0013)
+
+`Controls/OnDemand.cs` builds a part from `c:OnDemand.Template` for
+`c:OnDemand.Content` only while it is shown: an `Expander` while open, another
+`ContentControl` while `c:OnDemand.Shown` is true. Hiding it drops the controls.
+Do not use `ContentTemplate` for this: a `ContentPresenter` applies its template
+to empty content too.
+
+Built this way:
+
+- a memory card's history (`MemoryCardView`);
+- the task dialog's form to start an agent, and a session's transcript well;
+- every fold of the findings (a kind's group, its further findings, a finding's
+  evidence, the gone ones), used by Project Architecture and the workspace pages;
+- Health's passing areas and Paths and identifiers;
+- Agents' resolved findings, What it has indexed, and the hook files;
+- Workspace Architecture's idle contracts and a call's evidence, and Workspace
+  Issues' all shared code.
+
+Headless counts on the test fixtures (`window.GetVisualDescendants().Count()`,
+1280 x 800), before and after. "Opened and folded" opens every fold on the page
+(or shows a memory's history, the agent form and each transcript) and closes it
+again. Logical counts include controls built but not in the visual tree.
+
+| Page | Visuals before | Visuals after | Logical before | Logical after |
+| --- | ---: | ---: | ---: | ---: |
+| Project Knowledge | 771 | 746 | 552 | 527 |
+| Project Knowledge, a history shown and hidden | 737 | 704 | 529 | 495 |
+| Task dialog, two sessions | 839 | 831 | 643 | 621 |
+| Task dialog, opened and folded | 957 | 858 | 644 | 621 |
+| Project Architecture | 530 | 530 | 531 | 507 |
+| Project Architecture, opened and folded | 676 | 530 | 655 | 507 |
+| Project Health | 544 | 544 | 399 | 389 |
+| Project Health, opened and folded | 701 | 544 | 513 | 389 |
+| Project Agents | 446 | 446 | 446 | 444 |
+| Project Agents, Tools | 620 | 620 | 497 | 485 |
+| Project Agents, Tools, opened and folded | 657 | 620 | 510 | 485 |
+| Workspace Architecture | 560 | 560 | 568 | 552 |
+| Workspace Issues | 649 | 649 | 578 | 555 |
+| Workspace Issues, opened and folded | 750 | 649 | 630 | 555 |
+
+The fixtures are small: a memory card kept about 4 hidden visuals for its history, so a
+page of real memories saves that per card in view, and each fold saves its whole
+body's controls. A fold's body is no longer built with the page, and it no longer
+stays after it is folded again. The task dialog's 27 more visuals after opening are
+its scroll bar, needed once the content grew. The headless tests check that
+each part is missing before it is requested and appears when it is
+(`OnDemandTests`, `OnDemandChecks`).
 
 ## Measurements
 
@@ -90,6 +143,41 @@ the server:
   more.
 
 Both are server work (see BP-003), not layout.
+
+### Cheaper Board cards and task rows (TASK-0015)
+
+The Board's columns cannot be virtualized yet, so every card is built. TASK-0015
+built each Board card and each Work task row from fewer visuals, with the same
+layout. A headless probe compared every icon, text, button and frame of each card
+and row before and after: all stayed within a pixel of where they were.
+
+- **Board card** (`TaskCard`): the card is now its own `Border.bcard`, not a
+  `UserControl` around one, which drops the template's border and presenter. One
+  `Grid` replaces the outer `StackPanel`, the `DockPanel` and the two horizontal
+  `StackPanel`s. Each line below the first is spaced by its top margin, so a
+  hidden line still takes no room. The project tag's dot sits in its name's
+  `TextBlock` as an `InlineUIContainer`.
+- **Work task row**: one `Grid` holds Edit, Delete and the row's button, instead of
+  a `DockPanel` and a `StackPanel`. Edit and Delete stay first, so Tab still reaches
+  them first. The claim tag is a second row of the heading `Grid`, not a
+  `StackPanel` beside it. The status pill's icon sits in its words' `TextBlock`.
+
+Counted headlessly with `GetVisualDescendants()` on the fixture project at
+1280x800. A card or row is counted with its item presenter.
+
+| | Before | After |
+| --- | ---: | ---: |
+| One Board card | 21 | 15 |
+| One Work task row | 29 | 26 |
+| Project Board page (4 cards) | 650 | 626 |
+| Workspace Board page (4 cards) | 615 | 591 |
+| Work Tasks page (2 rows) | 626 | 620 |
+
+A card costs 6 visuals fewer (29 %), so a Board of 100 cards builds about 600
+fewer. `BoardViewTests.ACardIsBuiltFromFewVisuals` and
+`WorkViewTests.ATaskRowIsBuiltFromFewVisuals` pin the new counts. On a project's
+Board, the project tag is still built hidden on every card (3 visuals). Creating
+it only on a workspace's Board would save more (see "Hidden is not free").
 
 ## Where a first open goes
 
@@ -139,3 +227,181 @@ two to stay interpreted makes it build. List them in the SDK's internal
 Per-frame costs about halve, but the larger download and runtime start take the
 gain back, so from opening the page to Home being ready is unchanged. Re-evaluate
 when the AOT compiler handles SkiaSharp and HarfBuzzSharp itself.
+
+### Motion on a large Board (TASK-0009 follow-up)
+
+Measured on a real project with 92 cards on its Board (73 done), interpreted bundle, Edge headless, a running
+`harness ui`; "from Home" is the address change to the Board settled, two runs each:
+
+| Bundle | Opened first | From Home | Longest stall |
+| --- | ---: | ---: | ---: |
+| `main` before BP-001 | 5848–6083 ms | 3839–3942 ms | 3227–3324 ms |
+| BP-001 with the section rise and the skeleton's pulse | 5602–5880 ms | 4381–4857 ms | 3674–4111 ms |
+| BP-001 with all motion off | 5338–5603 ms | 3712–3868 ms | 3274–3404 ms |
+| BP-001 without the rise only | 5910–6477 ms | 4038–4096 ms | 3435–3489 ms |
+| BP-001 without the rise and the pulse (shipped) | 5673–5998 ms | 3969–4452 ms | 3513–3960 ms |
+
+Animating a whole section (the rise) and pulsing the skeleton for the seconds a Board takes to build both repaint
+the section every frame, on the one thread that is building it, and cost about half a second together. Both are
+gone; motion stays only on small things (tile lift, chevrons, revealed actions, dialogs, toasts, the week's bars).
+Runs vary by about ±0.5 s, so what remains is within noise of `main`.
+
+What remains is the Board itself: `main` also freezes for about 3.3 s building 92 cards. Keeping built pages
+alive between visits (TASK-0018, below), opening a task's dialog from what its card already holds, and building a
+Board's cards in batches are the next steps.
+
+### Pages kept built for a quick return (TASK-0018)
+
+The page frame and a project's or workspace's page show their content through `KeptContent`
+(`src/Harness.Ui/Controls/KeptContent.cs`) instead of a `ContentControl`. It builds a view model's view from its
+DataTemplate as before, but keeps the views of the few pages (`MainViewModel.KeptPageCount`, 4) and of each page's
+views (`KeptViewCount`, 3) shown last, hidden, and shows the same controls again when the address comes back to
+them. `Recent<T>` keeps the view models and disposes the oldest beyond those counts; its view goes with it.
+
+A hidden view is neither measured nor drawn. Its sections hold their live reloads (`SectionViewModel.Hold`): a
+change they would reload for is noted and runs once when the view is shown again, so a hidden Board does not
+rebuild cards for every change. Animations pause while hidden too (`IPausedWhileHidden`, the service map's
+flowing lines).
+
+Measured like the table above (92-card Board, interpreter bundle, Edge headless), "back again" is Home, then the
+page again, after opening it from Home; two runs:
+
+| Page | Back again, before | Back again, kept | Longest stall, kept |
+| --- | ---: | ---: | ---: |
+| Board | 2892 ms | 151–157 ms | 140–145 ms |
+| Work | 654 ms | 197–198 ms | 199–200 ms |
+| Overview | 898 ms | 156–165 ms | 143–156 ms |
+| A workspace's overview | 354 ms | 37–40 ms | – |
+
+A page opened for the first time is unchanged; the UI holds more visuals while pages are kept (Home's ~300 here).
+
+### A task's dialog opens at once (TASK-0019)
+
+From the Board, a task's dialog used to show "Loading…" until it had read the project's whole task list and
+blueprints, then the task's agent sessions, one after the other. Now:
+
+- the dialog shows the card's status, priority and type, with a still skeleton, until the task is read
+  (`TaskDialog.Preview`);
+- a mouse resting on a card or task row for 150 ms reads both ahead (`HoverIntent`, `TaskDetails.Prefetch`), and
+  leaving before they are read cancels the requests unless a dialog already waits for them;
+- what was read is reused for 30 s (4 projects' task lists, 24 tasks' sessions) and dropped at once when a live
+  change touches that project's tasks or its agents' activity (`Services/TaskDetails.cs`);
+- the task list and the sessions are read at the same time.
+
+Building the dialog's own controls is unchanged.
+
+### A large Board built in batches (TASK-0020)
+
+`BoardViewModel.Show` builds only each column's first `FirstCards` (6) cards with the answer. The rest follow in
+batches of `BatchCards` (4), row by row across the columns, with a frame (`BatchGap`, 16 ms) between batches, so
+the browser paints and takes input meanwhile. A column's count comes from the answer, so it is right from the
+start. A reload while batches are still coming updates the built cards in place and plans the rest anew.
+
+Measured like the tables above (92-card Board, 73 of them done; interpreter bundle, Edge headless), two runs each:
+
+| Board | Opened first: runtime → loaded | From Home: address → loaded | Longest stall | Stalls after loaded |
+| --- | ---: | ---: | ---: | --- |
+| All cards at once | 4523–4555 ms | 3120–3165 ms | 2616–2665 ms | none |
+| First 8, then batches of 8 | 3336–3809 ms | 1720–1760 ms | 1026–1035 ms | 6, longest 286–424 ms |
+| First 6, then batches of 4 (shipped) | 2942–3343 ms | 1492–1509 ms | 917–988 ms | 13, longest 158–210 ms |
+
+"Loaded" is now the first cards. The rest arrive over the next 2–3 seconds, in stalls short enough to scroll and
+click through.
+
+### AOT by default (TASK-0017)
+
+Every Release publish of `src/Harness.Ui.Browser` now compiles the `HarnessUiAot` assemblies ahead of time (next
+section), so the bundle CI tests and releases ship is the AOT one. That was decided for speed over size:
+
+- the bundle is 13.1 MB with Brotli instead of 7.8 MB, so the budget went from 10 to 14 MB (`UiBundleBudgetTests`,
+  `scripts/ui_bundle.py`);
+- the publish takes about 5 minutes instead of 1 (the CI and release jobs' timeouts were raised);
+- `-p:RunAOTCompilation=false` still publishes the interpreted bundle in under a minute, for demos and local work;
+- Debug restores and builds are unaffected, and the solution build still skips the project.
+
+The 92-card project with everything of BP-001 (Edge headless, its own `harness ui`, two runs):
+
+| Page | Interpreter: from Home | AOT: from Home | AOT: longest stall | AOT: back again |
+| --- | ---: | ---: | ---: | ---: |
+| Board | 1492–1509 ms | 612–691 ms | 336–406 ms | 60–62 ms |
+| Work | 850–861 ms | 357–384 ms | 223–227 ms | 71–73 ms |
+| Overview | 1098–1178 ms | 469–494 ms | 211–222 ms | 56–57 ms |
+
+On the AOT bundle the Board's batches leave no stall over 100 ms after its first cards. Before BP-001 the same
+Board took 3.8–3.9 s from Home with a 3.3 s freeze.
+
+### AOT for the UI's own assemblies only (TASK-0011)
+
+`src/Harness.Ui.Browser` can AOT-compile just the assemblies that build, lay out and bind the UI: the `HarnessUiAot`
+list in its project (System.Private.CoreLib, System.Linq, System.Collections, System.ObjectModel, System.Runtime,
+System.Text.Json, System.Reactive, DynamicData, CommunityToolkit.Mvvm, Avalonia.Base, Avalonia.Controls,
+Avalonia.Markup.Xaml, Avalonia.Skia, Avalonia.Browser, Avalonia.Themes.Fluent, Harness.Ui, Harness.Ui.Browser).
+The other 51 stay interpreted through the SDK's internal `_AOT_InternalForceInterpretAssemblies` item. That list
+also keeps SkiaSharp and HarfBuzzSharp interpreted, since .NET 11.0.0's compiler crashes on them; they are the
+newest stable packages (SkiaSharp 4.159.0, HarfBuzzSharp 15.0.0.100) and no newer .NET 11 is out. Since TASK-0017
+every Release publish uses it (see "AOT by default" below); `-p:RunAOTCompilation=false` publishes the interpreted
+bundle.
+
+Measured on BEAST (Windows 11, Edge headless, the seeded fixture, `UiPageTimingTests`), with the motion, on-demand
+folds and lighter cards of BP-001 in both bundles. Milliseconds; "opened first" is navigation to the page settled.
+
+| Page | Interpreter: opened first | AOT: opened first | Interpreter: from Home | AOT: from Home |
+| --- | ---: | ---: | ---: | ---: |
+| Home | 2095 | 1684 | – | – |
+| Project Overview | 2598 | 1832 | 970 | 339 |
+| Project Architecture | 2347 | 1708 | 643 | 304 |
+| Project Knowledge | 2775 | 1930 | 978 | 461 |
+| Project Work | 2235 | 1792 | 777 | 390 |
+| Project Board | 2506 | 2069 | 882 | 495 |
+| Project Agents | 2166 | 1926 | 726 | 361 |
+| Project Health | 1961 | 1882 | 514 | 245 |
+| Machine | 2528 | 1954 | 930 | 412 |
+| Search | 1530 | 1605 | 193 | 115 |
+| Docs | 1635 | 1679 | 196 | 113 |
+
+| | Interpreter | AOT, UI assemblies | AOT, everything (SkiaSharp and HarfBuzz interpreted) |
+| --- | ---: | ---: | ---: |
+| Brotli payload | 7.80 MB | 13.20 MB | 15.66 MB |
+| Navigation to `runtimeReady` | 195–265 ms | 387–481 ms | 511–563 ms |
+| Publish time | ~1.5 min | ~6 min | ~6 min |
+
+Switching pages is about twice as fast on every page, and the longest stalls halve. Opening a page first is
+10–30 % faster on the heavier pages, because the runtime's slower start (+0.2 s) is more than paid back; the light
+pages (Search, Docs, Health) come out even. This differs from TASK-0225's measurement above, which saw no gain in
+time to Home: that compiled everything, on another machine, and measured only the first page.
+
+Shipping it is a decision still open: it needs the bundle budget raised from 10 MB to about 14 MB (here and in
+`scripts/ui_bundle.py`), makes the release and CI's `ui` job about 5 minutes slower, embeds about 5.4 MB more in the
+`harness` executable, and leans on an internal SDK item. Until then the shipped bundle stays interpreted.
+
+### What the startup download is made of (TASK-0014)
+
+The interpreted bundle is 80 files, 27.6 MB raw and 7.80 MB Brotli. Its largest parts, in KB of Brotli:
+
+| File | KB |
+| --- | ---: |
+| `dotnet.native.wasm` (runtime, Skia, HarfBuzz) | 2174 |
+| Harness.Ui | 621 |
+| System.Private.CoreLib | 602 |
+| Avalonia.Base | 481 |
+| Avalonia.Fonts.Inter | 463 |
+| Svg.SceneGraph, Svg.Custom, Svg.Skia, Svg.Model, Svg.Animation, Svg.Controls.Skia.Avalonia, ShimSkiaSharp, ExCSS | ~1000 |
+| Avalonia.Controls | 265 |
+| Mermaider | 247 |
+| System.Private.Xml (+ Linq) | ~150 |
+| MarkView.Avalonia, Markdig | 217 |
+
+Candidates, and why none was applied:
+
+- **Load the Mermaid stack only when a document has a diagram** (Mermaider, the Svg assemblies, ExCSS, ShimSkiaSharp,
+  System.Private.Xml: about 1.3 MB Brotli). The runtime supports it (`BlazorWebAssemblyLazyLoad` items are honoured
+  by the WebAssembly SDK, and `loadLazyAssembly` loads one on demand). Rejected: `harness ui` serves on loopback
+  only, and the whole bundle's download and the runtime's start take 195–265 ms from navigation, so removing a
+  sixth of the bytes could save some tens of milliseconds. It would cost a lazy `UseMermaid`, and adding
+  MermaidTheme's styles at run time, which the trim analysis refuses (IL2026) in the desktop app's Native AOT build.
+- **Ship fewer Inter weights or a subset of the font** (463 KB). Rejected for the same reason, and a subset risks
+  missing glyphs in user content (names, paths, Markdown).
+- **Drop unused Fluent resources.** Not separable: Avalonia.Themes.Fluent is one assembly (about 80 KB Brotli).
+
+On loopback the time goes to the runtime's work, not to the download: see "Where a first open goes" and the AOT
+measurements above.

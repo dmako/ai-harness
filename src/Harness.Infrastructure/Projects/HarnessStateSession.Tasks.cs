@@ -91,6 +91,23 @@ public sealed partial class HarnessStateSession
         CancellationToken cancellationToken
     ) => TaskOperationAsync(s => s.Propose(definition, reason, by, approvedBy, cancellationToken), cancellationToken);
 
+    public Task<TaskRecord> EditTaskAsync(
+        string id,
+        TaskDefinition definition,
+        string by,
+        CancellationToken cancellationToken
+    ) => TaskOperationAsync(s => s.EditReady(id, definition, by, cancellationToken), cancellationToken);
+
+    public Task DeleteTaskAsync(string id, CancellationToken cancellationToken) =>
+        TaskOperationAsync(
+            s =>
+            {
+                s.DeleteTask(id, cancellationToken);
+                return 0;
+            },
+            cancellationToken
+        );
+
     public Task<IReadOnlyList<BlueprintProgress>> BlueprintsAsync(CancellationToken cancellationToken) =>
         TaskOperationAsync(s => s.Blueprints(cancellationToken), cancellationToken);
 

@@ -326,6 +326,13 @@ public sealed class WorkspaceViewTests
         s.SelectedName.Should().Be("NavAdmin-WebAPI");
         UiChecks.Check(window).Should().BeEmpty();
 
+        // hidden (a page kept for a quick return, TASK-0018), the lines stop flowing until it is shown again
+        map.IsVisible = false;
+        await Ui.UntilAsync(() => !map.Flowing);
+        map.IsVisible = true;
+        map.Resume();
+        map.Flowing.Should().BeTrue();
+
         s.Selected = null;
         Ui.Settle();
         map.Flowing.Should().BeFalse();
@@ -648,6 +655,20 @@ public sealed class WorkspaceViewTests
         api.Answers["/api/projects/prj_worker/packages"] = """{"packages":{},"notes":[]}""";
         return api;
     }
+
+    [Theory]
+    [InlineData("architecture")]
+    [InlineData("issues")]
+    public Task WorkspaceFoldsAreBuiltOnlyWhenOpened(string view) => Ui.RunAsync(async () =>
+    {
+        var (window, _, model) = await OpenAsync(view, Api());
+        await Ui.UntilAsync(() => Ready(Page(model).Body));
+        Ui.Settle();
+
+        // contracts nobody uses, a call's evidence, all the shared code (TASK-0013)
+        OnDemandChecks.AssertFoldsBuildWhenOpened(window).Should().BeGreaterThanOrEqualTo(1);
+        window.Close();
+    });
 
     private static async Task<(Window Window, FixtureApi Api, MainViewModel Model)> OpenAsync(string view, FixtureApi api, int width = 1280, int height = 800)
     {

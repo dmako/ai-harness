@@ -95,7 +95,7 @@ public sealed class UpdateInstallTests : IDisposable
     }
 
     [Fact]
-    public async Task AWindowsUpdateReplacesWhatHarnessInstalledAndNothingElse()
+    public async Task AWindowsUpdateReplacesWhatHarnessInstalledRemovesWhatItRetiredAndNothingElse()
     {
         Install("harness.exe", "harness-graphify.exe", "e_sqlite3.dll", "LICENSE");
         _install.Write("notes.txt", "mine");
@@ -120,21 +120,22 @@ public sealed class UpdateInstallTests : IDisposable
                 new Dictionary<string, string>
                 {
                     ["harness.exe"] = "new harness.exe",
-                    ["harness-graphify.exe"] = "new harness-graphify.exe",
                     ["harness-agents.exe"] = "new harness-agents.exe",
                     ["e_sqlite3.dll"] = "new e_sqlite3.dll",
                     ["LICENSE"] = "new LICENSE",
                     ["notes.txt"] = "mine",
                     ["other.dll.txt"] = "mine",
                 },
-                "README.md and LICENSES were not installed, so they are not added; nothing is left aside or staged"
+                "harness-graphify.exe is retired; README.md and LICENSES were not installed, so they are not added; "
+                    + "nothing is left aside or staged"
             );
         result.Version.Should().Be("0.13");
         result.Archives.Should().Equal("harness-0.13-windows-amd64.zip");
         result
             .Replaced.Should()
-            .BeEquivalentTo("harness.exe", "harness-graphify.exe", "harness-agents.exe", "e_sqlite3.dll", "LICENSE");
+            .BeEquivalentTo("harness.exe", "harness-agents.exe", "e_sqlite3.dll", "LICENSE");
         result.Kept.Should().BeEmpty("nothing here was running");
+        result.Notes.Should().Equal("removed harness-graphify.exe: harness no longer ships it");
         steps.Should().Contain("Verified harness-0.13-windows-amd64.zip against SHA256SUMS");
         _github.Requests.Should().OnlyContain(r => r.UserAgent == "harness-updater/1");
     }
@@ -156,7 +157,6 @@ public sealed class UpdateInstallTests : IDisposable
             .Keys.Should()
             .BeEquivalentTo(
                 "harness",
-                "harness-graphify",
                 "harness-agents",
                 "libe_sqlite3.so",
                 "LICENSES/sqlite.txt",
@@ -329,7 +329,7 @@ public sealed class UpdateInstallTests : IDisposable
     [Fact]
     public void AFailedReplaceRestoresEveryFile()
     {
-        Install("harness.exe", "harness-graphify.exe");
+        Install("harness.exe", "harness-agents.exe");
         var staged = new TempFolder();
         try
         {
@@ -337,7 +337,7 @@ public sealed class UpdateInstallTests : IDisposable
             List<(string, string)> plan =
             [
                 (first, _install.Combine("harness.exe")),
-                (staged.Combine("harness-graphify.exe"), _install.Combine("harness-graphify.exe")), // not staged: fails
+                (staged.Combine("harness-agents.exe"), _install.Combine("harness-agents.exe")), // not staged: fails
             ];
 
             var replace = () => UpdateInstaller.Replace(plan);
@@ -350,7 +350,7 @@ public sealed class UpdateInstallTests : IDisposable
                     new Dictionary<string, string>
                     {
                         ["harness.exe"] = "old harness.exe",
-                        ["harness-graphify.exe"] = "old harness-graphify.exe",
+                        ["harness-agents.exe"] = "old harness-agents.exe",
                     }
                 );
         }
@@ -413,7 +413,7 @@ public sealed class UpdateInstallTests : IDisposable
     private static Dictionary<string, string> NewFiles(string suffix, string? library = null)
     {
         var files = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var name in new[] { "harness", "harness-graphify", "harness-agents" })
+        foreach (var name in new[] { "harness", "harness-agents" })
         {
             files[name + suffix] = "new " + name + suffix;
         }

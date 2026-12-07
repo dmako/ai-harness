@@ -9,10 +9,9 @@ how to work with it.
 Harness needs Git and nothing else: no Node, no Python, no network access
 (only `harness update` and the Machine page's release check ask GitHub).
 
-1. Put `harness` (and `harness-graphify`, only needed for C# projects) on
-   your `PATH`, e.g. `~/.local/bin`. On macOS and Linux make them
-   executable (`chmod +x`); on macOS the first run may need
-   `xattr -d com.apple.quarantine harness`.
+1. Put `harness` (and `harness-agents` beside it) on your `PATH`, e.g.
+   `~/.local/bin`. On macOS and Linux make them executable (`chmod +x`);
+   on macOS the first run may need `xattr -d com.apple.quarantine harness`.
 2. In a repository you work on:
 
    ```sh
@@ -65,7 +64,7 @@ uninstall` alone lets you pick what to remove.
 | `harness workspace` | Groups related repositories for cross-project search and knowledge. |
 | `harness scm` | This machine's SCM connections (GitLab, Forgejo, GitHub): `list`, `add`, `set`, `remove`, `test`, `alias`, `use`, `which` (see SCM connections). |
 | `harness search <query>` | Code search here, or across the workspace (`--workspace`). |
-| `harness providers sessions` | graphify-csharp's warm C# sessions: list, start, restart, stop. |
+| `harness providers sessions` | The shared provider servers (roslyn-backed-mcp's): list, restart, stop. |
 | `harness report` | What you can act on so harness serves your agents better (providers, hooks, instructions, knowledge), each with a suggested action. How harness itself gathers and serves is for its developer: it reaches them only in the opt-in telemetry. |
 | `harness ui` | Opens the local GUI over every project on this machine. |
 | `harness docs [section]` | This documentation. |
@@ -153,17 +152,16 @@ command = "/path/to/codebase-memory-mcp"
 [providers.ripwire]                # ranked symbol and text search, name-based callers
 command = "/path/to/ripwire"
 
-[providers.graphify-csharp]        # compiler-exact C# callers, references, impact
-command = "/path/to/harness-graphify"
-args = ["--graphify", "~/.dotnet/tools/graphify-csharp.exe"]
+[providers.roslyn-backed-mcp]      # compiler-exact C# callers, references, impact
+command = "roslynmcp"
 
 [providers.nuget]                  # package_api for C# packages
 command = "dnx"
 args = ["DimonSmart.NugetMcpServer@1.1.10", "--yes", "--source", "https://api.nuget.org/v3/index.json"]
 ```
 
-Install each tool as its own documentation says (graphify-csharp and
-NugetMcpServer are .NET tools: `dotnet tool install -g graphify-csharp`,
+Install each tool as its own documentation says (Roslyn-Backed-MCP and
+NugetMcpServer are .NET tools: `dotnet tool install -g Darylmcd.RoslynMcp`,
 `dotnet tool install -g DimonSmart.NugetMcpServer`). Every provider also takes
 `enabled = false` and `timeout_ms`. `harness doctor` checks each one and
 says what is missing.
@@ -175,16 +173,25 @@ says what is missing.
   until a repository is indexed in its index directory (`CBM_CACHE_DIR`, or
   `~/.cache/codebase-memory-mcp`), its configuration changes, or a day has
   passed.
-- **graphify-csharp** keeps a C# solution compiled in a warm session.
-  Loading a large solution takes a minute or more; harness keeps the
-  session warm for the next agent session and stops it after 2 hours
-  without queries. `harness providers sessions` and harness ui (Machine, and
-  the project's Tools & providers) show the sessions and restart them. When
-  several solutions sit below the repository root, choose one by adding
-  `"--", "--input", "App.slnx"` to `args`. If doctor's "graphify session"
-  line says *discovery incomplete*, graphify could not read part of the
-  solution and every query runs slowly; the line names the cause (seen:
-  the `Microsoft.AspNetCore.OpenApi` package) and the fix.
+- **roslyn-backed-mcp** (`dotnet tool install -g Darylmcd.RoslynMcp`) loads the repository's solution into the
+  server on the first question: the single `.slnx`, `.sln` or `.csproj` at
+  the root, else the single one up to two folders below it. Name another
+  with `[providers.roslyn-backed-mcp.load]` and `args = { path = "src/App.slnx" }`
+  plus `tool = "workspace_load"` and `value = "workspaceId"`. That first
+  question waits for the load (seconds, or minutes for a hundred projects);
+  the server then follows edits itself. It knows symbols by their qualified
+  name (`Namespace.Type.Member`), not a short one. Callers and references
+  come from the server; impact walks the callers four hops. The pack shares
+  one server per solution (`shared = true`): every agent session on the
+  solution talks to it, so it loads once. It outlives the sessions, stops
+  after `idle_minutes` (120) without a question and is restarted when it
+  uses more than `memory_mb` (3072). `harness providers sessions` and
+  harness ui (Machine, and the project's Tools & providers) list it as
+  *roslyn-backed-mcp (shared)* and restart or stop it.
+- **graphify-csharp** is no longer supported: roslyn-backed-mcp replaced
+  it, and harness no longer ships `harness-graphify` (`harness update`
+  removes it). A table named `[providers.graphify-csharp]` is refused with
+  a message saying so; one with only `enabled = false` is ignored.
 - **nuget** answers `package_api` (a package's public API at the version
   you use). Packages from a private feed need the feed and its credentials
   in your NuGet configuration (`dotnet nuget update source <name> -u <user>
@@ -403,7 +410,7 @@ check = true                      # false: the Machine page does not ask GitHub
 prerelease = false                # true: prereleases count as updates
 
 [architecture.complexity]         # cyclomatic complexity of functions
-languages = ["csharp", "go"]      # add "typescript" for TypeScript/JavaScript
+languages = ["csharp", "go", "typescript"] # list only "csharp", "go" to leave TypeScript/JavaScript out
 note = 11                         # lowest value reported as a note
 warn = 21                         # ... as a warning
 problem = 51                      # ... as a problem
@@ -460,7 +467,7 @@ a workspace's Knowledge). The type says how it binds an agent:
 | constraint | A hard limit set from outside: what must or must not happen, not ours to change. | Keycloak must not be changed for now. | `get_context`, `decisions_for`, `constraints_current` |
 | decision | A choice made between alternatives, with its reason. | Live updates use Server-Sent Events, not WebSocket. | `get_context`, `decisions_for` |
 | convention | How code and work are done here, in every new change. | CancellationToken is always the last parameter. | `get_context`, `decisions_for`; offered to other projects |
-| warning | A trap: what breaks or misleads, and how to avoid it. | graphify-csharp ignores SIGTERM: stop sessions by id. | `get_context`, `decisions_for` |
+| warning | A trap: what breaks or misleads, and how to avoid it. | A named Mutex does not exclude other processes under Native AOT on Linux: use a lock file. | `get_context`, `decisions_for` |
 | fact | Something true that the code does not show. | Tenant GUIDs originate in a Confluence table. | `get_context` where it applies or matches the task; `memory_search` |
 | open_question | Not decided yet: what is open and what it waits for. | Do roles exist on the organization server? | `get_context` where it applies or matches the task (agents ask rather than decide it); `memory_search` |
 
@@ -730,7 +737,11 @@ Each task's audit trail (`harness tasks show <id> --events`) says how it
 was made: imported, added with `harness tasks add`, added in harness ui, or
 proposed by an agent and approved by you. A ready or backlog task can be
 edited in harness ui (Work › Tasks, Edit…); the edit is recorded as a
-`definition_updated` event with you as its actor. Removing a blueprint in
+`definition_updated` event with you as its actor. An agent may edit a
+ready task (not one in the backlog) with `task_edit`, recorded the same way
+with the agent as its actor, and deletes a task with `task_delete` only
+when you ask, quoting your request (refused, like harness ui's delete,
+while the task is claimed or other tasks depend on it). Removing a blueprint in
 harness ui records a `moved` event on each task it moves, and a
 `dependency removed` event on each task that lost a dependency on a task
 deleted with it; the deleted tasks' own trails go with them.
@@ -819,7 +830,29 @@ harness developer's, from opt-in telemetry, and not part of harness ui.
 Changes made there (approving proposals, adding knowledge, sharing it with
 the team or withdrawing it, creating,
 editing, moving or deleting tasks and blueprints, marking findings,
-workspace membership, graphify sessions, Fix it) are recorded as yours.
+workspace membership, shared servers, Fix it) are recorded as yours.
+
+You are recorded as `human:<who>`, in harness ui and in the CLI alike
+(`harness tasks`, `harness memory`, `harness proposals`). `<who>` is the
+first of these that is known:
+
+1. **Git's `user.email`** for the project, as `git config user.email` gives
+   it there: local, worktree, global and system configuration, with
+   `include` and `includeIf` files. For a workspace (its knowledge and
+   findings), harness uses the first member project that is in Git.
+2. **Git's `user.name`**, when Git has no email.
+3. **The email the operating system has for you**, when the project is not
+   in Git or Git knows neither. On Windows this is your work or school
+   account (the user principal name of a domain or Entra ID sign-in). If
+   there is none, it is the Microsoft account signed in to Windows, but
+   only when exactly one is. Linux and macOS offer none.
+4. **Your operating system account**: `DOMAIN\user` on Windows, the user
+   name elsewhere.
+
+If none of these is known, you are recorded as plain `human`. Knowledge
+at the user level belongs to no project, so it starts at step 3.
+harness keeps Git's answer while the configuration files it read are
+unchanged, so a change to them applies to your next action.
 
 ## Troubleshooting
 
@@ -834,7 +867,7 @@ workspace membership, graphify sessions, Fix it) are recorded as yours.
   `harness doctor` in the repository shows the right ID; `harness projects
   forget <the other id>` removes the extra one (the real one registers
   itself again at the next sync anyway).
-- **Slow or empty C# answers:** see graphify-csharp under Providers.
+- **Slow or empty C# answers:** see roslyn-backed-mcp under Providers.
 - **Windows:** use Windows Terminal, PowerShell or cmd for the wizard; Git
   hooks need Git for Windows; shell completion is PowerShell's
   (`harness completion install`).

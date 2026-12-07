@@ -5,14 +5,6 @@ using Harness.Core.Serialization;
 
 namespace Harness.Providers.Serialization;
 
-[JsonSerializable(typeof(Harness.Providers.Graphify.GraphifyProvider.Diagnostic))]
-[JsonSerializable(typeof(Harness.Providers.Graphify.GraphifyProvider.Edge))]
-[JsonSerializable(typeof(Harness.Providers.Graphify.GraphifyProvider.Location))]
-[JsonSerializable(typeof(Harness.Providers.Graphify.GraphifyProvider.Page))]
-[JsonSerializable(typeof(Harness.Providers.Graphify.GraphifyProvider.RemoteError))]
-[JsonSerializable(typeof(Harness.Providers.Graphify.GraphifyProvider.Response))]
-[JsonSerializable(typeof(Harness.Providers.Graphify.GraphifyProvider.Scope))]
-[JsonSerializable(typeof(Harness.Providers.Graphify.GraphifyProvider.Symbol))]
 [JsonSerializable(typeof(Harness.Providers.Mcp.McpMapping.Entry))]
 [JsonSerializable(typeof(Harness.Providers.Mcp.McpProcessOptions))]
 [JsonSerializable(typeof(Harness.Providers.Mcp.McpRestartPolicy))]

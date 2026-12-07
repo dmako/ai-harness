@@ -13,7 +13,7 @@
       },
       "goal": {
         "type": "string",
-        "description": "what its tasks are for (required for a new blueprint)"
+        "description": "what its tasks are for (required for a new blueprint); markdown allowed (lists, emphasis, code, links)"
       },
       "exit": {
         "type": [
@@ -26,7 +26,8 @@
         "description": "when it is done: criteria that can be checked, one per entry"
       },
       "notes": {
-        "type": "string"
+        "type": "string",
+        "description": "markdown allowed (lists, emphasis, code, links)"
       },
       "reason": {
         "type": "string",

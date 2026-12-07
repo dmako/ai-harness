@@ -40,7 +40,8 @@ jobs:
             artifacts/**/*.binlog
   ui:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # the bundle's Release publish compiles the UI's own assemblies ahead of time (TASK-0017): several minutes
+    timeout-minutes: 45
     defaults:
       run:
         shell: pwsh
@@ -63,7 +64,7 @@ jobs:
         run: dotnet workload install wasm-tools
       - name: Locked restore with the workload installed
         run: dotnet restore Harness.slnx --locked-mode "-bl:artifacts/restore-$([guid]::NewGuid().ToString('N')).binlog"
-      - name: Publish the bundle
+      - name: Publish the bundle (AOT for the UI's own assemblies, TASK-0017)
         run: dotnet publish src/Harness.Ui.Browser/Harness.Ui.Browser.csproj -c Release -o artifacts/ui "-bl:artifacts/ui-publish-$([guid]::NewGuid().ToString('N')).binlog"
       - name: Bundle size
         run: |

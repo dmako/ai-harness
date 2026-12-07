@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using Harness.Core.Memory;
 using Harness.Core.Projects;
 using Harness.Core.Providers;
+using Harness.Core.Serialization;
 using ModelContextProtocol.Protocol;
 
 namespace Harness.Providers.Mcp;
@@ -17,9 +18,18 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
     private readonly bool _linked;
     private readonly McpSupervisor _supervisor;
     private readonly Dictionary<string, Plan> _plans;
-    private readonly IReadOnlyDictionary<string, string?> _environment;
+    private readonly Dictionary<string, CapabilityMapping> _walks;
+    private readonly Dictionary<string, string?> _environment;
     private readonly NotIndexedMemo? _notIndexed;
+    private readonly SemaphoreSlim _loadGate = new(1, 1);
+    private Loaded? _loaded;
     private string _project = "";
+
+    /// <summary>A walk asks for this many answers per hop; more would only be cut by the walk's own limit.</summary>
+    private const int WalkLimit = 200;
+
+    /// <summary>The most calls one walk makes, so a wide fan-out cannot keep a search busy.</summary>
+    private const int WalkCalls = 200;
 
     public GenericMcpProvider(
         string name,
@@ -35,12 +45,17 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
     {
         Name = name;
         _configuration = configuration;
-        _environment = environment ?? new Dictionary<string, string?>();
         _notIndexed = notIndexed;
         _root = Path.GetFullPath(root);
         _canonicalRoot = Canonical(_root);
         _linked = linkedWorktree ?? IsLinked(_root);
-        _plans = configuration.Capabilities.ToDictionary(
+        _environment = ProcessEnvironment(environment, configuration.Env, _root);
+        _walks = configuration
+            .Capabilities.Where(pair => pair.Value.Walk.Length > 0)
+            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        _plans = configuration
+            .Capabilities.Where(pair => pair.Value.Walk.Length is 0)
+            .ToDictionary(
             pair => pair.Key,
             pair => new Plan(
                 new[] { pair.Value }
@@ -63,7 +78,8 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
                 new(configuration.Command, configuration.Args)
                 {
                     WorkingDirectory = configuration.Dir is "project" ? _root : "",
-                    Environment = environment ?? new Dictionary<string, string?>(),
+                    Environment = _environment,
+                    Shared = configuration.Shared ? SharedOptions(name, configuration, _root, _environment) : null,
                 }
             )
             {
@@ -117,6 +133,12 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
 
     public IReadOnlyList<CapabilityInfo> Capabilities() =>
         _plans
+            .Select(pair => (pair.Key, Plan: pair.Value))
+            .Concat(
+                _walks
+                    .Where(pair => _plans.ContainsKey(pair.Value.Walk))
+                    .Select(pair => (pair.Key, Plan: _plans[pair.Value.Walk]))
+            )
             .OrderBy(pair => pair.Key, StringComparer.Ordinal)
             .Select(pair => new CapabilityInfo(
                 pair.Key,
@@ -125,9 +147,30 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
                 "medium",
                 _configuration.Freshness is "indexed" ? "indexed" : "live",
                 Core.Providers.Capabilities.IsPackage(pair.Key) ? "external" : "project",
-                pair.Value.Calls[0].Mapping.Evidence
+                pair.Plan.Calls[0].Mapping.Evidence
             ))
             .ToArray();
+
+    /// <summary>The server's environment: harness's own for providers, then the pack's env with {root} filled in.</summary>
+    private static Dictionary<string, string?> ProcessEnvironment(
+        IReadOnlyDictionary<string, string?>? environment,
+        IReadOnlyDictionary<string, string> env,
+        string root
+    )
+    {
+        var result = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var (key, value) in environment ?? new Dictionary<string, string?>())
+        {
+            result[key] = value;
+        }
+
+        foreach (var (key, value) in env)
+        {
+            result[key] = value.Replace("{root}", root, StringComparison.Ordinal);
+        }
+
+        return result;
+    }
 
     public async ValueTask<ProviderHealth> HealthAsync(bool probe, CancellationToken cancellationToken = default)
     {
@@ -147,6 +190,9 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
                 .SelectMany(pair =>
                     pair.Value.Calls.Where(call => !tools.Contains(call.Mapping.Tool))
                         .Select(call => pair.Key + " -> " + call.Mapping.Tool)
+                )
+                .Concat(
+                    _configuration.Load is { } load && !tools.Contains(load.Tool) ? ["load -> " + load.Tool] : []
                 )
                 .ToArray();
             if (missing.Length > 0)
@@ -191,6 +237,11 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
         CancellationToken cancellationToken = default
     )
     {
+        if (_walks.TryGetValue(request.Capability, out var walk))
+        {
+            return await WalkAsync(request, walk, cancellationToken).ConfigureAwait(false);
+        }
+
         if (!_plans.TryGetValue(request.Capability, out var plan))
         {
             throw new UnsupportedCapabilityException();
@@ -203,12 +254,31 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
             values["project"] = await ResolveProjectAsync(cancellationToken).ConfigureAwait(false);
         }
 
+        if (_configuration.Load is { } load)
+        {
+            try
+            {
+                values["load"] = await LoadAsync(load, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                return new()
+                {
+                    Error = error as ProviderException ?? Failure(load.Tool, error.Message, inner: error),
+                    TimedOut = error is TimeoutException,
+                };
+            }
+        }
+
         var emptyOnMiss = EmptyOnMiss(request.Capability);
         var answers = new Answers();
         foreach (var call in plan.Calls)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var part = await ExecuteCallAsync(request, call, values, limit, cancellationToken).ConfigureAwait(false);
+            var part = call.Mapping.Overloads is { } overloads
+                ? await OverloadedCallAsync(request, call, overloads, values, limit, cancellationToken)
+                    .ConfigureAwait(false)
+                : await ExecuteCallAsync(request, call, values, limit, cancellationToken).ConfigureAwait(false);
             if (answers.Add(part, call, plan.Calls.Count > 1, emptyOnMiss) is { } failed)
             {
                 return failed;
@@ -299,7 +369,295 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
     public async ValueTask DisposeAsync()
     {
         await _supervisor.DisposeAsync().ConfigureAwait(false);
+        _loadGate.Dispose();
         GC.SuppressFinalize(this);
+    }
+
+    /// <summary>
+    /// The load step's value for the running server process: asked once per process (a restarted server has lost
+    /// what the last one loaded), one load at a time.
+    /// </summary>
+    private async Task<string> LoadAsync(LoadMapping mapping, CancellationToken cancellationToken)
+    {
+        var client = await _supervisor.ClientAsync(cancellationToken).ConfigureAwait(false);
+        if (Volatile.Read(ref _loaded) is { } loaded && ReferenceEquals(loaded.Client, client))
+        {
+            return loaded.Value;
+        }
+
+        await _loadGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            client = await _supervisor.ClientAsync(cancellationToken).ConfigureAwait(false);
+            if (Volatile.Read(ref _loaded) is { } current && ReferenceEquals(current.Client, client))
+            {
+                return current.Value;
+            }
+
+            var values = new Dictionary<string, string>(StringComparer.Ordinal) { ["root"] = _root };
+            if (
+                mapping.Args.Values.Any(value =>
+                    value.ValueKind is JsonValueKind.String
+                    && value.GetString()!.Contains("{solution}", StringComparison.Ordinal)
+                )
+            )
+            {
+                var solution = SolutionDiscovery.Find(_root);
+                if (solution.Length is 0)
+                {
+                    throw Failure(
+                        mapping.Tool,
+                        "no single .slnx, .sln or .csproj to load in " + _root,
+                        $"name it in providers.{Name}.load.args"
+                    );
+                }
+
+                values["solution"] = solution;
+            }
+
+            var result = await client
+                .CallToolAsync(mapping.Tool, McpMapping.Arguments(mapping.Args, values), cancellationToken)
+                .ConfigureAwait(false);
+            if (result.IsError is true)
+            {
+                throw McpMapping.ToolError(Name, mapping.Tool, result);
+            }
+
+            var value = McpMapping.String(McpMapping.Lookup(McpMapping.Body(result), mapping.Value));
+            if (value.Length is 0)
+            {
+                throw Failure(
+                    mapping.Tool,
+                    $"its answer has no \"{mapping.Value}\"",
+                    $"check providers.{Name}.load.value"
+                );
+            }
+
+            Volatile.Write(ref _loaded, new(client, value));
+            return value;
+        }
+        finally
+        {
+            _loadGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// A walk (code.impact): the walked capability asked for the query, then for each member it answered, hop by hop up
+    /// to the mapping's depth; each member once, at the hop it was first reached, within the request's path.
+    /// </summary>
+    private async Task<ProviderResult> WalkAsync(
+        ProviderRequest request,
+        CapabilityMapping walk,
+        CancellationToken cancellationToken
+    )
+    {
+        var limit = request.Limit > 0 ? request.Limit : 20;
+        var depth = walk.Depth > 0 ? walk.Depth : 4;
+        var bytes = 0;
+        var timedOut = false;
+        var calls = 0;
+        List<ProviderItem> items = [];
+        var seen = new HashSet<string>(StringComparer.Ordinal) { McpMapping.Member(request.Query) };
+        List<string> frontier = [request.Query];
+        for (var hop = 1; hop <= depth && frontier.Count > 0; hop++)
+        {
+            List<string> next = [];
+            foreach (var target in frontier)
+            {
+                if (++calls > WalkCalls)
+                {
+                    return Walked(true);
+                }
+
+                var answer = await ExecuteAsync(new(walk.Walk, target, Limit: WalkLimit), cancellationToken)
+                    .ConfigureAwait(false);
+                bytes = checked(bytes + answer.Bytes);
+                timedOut |= answer.TimedOut;
+                if (answer.Error is not null)
+                {
+                    if (hop is 1)
+                    {
+                        return answer with { Bytes = bytes };
+                    }
+
+                    continue;
+                }
+
+                foreach (var item in answer.Items)
+                {
+                    var member = McpMapping.Member(item.QualifiedName is { Length: > 0 } name ? name : item.Name ?? "");
+                    if (member.Length is 0 || !seen.Add(member))
+                    {
+                        continue;
+                    }
+
+                    next.Add(member);
+                    if (!request.Covers(item.Path ?? ""))
+                    {
+                        continue;
+                    }
+
+                    if (items.Count == limit)
+                    {
+                        return Walked(true);
+                    }
+
+                    items.Add(
+                        item with
+                        {
+                            Depth = hop,
+                            Label = string.IsNullOrEmpty(item.Label) ? "calls" : item.Label,
+                        }
+                    );
+                }
+            }
+            frontier = next;
+        }
+        return Walked(false);
+
+        ProviderResult Walked(bool truncated) =>
+            new()
+            {
+                Items = items,
+                Bytes = bytes,
+                Truncated = truncated,
+                TimedOut = timedOut,
+            };
+    }
+
+    /// <summary>
+    /// The shared server's identity: the provider, its command line, working directory, environment and the project
+    /// root, so a changed configuration or another worktree gets a server of its own.
+    /// </summary>
+    internal static SharedServerOptions SharedOptions(
+        string name,
+        ProviderConfiguration configuration,
+        string root,
+        IReadOnlyDictionary<string, string?> environment
+    )
+    {
+        var identity = new StringBuilder()
+            .Append(name)
+            .Append('\0')
+            .Append(configuration.Command)
+            .Append('\0')
+            .AppendJoin('\u0001', configuration.Args)
+            .Append('\0')
+            .Append(configuration.Dir)
+            .Append('\0')
+            .Append(Canonical(root))
+            .Append('\0');
+        foreach (var (key, value) in environment.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            identity.Append(key).Append('=').Append(value).Append('\u0001');
+        }
+
+        var hash = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(identity.ToString()));
+        return new(Convert.ToHexStringLower(hash.AsSpan(0, 16)), name, root)
+        {
+            LoadTool = configuration.Load?.Tool ?? "",
+            Idle = TimeSpan.FromMinutes(configuration.IdleMinutes > 0 ? configuration.IdleMinutes : 120),
+            MemoryLimit = configuration.MemoryMb * 1024L * 1024L,
+        };
+    }
+
+    /// <summary>
+    /// The call made for each symbol the overloads call lists, with the symbol's handle in place of the query, their
+    /// items together; the call as configured when it lists none (one symbol, or a miss or failure the call itself
+    /// then answers).
+    /// </summary>
+    private async Task<Part> OverloadedCallAsync(
+        ProviderRequest request,
+        Call call,
+        OverloadMapping overloads,
+        IReadOnlyDictionary<string, string> values,
+        int limit,
+        CancellationToken cancellationToken
+    )
+    {
+        var handles = await OverloadsAsync(overloads, values, cancellationToken).ConfigureAwait(false);
+        if (handles.Count is 0)
+        {
+            return await ExecuteCallAsync(request, call, values, limit, cancellationToken).ConfigureAwait(false);
+        }
+
+        var args = call
+            .Mapping.Args.Where(argument =>
+                !(
+                    argument.Value.ValueKind is JsonValueKind.String
+                    && argument.Value.GetString()!.Contains("{query}", StringComparison.Ordinal)
+                )
+            )
+            .ToDictionary(StringComparer.Ordinal);
+        args[overloads.Arg] = HarnessJson.SerializeToElement("{overload}");
+        var each = call with { Mapping = call.Mapping with { Args = args } };
+        var output = new ProviderResult();
+        List<ProviderItem> items = [];
+        Part? failed = null;
+        var answered = false;
+        foreach (var handle in handles)
+        {
+            var part = await ExecuteCallAsync(
+                    request,
+                    each,
+                    new Dictionary<string, string>(values, StringComparer.Ordinal) { ["overload"] = handle },
+                    limit,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+            output = output with
+            {
+                Bytes = checked(output.Bytes + part.Result.Bytes),
+                TimedOut = output.TimedOut || part.Result.TimedOut,
+            };
+            if (part.Result.Error is not null)
+            {
+                failed ??= part;
+                continue;
+            }
+
+            answered = true;
+            items.AddRange(part.Result.Items);
+            output = output with { Truncated = output.Truncated || part.Result.Truncated };
+        }
+
+        return answered || failed is null
+            ? new(output with { Items = items })
+            : failed with { Result = failed.Result with { Bytes = output.Bytes, TimedOut = output.TimedOut } };
+    }
+
+    /// <summary>The handles of the symbols the overloads call lists; none when it does not list them or fails.</summary>
+    private async Task<IReadOnlyList<string>> OverloadsAsync(
+        OverloadMapping mapping,
+        IReadOnlyDictionary<string, string> values,
+        CancellationToken cancellationToken
+    )
+    {
+        try
+        {
+            var result = await _supervisor
+                .CallToolAsync(mapping.Tool, McpMapping.Arguments(mapping.Args, values), cancellationToken)
+                .ConfigureAwait(false);
+            if (result.IsError is true)
+            {
+                return [];
+            }
+
+            var listed = McpMapping.Collect(McpMapping.Body(result), mapping.Items);
+            return listed.Found
+                ? listed
+                    .Entries.Select(entry => McpMapping.String(entry.Field(mapping.Value)))
+                    .Where(handle => handle.Length > 0)
+                    .Distinct(StringComparer.Ordinal)
+                    .ToArray()
+                : [];
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            // The capability's own call reports what is wrong with the server or the name.
+            return [];
+        }
     }
 
     private async Task<Part> ExecuteCallAsync(
@@ -739,6 +1097,8 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
     internal sealed record Plan(IReadOnlyList<Call> Calls, string Combine);
 
     internal sealed record Part(ProviderResult Result, bool Miss = false, bool Matched = false);
+
+    private sealed record Loaded(McpProcessClient Client, string Value);
 
     private sealed class Refreshing(
         string name,

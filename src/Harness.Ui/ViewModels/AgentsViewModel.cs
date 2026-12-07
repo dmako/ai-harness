@@ -80,7 +80,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         Tools = new ToolsSection(services, projectId);
         Scm = new ScmCardSection(services, projectId);
         Hooks = new HooksSection(services, projectId);
-        Graphify = new GraphifySection(services, projectId);
+        Servers = new SharedServerSection(services, projectId);
         Show(route);
     }
 
@@ -88,7 +88,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     public ToolsSection Tools { get; }
     public ScmCardSection Scm { get; }
     public HooksSection Hooks { get; }
-    public GraphifySection Graphify { get; }
+    public SharedServerSection Servers { get; }
     public ObservableCollection<TabItem> Sections { get; } = [];
 
     [ObservableProperty]
@@ -99,7 +99,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
 
     public void Start()
     {
-        foreach (var section in new SectionViewModel[] { Serving, Tools, Scm, Hooks, Graphify })
+        foreach (var section in new SectionViewModel[] { Serving, Tools, Scm, Hooks, Servers })
         {
             section.Follow(_services.Live);
             _ = section.LoadAsync();
@@ -124,7 +124,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         Tools.Dispose();
         Scm.Dispose();
         Hooks.Dispose();
-        Graphify.Dispose();
+        Servers.Dispose();
     }
 }
 
@@ -231,7 +231,7 @@ public sealed partial class ProviderCard(ProviderInfo info, int days, UiServices
     public string PackTag => "pack " + Info.Pack;
     public bool HasOnly => Info.Only.Count > 0;
     public string OnlyLine => "Limited to " + string.Join(", ", Info.Only.Select(Short));
-    public bool IsGraphify => Info.Name is "graphify-csharp";
+    public bool IsShared => Info.Shared;
 
     private IEnumerable<ProviderCapability> Called => (Info.Capabilities ?? []).Where(c => c.Metrics is not null);
 

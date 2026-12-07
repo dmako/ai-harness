@@ -6,7 +6,7 @@ using Harness.Providers.Search;
 
 namespace Harness.Providers.Packs;
 
-/// <summary>Composes expanded configuration; trusted graphify packs permit explicitly detached warm children.</summary>
+/// <summary>Composes expanded configuration into a provider registry.</summary>
 public static class ConfiguredProviders
 {
     /// <summary>
@@ -51,8 +51,7 @@ public static class ConfiguredProviders
                             pair.Value,
                             root,
                             factory,
-                            environment,
-                            allowDetachedChildren: pair.Value.Pack is "graphify-csharp"
+                            environment
                         ),
                         "mcp" => GenericMcpProvider.Build(
                             pair.Key,

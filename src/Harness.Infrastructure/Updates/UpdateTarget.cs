@@ -34,7 +34,7 @@ public sealed record UpdateTarget(string Os, string Architecture)
             _ => null,
         };
 
-    /// <summary>The main archive (harness, harness-graphify, harness-agents) of the release for this runtime.</summary>
+    /// <summary>The main archive (harness, harness-agents) of the release for this runtime.</summary>
     public GithubAsset? MainArchive(GithubRelease release) => Find(release, "harness-");
 
     /// <summary>The desktop app's archive (harness-ui-app) of the release for this runtime.</summary>

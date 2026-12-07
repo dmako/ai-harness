@@ -37,7 +37,7 @@ public sealed record SystemLine(string From, string To, string Style, string Tip
 /// A click selects a node (again to clear): its lines are hot and flow toward the called, the other lines hide and the
 /// nodes unrelated to it dim. Pointing at a node makes its lines flow while nothing is selected.
 /// </summary>
-public sealed class SystemMap : Panel
+public sealed class SystemMap : Panel, IPausedWhileHidden
 {
     public static readonly StyledProperty<IReadOnlyList<SystemColumn>?> ColumnsProperty =
         AvaloniaProperty.Register<SystemMap, IReadOnlyList<SystemColumn>?>(nameof(Columns));
@@ -73,7 +73,7 @@ public sealed class SystemMap : Panel
     {
         _layer = new LineLayer(this);
         Children.Add(_layer);
-        _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(33), DispatcherPriority.Render, (_, _) => _layer.InvalidateVisual());
+        _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(33), DispatcherPriority.Render, (_, _) => Flow());
     }
 
     public IReadOnlyList<SystemColumn>? Columns
@@ -126,6 +126,22 @@ public sealed class SystemMap : Panel
             _layer.InvalidateVisual();
         }
     }
+
+    // a map on a page kept hidden for a quick return (KeptContent) stops flowing until it is shown again
+    private void Flow()
+    {
+        if (IsEffectivelyVisible)
+        {
+            _layer.InvalidateVisual();
+        }
+        else
+        {
+            _timer.Stop();
+        }
+    }
+
+    /// <summary>Shown again on a kept page: the lines flow again if something is selected.</summary>
+    public void Resume() => Mark();
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {

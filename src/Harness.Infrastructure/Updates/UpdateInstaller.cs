@@ -185,6 +185,7 @@ public sealed class UpdateInstaller(UpdateOptions? options = null)
             cancellationToken.ThrowIfCancellationRequested();
             progress?.Report($"Replacing {plan.Count} files in {directory}");
             var kept = Replace(plan);
+            RemoveRetired(directory, target, kept, notes);
             return new UpdateResult(
                 version,
                 directory,
@@ -200,9 +201,43 @@ public sealed class UpdateInstaller(UpdateOptions? options = null)
         }
     }
 
+    /// <summary>Executables an earlier release installed that harness no longer ships; updates remove them.</summary>
+    internal static readonly IReadOnlyList<string> Retired = ["harness-graphify"];
+
+    /// <summary>
+    /// Moves each retired executable in <paramref name="directory"/> aside and deletes it; one still running stays
+    /// moved aside (in <paramref name="kept"/>) for the next update to delete. Each removal is a note.
+    /// </summary>
+    private static void RemoveRetired(string directory, UpdateTarget target, List<string> kept, List<string> notes)
+    {
+        foreach (var name in Retired.Select(target.Executable))
+        {
+            var path = Path.Combine(directory, name);
+            if (!File.Exists(path))
+            {
+                continue;
+            }
+            try
+            {
+                var aside = Aside(path);
+                File.Move(path, aside);
+                if (!TryDelete(aside))
+                {
+                    kept.Add(aside);
+                }
+                notes.Add($"removed {name}: harness no longer ships it");
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                notes.Add($"could not remove {name} ({exception.Message}): delete it by hand");
+            }
+        }
+    }
+
     /// <summary>
     /// Deletes what an earlier update left in <paramref name="directory"/>: moved-aside harness files (NAME.old or
-    /// NAME.N.old beside a NAME it installed) whose process has ended, and staging folders. Never anything else.
+    /// NAME.N.old beside a NAME it installed, or of a retired executable) whose process has ended, and staging folders.
+    /// Never anything else.
     /// </summary>
     public static void CleanStale(string directory)
     {
@@ -214,7 +249,11 @@ public sealed class UpdateInstaller(UpdateOptions? options = null)
         {
             foreach (var file in Directory.EnumerateFiles(directory, "*" + AsideSuffix))
             {
-                if (Original(file) is { } original && Installed(Path.GetFileName(original)) && File.Exists(original))
+                if (
+                    Original(file) is { } original
+                    && Installed(Path.GetFileName(original))
+                    && (File.Exists(original) || IsRetired(Path.GetFileName(original)))
+                )
                 {
                     TryDelete(file);
                 }
@@ -482,6 +521,12 @@ public sealed class UpdateInstaller(UpdateOptions? options = null)
             ? original[..dot]
             : original;
     }
+
+    private static bool IsRetired(string name) =>
+        Retired.Contains(
+            name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^".exe".Length] : name,
+            StringComparer.OrdinalIgnoreCase
+        );
 
     /// <summary>A file every update installs: harness's executables (harness*) and native libraries.</summary>
     private static bool Installed(string name) =>

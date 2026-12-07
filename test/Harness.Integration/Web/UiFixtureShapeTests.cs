@@ -5,6 +5,7 @@ using Harness.Core.Memory;
 using Harness.Core.Tasks;
 using Harness.Infrastructure.Findings;
 using Harness.Infrastructure.Memory;
+using Harness.Infrastructure.Processes.Shared;
 using Harness.Infrastructure.Tasks;
 using Harness.Integration.Providers;
 using Harness.Integration.Sync;
@@ -32,32 +33,10 @@ public sealed class UiFixtureShapeTests
     public async Task CommittedUiFixturesMatchTheServersShapes()
     {
         using var fixture = await SyncFixture.CreateAsync();
-        using var graphify = new GraphifyFixture();
-        graphify.Ready("fixture-session");
-        var executable = Path.ChangeExtension(ProviderFixture.Worker, ".exe");
-        if (!OperatingSystem.IsWindows())
-        {
-            executable = Path.Combine(fixture.DirectoryRoot, "graphify-fixture");
-            await File.WriteAllTextAsync(
-                executable,
-                "#!/bin/sh\nexec dotnet '"
-                    + ProviderFixture.Worker.Replace("'", "'\\''", StringComparison.Ordinal)
-                    + "' \"$@\"\n",
-                Token
-            );
-            File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        }
-        await File.WriteAllTextAsync(
-            fixture.Lifecycle.GlobalConfigurationPath,
-            "[providers.graphify-csharp]\nargs = ['--graphify', '" + executable.Replace('\\', '/') + "']\n",
-            Token
-        );
         Seed(fixture);
         await CodeAsync(fixture);
-        await using var server = await UiFixture.StartAsync(
-            fixture,
-            environment: new Dictionary<string, string> { ["HARNESS_FAKE_GRAPHIFY"] = graphify.Data }
-        );
+        SharedServer(fixture);
+        await using var server = await UiFixture.StartAsync(fixture);
         var projects = JsonNode.Parse(await server.Client.GetStringAsync("/api/projects", Token))!;
         var id = (string)projects["projects"]![0]!["id"]!;
         await TitleAsync(server, id, "Fixture project");
@@ -125,6 +104,32 @@ public sealed class UiFixtureShapeTests
     {
         var body = string.Concat(Enumerable.Range(1, branches).Select(i => $"        if (score == {i}) {{ return {i * 10}; }}\n"));
         return $"namespace Fixture.Core;\n\npublic static class Rules\n{{\n    public static int Grade(int score)\n    {{\n{body}        return 0;\n    }}\n}}\n";
+    }
+
+    /// <summary>
+    /// A shared provider server's record for the project, its broker this test process (alive while it runs), so
+    /// /api/shared-servers lists one.
+    /// </summary>
+    internal static void SharedServer(SyncFixture fixture)
+    {
+        var files = new SharedServerFiles(
+            Path.Combine(Path.GetDirectoryName(fixture.Lifecycle.GlobalConfigurationPath)!, "shared-servers")
+        );
+        Directory.CreateDirectory(files.Directory);
+        var record = new SharedServerRecord
+        {
+            Key = "0123456789abcdef0123456789abcdef",
+            Provider = "roslyn-backed-mcp",
+            Root = fixture.Root,
+            Command = "roslynmcp",
+            State = "ready",
+            BrokerPid = Environment.ProcessId,
+            ServerPid = Environment.ProcessId,
+            StartedAt = DateTimeOffset.UtcNow,
+            Clients = 2,
+            MemoryBytes = 1288490189,
+        };
+        File.WriteAllText(files.Record(record.Key), record.ToJson().ToJsonString());
     }
 
     /// <summary>The query a fixture's route is read with when the endpoint needs one.</summary>

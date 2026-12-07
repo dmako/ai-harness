@@ -48,6 +48,14 @@
     <Setter Property="Background" Value="{DynamicResource Surface}" />
     <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
     <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+    <Setter Property="BoxShadow" Value="{DynamicResource Shadow2}" />
+  </Style>
+  <!-- pointed at, it lifts (style.css a.tile.link:hover: up 1 px with the raised shadow) -->
+  <Style Selector="Button.tilelink">
+    <Setter Property="RenderTransform" Value="none" />
+  </Style>
+  <Style Selector="Button.tilelink:pointerover">
+    <Setter Property="RenderTransform" Value="translateY(-1px)" />
   </Style>
   <Style Selector="Button.tilelink TextBlock.value">
     <Setter Property="FontSize" Value="{StaticResource TextXl}" />

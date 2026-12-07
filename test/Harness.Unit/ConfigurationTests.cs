@@ -19,8 +19,14 @@ public sealed class ConfigurationTests
             .Value.Architecture.Complexity.Thresholds()
             .Should()
             .BeEquivalentTo(
-                new Dictionary<string, ComplexityThresholds> { ["csharp"] = new(11, 21, 51), ["go"] = new(11, 21, 51) }
+                new Dictionary<string, ComplexityThresholds>
+                {
+                    ["csharp"] = new(11, 21, 51),
+                    ["go"] = new(11, 21, 51),
+                    ["typescript"] = new(11, 21, 51),
+                }
             );
+        new ComplexityConfiguration().Languages.Should().Equal("csharp", "go", "typescript");
         loaded.Sources.Global.Should().BeEmpty();
         Directory.Exists(path).Should().BeFalse();
     }
@@ -114,6 +120,39 @@ public sealed class ConfigurationTests
     [InlineData(
         "[providers.x]\ntype = 'mcp'\ncommand = 'x'\n[providers.x.capabilities.'code.text_search']\ntool = 'x'\nunknown = true"
     )]
+    [InlineData(
+        "[providers.x]\ntype = 'harness'\ncommand = 'x'\nenv = { A = '1' }"
+    )]
+    [InlineData(
+        "[providers.x]\ntype = 'mcp'\ncommand = 'x'\nenv = { 'A=B' = '1' }\n[providers.x.capabilities.'code.callers']\ntool = 'x'"
+    )]
+    [InlineData(
+        "[providers.x]\ntype = 'mcp'\ncommand = 'x'\n[providers.x.load]\ntool = 'load'\n[providers.x.capabilities.'code.callers']\ntool = 'x'"
+    )]
+    [InlineData(
+        "[providers.x]\ntype = 'mcp'\ncommand = 'x'\n[providers.x.capabilities.'code.impact']\nwalk = 'code.callers'"
+    )]
+    [InlineData(
+        "[providers.x]\ntype = 'mcp'\ncommand = 'x'\n[providers.x.capabilities.'code.callers']\ntool = 'x'\n[providers.x.capabilities.'code.impact']\nwalk = 'code.callers'\ntool = 'y'"
+    )]
+    [InlineData(
+        "[providers.x]\ntype = 'mcp'\ncommand = 'x'\n[providers.x.capabilities.'code.callers']\ntool = 'x'\n[providers.x.capabilities.'code.impact']\nwalk = 'code.callers'\ndepth = 9"
+    )]
+    [InlineData(
+        "[providers.x]\ntype = 'mcp'\ncommand = 'x'\n[providers.x.capabilities.'code.callers']\ntool = 'x'\ndepth = 2"
+    )]
+    [InlineData(
+        "[providers.x]\ntype = 'mcp'\ncommand = 'x'\n[providers.x.capabilities.'code.callers']\ntool = 'x'\n[providers.x.capabilities.'code.callers'.overloads]\ntool = 'list'\nitems = 'candidates'\nvalue = 'handle'"
+    )]
+    [InlineData(
+        "[providers.x]\ntype = 'harness'\ncommand = 'x'\nshared = true"
+    )]
+    [InlineData(
+        "[providers.x]\ntype = 'mcp'\ncommand = 'x'\nidle_minutes = 5\n[providers.x.capabilities.'code.callers']\ntool = 'x'"
+    )]
+    [InlineData(
+        "[providers.x]\ntype = 'mcp'\ncommand = 'x'\nshared = true\nidle_minutes = 10081\n[providers.x.capabilities.'code.callers']\ntool = 'x'"
+    )]
     [InlineData("[storage")]
     [InlineData("[architecture.complexity]\nnote = 0")]
     [InlineData("[architecture.complexity]\nnote = 30\nwarn = 21")]
@@ -165,6 +204,45 @@ public sealed class ConfigurationTests
                     ["typescript"] = new(16, 31, 51),
                 }
             );
+
+        // Listing only csharp and go turns TypeScript/JavaScript off.
+        File.WriteAllText(directory.Project, "[architecture.complexity]\nlanguages = ['csharp', 'go']\n");
+        ConfigurationLoader
+            .LoadFiles("", directory.Project)
+            .Value.Architecture.Complexity.Thresholds()
+            .Keys.Should()
+            .BeEquivalentTo("csharp", "go");
+    }
+
+    [Fact]
+    public void APackLoadStepEnvironmentAndWalkLoadAndAProjectSetsOneVariableWithoutLosingTheOthers()
+    {
+        using var directory = new ConfigurationDirectory();
+        File.WriteAllText(
+            directory.Project,
+            """
+            [providers.roslyn-backed-mcp]
+            env = { EXTRA = "1" }
+            [providers.roslyn-backed-mcp.load]
+            tool = "workspace_load"
+            args = { path = "src/App.slnx" }
+            value = "workspaceId"
+            """
+        );
+        var provider = ConfigurationLoader.LoadFiles("", directory.Project).Value.Providers["roslyn-backed-mcp"];
+        provider.Env.Should().Equal(
+            new Dictionary<string, string> { ["ROSLYNMCP_SANCTIONED_ROOTS"] = "{root}", ["EXTRA"] = "1" }
+        );
+        provider.Load!.Tool.Should().Be("workspace_load");
+        provider.Load.Args["path"].GetString().Should().Be("src/App.slnx");
+        provider.Load.Value.Should().Be("workspaceId");
+        provider.Capabilities["code.impact"].Walk.Should().Be("code.callers");
+        provider.Capabilities["code.impact"].Depth.Should().Be(4);
+        provider.Capabilities["code.callers"].Args["metadataName"].GetString().Should().Be("{query}");
+        provider.Capabilities["code.callers"].Overloads!.Arg.Should().Be("symbolHandle");
+        provider.Capabilities["code.references"].Overloads!.Items.Should().Be("candidates");
+        provider.Shared.Should().BeTrue();
+        provider.MemoryMb.Should().Be(3072);
     }
 
     [Fact]
@@ -185,6 +263,30 @@ public sealed class ConfigurationTests
             .Invoking(() => ConfigurationLoader.LoadFiles("", directory.Project))
             .Should()
             .ThrowExactly<InvalidDataException>();
+    }
+
+    [Theory]
+    [InlineData("[providers.graphify-csharp]\n")]
+    [InlineData("[providers.csharp]\npack = \"graphify-csharp\"\n")]
+    public void TheRemovedGraphifyPackIsRefusedWithWhatReplacedIt(string toml)
+    {
+        using var directory = new ConfigurationDirectory();
+        File.WriteAllText(directory.Project, toml);
+        FluentActions
+            .Invoking(() => ConfigurationLoader.LoadFiles("", directory.Project))
+            .Should()
+            .ThrowExactly<InvalidDataException>()
+            .WithMessage("*the graphify-csharp pack was removed*roslyn-backed-mcp*");
+    }
+
+    [Fact]
+    public void TheRemovedGraphifyPackTurnedOffIsIgnored()
+    {
+        using var directory = new ConfigurationDirectory();
+        File.WriteAllText(directory.Project, "[providers.graphify-csharp]\nenabled = false\n");
+        var providers = ConfigurationLoader.LoadFiles("", directory.Project).Value.Providers;
+
+        providers.Should().NotContainKey("graphify-csharp");
     }
 
     private sealed class ConfigurationDirectory : IDisposable

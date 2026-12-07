@@ -14,7 +14,6 @@ remain directories inside these assemblies rather than separate projects.
 | [Cli](cli.md) | Composition, command tree, setup, UI service adapters | Core, Infrastructure, Providers, Mcp, Web, Scm and its providers |
 | [Scm](scm.md) | SCM contracts, models and remote URL matching | None |
 | [Scm.Gitlab, Scm.Forgejo, Scm.Github](scm.md) | GitLab API v4, Forgejo API v1 and GitHub REST API providers | Scm |
-| [Graphify](graphify.md) | Standalone compiler-provider adapter | Core, Infrastructure, Providers |
 | [Agents](agents.md) | Agent host: runs Claude Code and Codex turns for a task | Core, Infrastructure |
 | [Collect](telemetry.md) | Optional developer report collector | Infrastructure, Web |
 | [Share](telemetry.md) | Optional release-file server | Infrastructure, Web |
@@ -34,9 +33,6 @@ flowchart TD
     Web --> Core
     Providers --> Core
     Infrastructure --> Core
-    Graphify --> Providers
-    Graphify --> Infrastructure
-    Graphify --> Core
     Agents --> Infrastructure
     Agents --> Core
     Collect --> Web

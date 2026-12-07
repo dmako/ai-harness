@@ -12,7 +12,6 @@ code evidence between agents and a browser UI. Start with the embedded
 - [MCP transport and tools](architecture/mcp.md)
 - [CLI and client integration](architecture/cli.md)
 - [Web UI](architecture/web.md)
-- [Graphify adapter](architecture/graphify.md)
 - [Telemetry and developer tools](architecture/telemetry.md)
 - [Spikes: measured technology decisions](spikes/README.md)
 - [Building, testing and measuring](testing.md)

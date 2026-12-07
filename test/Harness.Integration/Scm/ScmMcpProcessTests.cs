@@ -73,7 +73,7 @@ public sealed class ScmMcpProcessTests
             await using var client = await StartAsync(root);
 
             var tools = await client.ListToolsAsync(cancellationToken: Token);
-            tools.Should().HaveCount(43);
+            tools.Should().HaveCount(45);
             var scm = tools.Where(tool => tool.Name.StartsWith("scm_", StringComparison.Ordinal)).ToList();
             scm.Select(tool => tool.Name)
                 .Should()

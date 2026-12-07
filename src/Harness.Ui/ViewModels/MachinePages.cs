@@ -115,19 +115,21 @@ public static class ScmTypes
     public static string Label(string type) => All.FirstOrDefault(c => c.Value == type)?.Label ?? type;
 }
 
-/// <summary>A graphify-csharp session (app.js graphifySessions row): its solution, state, detail and actions.</summary>
-public sealed record GraphifyRow(GraphifySession Session)
+/// <summary>A shared provider server: its solution, state, detail and actions.</summary>
+public sealed record SharedServerRow(SharedServer Server)
 {
-    public string Solution => Session.ProjectName is { Length: > 0 } name
+    public string Solution => Server.ProjectName is { Length: > 0 } name
         ? name
-        : Path.GetFileName(Session.Root.Replace('\\', '/').TrimEnd('/'));
-    public string Href => Session.ProjectId is { } id ? Route.ProjectHref(id, "agents", "tools") : "";
-    public bool HasProject => Session.ProjectId is not null;
-    public string StateWord => (Session.Summary ?? Session.State ?? "").Split(", ")[0];
-    public string Detail => string.Join(" · ", (Session.Summary ?? "").Split(", ").Skip(1));
-    public string ShortId => Session.Id[..Math.Min(8, Session.Id.Length)];
+        : Path.GetFileName(Server.Root.Replace('\\', '/').TrimEnd('/'));
+    public string Href => Server.ProjectId is { } id ? Route.ProjectHref(id, "agents", "tools") : "";
+    public bool HasProject => Server.ProjectId is not null;
+    public string StateWord => (Server.Summary ?? Server.State ?? "").Split(", ")[0];
+
+    /// <summary>"roslyn-backed-mcp · 2 sessions · 1.2 GB": the provider, then the summary after the state.</summary>
+    public string Detail => string.Join(" · ", (Server.Summary ?? "").Split(", ").Skip(1).Prepend(Server.Provider));
+    public string Line => Server.Provider + ": " + (Server.Summary ?? Server.State ?? "");
     public bool Ready => StateWord is "ready";
-    public bool Loading => StateWord is "loading";
+    public bool Loading => !Ready && StateWord is not "stopping";
     public bool Bad => !Ready && !Loading;
     public string Icon
     {
@@ -144,7 +146,7 @@ public sealed record GraphifyRow(GraphifySession Session)
 
 /// <summary>
 /// The Machine page (app.js renderMachine): this page's settings, the Board's defaults, SCM connections, the developer
-/// telemetry opt-in, graphify-csharp's sessions, where the machine's state lives, and the build.
+/// telemetry opt-in, the shared provider servers, where the machine's state lives, and the build.
 /// </summary>
 public sealed partial class MachinePage : PageViewModel
 {
@@ -159,10 +161,10 @@ public sealed partial class MachinePage : PageViewModel
         Scm = new ScmSection(services);
         Tools = new MachineToolsSection(services);
         Telemetry = new TelemetrySection(services, Info);
-        Graphify = new GraphifySection(services, null);
+        Servers = new SharedServerSection(services, null);
         Theme = PageSettings.Themes.First(t => t.Value == (services.Host.Preferences.Get("theme") ?? "system"));
         ProjectView = ProjectViews.First(v => v.Value == PageSettings.ProjectView(services.Host.Preferences));
-        foreach (var section in new SectionViewModel[] { Info, Update, Board, Tools, Scm, Graphify })
+        foreach (var section in new SectionViewModel[] { Info, Update, Board, Tools, Scm, Servers })
         {
             section.Follow(services.Live);
             _ = section.LoadAsync();
@@ -175,7 +177,7 @@ public sealed partial class MachinePage : PageViewModel
     public ScmSection Scm { get; }
     public MachineToolsSection Tools { get; }
     public TelemetrySection Telemetry { get; }
-    public GraphifySection Graphify { get; }
+    public SharedServerSection Servers { get; }
     public static IReadOnlyList<Choice> Themes => PageSettings.Themes;
     public IReadOnlyList<Choice> ProjectViews { get; } = [.. Route.ProjectViews.Select(v => new Choice(v.View, v.Label))];
 
@@ -206,7 +208,7 @@ public sealed partial class MachinePage : PageViewModel
             Board.Dispose();
             Scm.Dispose();
             Tools.Dispose();
-            Graphify.Dispose();
+            Servers.Dispose();
         }
         base.Dispose(disposing);
     }
@@ -824,27 +826,24 @@ public sealed partial class TelemetrySection : ObservableObject
     }
 }
 
-/// <summary>graphify-csharp's warm sessions (app.js graphifySessions), the machine's or one project's.</summary>
-public sealed partial class GraphifySection(UiServices services, string? projectId) : SectionViewModel("C# sessions (graphify-csharp)", projectId, [])
+/// <summary>The shared provider servers (shared = true), the machine's or one project's.</summary>
+public sealed partial class SharedServerSection(UiServices services, string? projectId)
+    : SectionViewModel("C# sessions", projectId, [])
 {
-    public ObservableCollection<GraphifyRow> Rows { get; } = [];
-
-    [ObservableProperty]
-    public partial string? ServerError { get; private set; }
+    public ObservableCollection<SharedServerRow> Rows { get; } = [];
 
     public bool IsEmpty => Rows.Count is 0;
     public bool ForProject => ProjectId is not null;
 
     public string EmptyText =>
         ForProject
-            ? "No warm session for this project: the first callers, references or impact question starts one."
-            : "No graphify sessions on this machine.";
+            ? "No shared server for this project: the first agent session that asks a C# question starts one."
+            : "No C# sessions on this machine.";
 
     protected override async Task LoadCoreAsync(CancellationToken token)
     {
-        var answer = await services.Api.GraphifySessionsAsync(ProjectId, token);
-        Lists.Sync(Rows, answer.Sessions.Select(s => new GraphifyRow(s)));
-        ServerError = answer.Error;
+        var answer = await services.Api.SharedServersAsync(ProjectId, token);
+        Lists.Sync(Rows, answer.Servers.Select(s => new SharedServerRow(s)));
         OnPropertyChanged(nameof(IsEmpty));
     }
 
@@ -852,20 +851,18 @@ public sealed partial class GraphifySection(UiServices services, string? project
     private Task RefreshNowAsync() => RefreshAsync(force: true);
 
     [RelayCommand]
-    private Task RestartAsync(GraphifyRow row) => ActAsync("restart", new GraphifyAction { Project = row.Session.ProjectId });
+    private Task RestartAsync(SharedServerRow row) =>
+        ActAsync("restart", new SharedServerAction { Server = row.Server.Id });
 
     [RelayCommand]
-    private Task StopAsync(GraphifyRow row) => ActAsync("stop", new GraphifyAction { Session = row.Session.Id });
+    private Task StopAsync(SharedServerRow row) => ActAsync("stop", new SharedServerAction { Server = row.Server.Id });
 
-    [RelayCommand]
-    private Task StartAsync() => ActAsync("start", new GraphifyAction { Project = ProjectId });
-
-    private async Task ActAsync(string action, GraphifyAction body)
+    private async Task ActAsync(string action, SharedServerAction body)
     {
         try
         {
-            await services.Api.GraphifyAsync(action, body, CancellationToken.None);
-            // a session takes a moment to change state
+            await services.Api.SharedServerAsync(action, body, CancellationToken.None);
+            // a server takes a moment to change state
             await Task.Delay(services.Host.SessionSettle);
             await RefreshAsync(force: true);
         }

@@ -234,7 +234,7 @@ public sealed class ArchitectureViewTests
         s.Language.Should().Be("C#");
         s.Parts.Select(p => p.Name).Should().Equal(".NET");
         s.Summary.Should().Be("2 projects in 2 layers · 1 test projects");
-        s.Detail.Should().Be("solution: Fixture.slnx · graphify loads: solution at the repository root");
+        s.Detail.Should().Be("solution: Fixture.slnx · C# tools load: solution at the repository root");
         s.Board.SnapshotLine.Should().StartWith("Since the last change (").And.EndWith("): 1 new, 0 changed, 1 gone");
         s.Board.Groups.Select(g => (g.Kind, g.IsGroup)).Should().Equal(("complexity", true), ("boundary", false));
         var cx = s.Board.Groups[0];
@@ -759,6 +759,18 @@ public sealed class ArchitectureViewTests
         }
         return api;
     }
+
+    [Fact]
+    public Task FindingFoldsAreBuiltOnlyWhenOpened() => Ui.RunAsync(async () =>
+    {
+        var (window, _, model) = await OpenAsync("architecture", Api());
+        Architecture(model).Structure.Board.ShowMarked = true;
+        Ui.Settle();
+
+        // a kind's group, its evidence, the gone ones (TASK-0013)
+        OnDemandChecks.AssertFoldsBuildWhenOpened(window).Should().BeGreaterThanOrEqualTo(2);
+        window.Close();
+    });
 
     private static async Task<(Window Window, FixtureApi Api, MainViewModel Model)> OpenAsync(string view, FixtureApi api, int width = 1280, int height = 800)
     {

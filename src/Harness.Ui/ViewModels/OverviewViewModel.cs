@@ -232,6 +232,9 @@ public sealed partial class OverviewViewModel : ObservableObject, IDisposable
 /// </summary>
 public sealed partial class OverviewSummary : SectionViewModel
 {
+    /// <summary>A small summary: a changed reload glows it.</summary>
+    public override bool GlowsOnChange => true;
+
     private static readonly Dictionary<string, int> Rank = new(StringComparer.Ordinal)
     {
         ["problem"] = 0,
@@ -529,6 +532,9 @@ public sealed record ActivityRow(string Kind, string Glyph, string Head, string?
 /// </summary>
 public sealed partial class ActivityViewModel : SectionViewModel
 {
+    /// <summary>A small summary: a changed reload glows it.</summary>
+    public override bool GlowsOnChange => true;
+
     private const int Shown = 8;
     private static readonly Dictionary<string, string> Glyphs = new(StringComparer.Ordinal)
     {

@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Headless;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
 using AwesomeAssertions;
@@ -19,7 +20,7 @@ namespace Harness.Ui.Tests;
 
 /// <summary>
 /// The machine-wide pages against the fixture API: Machine (settings, Board defaults, SCM connections, telemetry,
-/// graphify sessions, state and build), Search (#/search?q=, kinds, links) and Docs (sections, Markdown, read on),
+/// shared servers, state and build), Search (#/search?q=, kinds, links) and Docs (sections, Markdown, read on),
 /// with each write's request checked and the UI checks at every size and theme.
 /// </summary>
 public sealed class MachinePagesTests
@@ -189,6 +190,60 @@ public sealed class MachinePagesTests
     });
 
     [Fact]
+    public Task EverySettingShowsItsChoicesAtOnceAndKeepsOneChosen() => Ui.RunAsync(async () =>
+    {
+        var preferences = new InMemoryPreferences();
+        var (window, _, model) = await Ui.OpenMainAsync(1280, 800, address: "#/machine", preferences: preferences);
+        var page = model.Page.Should().BeOfType<MachinePage>().Subject;
+        await Ui.UntilAsync(() => page.Board.HasContent);
+        Ui.Settle();
+        ListBox Picker(string name) => window.GetVisualDescendants().OfType<ListBox>().Single(l => l.Name == name);
+
+        // the JavaScript UI's .seg radiogroups: every option in view, the chosen one lit, no dropdowns left
+        window.GetVisualDescendants().OfType<MachineView>().Single().GetVisualDescendants().OfType<ComboBox>()
+            .Should().BeEmpty();
+        foreach (var (name, label, count) in new[]
+        {
+            ("ThemePicker", "Theme", 3),
+            ("ViewPicker", "Default project view", 7),
+            ("SortDefault", "Sort cards by", page.Board.Sorts.Count),
+            ("AgeDefault", "Hide done tasks older than", 4),
+        })
+        {
+            var picker = Picker(name);
+            picker.Classes.Should().Contain("seg");
+            Avalonia.Automation.AutomationProperties.GetName(picker).Should().Be(label);
+            picker.GetRealizedContainers().Count().Should().Be(count, $"{label} shows every option");
+            picker.GetRealizedContainers().All(c => c.IsEffectivelyVisible).Should().BeTrue();
+            picker.SelectedItem.Should().NotBeNull($"{label} always has one chosen");
+        }
+
+        // picked by keyboard: the arrow keys move the choice, and it is kept as the dropdown kept it
+        var theme = Picker("ThemePicker");
+        theme.ContainerFromIndex(theme.SelectedIndex)!.Focus(Avalonia.Input.NavigationMethod.Tab);
+        window.KeyPressQwerty(Avalonia.Input.PhysicalKey.ArrowRight, Avalonia.Input.RawInputModifiers.None);
+        Ui.Settle();
+        page.Theme.Value.Should().Be("light");
+        preferences.Get("theme").Should().Be("light");
+
+        // a click on another view chooses it; ctrl-click on the chosen one cannot leave none chosen
+        var views = Picker("ViewPicker");
+        var board = views.ContainerFromIndex(page.ProjectViews.ToList().FindIndex(v => v.Value == "board"))!;
+        window.MouseDown(board.TranslatePoint(new Point(4, 4), window)!.Value, Avalonia.Input.MouseButton.Left);
+        window.MouseUp(board.TranslatePoint(new Point(4, 4), window)!.Value, Avalonia.Input.MouseButton.Left);
+        Ui.Settle();
+        preferences.Get("projectView").Should().Be("board");
+        window.MouseDown(board.TranslatePoint(new Point(4, 4), window)!.Value, Avalonia.Input.MouseButton.Left, Avalonia.Input.RawInputModifiers.Control);
+        window.MouseUp(board.TranslatePoint(new Point(4, 4), window)!.Value, Avalonia.Input.MouseButton.Left, Avalonia.Input.RawInputModifiers.Control);
+        Ui.Settle();
+        views.SelectedItem.Should().NotBeNull();
+
+        page.Theme = MachinePage.Themes.Single(t => t.Value == "system");
+        page.ProjectView = page.ProjectViews.Single(v => v.Value == "overview");
+        window.Close();
+    });
+
+    [Fact]
     public Task ABoardDefaultIsSavedAtOnce() => Ui.RunAsync(async () =>
     {
         var (api, model, page) = await MachineAsync();
@@ -289,28 +344,34 @@ public sealed class MachinePagesTests
     });
 
     [Fact]
-    public Task GraphifySessionsAreRestartedAndStopped() => Ui.RunAsync(async () =>
+    public Task SharedServersRestartAndStopByTheirKey() => Ui.RunAsync(async () =>
     {
         var api = new FixtureApi();
-        api.Answers["/api/graphify/sessions"] = """
-            {"sessions":[{"id":"11111111-2222-3333-4444-555555555555","root":"C:\\repos\\fixture","state":"ready","ready":true,"summary":"ready, 0.1 GB, up 2h, started by harness","project_id":"prj_fixture","project_name":"fixture"},
-                         {"id":"99999999-8888-7777-6666-555555555555","root":"C:\\repos\\other","state":"unknown","summary":"not reachable (process gone), started outside harness"}]}
+        api.Answers["/api/shared-servers"] = """
+            {"servers":[{"id":"0123456789abcdef0123456789abcdef","root":"C:\\repos\\fixture","provider":"roslyn-backed-mcp","state":"ready","ready":true,"summary":"ready, 2 sessions, 1.2 GB","project_id":"prj_fixture","project_name":"fixture"},
+                        {"id":"fedcba9876543210fedcba9876543210","root":"C:\\repos\\other","provider":"roslyn-backed-mcp","state":"waiting for its first session","summary":"waiting for its first session, 0 sessions"}]}
             """;
         var (_, _, page) = await MachineAsync(api);
-        var rows = page.Graphify.Rows;
+        var rows = page.Servers.Rows;
 
-        rows.Select(r => (r.Solution, r.StateWord, r.Detail)).Should().Equal(("fixture", "ready", "0.1 GB · up 2h · started by harness"), ("other", "not reachable (process gone)", "started outside harness"));
+        rows.Select(r => (r.Solution, r.StateWord, r.Detail))
+            .Should()
+            .Equal(
+                ("fixture", "ready", "roslyn-backed-mcp · 2 sessions · 1.2 GB"),
+                ("other", "waiting for its first session", "roslyn-backed-mcp · 0 sessions")
+            );
         rows[0].Href.Should().Be("#/p/prj_fixture/agents/tools");
-        rows[1].HasProject.Should().BeFalse("only a project's session restarts");
+        rows[1].HasProject.Should().BeFalse();
+        (rows[0].Ready, rows[1].Loading).Should().Be((true, true));
 
-        await page.Graphify.RestartCommand.ExecuteAsync(rows[0]);
-        await page.Graphify.StopCommand.ExecuteAsync(page.Graphify.Rows[1]);
+        await page.Servers.RestartCommand.ExecuteAsync(rows[0]);
+        await page.Servers.StopCommand.ExecuteAsync(page.Servers.Rows[1]);
 
         api.Posts.Select(p => (p.Path, p.Body))
             .Should()
             .Equal(
-                ("/api/graphify/sessions/restart", """{"project":"prj_fixture"}"""),
-                ("/api/graphify/sessions/stop", """{"session":"99999999-8888-7777-6666-555555555555"}""")
+                ("/api/shared-servers/restart", """{"server":"0123456789abcdef0123456789abcdef"}"""),
+                ("/api/shared-servers/stop", """{"server":"fedcba9876543210fedcba9876543210"}""")
             );
     });
 
@@ -477,7 +538,7 @@ public sealed class MachinePagesTests
     {
         var (_, fixture, model) = await Ui.OpenMainAsync(1280, 800, api: api, address: "#/machine", preferences: preferences);
         var page = model.Page.Should().BeOfType<MachinePage>().Subject;
-        await Ui.UntilAsync(() => page.Info.HasContent && page.Update.HasContent && page.Board.HasContent && page.Scm.HasContent && page.Graphify.HasContent);
+        await Ui.UntilAsync(() => page.Info.HasContent && page.Update.HasContent && page.Board.HasContent && page.Scm.HasContent && page.Servers.HasContent);
         Ui.Settle();
         return (fixture, model, page);
     }

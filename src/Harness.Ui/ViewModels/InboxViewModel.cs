@@ -7,13 +7,19 @@ using Harness.Ui.Services;
 namespace Harness.Ui.ViewModels;
 
 /// <summary>A proposal as the Inbox shows it: its kind and tags, title, the why, Done when, provenance and its review.</summary>
+/// <summary>A labelled line of a proposal; <see cref="Markdown"/> lines are rendered as markdown under the label.</summary>
+public sealed record ProposalLine(string Label, string Value, bool Markdown)
+{
+    public bool Plain => !Markdown;
+}
+
 public sealed record ProposalCard(
     string Kind,
     string Id,
     string Head,
     IReadOnlyList<string> Tags,
     string Title,
-    IReadOnlyList<Fact> Lines,
+    IReadOnlyList<ProposalLine> Lines,
     string ListHead,
     IReadOnlyList<string> List,
     string Provenance,
@@ -176,8 +182,13 @@ public sealed partial class InboxViewModel : SectionViewModel
         return string.Join(" · ", parts);
     }
 
-    private static IReadOnlyList<Fact> Lines(params (string Label, string? Text)[] lines) =>
-        [.. lines.Where(l => l.Text is { Length: > 0 }).Select(l => new Fact(l.Label, l.Text!))];
+    /// <summary>The lines given text; a goal's and notes' text is markdown, shown rendered.</summary>
+    private static IReadOnlyList<ProposalLine> Lines(params (string Label, string? Text)[] lines) =>
+        [
+            .. lines
+                .Where(l => l.Text is { Length: > 0 })
+                .Select(l => new ProposalLine(l.Label, l.Text!, l.Label is "Goal" or "Notes")),
+        ];
 
     private static ProposalCard TaskCard(TaskProposal x)
     {

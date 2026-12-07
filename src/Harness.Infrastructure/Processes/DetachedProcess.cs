@@ -3,19 +3,18 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
-using Harness.Core.Graphify;
 using Harness.Core.Providers;
 using Microsoft.Win32.SafeHandles;
 
 namespace Harness.Infrastructure.Processes;
 
-/// <summary>Explicitly detached watches use files, not parent-owned pipes or kill-on-close jobs.</summary>
-internal sealed class DetachedProcess(int id, Task<int> completion) : IGraphifyWatch
+/// <summary>A process started detached: it uses files, not parent-owned pipes or kill-on-close jobs.</summary>
+internal sealed class DetachedProcess(int id, Task<int> completion)
 {
     public int Id { get; } = id;
     public Task<int> Completion { get; } = completion;
 
-    public static IGraphifyWatch Start(ProviderProcessOptions options, string log)
+    public static DetachedProcess Start(ProviderProcessOptions options, string log)
     {
         var (executable, directory, environment) = ProviderProcessFactory.Prepare(options);
         using var input = File.OpenHandle(
@@ -152,7 +151,7 @@ internal sealed class DetachedProcess(int id, Task<int> completion) : IGraphifyW
             }
             if (!started)
             {
-                throw new Win32Exception(Marshal.GetLastPInvokeError(), "Cannot start the detached graphify watch.");
+                throw new Win32Exception(Marshal.GetLastPInvokeError(), "Cannot start the detached process.");
             }
 
             bool Create(

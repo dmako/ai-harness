@@ -64,6 +64,31 @@
     <Setter Property="Padding" Value="12" />
   </Style>
 
+  <!-- a section's first load (style.css .skel): three bars the width of lines to come, the last one shorter -->
+  <Style Selector="StackPanel.skel">
+    <Setter Property="Spacing" Value="8" />
+    <Setter Property="Margin" Value="0,4,0,8" />
+  </Style>
+  <Style Selector="StackPanel.skel Border.bar">
+    <Setter Property="Height" Value="14" />
+    <Setter Property="CornerRadius" Value="{StaticResource RadiusSm}" />
+    <Setter Property="Background" Value="{DynamicResource Surface2}" />
+  </Style>
+  <Style Selector="StackPanel.skel Border.bar:nth-child(2)">
+    <Setter Property="Margin" Value="0,0,80,0" />
+  </Style>
+  <Style Selector="StackPanel.skel Border.bar:nth-child(3)">
+    <Setter Property="Margin" Value="0,0,200,0" />
+  </Style>
+  <!-- the glow a changed section gets for a moment (style.css .msec.flash): an accent ring and wash, faded out -->
+  <Style Selector="Border.flash-ring">
+    <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+    <Setter Property="BorderThickness" Value="2" />
+    <Setter Property="Background" Value="{DynamicResource AccentWash}" />
+    <Setter Property="CornerRadius" Value="{StaticResource RadiusMd}" />
+    <Setter Property="Margin" Value="-4" />
+  </Style>
+
   <Style Selector="TextBlock.empty">
     <Setter Property="Foreground" Value="{DynamicResource Muted}" />
     <Setter Property="TextWrapping" Value="Wrap" />

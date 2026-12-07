@@ -316,7 +316,7 @@ public sealed partial class StructureSection : SectionViewModel
             + (tests > 0 ? $" · {tests} test {noun}s" : "");
         Detail = a.Language switch
         {
-            "dotnet" => Solutions(a) + $" · graphify loads: {s.Input}",
+            "dotnet" => Solutions(a) + $" · C# tools load: {s.Input}",
             "go" => "Go module: its packages; references are imports within the module (other modules are dependencies).",
             _ when noun is "folder" => "TypeScript: the folders below the source root, each feature a unit of its own; references are imports (relative, tsconfig paths, Vite aliases).",
             _ => "TypeScript monorepo: the workspace packages; references are their dependencies on each other and imports of them.",

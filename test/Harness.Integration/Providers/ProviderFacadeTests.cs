@@ -214,7 +214,9 @@ public sealed class ProviderFacadeTests
     public async Task EmbeddedPacksMatchReviewedSourcesAndOverridesRouteCodeAndPackagesLazily()
     {
         using var fixture = new ProviderFixture();
-        ConfigurationLoader.Packs.Should().Equal("codebase-memory", "graphify-csharp", "nuget", "rg-fd", "ripwire");
+        ConfigurationLoader
+            .Packs.Should()
+            .Equal("codebase-memory", "nuget", "rg-fd", "ripwire", "roslyn-backed-mcp");
         var file = Path.Combine(fixture.Root, "config.toml");
         fixture.Write("App.csproj", "<Project />");
         fixture.Write(

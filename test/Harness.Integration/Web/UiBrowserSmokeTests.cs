@@ -29,7 +29,7 @@ public sealed class UiBrowserSmokeTests(SharedBrowser browser)
         document.addEventListener("securitypolicyviolation", (e) => report("csp: " + e.violatedDirective + " " + e.blockedURI));
         const watchStartup = new MutationObserver(() => {
           const startup = document.getElementById("startup");
-          if (startup && startup.querySelector('img[src="/logo.svg"]') && startup.textContent.includes("Loading harness")) {
+          if (startup && startup.querySelectorAll("svg .ray").length === 7 && startup.textContent.includes("Loading harness")) {
             window.__startupSeen = getComputedStyle(startup).display !== "none";
             watchStartup.disconnect();
           }
@@ -158,8 +158,11 @@ public sealed class UiBrowserSmokeTests(SharedBrowser browser)
         await page.CommandAsync("Emulation.setEmulatedMedia", new { features = new[] { new { name = "prefers-color-scheme", value = "dark" } } });
         await page.CommandAsync("Page.navigate", new { url = $"{server.Client.BaseAddress}?startup-failure=1" });
         await page.WaitAsync("document.getElementById('startup-message')?.textContent.includes('could not start')");
-        (await ValueAsync(page, "document.querySelector('.spinner') === null")).GetBoolean().Should().BeTrue();
-        (await ValueAsync(page, "document.querySelector('#startup img').getBoundingClientRect().width <= innerWidth"))
+        (await ValueAsync(page, "document.getElementById('startup').classList.contains('failed')")).GetBoolean()
+            .Should().BeTrue("the logo's light stops once the start has failed");
+        (await ValueAsync(page, "getComputedStyle(document.querySelector('#startup .glow')).animationName === 'none'"))
+            .GetBoolean().Should().BeTrue("the glow no longer breathes as if it were still loading");
+        (await ValueAsync(page, "document.querySelector('#startup svg').getBoundingClientRect().width <= innerWidth"))
             .GetBoolean().Should().BeTrue("the splash fits a narrow screen");
     }
 

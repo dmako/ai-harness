@@ -13,6 +13,15 @@ shared_by = "human:DAVID-NTB25\\david"
 shared_at = "2026-11-13T16:57:26.690884500Z"
 
 [[memory]]
+id = "mem_0142371fdcc4685f"
+type = "warning"
+scope = "project"
+content = "global.json pins SDK 11.0.100 with rollForward latestPatch (CI reads it through setup-dotnet global-json-file); a host without an 11.0.1xx SDK cannot build. Lock files (packages.publish.lock.json) follow the pinned SDK's ILCompiler/ILLink version, so a different patch can fail `dotnet restore --locked-mode` with NU1004: install the pinned SDK or refresh the locks deliberately."
+source_ref = "harness ui correction"
+shared_by = "human:DAVID-NTB25\\david"
+shared_at = "2026-12-06T17:17:56.465738100Z"
+
+[[memory]]
 id = "mem_019435d92cb1abf1"
 type = "warning"
 scope = "path:src/Harness.Infrastructure/Workspaces"
@@ -175,6 +184,33 @@ shared_by = "human:DAVID-NTB25\\david"
 shared_at = "2026-11-13T16:34:41.401451100Z"
 
 [[memory]]
+id = "mem_2ce09ed1dee1358d"
+type = "goal"
+scope = "path:src/Harness.Ui"
+content = "harness ui pages open in <=3 s when opened first and <=2 s from Home in the browser, hold <=~1,000 visuals, and have no main-thread stall over 200 ms after settling."
+source_ref = "TASK-0226, agreed with the user"
+shared_by = "human:DAVID-NTB25\\david"
+shared_at = "2026-12-06T16:42:06.031469700Z"
+
+[[memory]]
+id = "mem_2fe1f054d8daa602"
+type = "decision"
+scope = "path:src/Harness.Ui.Browser"
+content = "In the browser, harness ui's splash (#startup) stays until the shell reports its first view loaded (UiStartup.Ready after MainViewModel.SettleAsync: no registered live section in its first load), capped at UiStartup.ReadyCap (3 s) so a slow section shows its own loading line; the desktop host sets no Ready."
+source_ref = "TASK-0224"
+shared_by = "human:DAVID-NTB25\\david"
+shared_at = "2026-12-06T16:42:29.116336800Z"
+
+[[memory]]
+id = "mem_3150bd01ef1b9adb"
+type = "warning"
+scope = "project"
+content = "Building src/Harness.Ui.Browser locally rewrites some projects' packages.lock.json without Microsoft.NET.ILLink.Tasks; revert those lock files instead of committing them."
+source_ref = "TASK-0151"
+shared_by = "human:DAVID-NTB25\\david"
+shared_at = "2026-12-06T17:13:36.446763400Z"
+
+[[memory]]
 id = "mem_33098a998e345dc0"
 type = "warning"
 scope = "path:src/Harness.Cli"
@@ -191,6 +227,15 @@ content = "The Avalonia harness ui (Harness.Ui) uses CommunityToolkit.Mvvm for v
 source_ref = "harness ui correction"
 shared_by = "human:DAVID-NTB25\\david"
 shared_at = "2026-11-26T14:21:08.621952800Z"
+
+[[memory]]
+id = "mem_358f9c1fd5b68859"
+type = "convention"
+scope = "path:scripts/publish_release.py"
+content = "publish_release.py fails the desktop app's publish on any trim/Native AOT warning not listed in KNOWN_AOT_MESSAGES; add an entry only with a written reason why the path is never reached."
+source_ref = "TASK-0219"
+shared_by = "human:DAVID-NTB25\\david"
+shared_at = "2026-12-06T17:03:55.672250500Z"
 
 [[memory]]
 id = "mem_3a7b345562f73576"
@@ -245,6 +290,15 @@ content = "Unix provider processes: a pipe end inherited by another child keeps 
 source_ref = "TASK-0118; CI runs 42900989214, 42907495195, 42911089658; commits 4cb6f99, 80d07e1"
 shared_by = "human:DAVID-NTB25\\david"
 shared_at = "2026-11-13T16:56:43.018379700Z"
+
+[[memory]]
+id = "mem_4d1e1ec179c8e684"
+type = "decision"
+scope = "path:src/Harness.Ui"
+content = "Harness documentation and knowledge Markdown is moving to MarkView.Avalonia with Mermaid; syntax highlighting is deferred because its TextMate dependency breaks the .NET 11 browser publish."
+source_ref = "User decisions 2026-11-20; TASK-0206"
+shared_by = "human:DAVID-NTB25\\david"
+shared_at = "2026-12-06T16:43:33.388465500Z"
 
 [[memory]]
 id = "mem_4eb02c783246bc5b"
@@ -346,6 +400,15 @@ shared_by = "human:DAVID-NTB25\\david"
 shared_at = "2026-11-19T23:38:58.873179300Z"
 
 [[memory]]
+id = "mem_618e62a45294e707"
+type = "decision"
+scope = "project"
+content = "StaticWebAssetsEnabled=false by default in Directory.Build.props to avoid .NET Web SDK hot-reload module failures in Harness.Collect and Share; Harness.Ui.Browser overrides it to true for its WebAssembly wwwroot."
+source_ref = "TASK-0164; Directory.Build.props; src/Harness.Ui.Browser/Harness.Ui.Browser.csproj"
+shared_by = "human:DAVID-NTB25\\david"
+shared_at = "2026-12-06T16:45:39.060309200Z"
+
+[[memory]]
 id = "mem_67ceb557c979422b"
 type = "warning"
 scope = "path:src/Harness.Infrastructure/Storage"
@@ -371,6 +434,15 @@ content = "A provider without dir = \"project\" starts in harness's own working 
 source_ref = "TASK-0140 (GenericMcpProvider WorkingDirectory; NugetMcpServer 1.1.10 experiments)"
 shared_by = "human:DAVID-NTB25\\david"
 shared_at = "2026-11-13T16:55:37.350862500Z"
+
+[[memory]]
+id = "mem_6e62c00914eb20f4"
+type = "warning"
+scope = "path:src/Harness.Infrastructure/Git"
+content = "Read-only Git subprocesses must redirect and close stdin when invoked by the MCP server; inheriting the live protocol input pipe caused Git HEAD reads to stall on Windows. The isolated stdio comparison covers this integration."
+source_ref = "TASK-0007; GitRepository.RunAsync; test/Harness.Compatibility/Mcp/stdio.py"
+shared_by = "human:DAVID-NTB25\\david"
+shared_at = "2026-12-06T17:22:27.274953100Z"
 
 [[memory]]
 id = "mem_72fede511087874e"
@@ -499,6 +571,15 @@ shared_by = "human:DAVID-NTB25\\david"
 shared_at = "2026-11-13T16:38:04.667406000Z"
 
 [[memory]]
+id = "mem_9d581745e5256ad2"
+type = "warning"
+scope = "path:src/Harness.Infrastructure/Storage"
+content = "SQLite's busy handler is not fair: processes migrating the same database retake the write lock back to back while a waiter sleeps, so a waiter can exhaust the busy timeout during another process's full migration. MigrationRunner therefore retries a busy ledger/migration step while the schema_migrations version advances between attempts, and fails only after a whole busy timeout without progress."
+source_ref = "Windows CI failure of StorageTests.CompetingProcessesMigrateExactlyOnceAndKeepAllWrites (2026-11-02, BEGIN IMMEDIATE 'database is locked' after 5 s)"
+shared_by = "human:DAVID-NTB25\\david"
+shared_at = "2026-12-06T17:17:39.764102800Z"
+
+[[memory]]
 id = "mem_a38e4d70cb09c701"
 type = "warning"
 scope = "project"
@@ -508,6 +589,15 @@ shared_by = "human:DAVID-NTB25\\david"
 shared_at = "2026-11-13T16:58:08.367857400Z"
 
 [[memory]]
+id = "mem_a458a15837398c53"
+type = "convention"
+scope = "path:src/Harness.Ui/Controls/LayerGraph.cs"
+content = "Graphs of who references whom in the Avalonia UI use the reusable LayerGraph control (rows, edges, two-way Selected, LinesOnFocus)."
+source_ref = "TASK-0156"
+shared_by = "human:DAVID-NTB25\\david"
+shared_at = "2026-12-06T17:10:03.194735200Z"
+
+[[memory]]
 id = "mem_a54f26d36a56c2c2"
 type = "warning"
 scope = "project"
@@ -515,6 +605,15 @@ content = "One file write raises several FileSystemWatcher events (folder, file,
 source_ref = "macOS CI qualify failure 2026-11-06 (release-osx-arm64); ViewCacheTests, ViewCache.TreeWatch"
 shared_by = "human:DAVID-NTB25\\david"
 shared_at = "2026-11-13T16:59:00.672148900Z"
+
+[[memory]]
+id = "mem_a983c4165eee1b52"
+type = "warning"
+scope = "path:src/Harness.Ui/Styles"
+content = "Avalonia Fluent's TextBox draws its placeholder (PART_Placeholder) at Opacity 0.5 from the template; a plain style cannot override template values, a selector with a pseudo-class (TextBox:not(:disabled) /template/ TextBlock#PART_Placeholder) can."
+source_ref = "TASK-0152"
+shared_by = "human:DAVID-NTB25\\david"
+shared_at = "2026-12-06T17:13:22.715566300Z"
 
 [[memory]]
 id = "mem_ab3796824ac237fe"
@@ -542,6 +641,15 @@ content = "External comparison drivers and their fixture workarounds are retired
 source_ref = "TASK-0035; doc/architecture/README.md; doc/testing.md"
 shared_by = "human:DAVID-NTB25\\david"
 shared_at = "2026-11-13T17:21:25.241916200Z"
+
+[[memory]]
+id = "mem_b1813258b14f517e"
+type = "decision"
+scope = "project"
+content = "Release harness executables embed the Avalonia browser bundle as resources in Harness.Web and stream it at /; Brotli is served directly or decompressed for clients without Brotli, with no UI sidecar or runtime extraction. Browser publishing needs wasm-tools; normal solution builds can use the development directory fallback."
+source_ref = "TASK-0166; doc/releases.md; src/Harness.Web/UiBundleAssets.cs"
+shared_by = "human:DAVID-NTB25\\david"
+shared_at = "2026-12-06T16:45:08.555920400Z"
 
 [[memory]]
 id = "mem_b42954bf8bdeefe8"
@@ -578,6 +686,24 @@ content = "Regexes with a constant pattern are [GeneratedRegex] static partial p
 source_ref = "task:TASK-0045"
 shared_by = "human:DAVID-NTB25\\david"
 shared_at = "2026-11-13T16:33:20.301055200Z"
+
+[[memory]]
+id = "mem_c23045adfd6ca9cd"
+type = "decision"
+scope = "path:scripts/publish_release.py"
+content = "The native desktop UI ships in every release as its own archive, ui-app/harness-ui-app-VERSION-OS-ARCH (asset harness-ui-app-…), never inside the main archive; it needs harness from the main archive beside it or on PATH."
+source_ref = "TASK-0219"
+shared_by = "human:DAVID-NTB25\\david"
+shared_at = "2026-12-06T16:42:37.771001100Z"
+
+[[memory]]
+id = "mem_c608721bff27c63e"
+type = "warning"
+scope = "path:test/Harness.Ui.Tests"
+content = "Avalonia.Headless.XUnit (12.1.6, and 12.2.1 is still built against xunit.v3 3.2.2) fails test discovery under xunit.v3 4.x (MissingMethodException); Harness.Ui.Tests uses HeadlessUnitTestSession directly, and must dispatch async tests as Func<Task<T>>: an async lambda as Func<Task> binds to the Func<TResult> overload and ends the test at its first await without running its assertions."
+source_ref = "TASK-0221"
+shared_by = "human:DAVID-NTB25\\david"
+shared_at = "2026-12-06T17:11:05.160207400Z"
 
 [[memory]]
 id = "mem_c75eff134893b3f6"
@@ -634,6 +760,15 @@ shared_by = "human:DAVID-NTB25\\david"
 shared_at = "2026-11-19T23:34:18.463344400Z"
 
 [[memory]]
+id = "mem_de566280bdc6d81e"
+type = "warning"
+scope = "project"
+content = "Avalonia's Avalonia.Skia and Avalonia.HarfBuzz (still in 12.2.1; only Avalonia.Browser moved to 4.151.2 / 14.2.1.200) ask for SkiaSharp 3.119.4 / HarfBuzzSharp 8.3.1.3, whose WebAssembly libraries are built for Emscripten 3.1.56 and do not link under .NET 11 (Emscripten 6.0.2: undefined saveSetjmp/testSetjmp); Directory.Packages.props pins SkiaSharp 4.159.0 and HarfBuzzSharp 15.0.0.100 (with their native asset packages) transitively, plus Svg.Controls.Skia.Avalonia 12.2.0 for MarkView's Mermaid. Recheck the pin with every Avalonia or SkiaSharp upgrade."
+source_ref = "TASK-0221; Directory.Packages.props"
+shared_by = "human:DAVID-NTB25\\david"
+shared_at = "2026-12-06T17:11:57.836375200Z"
+
+[[memory]]
 id = "mem_e32c023e6a20604a"
 type = "warning"
 scope = "project"
@@ -641,6 +776,15 @@ content = "Claude Code's result.total_cost_usd is the session's running total, s
 source_ref = "TASK-0115 real-CLI runs (claude 2.1.317, codex-cli 0.165.0)"
 shared_by = "human:DAVID-NTB25\\david"
 shared_at = "2026-11-19T23:15:54.027207700Z"
+
+[[memory]]
+id = "mem_e3b59da78a98d6af"
+type = "convention"
+scope = "path:src/Harness.Ui"
+content = "Long lists in harness ui use a VirtualizingStackPanel, pinned by a headless test (fewer items built than listed, last built after scrolling) and with Tab handled so the keyboard reaches every row; not inside a horizontal scroller such as BoardScroller."
+source_ref = "TASK-0226"
+shared_by = "human:DAVID-NTB25\\david"
+shared_at = "2026-12-06T17:03:48.278247500Z"
 
 [[memory]]
 id = "mem_e74592a24c2787b5"
@@ -670,6 +814,15 @@ shared_by = "human:DAVID-NTB25\\david"
 shared_at = "2026-11-19T23:55:08.915878900Z"
 
 [[memory]]
+id = "mem_f23978f14fe66911"
+type = "warning"
+scope = "path:test/Harness.Integration/Web"
+content = "Disposing an HttpResponseMessage whose body was not read to the end makes SocketsHttpHandler drain it for up to 2 s (ResponseDrainTimeout) before closing the socket, so a server only sees an SSE client leave after ~2 s. Tests that time a disconnect use a handler with MaxResponseDrainSize = 0, which closes at once as a browser does."
+source_ref = "Windows native regression CI failure of UiLiveLifecycleTests; commit b4a7c64"
+shared_by = "human:DAVID-NTB25\\david"
+shared_at = "2026-12-06T17:18:54.131664900Z"
+
+[[memory]]
 id = "mem_f2790a3a5827a78b"
 type = "decision"
 scope = "subsystem:providers"
@@ -677,6 +830,24 @@ content = "On downstream MCP call timeout, terminate the session and permit supe
 source_ref = "TASK-0013; doc/port/downstream-mcp.md"
 shared_by = "human:DAVID-NTB25\\david"
 shared_at = "2026-11-19T23:44:14.464020900Z"
+
+[[memory]]
+id = "mem_f44a4abde0ff54f2"
+type = "warning"
+scope = "path:src/Harness.Ui/Styles/Base.axaml"
+content = "TextBlock.error draws Critical, which is under WCAG AA on Surface2 and the task dialog's backgrounds in dark; use DangerInk for error text there."
+source_ref = "TASK-0228"
+shared_by = "human:DAVID-NTB25\\david"
+shared_at = "2026-12-06T17:25:58.312613100Z"
+
+[[memory]]
+id = "mem_fa6d5ae5771a863b"
+type = "warning"
+scope = "path:src/Harness.Ui"
+content = "The Avalonia browser UI runs on the .NET WebAssembly interpreter, so first layouts are expensive (about 2 ms per visual on first measure): avoid replacing list records whose controls could be kept (pass changing details through a shared observable, as Home's ProjectLanguage). Mono AOT (RunAOTCompilation) asserts on SkiaSharp/HarfBuzzSharp under .NET 11; forcing them to the interpreter works but doubles the .br payload and gave no end-to-end gain."
+source_ref = "harness ui correction"
+shared_by = "human:DAVID-NTB25\\david"
+shared_at = "2026-12-06T17:11:31.107931400Z"
 
 [[memory]]
 id = "mem_fc56705303261864"

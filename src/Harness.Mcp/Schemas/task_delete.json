@@ -1,0 +1,36 @@
+{
+  "description": "Delete a task with its acceptance criteria, dependencies and audit trail. Only when the user explicitly asks to delete that task, never on your own initiative (a task no longer needed is the user's to remove). Refused while the task is claimed or while other tasks depend on it, naming them.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "requested": {
+        "type": "string",
+        "description": "the user's request to delete this task, in their words"
+      }
+    },
+    "required": [
+      "id",
+      "requested"
+    ],
+    "additionalProperties": false
+  },
+  "name": "task_delete",
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "deleted": {
+        "type": "string"
+      },
+      "hint": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "deleted"
+    ],
+    "additionalProperties": false
+  }
+}

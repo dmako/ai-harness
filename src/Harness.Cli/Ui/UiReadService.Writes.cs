@@ -26,7 +26,7 @@ internal sealed partial class UiReadService : IUiWriteApi
             }
             if (endpoint.StartsWith("/api/knowledge/", StringComparison.Ordinal))
             {
-                return WriteKnowledge(request, token);
+                return await WriteKnowledgeAsync(request, token);
             }
             if (endpoint is "/api/board-defaults")
             {
@@ -48,9 +48,9 @@ internal sealed partial class UiReadService : IUiWriteApi
             {
                 return await SetUpToolAsync(request, token);
             }
-            if (endpoint is "/api/graphify/sessions/{action}")
+            if (endpoint is "/api/shared-servers/{action}")
             {
-                return await WriteGraphifyAsync(request, token);
+                return await WriteSharedServerAsync(request, token);
             }
             return await WriteWorkspaceAsync(request, token);
         }
@@ -127,18 +127,19 @@ internal sealed partial class UiReadService : IUiWriteApi
         }
         using var database = Open(project, tasks: true);
         var store = new MemoryStore(database);
-        var human = HumanActor.Current();
         var root = UiProjectCatalog.Text(project, "root");
+        var human = await HumanActor.ForProjectAsync(root, token);
         var written = endpoint switch
         {
-            "memories" => AddMemory(store, request.Body, token),
+            "memories" => AddMemory(store, request.Body, human, token),
             "memories/{mid}/share" or "memories/{mid}/withdraw" => await ShareMemoryAsync(
                 database,
                 root,
                 request,
+                human,
                 token
             ),
-            "memories/{mid}/keep" => KeepMemory(store, request, token),
+            "memories/{mid}/keep" => KeepMemory(store, request, human, token),
             "tasks/{tid}/delete" => DeleteTask(database, request, token),
             "tasks/{tid}/blueprint" => UiJson.Node(
                 new JsonObjectMap
@@ -153,16 +154,16 @@ internal sealed partial class UiReadService : IUiWriteApi
                     ),
                 }
             ),
-            "memories/{mid}/supersede" => CorrectMemory(store, route.Value("mid"), request.Body, null, token),
-            "memories/{mid}/retire" => RetireMemory(store, route.Value("mid"), request.Body, null, token),
-            "memories/{mid}/promote" => await PromoteAsync(project, database, request, token),
-            "proposals/{pid}/approve" => ApproveMemory(store, route.Value("pid"), request.Body, token),
-            "proposals/{pid}/reject" => RejectMemory(store, route.Value("pid"), request.Body, token),
-            "tasks" => CreateTask(database, request.Body, token),
-            "tasks/{tid}/edit" => EditTask(database, request, token),
+            "memories/{mid}/supersede" => CorrectMemory(store, route.Value("mid"), request.Body, null, human, token),
+            "memories/{mid}/retire" => RetireMemory(store, route.Value("mid"), request.Body, null, human, token),
+            "memories/{mid}/promote" => await PromoteAsync(project, database, request, human, token),
+            "proposals/{pid}/approve" => ApproveMemory(store, route.Value("pid"), request.Body, human, token),
+            "proposals/{pid}/reject" => RejectMemory(store, route.Value("pid"), request.Body, human, token),
+            "tasks" => CreateTask(database, request.Body, human, token),
+            "tasks/{tid}/edit" => EditTask(database, request, human, token),
             "blueprints" => SaveBlueprint(database, null, request.Body, token),
             "blueprints/{bid}/edit" => SaveBlueprint(database, route.Value("bid"), request.Body, token),
-            "blueprints/{bid}/remove" => RemoveBlueprint(database, request, token),
+            "blueprints/{bid}/remove" => RemoveBlueprint(database, request, human, token),
             "blueprints-order" => UiJson.Node(
                 new JsonObjectMap
                 {
@@ -171,7 +172,7 @@ internal sealed partial class UiReadService : IUiWriteApi
                         .Select(TaskViews.Blueprint),
                 }
             ),
-            "blueprint-proposals/{pid}/approve" => ApproveBlueprint(database, request, token),
+            "blueprint-proposals/{pid}/approve" => ApproveBlueprint(database, request, human, token),
             "blueprint-proposals/{pid}/reject" => UiJson.Node(
                 new JsonObjectMap
                 {
@@ -185,10 +186,10 @@ internal sealed partial class UiReadService : IUiWriteApi
                     ),
                 }
             ),
-            "task-proposals/{pid}/approve" => ApproveTask(database, request, token),
-            "task-proposals/{pid}/reject" => RejectTask(database, request, token),
-            "findings/{action}" => await TriageProjectAsync(project, database, request, token),
-            "arch-proposals/{pid}/approve" => await ApproveFindingAsync(project, database, request, token),
+            "task-proposals/{pid}/approve" => ApproveTask(database, request, human, token),
+            "task-proposals/{pid}/reject" => RejectTask(database, request, human, token),
+            "findings/{action}" => await TriageProjectAsync(project, database, request, human, token),
+            "arch-proposals/{pid}/approve" => await ApproveFindingAsync(project, database, request, human, token),
             "arch-proposals/{pid}/reject" => UiJson.Node(
                 new JsonObjectMap
                 {
@@ -225,10 +226,15 @@ internal sealed partial class UiReadService : IUiWriteApi
     }
 
     // A memory a Git change removed from project knowledge stays as a local one; the body is empty.
-    private static JsonNode? KeepMemory(MemoryStore store, UiWriteRequest request, CancellationToken token)
+    private static JsonNode? KeepMemory(
+        MemoryStore store,
+        UiWriteRequest request,
+        string human,
+        CancellationToken token
+    )
     {
         _ = new UiWriteBody(request.Body);
-        var memory = store.KeepLocal(request.Route.Value("mid"), HumanActor.Current(), token);
+        var memory = store.KeepLocal(request.Route.Value("mid"), human, token);
         return UiJson.Node(new JsonObjectMap { ["memory"] = MemoryViews.Memory(memory) });
     }
 
@@ -237,6 +243,7 @@ internal sealed partial class UiReadService : IUiWriteApi
         HarnessDatabase database,
         string root,
         UiWriteRequest request,
+        string human,
         CancellationToken token
     )
     {
@@ -244,8 +251,8 @@ internal sealed partial class UiReadService : IUiWriteApi
         var id = request.Route.Value("mid");
         var shared = request.Route.Endpoint.EndsWith("/share", StringComparison.Ordinal);
         var memory = shared
-            ? SharedKnowledgeSync.Share(database, root, id, HumanActor.Current(), token)
-            : SharedKnowledgeSync.Withdraw(database, root, id, HumanActor.Current(), token);
+            ? SharedKnowledgeSync.Share(database, root, id, human, token)
+            : SharedKnowledgeSync.Withdraw(database, root, id, human, token);
         // a rule ignoring the file keeps it from the team: say so where the author shared it
         var rule = shared ? await SharedKnowledgeSync.IgnoreRuleAsync(root, token) : "";
         return UiJson.Node(
@@ -272,6 +279,7 @@ internal sealed partial class UiReadService : IUiWriteApi
         string id,
         JsonObject body,
         MemoryScope? scope,
+        string human,
         CancellationToken token
     )
     {
@@ -288,7 +296,7 @@ internal sealed partial class UiReadService : IUiWriteApi
             {
                 Content = fields.Text("content"),
                 SupersedeReason = fields.Text("reason"),
-                Source = new("user", "harness ui correction", HumanActor.Current()),
+                Source = new("user", "harness ui correction", human),
             },
             token
         );
@@ -306,19 +314,26 @@ internal sealed partial class UiReadService : IUiWriteApi
         string id,
         JsonObject body,
         MemoryScope? scope,
+        string human,
         CancellationToken token
     )
     {
         var fields = scope is null
             ? new UiWriteBody(body, "reason")
             : new UiWriteBody(body, "level", "content", "reason");
-        var memory = store.Retire(id, HumanActor.Current(), fields.Text("reason"), token);
+        var memory = store.Retire(id, human, fields.Text("reason"), token);
         return UiJson.Node(
             new JsonObjectMap { ["memory"] = MemoryViews.Memory(memory with { Scope = scope ?? memory.Scope }) }
         );
     }
 
-    private static JsonObject? ApproveMemory(MemoryStore store, string id, JsonObject body, CancellationToken token)
+    private static JsonObject? ApproveMemory(
+        MemoryStore store,
+        string id,
+        JsonObject body,
+        string human,
+        CancellationToken token
+    )
     {
         var fields = new UiWriteBody(body, "content", "supersedes", "keep_both", "note");
         var result = store.Approve(
@@ -329,7 +344,7 @@ internal sealed partial class UiReadService : IUiWriteApi
                 Supersedes = fields.List("supersedes"),
                 KeepBoth = fields.Flag("keep_both"),
                 Note = fields.Text("note"),
-                By = HumanActor.Current(),
+                By = human,
             },
             token
         );
@@ -352,12 +367,18 @@ internal sealed partial class UiReadService : IUiWriteApi
         return view;
     }
 
-    private static JsonNode? RejectMemory(MemoryStore store, string id, JsonObject body, CancellationToken token) =>
+    private static JsonNode? RejectMemory(
+        MemoryStore store,
+        string id,
+        JsonObject body,
+        string human,
+        CancellationToken token
+    ) =>
         UiJson.Node(
             new JsonObjectMap
             {
                 ["proposal"] = MemoryViews.Proposal(
-                    store.Reject(id, HumanActor.Current(), new UiWriteBody(body, "note").Text("note"), token)
+                    store.Reject(id, human, new UiWriteBody(body, "note").Text("note"), token)
                 ),
             }
         );
@@ -402,7 +423,12 @@ internal sealed partial class UiReadService : IUiWriteApi
     private static string[] Clean(IEnumerable<string> strings) =>
         strings.Select(s => s.Trim()).Where(s => s.Length > 0).ToArray();
 
-    private static JsonNode? CreateTask(HarnessDatabase database, JsonObject body, CancellationToken token) =>
+    private static JsonNode? CreateTask(
+        HarnessDatabase database,
+        JsonObject body,
+        string human,
+        CancellationToken token
+    ) =>
         UiJson.Node(
             new JsonObjectMap
             {
@@ -410,24 +436,24 @@ internal sealed partial class UiReadService : IUiWriteApi
                     new TaskStore(database).Create(
                         TaskForm(body),
                         Prefix(body),
-                        new(HumanActor.Current(), "ui", "added in harness ui"),
+                        new(human, "ui", "added in harness ui"),
                         token
                     )
                 ),
             }
         );
 
-    private static JsonNode? EditTask(HarnessDatabase database, UiWriteRequest request, CancellationToken token) =>
+    private static JsonNode? EditTask(
+        HarnessDatabase database,
+        UiWriteRequest request,
+        string human,
+        CancellationToken token
+    ) =>
         UiJson.Node(
             new JsonObjectMap
             {
                 ["task"] = TaskViews.Task(
-                    new TaskStore(database).Edit(
-                        request.Route.Value("tid"),
-                        TaskForm(request.Body),
-                        HumanActor.Current(),
-                        token
-                    )
+                    new TaskStore(database).Edit(request.Route.Value("tid"), TaskForm(request.Body), human, token)
                 ),
             }
         );
@@ -460,7 +486,12 @@ internal sealed partial class UiReadService : IUiWriteApi
 
     // The proposed blueprint as proposed, or as the author restated it ("edit": id for a new one, title, goal,
     // exit, notes).
-    private static JsonNode? ApproveBlueprint(HarnessDatabase database, UiWriteRequest request, CancellationToken token)
+    private static JsonNode? ApproveBlueprint(
+        HarnessDatabase database,
+        UiWriteRequest request,
+        string human,
+        CancellationToken token
+    )
     {
         var body = new UiWriteBody(request.Body, "edit", "same_name");
         var edit = body.Object("edit");
@@ -482,7 +513,7 @@ internal sealed partial class UiReadService : IUiWriteApi
         var approved = new TaskStore(database).ApproveBlueprint(
             request.Route.Value("pid"),
             definition,
-            HumanActor.Current(),
+            human,
             body.Text("same_name"),
             token
         );
@@ -495,7 +526,12 @@ internal sealed partial class UiReadService : IUiWriteApi
         );
     }
 
-    private static JsonNode? RemoveBlueprint(HarnessDatabase database, UiWriteRequest request, CancellationToken token)
+    private static JsonNode? RemoveBlueprint(
+        HarnessDatabase database,
+        UiWriteRequest request,
+        string human,
+        CancellationToken token
+    )
     {
         var fields = new UiWriteBody(request.Body, "tasks", "move_to");
         var tasks = fields.Text("tasks") switch
@@ -509,7 +545,7 @@ internal sealed partial class UiReadService : IUiWriteApi
             request.Route.Value("bid"),
             tasks,
             fields.Text("move_to"),
-            HumanActor.Current(),
+            human,
             token
         );
         return UiJson.Node(
@@ -523,14 +559,19 @@ internal sealed partial class UiReadService : IUiWriteApi
         );
     }
 
-    private static JsonNode? ApproveTask(HarnessDatabase database, UiWriteRequest request, CancellationToken token)
+    private static JsonNode? ApproveTask(
+        HarnessDatabase database,
+        UiWriteRequest request,
+        string human,
+        CancellationToken token
+    )
     {
         var edit = new UiWriteBody(request.Body, "task").Object("task");
         var result = new TaskStore(database).Approve(
             request.Route.Value("pid"),
             edit is null ? null : TaskForm(edit),
             edit is null ? "" : Prefix(edit),
-            HumanActor.Current(),
+            human,
             token
         );
         return UiJson.Node(
@@ -542,7 +583,12 @@ internal sealed partial class UiReadService : IUiWriteApi
         );
     }
 
-    private static JsonNode? RejectTask(HarnessDatabase database, UiWriteRequest request, CancellationToken token) =>
+    private static JsonNode? RejectTask(
+        HarnessDatabase database,
+        UiWriteRequest request,
+        string human,
+        CancellationToken token
+    ) =>
         UiJson.Node(
             new JsonObjectMap
             {
@@ -550,14 +596,14 @@ internal sealed partial class UiReadService : IUiWriteApi
                     new TaskStore(database).Reject(
                         request.Route.Value("pid"),
                         new UiWriteBody(request.Body, "note").Text("note"),
-                        HumanActor.Current(),
+                        human,
                         token
                     )
                 ),
             }
         );
 
-    private JsonNode? WriteKnowledge(UiWriteRequest request, CancellationToken token)
+    private async Task<JsonNode?> WriteKnowledgeAsync(UiWriteRequest request, CancellationToken token)
     {
         var adding = request.Route.Endpoint is "/api/knowledge/memories";
         var fields = adding
@@ -570,13 +616,14 @@ internal sealed partial class UiReadService : IUiWriteApi
         {
             throw new UiRequestException(400, "nothing is recorded at " + scope);
         }
+        var human = await HumanAtAsync(scope, token);
         using var database = Levels.OpenLevel(Levels.Load(), scope, "", token);
         var store = new MemoryStore(database);
         if (!adding)
         {
             return request.Route.Endpoint.EndsWith("/retire", StringComparison.Ordinal)
-                ? RetireMemory(store, request.Route.Value("mid"), request.Body, scope, token)
-                : CorrectMemory(store, request.Route.Value("mid"), request.Body, scope, token);
+                ? RetireMemory(store, request.Route.Value("mid"), request.Body, scope, human, token)
+                : CorrectMemory(store, request.Route.Value("mid"), request.Body, scope, human, token);
         }
         // source_ref as every other write names it (SourceRef as this endpoint first took it)
         var given = fields.Text("source_ref") is { Length: > 0 } snake ? snake : fields.Text("SourceRef");
@@ -586,7 +633,7 @@ internal sealed partial class UiReadService : IUiWriteApi
             {
                 Type = type,
                 Content = fields.Text("content"),
-                Source = new("user", reference, HumanActor.Current()),
+                Source = new("user", reference, human),
             },
             token
         );
@@ -606,6 +653,30 @@ internal sealed partial class UiReadService : IUiWriteApi
         return view;
     }
 
+    /// <summary>
+    /// The human writing at a wider level: a workspace's as in its first member in git, the user level's as the
+    /// operating system knows them (TASK-0233).
+    /// </summary>
+    private async Task<string> HumanAtAsync(MemoryScope scope, CancellationToken token)
+    {
+        if (scope.Kind is not "workspace")
+        {
+            return HumanActor.Current();
+        }
+
+        IReadOnlyList<string> roots;
+        try
+        {
+            roots = Workspaces.Resolve(Workspaces.Find(scope.Value).Members).Select(member => member.Root).ToArray();
+        }
+        catch (InvalidOperationException)
+        {
+            roots = []; // a level left by a removed workspace
+        }
+
+        return await HumanActor.ForWorkspaceAsync(roots, token);
+    }
+
     private static MemoryScope Wider(string level)
     {
         var scope = MemoryScope.Parse(level);
@@ -616,6 +687,7 @@ internal sealed partial class UiReadService : IUiWriteApi
         JsonObject project,
         HarnessDatabase database,
         UiWriteRequest request,
+        string human,
         CancellationToken token
     )
     {
@@ -650,13 +722,7 @@ internal sealed partial class UiReadService : IUiWriteApi
         else
         {
             var service = new MemoryService(_ => Task.FromResult(database), Levels, _ => Task.FromResult(""));
-            result = await service.PromoteAsync(
-                request.Route.Value("mid"),
-                scope,
-                HumanActor.Current(),
-                fields.Flag("force"),
-                token
-            );
+            result = await service.PromoteAsync(request.Route.Value("mid"), scope, human, fields.Flag("force"), token);
         }
         var view = UiJson
             .Node(

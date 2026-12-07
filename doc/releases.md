@@ -19,8 +19,9 @@ The publisher defaults to the current host and rejects other target RIDs. Each
 invocation isolates intermediate/output directories. Committed
 `packages.publish.lock.json` files cover the four-RID publish graph. Use
 `--refresh-locks` only to regenerate a deliberately changed graph, review it,
-then return to locked restores. The main archive contains `harness`,
-`harness-graphify` and `harness-agents`; developer-tools contains `harness-collect` and `harness-share`.
+then return to locked restores. The main archive contains `harness` and
+`harness-agents` (releases before TASK-0235 also had `harness-graphify`, which `harness update`
+removes); developer-tools contains `harness-collect` and `harness-share`.
 Keep their included SQLite native library beside the executables. The browser UI is embedded in `harness`.
 
 `ui-app/harness-ui-app-VERSION-OS-ARCH` contains the native desktop UI
@@ -51,8 +52,7 @@ python test/Harness.Packaging/verify_aot.py --release dist/preview --smoke artif
 
 Use the actual archive filenames (`.tar.gz` on Unix). The runtime probe covers
 CLI metadata, SQLite initialization, client configuration preservation, embedded
-docs/packs, task lifecycle and YAML, MCP tools/knowledge/context, Graphify's
-adapter handshake, UI assets/APIs and opt-in telemetry/companion services.
+docs/packs, task lifecycle and YAML, MCP tools/knowledge/context, UI assets/APIs and opt-in telemetry/companion services.
 
 It then runs `harness-ui-app ADDRESS --smoke` on a free local port, with PATH
 holding only the main archive's folder. The app must:

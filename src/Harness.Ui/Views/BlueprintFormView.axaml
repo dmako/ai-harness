@@ -24,7 +24,7 @@
     <StackPanel Classes="field">
       <TextBlock Classes="label" Text="Goal" />
       <TextBox Name="GoalField" Text="{Binding Goal}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64"
-               PlaceholderText="What it is for: the outcome, and why now" AutomationProperties.Name="Goal" />
+               PlaceholderText="What it is for: the outcome, and why now (markdown allowed)" AutomationProperties.Name="Goal" />
     </StackPanel>
     <StackPanel Classes="field">
       <TextBlock Classes="label" Text="Done when" />
@@ -47,7 +47,8 @@
     </StackPanel>
     <StackPanel Classes="field">
       <TextBlock Classes="label" Text="Notes" />
-      <TextBox Name="NotesField" Text="{Binding Notes}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="48" AutomationProperties.Name="Notes" />
+      <TextBox Name="NotesField" Text="{Binding Notes}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="48"
+               PlaceholderText="Order, background, links (markdown allowed)" AutomationProperties.Name="Notes" />
     </StackPanel>
     <StackPanel Classes="field">
       <TextBlock Classes="label" Text="Colour" />

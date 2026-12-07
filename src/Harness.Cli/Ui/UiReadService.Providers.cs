@@ -1,5 +1,5 @@
 using System.Text.Json.Nodes;
-using Harness.Core.Graphify;
+using Harness.Core.Projects;
 using Harness.Core.Providers;
 using Harness.Core.Serialization;
 using Harness.Core.Web;
@@ -7,7 +7,6 @@ using Harness.Infrastructure.Architecture;
 using Harness.Infrastructure.Clients;
 using Harness.Infrastructure.Configuration;
 using Harness.Infrastructure.Git;
-using Harness.Infrastructure.Graphify;
 using Harness.Infrastructure.Hooks;
 using Harness.Infrastructure.Processes;
 using Harness.Infrastructure.Projects;
@@ -15,7 +14,6 @@ using Harness.Infrastructure.Storage;
 using Harness.Infrastructure.Sync;
 using Harness.Infrastructure.Telemetry;
 using Harness.Infrastructure.Tools;
-using Harness.Providers.Graphify;
 using Harness.Providers.Packs;
 using Harness.Providers.Registry;
 
@@ -323,6 +321,10 @@ internal sealed partial class UiReadService
                 }
             }
             Optional("pack", configured.Pack);
+            if (configured.Shared)
+            {
+                view["shared"] = true;
+            }
             Optional(
                 "inactive",
                 configured.IsEnabled() ? ProviderRouting.Inactive(configured.Languages, languages) : "disabled"
@@ -470,48 +472,51 @@ internal sealed partial class UiReadService
         return result;
     }
 
-    private async Task<JsonNode?> GraphifySessionsAsync(UiReadRequest request, CancellationToken token)
+    /// <summary>The machine's or one project's shared provider servers (TASK-0232).</summary>
+    private JsonNode? SharedServers(UiReadRequest request, IReadOnlyList<JsonObject> projects)
     {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(20));
-        try
+        var only = request.Parameter("project") is { Length: > 0 } id ? id : null;
+        List<JsonObject> result = [];
+        foreach (var record in SharedServerListing.Files(lifecycle.GlobalConfigurationPath).Running())
         {
-            var listed = await sessions.ListAsync(deadline.Token);
-            var projects = await catalog.ListAsync(token);
-            List<JsonObject> result = [];
-            foreach (var session in listed)
+            var project = ProjectOf(projects, record.Root);
+            if (only is not null && only != ProjectId(project))
             {
-                var project = projects.FirstOrDefault(p =>
-                    GraphifyDiscovery.PathComparer.Equals(
-                        GraphifyDiscovery.Canonical(UiProjectCatalog.Text(p, "root")),
-                        session.Root
-                    )
-                );
-                var id = project is null ? "" : UiProjectCatalog.Text(project, "id");
-                if (request.Parameter("project") is { Length: > 0 } only && only != id)
-                {
-                    continue;
-                }
-                var view = UiJson.Node(session)!.AsObject();
-                view["summary"] = GraphifyProvider.Summary(session);
-                if (project is not null)
-                {
-                    view["project_id"] = id;
-                    view["project_name"] = UiProjectCatalog.Text(project, "name");
-                }
-                result.Add(view);
+                continue;
             }
-            return UiJson.Node(new JsonObjectMap { ["sessions"] = result });
+            var state = SharedServerListing.State(record);
+            JsonObject view = new()
+            {
+                ["id"] = record.Key,
+                ["root"] = record.Root,
+                ["provider"] = record.Provider,
+                ["state"] = state,
+                ["ready"] = state is "ready",
+                ["summary"] = SharedServerListing.Summary(record),
+            };
+            result.Add(WithProject(view, project));
         }
-        catch (Exception exception)
-            when (ReadError(exception)
-                || exception is TimeoutException
-                || exception is OperationCanceledException && !token.IsCancellationRequested
+        return UiJson.Node(new JsonObjectMap { ["servers"] = result });
+    }
+
+    private static JsonObject? ProjectOf(IEnumerable<JsonObject> projects, string root) =>
+        projects.FirstOrDefault(p =>
+            PathIdentity.Comparer.Equals(
+                GitRepository.PhysicalPath(UiProjectCatalog.Text(p, "root")),
+                GitRepository.PhysicalPath(root)
             )
+        );
+
+    private static string ProjectId(JsonObject? project) =>
+        project is null ? "" : UiProjectCatalog.Text(project, "id");
+
+    private static JsonObject WithProject(JsonObject view, JsonObject? project)
+    {
+        if (project is not null)
         {
-            return UiJson.Node(
-                new JsonObjectMap { ["sessions"] = Array.Empty<object>(), ["error"] = exception.Message }
-            );
+            view["project_id"] = UiProjectCatalog.Text(project, "id");
+            view["project_name"] = UiProjectCatalog.Text(project, "name");
         }
+        return view;
     }
 }

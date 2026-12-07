@@ -9,7 +9,7 @@ public sealed class HeadTests
     [Fact]
     public async Task DiscoveryResolvesGitFilesAndSharedDirectoriesUsingOnlyMetadata()
     {
-        var directory = Harness.Infrastructure.Graphify.GraphifyDiscovery.Canonical(
+        var directory = Harness.Infrastructure.Git.GitRepository.PhysicalPath(
             Directory.CreateTempSubdirectory("harness-gitfile-").FullName
         );
         try

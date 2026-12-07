@@ -233,7 +233,7 @@ public static partial class ShareApplication
             html.Append($"<p><a href=\"/{extra}\">{(extra is "RELEASE_NOTES.md" ? "Release notes" : extra)}</a></p>");
         }
         return html.Append(
-                "<h2>Install</h2><p>Extract the archive. On Linux/macOS: <code>chmod +x harness harness-graphify</code>. Move the binaries to a directory on PATH, then run <code>harness install</code> and <code>harness doctor</code>.</p>"
+                "<h2>Install</h2><p>Extract the archive. On Linux/macOS: <code>chmod +x harness harness-agents</code>. Move the binaries to a directory on PATH, then run <code>harness install</code> and <code>harness doctor</code>.</p>"
             )
             .ToString();
     }

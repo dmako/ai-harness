@@ -2,7 +2,9 @@ using System.Text.Json;
 
 namespace Harness.Ui.Api;
 
-/// <summary>The machine area: the installation, Board defaults, telemetry, SCM connections, graphify, search and docs.</summary>
+/// <summary>
+/// The machine area: the installation, Board defaults, telemetry, SCM connections, shared servers, search and docs.
+/// </summary>
 public sealed partial class HarnessApi
 {
     public Task<MachineInfo> MachineAsync(CancellationToken token) => GetAsync("api/machine", UiJsonContext.Default.MachineInfo, token);
@@ -53,16 +55,16 @@ public sealed partial class HarnessApi
             UiJsonContext.Default.ToolSetupAnswer
         );
 
-    public Task<GraphifySessions> GraphifySessionsAsync(string? projectId, CancellationToken token) =>
+    public Task<SharedServers> SharedServersAsync(string? projectId, CancellationToken token) =>
         GetAsync(
-            "api/graphify/sessions" + (projectId is null ? "" : "?project=" + Uri.EscapeDataString(projectId)),
-            UiJsonContext.Default.GraphifySessions,
+            "api/shared-servers" + (projectId is null ? "" : "?project=" + Uri.EscapeDataString(projectId)),
+            UiJsonContext.Default.SharedServers,
             token
         );
 
-    /// <summary>start or restart a project's session, or stop a session.</summary>
-    public Task GraphifyAsync(string action, GraphifyAction body, CancellationToken token) =>
-        PostAsync($"api/graphify/sessions/{action}", body, UiJsonContext.Default.GraphifyAction, token);
+    /// <summary>restart or stop one shared server, or a project's.</summary>
+    public Task SharedServerAsync(string action, SharedServerAction body, CancellationToken token) =>
+        PostAsync($"api/shared-servers/{action}", body, UiJsonContext.Default.SharedServerAction, token);
 
     public Task<SearchAnswer> SearchAsync(string query, CancellationToken token) =>
         GetAsync("api/search?q=" + Uri.EscapeDataString(query), UiJsonContext.Default.SearchAnswer, token);

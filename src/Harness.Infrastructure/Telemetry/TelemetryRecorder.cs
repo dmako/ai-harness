@@ -13,6 +13,12 @@ public sealed class TelemetryRecorder : IToolObserver, IContextObserver, IAsyncD
     private readonly EventBus<ClientToolEvent> _events = new();
     private readonly HashSet<string> _versions = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// One write at a time: the buses' workers would otherwise contend for the same database and, on a slow disk,
+    /// drop each other's rows.
+    /// </summary>
+    private readonly Lock _write = new();
+
     public TelemetryRecorder(string path, int busyTimeoutMs = 5000, Func<string, string>? version = null)
     {
         var options = new StorageOptions
@@ -21,15 +27,18 @@ public sealed class TelemetryRecorder : IToolObserver, IContextObserver, IAsyncD
         };
         Task Write(Action<TelemetryStore, CancellationToken> write)
         {
-            if (!File.Exists(path))
+            lock (_write)
             {
+                if (!File.Exists(path))
+                {
+                    return Task.CompletedTask;
+                }
+
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                using var db = HarnessDatabase.OpenExisting(path, options);
+                write(new(db), timeout.Token);
                 return Task.CompletedTask;
             }
-
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-            using var db = HarnessDatabase.OpenExisting(path, options);
-            write(new(db), timeout.Token);
-            return Task.CompletedTask;
         }
         _tools.Subscribe("telemetry", e => Write((store, token) => store.RecordTool(e, token)));
         _providers.Subscribe("telemetry", e => Write((store, token) => store.RecordProvider(e, token)));
@@ -50,11 +59,14 @@ public sealed class TelemetryRecorder : IToolObserver, IContextObserver, IAsyncD
                     return Task.CompletedTask;
                 }
 
-                using var db = HarnessDatabase.OpenExisting(path, options);
-                db.PutDiagnostic(
-                    "provider_version:" + e.Provider,
-                    Harness.Core.Memory.CredentialRedactor.Redact(value)
-                );
+                lock (_write)
+                {
+                    using var db = HarnessDatabase.OpenExisting(path, options);
+                    db.PutDiagnostic(
+                        "provider_version:" + e.Provider,
+                        Harness.Core.Memory.CredentialRedactor.Redact(value)
+                    );
+                }
                 _versions.Add(e.Provider);
                 return Task.CompletedTask;
             }

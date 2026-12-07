@@ -60,6 +60,7 @@ public sealed partial class MainView : UserControl
         {
             var model = _model;
             AppLink.Resolve = href => model.Services.Host.PageLink(href);
+            Motion.Apply(this, Motion.Allowed(model.Services.Host));
             _model.PropertyChanged += PageChanged;
             _model.Navigation.Changed += RouteChanged;
             _model.Services.Dialogs.PropertyChanged += DialogChanged;

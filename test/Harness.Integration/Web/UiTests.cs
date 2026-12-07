@@ -351,6 +351,24 @@ public sealed class UiTests
     }
 
     [Fact]
+    public async Task ComplexityDistributionIncludesScriptWithoutALanguagesSetting()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        fixture.Write(
+            "web/app.ts",
+            "export function busy(a: number) {\n  if (a > 0 && a < 9) { return 1; }\n  return 0;\n}\n"
+        );
+        await fixture.CommitAsync("script complexity");
+        await using var server = await UiFixture.StartAsync(fixture);
+        var id = (await ReadAsync(server.Client, "/api/projects"))["projects"]![0]!["id"]!.GetValue<string>();
+
+        var languages = (await ReadAsync(server.Client, $"/api/projects/{id}/complexity"))["languages"]!.AsArray();
+
+        var script = languages.Should().ContainSingle(l => l!["language"]!.GetValue<string>() == "typescript").Which!;
+        script["files"]!["web/app.ts"]!.GetValue<int>().Should().Be(3);
+    }
+
+    [Fact]
     public async Task FindingsReuseTheRequestsArchitectureReadWithoutReopeningFiles()
     {
         using var fixture = await SyncFixture.CreateAsync();

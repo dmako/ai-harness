@@ -270,16 +270,6 @@ internal static class CliCommands
         );
         Add(
             Group(root, groups, "providers sessions"),
-            "start",
-            null,
-            CommandBindings.BindProjectSettings,
-            (settings, token) =>
-                ActivatorUtilities
-                    .CreateInstance<Harness.Cli.SessionStartCommand>(services)
-                    .ExecuteAsync(settings, token)
-        );
-        Add(
-            Group(root, groups, "providers sessions"),
             "restart",
             null,
             CommandBindings.BindProjectSettings,
@@ -298,6 +288,19 @@ internal static class CliCommands
                     .CreateInstance<Harness.Cli.SessionStopCommand>(services)
                     .ExecuteAsync(settings, token)
         );
+        // Started detached by a shared provider's first session (shared = true); not for people.
+        var providers = Group(root, groups, "providers");
+        Add(
+            providers,
+            "serve",
+            "Run the broker of one shared provider server",
+            CommandBindings.BindProviderServeSettings,
+            (settings, token) =>
+                ActivatorUtilities
+                    .CreateInstance<Harness.Cli.ProviderServeCommand>(services)
+                    .ExecuteAsync(settings, token)
+        );
+        providers.Subcommands.Single(command => command.Name is "serve").Hidden = true;
         Add(
             root,
             "report",

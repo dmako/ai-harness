@@ -138,8 +138,8 @@ the one around it. Each language follows its usual tool:
 
 Branches inside C# interpolated strings and JavaScript template literals count
 too. `[architecture.complexity]` turns each value into a level for the languages
-it lists (`languages`, by default C# and Go; add `typescript` to include
-TypeScript and JavaScript). By default, 11–20 is a note, 21–50 a warning and 51
+it lists (`languages`, by default C#, Go and TypeScript/JavaScript; list only
+`csharp` and `go` to leave TypeScript and JavaScript out). By default, 11–20 is a note, 21–50 a warning and 51
 or more a problem; below the note threshold nothing is reported. A language's
 own table, such as `[architecture.complexity.typescript]`, overrides any of the
 three thresholds. A finding names its language. Its key names the member and

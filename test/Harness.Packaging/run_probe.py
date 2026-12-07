@@ -207,16 +207,12 @@ def probe(main_archive, developer_archive, root, report):
     with contextlib.closing(sandbox.peer()) as peer:
         check(bool(peer.initialize()['serverInfo']), 'MCP initialize')
         tools = peer.request('tools/list')['tools']
-        check(len(tools) == 43, 'MCP tool inventory')
+        check(len(tools) == 45, 'MCP tool inventory')
         peer.call('memory_put', {'type': 'decision', 'content': 'Package checks persist across MCP sessions', 'force': True})
         check(True, 'MCP memory persistence')
         check('budget_bytes' in peer.call('get_context', {'task': 'Package checks', 'budget': 4000}), 'MCP context')
         check(task_id in json.dumps(peer.call('task_get', {'id': task_id})), 'MCP task lookup')
     check(not list((sandbox.home / '.bundle').rglob('*')), 'no managed native-library extraction')
-    with contextlib.closing(sandbox.peer(main / ('harness-graphify' + suffix),
-                                       ['--root', str(sandbox.repository), '--graphify', str(root / 'missing-backend')])) as peer:
-        peer.initialize()
-        check(bool(peer.request('tools/list')['tools']), 'Graphify adapter handshake without optional backend')
     agents = subprocess.run([str(main / ('harness-agents' + suffix))], capture_output=True, text=True, timeout=60)
     check(agents.returncode == 2 and 'Usage: harness-agents run' in agents.stderr, 'Agent host usage')
 

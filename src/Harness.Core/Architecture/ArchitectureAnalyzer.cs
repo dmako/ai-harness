@@ -160,7 +160,7 @@ public static class ArchitectureAnalyzer
                         Level = "warn",
                         Title = unit.Name + " is in no solution",
                         Why =
-                            "Building or testing the solution skips it, and so do tools that load the solution (graphify).",
+                            "Building or testing the solution skips it, and so do tools that load the solution (roslyn-backed-mcp).",
                         Fix = "Add it to the solution, or delete it if it is obsolete.",
                         Project = unit.Path,
                         Evidence = [unit.Path],

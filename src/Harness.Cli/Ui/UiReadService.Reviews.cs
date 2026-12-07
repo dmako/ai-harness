@@ -1,15 +1,16 @@
 using System.Text.Json.Nodes;
 using Harness.Core.Architecture;
 using Harness.Core.Findings;
-using Harness.Core.Graphify;
 using Harness.Core.Memory;
+using Harness.Core.Projects;
 using Harness.Core.Serialization;
 using Harness.Core.Web;
 using Harness.Infrastructure.Architecture;
 using Harness.Infrastructure.Configuration;
 using Harness.Infrastructure.Findings;
-using Harness.Infrastructure.Graphify;
+using Harness.Infrastructure.Git;
 using Harness.Infrastructure.Memory;
+using Harness.Infrastructure.Processes.Shared;
 using Harness.Infrastructure.Storage;
 using Harness.Infrastructure.Tasks;
 
@@ -107,6 +108,7 @@ internal sealed partial class UiReadService
         JsonObject project,
         HarnessDatabase database,
         UiWriteRequest request,
+        string human,
         CancellationToken token
     )
     {
@@ -129,6 +131,7 @@ internal sealed partial class UiReadService
             false,
             "this project",
             "",
+            human,
             token
         );
     }
@@ -146,6 +149,7 @@ internal sealed partial class UiReadService
             projectId = found.FirstOrDefault(f => f.Key == body.Text("key"))?.Project ?? "";
         }
         var member = members.FirstOrDefault(m => m.Id == projectId);
+        var human = await HumanActor.ForWorkspaceAsync(members.Select(m => m.Root), token);
         if (request.Route.Value("action") is not "task")
         {
             return Triage(
@@ -158,6 +162,7 @@ internal sealed partial class UiReadService
                 true,
                 "workspace " + workspace.Name,
                 "",
+                human,
                 token
             );
         }
@@ -176,6 +181,7 @@ internal sealed partial class UiReadService
             true,
             "workspace " + workspace.Name,
             member.Title.Length > 0 ? member.Title : member.Name,
+            human,
             token
         );
     }
@@ -190,12 +196,12 @@ internal sealed partial class UiReadService
         bool wider,
         string where,
         string member,
+        string human,
         CancellationToken token
     )
     {
         var review = new FindingReview(marks, tasks, projectId);
         var key = body.Text("key");
-        var human = HumanActor.Current();
         if (action is "unmark")
         {
             review.Unmark(key, human, token);
@@ -269,6 +275,7 @@ internal sealed partial class UiReadService
         JsonObject project,
         HarnessDatabase database,
         UiWriteRequest request,
+        string human,
         CancellationToken token
     )
     {
@@ -279,78 +286,40 @@ internal sealed partial class UiReadService
             database,
             lifecycle.GlobalConfigurationPath,
             lifecycle.Registry
-        ).ApproveAsync(
-            request.Route.Value("pid"),
-            HumanActor.Current(),
-            fields.Text("title"),
-            fields.Text("body"),
-            token
-        );
+        ).ApproveAsync(request.Route.Value("pid"), human, fields.Text("title"), fields.Text("body"), token);
         return UiJson.Node(new JsonObjectMap { ["proposal"] = proposal });
     }
 
-    private async Task<JsonNode?> WriteGraphifyAsync(UiWriteRequest request, CancellationToken token)
+    /// <summary>Stops or restarts one shared server (server: its key) or a project's (project: its ID).</summary>
+    private async Task<JsonNode?> WriteSharedServerAsync(UiWriteRequest request, CancellationToken token)
     {
         var action = request.Route.Value("action");
-        if (action is not ("start" or "restart" or "stop"))
+        if (action is not ("restart" or "stop"))
         {
-            throw new UiRequestException(400, "action must be start, restart or stop");
+            throw new UiRequestException(400, "action must be restart or stop");
         }
-        var fields = new UiWriteBody(request.Body, "project", "session");
-        var sessionId = fields.Text("session");
-        var root =
-            sessionId.Length > 0
-                ? GlobalDirectory
-                : UiProjectCatalog.Text(await catalog.FindAsync(fields.Text("project"), token), "root");
-        if (sessionId.Length > 0 && action is not "stop")
+        var fields = new UiWriteBody(request.Body, "project", "server");
+        var key = fields.Text("server");
+        var running = SharedServerListing.Files(lifecycle.GlobalConfigurationPath).Running();
+        IEnumerable<SharedServerRecord> chosen;
+        if (key.Length > 0)
         {
-            throw new UiRequestException(400, "a session by ID can only be stopped");
+            chosen = [running.FirstOrDefault(r => r.Key == key) ?? throw new UiRequestException(400, "no such server")];
         }
-        var configuration = ConfigurationLoader
-            .LoadFiles(
-                lifecycle.GlobalConfigurationPath,
-                sessionId.Length > 0 ? "" : ConfigurationPaths.ProjectPath(root)
-            )
-            .Value;
-        var (command, watch) = GraphifyDiscovery.FromConfig(configuration.Providers);
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(30));
-        await using var manager = new GraphifySessionManager(
-            new GraphifyOptions(root, command)
-            {
-                WatchArguments = watch,
-                StartedBy = "harness ui (by hand)",
-                RecordsPath = Path.Combine(GlobalDirectory, "graphify-sessions.json"),
-            }
-        );
-        var listed = await manager.ListAsync(false, deadline.Token);
-        if (sessionId.Length > 0)
+        else
         {
-            if (!listed.Any(s => s.Id == sessionId))
-            {
-                throw new UiRequestException(400, "no such session");
-            }
-            await manager.StopAsync(sessionId, deadline.Token);
-            sessions.Forget();
-            return UiJson.Node(new JsonObjectMap { ["stopped"] = 1 });
+            var root = GitRepository.PhysicalPath(
+                UiProjectCatalog.Text(await catalog.FindAsync(fields.Text("project"), token), "root")
+            );
+            chosen = running.Where(r =>
+                PathIdentity.Comparer.Equals(GitRepository.PhysicalPath(r.Root), root)
+            );
         }
-        var mine = listed
-            .Where(s => s.Reachable && GraphifyDiscovery.PathComparer.Equals(s.Root, manager.Root))
-            .ToArray();
         var changed = 0;
-        if (action is "stop" or "restart")
+        foreach (var record in chosen)
         {
-            foreach (var session in mine)
-            {
-                await manager.StopAsync(session.Id, deadline.Token);
-                changed++;
-            }
+            changed += await SharedServerListing.ChangeAsync(record, action, token) ? 1 : 0;
         }
-        if (action is "start" or "restart" && (action is "restart" || mine.Length is 0))
-        {
-            changed = await manager.StartAsync(deadline.Token) is not null ? 1 : 0;
-        }
-        sessions.Forget();
-        return UiJson.Node(new JsonObjectMap { ["changed"] = changed });
+        return UiJson.Node(new JsonObjectMap { [action is "stop" ? "stopped" : "changed"] = changed });
     }
 }

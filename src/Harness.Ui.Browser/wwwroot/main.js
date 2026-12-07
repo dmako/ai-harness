@@ -8,8 +8,23 @@ const splash = document.getElementById("startup");
 let startupFailed = false;
 const fail = (message) => {
   startupFailed = true;
-  document.getElementById("startup-message").textContent = message + " Reload the page to try again.";
-  document.querySelector(".spinner")?.remove();
+  // the light stops where it is finished, and the words say why
+  splash?.classList.add("failed");
+  const text = document.getElementById("startup-message");
+  text.textContent = message + " Reload the page to try again.";
+  text.classList.remove("visually-hidden");
+};
+// long enough to see the light come up (v0.12: 1.1 s), never longer than the load; then it fades away
+const splashMinimum = 1100;
+const splashFade = 350;
+const hideSplash = () => {
+  if (!splash) return;
+  const wait = Math.max(0, splashMinimum - performance.now());
+  setTimeout(() => {
+    splash.classList.add("done");
+    const reduced = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+    setTimeout(() => splash.remove(), reduced ? 0 : splashFade + 50);
+  }, wait);
 };
 
 // what Program.cs imports through JSImport: the page's address and its history (the hash is the shell's route)
@@ -39,7 +54,7 @@ globalThis.harnessLocation = {
       return;
     }
     globalThis.harnessTimings.ready ??= performance.now();
-    requestAnimationFrame(() => requestAnimationFrame(() => splash?.remove()));
+    requestAnimationFrame(() => requestAnimationFrame(hideSplash));
   },
 };
 

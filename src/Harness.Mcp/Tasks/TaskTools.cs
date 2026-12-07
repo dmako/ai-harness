@@ -39,6 +39,8 @@ internal static class TaskTools
             "task_update" => await UpdateAsync(values, id, actor, session, token),
             "task_complete" => await CompleteAsync(values, id, actor, session, memory, caller, token),
             "task_propose" => await ProposeAsync(values, session, caller, token),
+            "task_edit" => await EditAsync(values, id, session, caller, token),
+            "task_delete" => await DeleteAsync(values, id, session, token),
             "task_blueprints" => new JsonObjectMap
             {
                 ["blueprints"] = (await session.BlueprintsAsync(token)).Select(TaskViews.Blueprint).ToArray(),
@@ -337,6 +339,63 @@ internal static class TaskTools
                         : ""
                 )
                 + "Waiting for the user: tell them it is in harness ui, Work › Inbox (or 'harness tasks proposals'). Do not start it until it is a task.",
+        };
+    }
+
+    /// <summary>A ready task restated: the fields given replace its own, the others keep their value.</summary>
+    private static async Task<JsonObjectMap> EditAsync(
+        JsonElement values,
+        string id,
+        ITaskSession session,
+        string caller,
+        CancellationToken token
+    )
+    {
+        var current = (await session.ReadTaskAsync(id, token)).ExportDefinition();
+        string Given(string key, string now) => values.TryGetProperty(key, out _) ? Text(values, key).Trim() : now;
+        IReadOnlyList<string> List(string key, IReadOnlyList<string> now) =>
+            values.TryGetProperty(key, out var given) && given.ValueKind is JsonValueKind.Array
+                ? Strings(values, key)
+                : now;
+        var definition = current with
+        {
+            Title = Given("title", current.Title),
+            Goal = Given("goal", current.Goal),
+            Acceptance = List("acceptance", current.Acceptance),
+            Type = Given("type", current.Type),
+            Priority = Given("priority", current.Priority),
+            Blueprint = Given("blueprint", current.Blueprint),
+            Scope = List("scope", current.Scope),
+            DependsOn = List("depends_on", current.DependsOn).Select(TaskWorkflow.NormalizeDependency).ToArray(),
+        };
+        var task = await session.EditTaskAsync(id, definition, caller, token);
+        return new JsonObjectMap
+        {
+            ["task"] = TaskViews.Task(task),
+            ["hint"] = "Edited; tell the user what you changed. Claim it with task_claim when you start the work.",
+        };
+    }
+
+    /// <summary>Deletes a task the user explicitly asked to delete, quoting that request.</summary>
+    private static async Task<JsonObjectMap> DeleteAsync(
+        JsonElement values,
+        string id,
+        ITaskSession session,
+        CancellationToken token
+    )
+    {
+        if (Text(values, "requested").Trim().Length is 0)
+        {
+            throw new ArgumentException(
+                "requested: quote the user's request to delete this task; delete a task only when the user asks"
+            );
+        }
+
+        await session.DeleteTaskAsync(id, token);
+        return new JsonObjectMap
+        {
+            ["deleted"] = id,
+            ["hint"] = $"{id} and its audit trail are deleted; tell the user.",
         };
     }
 

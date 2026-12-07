@@ -9,7 +9,7 @@
              d:DataContext="{x:Static preview:PreviewData.MemoryCard}">
   <!-- a memory (app.js memoryCard): its point first and the rest after it, its provenance, what it overrides or is
        overridden by, what superseded it, its actions as the memory allows them, and its history on request -->
-  <Border Classes="mem" c:StyleClass.Name="{Binding Memory.Type, StringFormat='ty-{0}'}" Classes.inactive="{Binding Inactive}"
+  <Border Classes="mem" c:StyleClass.Name="{Binding Memory.Type, StringFormat='ty-{0}'}" Classes.inactive="{Binding Inactive}" Classes.open="{Binding HistoryShown}"
           AutomationProperties.Name="{Binding Lead}">
     <StackPanel Spacing="4">
       <c:HarnessMarkdown Markdown="{Binding Memory.Content}" />
@@ -30,7 +30,7 @@
                  IsVisible="{Binding OverriddenText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
       <TextBlock Classes="small" Text="{Binding SupersededText}" TextWrapping="Wrap"
                  IsVisible="{Binding SupersededText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-      <WrapPanel ItemSpacing="6" LineSpacing="6">
+      <WrapPanel Classes="memacts" ItemSpacing="6" LineSpacing="6">
         <Button Classes="ghost small" Content="Correct" AutomationProperties.Name="Correct" Command="{Binding CorrectCommand}" IsVisible="{Binding CanChange}" />
         <Button Classes="ghost small" Content="Retire" AutomationProperties.Name="Retire" Command="{Binding RetireCommand}" IsVisible="{Binding CanChange}" />
         <Button Classes="ghost small" Content="Promote" AutomationProperties.Name="Promote" Command="{Binding PromoteCommand}" IsVisible="{Binding CanPromote}"
@@ -40,33 +40,40 @@
         <Button Classes="ghost small" Content="History" AutomationProperties.Name="History" Command="{Binding HistoryCommand}" />
       </WrapPanel>
       <TextBlock Classes="error" Text="{Binding HistoryError}" IsVisible="{Binding HistoryError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-      <Border Classes="inset" IsVisible="{Binding HistoryShown}">
-        <StackPanel Spacing="4">
-          <TextBlock Classes="label" Text="Versions (oldest first)" IsVisible="{Binding HasVersions}" />
-          <ItemsControl ItemsSource="{Binding Versions}" IsVisible="{Binding HasVersions}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:HistoryLine">
-                <SelectableTextBlock Classes="small" FontWeight="{Binding This, Converter={x:Static c:Converters.Bold}}" TextWrapping="Wrap">
-                  <Run Text="{Binding Text, Mode=OneWay}" /><Run Classes="mono" Text="{Binding Code, Mode=OneWay, StringFormat=' {0}'}" />
-                </SelectableTextBlock>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-          <TextBlock Classes="label" Text="Audit trail" />
-          <ItemsControl ItemsSource="{Binding Trail}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:HistoryLine">
-                <StackPanel>
-                  <SelectableTextBlock Classes="small" TextWrapping="Wrap">
-                    <Run Text="{Binding Text, Mode=OneWay}" /><Run Classes="mono" Text="{Binding Code, Mode=OneWay, StringFormat=' → {0}'}" />
-                  </SelectableTextBlock>
-                  <SelectableTextBlock Classes="muted small" Text="{Binding Detail}" TextWrapping="Wrap" IsVisible="{Binding HasDetail}" />
-                </StackPanel>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-        </StackPanel>
-      </Border>
+      <!-- its history, built only while History shows it (TASK-0013) -->
+      <ContentControl c:OnDemand.Content="{Binding}" c:OnDemand.Shown="{Binding HistoryShown}" IsVisible="{Binding HistoryShown}">
+        <c:OnDemand.Template>
+          <DataTemplate x:DataType="vm:MemoryCard">
+            <Border Classes="inset">
+              <StackPanel Spacing="4">
+                <TextBlock Classes="label" Text="Versions (oldest first)" IsVisible="{Binding HasVersions}" />
+                <ItemsControl ItemsSource="{Binding Versions}" IsVisible="{Binding HasVersions}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:HistoryLine">
+                      <SelectableTextBlock Classes="small" FontWeight="{Binding This, Converter={x:Static c:Converters.Bold}}" TextWrapping="Wrap">
+                        <Run Text="{Binding Text, Mode=OneWay}" /><Run Classes="mono" Text="{Binding Code, Mode=OneWay, StringFormat=' {0}'}" />
+                      </SelectableTextBlock>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Classes="label" Text="Audit trail" />
+                <ItemsControl ItemsSource="{Binding Trail}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:HistoryLine">
+                      <StackPanel>
+                        <SelectableTextBlock Classes="small" TextWrapping="Wrap">
+                          <Run Text="{Binding Text, Mode=OneWay}" /><Run Classes="mono" Text="{Binding Code, Mode=OneWay, StringFormat=' → {0}'}" />
+                        </SelectableTextBlock>
+                        <SelectableTextBlock Classes="muted small" Text="{Binding Detail}" TextWrapping="Wrap" IsVisible="{Binding HasDetail}" />
+                      </StackPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </c:OnDemand.Template>
+      </ContentControl>
     </StackPanel>
   </Border>
 </UserControl>

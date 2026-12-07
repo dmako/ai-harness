@@ -395,9 +395,40 @@ public sealed partial class ProjectPage : PageViewModel
             return;
         }
         View = route.View;
-        (Body as IDisposable)?.Dispose();
-        Body = BodyOf(route);
+        if (!Readable(route))
+        {
+            Body = new UnreadableBody(Route.ProjectHref(Id, "health"));
+            return;
+        }
+        if (_bodies.Find(route.View) is { } kept)
+        {
+            // a view shown a moment ago: its controls are kept too (KeptContent); it follows the address and the project
+            (kept as OverviewViewModel)?.Update(Project);
+            (kept as WorkViewModel)?.Update(Project, route);
+            (kept as KnowledgeViewModel)?.Update(Project, route);
+            (kept as WorkViewModel)?.Show(route);
+            (kept as KnowledgeViewModel)?.Show(route);
+            (kept as AgentsViewModel)?.Show(route);
+            (kept as ArchitectureViewModel)?.Show(route);
+            Body = kept;
+            return;
+        }
+        var body = BodyOf(route);
+        _bodies.Add(route.View, body);
+        Body = body;
     }
+
+    /// <summary>How many of a page's views are kept built for a quick return (TASK-0018).</summary>
+    public const int KeptViewCount = 3;
+
+    private readonly Recent<object> _bodies = new(KeptViewCount);
+
+    /// <summary>The views kept built, the shown one among them, for the page to keep their controls.</summary>
+    public ObservableCollection<object> KeptBodies => _bodies.Kept;
+
+    /// <summary>Whether the view can be shown: Health and Architecture read no project state (Architecture reads the repository's files).</summary>
+    private bool Readable(Route route) =>
+        Project.Live.State is "ok" || route.View is "health" || (route.View is "architecture" && Project.Live.State is not "missing");
 
     [RelayCommand]
     private async Task RenameAsync()
@@ -415,19 +446,13 @@ public sealed partial class ProjectPage : PageViewModel
     {
         if (disposing)
         {
-                (Body as IDisposable)?.Dispose();
+            _bodies.Dispose();
         }
         base.Dispose(disposing);
     }
 
     private object BodyOf(Route route)
     {
-        var live = Project.Live;
-        // Health and Architecture read no project state (Architecture reads the repository's files)
-        if (live.State is not "ok" && route.View is not "health" && !(route.View is "architecture" && live.State is not "missing"))
-        {
-            return new UnreadableBody(Route.ProjectHref(Id, "health"));
-        }
         if (route.View is "board")
         {
             var board = new BoardViewModel(_services, Id, task => _services.Host.TaskLink(Id, task));
@@ -575,27 +600,57 @@ public sealed partial class WorkspacePage : PageViewModel
     private void Show(Route route)
     {
         var context = _context!;
-        switch (route.View, Body)
+        // the view shown, or one shown a moment ago whose controls are kept too (KeptContent, TASK-0018)
+        var existing = ViewOf(Body) == route.View ? Body : _bodies.Find(route.View);
+        switch (route.View, existing)
         {
             case ("knowledge", LevelKnowledgeViewModel):
-                return;
+                break;
             case ("overview", WorkspaceOverviewViewModel overview):
                 overview.Update();
-                return;
+                break;
             case ("members", WorkspaceMembersViewModel members):
                 members.Update();
-                return;
+                break;
             case ("architecture", WorkspaceArchitectureViewModel architecture):
                 architecture.Show(route);
-                return;
+                break;
             case ("issues", WorkspaceIssuesViewModel issues):
                 issues.Show(route);
-                return;
+                break;
             case ("board", BoardViewModel):
             case ("tasks", WorkspaceTasksViewModel):
-                return;
+                break;
+            default:
+                existing = Create(route, context);
+                _bodies.Add(ViewOf(existing)!, existing);
+                break;
         }
-        (Body as IDisposable)?.Dispose();
+        Body = existing;
+    }
+
+    /// <summary>How many of a workspace's views are kept built for a quick return (TASK-0018).</summary>
+    public const int KeptViewCount = 3;
+
+    private readonly Recent<object> _bodies = new(KeptViewCount);
+
+    /// <summary>The views kept built, the shown one among them, for the page to keep their controls.</summary>
+    public ObservableCollection<object> KeptBodies => _bodies.Kept;
+
+    private static string? ViewOf(object? body) => body switch
+    {
+        LevelKnowledgeViewModel => "knowledge",
+        WorkspaceMembersViewModel => "members",
+        WorkspaceArchitectureViewModel => "architecture",
+        WorkspaceIssuesViewModel => "issues",
+        BoardViewModel => "board",
+        WorkspaceTasksViewModel => "tasks",
+        WorkspaceOverviewViewModel => "overview",
+        _ => null,
+    };
+
+    private object Create(Route route, WorkspaceContext context)
+    {
         switch (route.View)
         {
             case "knowledge":
@@ -606,19 +661,15 @@ public sealed partial class WorkspacePage : PageViewModel
                 );
                 knowledge.Follow(_services.Live);
                 _ = knowledge.LoadAsync();
-                Body = knowledge;
-                break;
+                return knowledge;
             case "members":
                 var members = new WorkspaceMembersViewModel(context);
                 _ = members.StartAsync();
-                Body = members;
-                break;
+                return members;
             case "architecture":
-                Body = new WorkspaceArchitectureViewModel(context, route);
-                break;
+                return new WorkspaceArchitectureViewModel(context, route);
             case "issues":
-                Body = new WorkspaceIssuesViewModel(context, route);
-                break;
+                return new WorkspaceIssuesViewModel(context, route);
             case "board":
                 var board = BoardViewModel.ForWorkspace(
                     _services,
@@ -627,19 +678,16 @@ public sealed partial class WorkspacePage : PageViewModel
                 );
                 board.Follow(_services.Live);
                 _ = board.LoadAsync();
-                Body = board;
-                break;
+                return board;
             case "tasks":
                 var tasks = new WorkspaceTasksViewModel(_services, context.Name);
                 tasks.Follow(_services.Live);
                 _ = tasks.LoadAsync();
-                Body = tasks;
-                break;
+                return tasks;
             default:
                 var overview = new WorkspaceOverviewViewModel(context);
                 overview.Start();
-                Body = overview;
-                break;
+                return overview;
         }
     }
 
@@ -662,7 +710,7 @@ public sealed partial class WorkspacePage : PageViewModel
     {
         if (disposing)
         {
-            (Body as IDisposable)?.Dispose();
+            _bodies.Dispose();
         }
         base.Dispose(disposing);
     }

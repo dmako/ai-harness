@@ -1,0 +1,137 @@
+<!-- Motion (style.css's transitions and animations): a tile that leads somewhere lifts when pointed at, fold
+     chevrons turn, actions shown on hover fade in, what appears comes up into place. Only opacity and transforms
+     move: nothing here changes layout, so the browser's one thread stays smooth. MainView adds these styles unless
+     the user asked for reduced motion (UiHostContext.ReducedMotion); every state they animate is still reached
+     without them. -->
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Harness.Ui.Styles.MotionStyles"
+        xmlns:c="using:Harness.Ui.Controls"
+        xmlns:views="using:Harness.Ui.Views">
+  <!-- Hover itself is instant, as it was in the JavaScript UI: buttons, rows, tabs, chips and fields change at once.
+       Fading every fill, outline and word made a quick pass along a list trail highlights behind the pointer. Only
+       what style.css animated moves: the tile lift and its shadow, revealed actions, chevrons, the switch, the dim. -->
+  <Style Selector="Button.tilelink /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Transitions">
+      <Transitions>
+        <BoxShadowsTransition Property="BoxShadow" Duration="{StaticResource MotionFast}" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <!-- a fold's chevron turns (style.css summary::after's 0.15 s turn) -->
+  <Style Selector="Expander /template/ ToggleButton#ExpanderHeader /template/ :is(Control)#ExpandCollapseChevron">
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="{StaticResource MotionFast}" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <!-- the sidebar's workspace twist turns as it folds -->
+  <Style Selector="c|Icon.twist">
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="{StaticResource MotionFast}" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+
+  <!-- a tile that leads somewhere rises into its lift (Overview.axaml) instead of jumping -->
+  <Style Selector="Button.tilelink">
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="{StaticResource MotionFast}" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+
+  <!-- the toggle switch's track and knob slide (style.css .switch: 0.2 s) -->
+  <Style Selector="ToggleSwitch /template/ Border#SwitchKnobBounds">
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="{StaticResource MotionMedium}" Easing="CubicEaseOut" />
+        <BrushTransition Property="BorderBrush" Duration="{StaticResource MotionMedium}" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+
+  <!-- actions shown on a row or card only when pointed at fade in (style.css .rowdel, .mcdel, .memacts) -->
+  <Style Selector="Button.hover-remove, WrapPanel.memacts">
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="{StaticResource MotionQuick}" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+
+  <!-- a section dims while it reloads (style.css .msec.busy: 0.15 s) -->
+  <Style Selector="ContentControl#BodyHost">
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="{StaticResource MotionFast}" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+
+  <!-- ===== entrances (style.css @keyframes): what appears comes up into place; opacity and transforms only ===== -->
+
+  <!-- No rise for a page's sections (main.enter > *) and no shimmer on the loading skeleton: in the browser every
+     frame of either repaints the whole section on the one thread that is still building it, which made a 92-card
+     Board half a second slower to open (doc/architecture/ui-performance.md, TASK-0009). -->
+
+  <!-- a dialog pops in each time one opens (.dlg[open]: up 8 px from 0.98, 0.22 s); the layer is kept, so its open
+       class starts it -->
+  <Style Selector="views|DialogLayer.open Border.dialog">
+    <Style.Animations>
+      <Animation Duration="0:0:0.22" Easing="0.2,0.8,0.2,1" FillMode="Backward">
+        <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0" /><Setter Property="TranslateTransform.Y" Value="8" /><Setter Property="ScaleTransform.ScaleX" Value="0.98" /><Setter Property="ScaleTransform.ScaleY" Value="0.98" /></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /><Setter Property="TranslateTransform.Y" Value="0" /><Setter Property="ScaleTransform.ScaleX" Value="1" /><Setter Property="ScaleTransform.ScaleY" Value="1" /></KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+
+  <!-- a toast slides in (toastin: up 10 px from 0.97, 0.3 s), its tick pops (pop: from nothing, overshooting), and it
+       fades out before it goes (Toast.Leaving) -->
+  <Style Selector="Border.toast">
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="{StaticResource MotionSlow}" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+    <Style.Animations>
+      <Animation Duration="0:0:0.3" Easing="0.2,0.8,0.2,1" FillMode="Backward">
+        <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0" /><Setter Property="TranslateTransform.Y" Value="10" /><Setter Property="ScaleTransform.ScaleX" Value="0.97" /><Setter Property="ScaleTransform.ScaleY" Value="0.97" /></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /><Setter Property="TranslateTransform.Y" Value="0" /><Setter Property="ScaleTransform.ScaleX" Value="1" /><Setter Property="ScaleTransform.ScaleY" Value="1" /></KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+  <Style Selector="Border.tick">
+    <Style.Animations>
+      <Animation Duration="0:0:0.5" Easing="BackEaseOut" FillMode="Backward">
+        <KeyFrame Cue="0%"><Setter Property="ScaleTransform.ScaleX" Value="0" /><Setter Property="ScaleTransform.ScaleY" Value="0" /></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="ScaleTransform.ScaleX" Value="1" /><Setter Property="ScaleTransform.ScaleY" Value="1" /></KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+
+  <!-- the week's bars on Home grow up from the baseline (.abar grow: 0.6 s) -->
+  <Style Selector="c|DayBars">
+    <Setter Property="RenderTransformOrigin" Value="50%,100%" />
+    <Style.Animations>
+      <Animation Duration="0:0:0.6" Easing="0.2,0.8,0.2,1" FillMode="Backward">
+        <KeyFrame Cue="0%"><Setter Property="ScaleTransform.ScaleY" Value="0" /></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="ScaleTransform.ScaleY" Value="1" /></KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+
+  <!-- ===== loading and live feedback (app.js mount/put) ===== -->
+
+  <!-- a reload that changed a section glows it once (flash: 1.4 s, the ring fading out); the wash stays faint -->
+  <Style Selector="views|SectionView.flash Border#FlashRing">
+    <Style.Animations>
+      <Animation Duration="0:0:1.4" Easing="CubicEaseOut">
+        <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0.35" /></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="Opacity" Value="0" /></KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+</Styles>

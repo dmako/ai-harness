@@ -173,6 +173,9 @@ public sealed partial class TaskGroup(string id) : ObservableObject
         }
     }
     public bool HasGoal => Open && Goal is { Length: > 0 };
+
+    /// <summary>The goal on one line, its markdown read as plain text.</summary>
+    public string GoalText => MarkdownText.Plain(Goal);
     public string AccessibleName => $"{Name}: {CountText}";
 
     partial void OnOpenChanged(bool value) => OnPropertyChanged(nameof(HasGoal));
@@ -185,7 +188,11 @@ public sealed partial class TaskGroup(string id) : ObservableObject
         OnPropertyChanged(nameof(AccessibleName));
     }
 
-    partial void OnGoalChanged(string? value) => OnPropertyChanged(nameof(HasGoal));
+    partial void OnGoalChanged(string? value)
+    {
+        OnPropertyChanged(nameof(HasGoal));
+        OnPropertyChanged(nameof(GoalText));
+    }
 }
 
 /// <summary>A count of a blueprint's tasks in one state, on its card.</summary>
@@ -276,21 +283,8 @@ public sealed partial class BlueprintCard(BlueprintInfo info) : ObservableObject
     public bool HasExit => Info.Exit.Count > 0;
     public string ExitHead => $"Done when · {Info.Exit.Count}";
 
-    /// <summary>The notes as a list when every line is a "- " entry, else null (shown as text).</summary>
-    public IReadOnlyList<string>? NoteItems
-    {
-        get
-        {
-            var lines = (Info.Notes ?? "").Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
-            return lines.Length > 1 && lines.All(l => l.Length > 2 && "-*•".Contains(l[0], StringComparison.Ordinal) && l[1] is ' ')
-                ? [.. lines.Select(l => l[2..].Trim())]
-                : null;
-        }
-    }
-
+    /// <summary>Whether it has notes, shown as rendered markdown.</summary>
     public bool HasNotes => Info.Notes is { Length: > 0 };
-    public bool NotesAsList => NoteItems is not null;
-    public bool NotesAsText => HasNotes && NoteItems is null;
 
     [ObservableProperty]
     public partial bool ShowAllExit { get; set; }
@@ -405,7 +399,7 @@ public sealed partial class WorkViewModel : ObservableObject, IDisposable
 /// The plan of Work: the tasks and blueprints, read together (tasks, blueprints), shown as Blueprints cards or as
 /// Tasks grouped by blueprint, with the summary, what is stuck, and every write on them.
 /// </summary>
-public sealed partial class WorkPlan : SectionViewModel
+public sealed partial class WorkPlan : SectionViewModel, Controls.IHoverIntent
 {
     private readonly UiServices _services;
     private readonly HashSet<string> _statuses = [.. TaskStates.Open];
@@ -797,6 +791,10 @@ public sealed partial class WorkPlan : SectionViewModel
         _services.Host.Navigation.Go(Route.ProjectHref(ProjectId!, "work", "tasks"));
         DrawTasks();
     }
+
+    /// <summary>A task row pointed at (TASK-0019): its sessions are read ahead of a click; its task is here already.</summary>
+    public IDisposable? Intend(object? parameter) =>
+        parameter is string id && ProjectId is { } project ? _services.TaskDetails.Prefetch(project, id, plan: !HasContent) : null;
 
     [RelayCommand]
     private async Task OpenTaskAsync(string id)

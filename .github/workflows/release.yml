@@ -6,7 +6,7 @@ on:
         description: Release Draft Version
         required: true
         type: string
-        default: '0.13'
+        default: '0.14'
 permissions:
   contents: read
 jobs:
@@ -14,7 +14,8 @@ jobs:
     # The Avalonia UI's WebAssembly bundle is the same for every runtime: built once here (with the wasm-tools
     # workload, which the Native AOT publishes do not need) and handed to each runtime's packaging step.
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # a Release publish compiles the UI's own assemblies ahead of time (TASK-0017): several minutes
+    timeout-minutes: 40
     defaults:
       run:
         shell: pwsh

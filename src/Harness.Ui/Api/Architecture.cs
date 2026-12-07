@@ -14,7 +14,7 @@ public sealed class StructureAnswer
 
     public string? Language { get; init; }
 
-    /// <summary>What graphify loads (.NET).</summary>
+    /// <summary>What a C# tool loads (.NET).</summary>
     public string? Input { get; init; }
 
     /// <summary>The workspaces the project is in.</summary>

@@ -1,0 +1,14 @@
+{
+  "servers": [
+    {
+      "id": "0123456789abcdef0123456789abcdef",
+      "root": "C:\repos\fixture",
+      "provider": "roslyn-backed-mcp",
+      "state": "ready",
+      "ready": true,
+      "summary": "ready, 2 sessions, 1.2 GB",
+      "project_id": "prj_fixture",
+      "project_name": "fixture"
+    }
+  ]
+}
