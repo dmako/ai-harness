@@ -183,7 +183,7 @@ public static class ConfigurationLoader
     {
         ["graphify-csharp"] =
             "the graphify-csharp pack was removed: use the roslyn-backed-mcp pack for C# callers, references and "
-            + "impact instead ([providers.roslyn-backed-mcp], dotnet tool install -g Darylmcd.RoslynMcp)",
+            + "impact instead ([providers.roslyn-backed-mcp]; it starts the server with dnx, which needs the .NET 10 SDK)",
     };
 
     /// <summary>Why a table naming a removed pack is refused; null when it does not, or only turns it off.</summary>
@@ -191,6 +191,9 @@ public static class ConfigurationLoader
         RemovedPacks.TryGetValue(pack, out var replacement) && table["enabled"]?.GetValue<bool>() is not false
             ? $"providers.{name}: {replacement}"
             : null;
+
+    /// <summary>The tool runner a pack may start its server through, its args naming the package.</summary>
+    private const string LauncherCommand = "dnx";
 
     private static void ExpandPacks(JsonObject layer)
     {
@@ -250,6 +253,18 @@ public static class ConfigurationLoader
             )!;
             using var reader = new StreamReader(stream, StrictUtf8);
             var expanded = Parse(reader.ReadToEnd());
+            // A pack started through dnx names its package in args: another command (an installed tool,
+            // command = "roslynmcp") takes none of them unless it gives its own.
+            if (
+                table["command"]?.GetValue<string>() is { } command
+                && command != LauncherCommand
+                && !table.ContainsKey("args")
+                && expanded["command"]?.GetValue<string>() is LauncherCommand
+            )
+            {
+                expanded.Remove("args");
+            }
+
             foreach (var (key, setting) in table)
             {
                 // a capability or variable set here replaces the pack's; the others stay

@@ -153,16 +153,19 @@ command = "/path/to/codebase-memory-mcp"
 command = "/path/to/ripwire"
 
 [providers.roslyn-backed-mcp]      # compiler-exact C# callers, references, impact
-command = "roslynmcp"
+command = "dnx"
+args = ["Darylmcd.RoslynMcp@5.3.0", "--yes"]
 
 [providers.nuget]                  # package_api for C# packages
 command = "dnx"
 args = ["DimonSmart.NugetMcpServer@1.1.10", "--yes", "--source", "https://api.nuget.org/v3/index.json"]
 ```
 
-Install each tool as its own documentation says (Roslyn-Backed-MCP and
-NugetMcpServer are .NET tools: `dotnet tool install -g Darylmcd.RoslynMcp`,
-`dotnet tool install -g DimonSmart.NugetMcpServer`). Every provider also takes
+Install codebase-memory and ripwire as their own documentation says.
+Roslyn-Backed-MCP and NugetMcpServer are .NET tools that `dnx` (part of the
+.NET 10 SDK) fetches and starts at the pinned version, so they need no
+install step; a table without `command` uses these defaults for
+roslyn-backed-mcp. Every provider also takes
 `enabled = false` and `timeout_ms`. `harness doctor` checks each one and
 says what is missing.
 
@@ -173,8 +176,13 @@ says what is missing.
   until a repository is indexed in its index directory (`CBM_CACHE_DIR`, or
   `~/.cache/codebase-memory-mcp`), its configuration changes, or a day has
   passed.
-- **roslyn-backed-mcp** (`dotnet tool install -g Darylmcd.RoslynMcp`) loads the repository's solution into the
-  server on the first question: the single `.slnx`, `.sln` or `.csproj` at
+- **roslyn-backed-mcp** starts `dnx Darylmcd.RoslynMcp@5.3.0 --yes`
+  (the .NET 10 SDK is the only prerequisite; the first start downloads the
+  package, from the feeds of the project's NuGet configuration, see nuget
+  below). To use a globally installed tool instead
+  (`dotnet tool install -g Darylmcd.RoslynMcp`), set `command = "roslynmcp"`:
+  a command other than `dnx` does not take the pack's `args`. It loads the repository's
+  solution into the server on the first question: the single `.slnx`, `.sln` or `.csproj` at
   the root, else the single one up to two folders below it. Name another
   with `[providers.roslyn-backed-mcp.load]` and `args = { path = "src/App.slnx" }`
   plus `tool = "workspace_load"` and `value = "workspaceId"`. That first
@@ -184,8 +192,9 @@ says what is missing.
   come from the server; impact walks the callers four hops. The pack shares
   one server per solution (`shared = true`): every agent session on the
   solution talks to it, so it loads once. It outlives the sessions, stops
-  after `idle_minutes` (120) without a question and is restarted when it
-  uses more than `memory_mb` (3072). `harness providers sessions` and
+  after `idle_minutes` (120) without a question and is restarted when its
+  process tree (dnx and the server it starts) uses more than `memory_mb`
+  (3072). `harness providers sessions` and
   harness ui (Machine, and the project's Tools & providers) list it as
   *roslyn-backed-mcp (shared)* and restart or stop it.
 - **graphify-csharp** is no longer supported: roslyn-backed-mcp replaced

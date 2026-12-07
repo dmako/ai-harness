@@ -118,6 +118,63 @@ internal sealed class UnixProviderProcess : IProviderProcess
 
     public void KillTree() => _ = Native.kill(-Id, 9);
 
+    /// <summary>
+    /// The working set of the process group it leads (a launcher such as dnx starts the server as a descendant): on
+    /// Linux every process whose /proc stat names the group, elsewhere the started process alone.
+    /// </summary>
+    internal long TreeWorkingSet()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return WorkingSet(Id);
+        }
+
+        long total = 0;
+        try
+        {
+            foreach (var directory in Directory.EnumerateDirectories("/proc"))
+            {
+                if (int.TryParse(Path.GetFileName(directory), out var pid) && Group(directory) == Id)
+                {
+                    total += WorkingSet(pid);
+                }
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return WorkingSet(Id);
+        }
+        return total;
+    }
+
+    // /proc/<pid>/stat: "pid (comm) state ppid pgrp ..."; comm may hold spaces and parentheses.
+    private static int Group(string directory)
+    {
+        try
+        {
+            var stat = File.ReadAllText(Path.Combine(directory, "stat"));
+            var fields = stat[(stat.LastIndexOf(')', StringComparison.Ordinal) + 2)..].Split(' ');
+            return fields.Length > 2 && int.TryParse(fields[2], out var group) ? group : -1;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentOutOfRangeException)
+        {
+            return -1;
+        }
+    }
+
+    private static long WorkingSet(int pid)
+    {
+        try
+        {
+            using var process = System.Diagnostics.Process.GetProcessById(pid);
+            return process.WorkingSet64;
+        }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException)
+        {
+            return 0;
+        }
+    }
+
     [SuppressMessage(
         "Minor Code Smell",
         "S6966:Awaitable method should be used",

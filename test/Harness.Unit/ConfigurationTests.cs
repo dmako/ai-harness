@@ -215,6 +215,29 @@ public sealed class ConfigurationTests
     }
 
     [Fact]
+    public void TheRoslynPackStartsThroughDnxAndAnInstalledToolTakesNoneOfItsArguments()
+    {
+        using var directory = new ConfigurationDirectory();
+        File.WriteAllText(directory.Project, "[providers.roslyn-backed-mcp]\n");
+        var pack = ConfigurationLoader.LoadFiles("", directory.Project).Value.Providers["roslyn-backed-mcp"];
+        (pack.Command, pack.Args).Should().BeEquivalentTo(("dnx", new[] { "Darylmcd.RoslynMcp@5.3.0", "--yes" }));
+
+        File.WriteAllText(directory.Project, "[providers.roslyn-backed-mcp]\ncommand = \"roslynmcp\"\n");
+        var installed = ConfigurationLoader.LoadFiles("", directory.Project).Value.Providers["roslyn-backed-mcp"];
+        installed.Command.Should().Be("roslynmcp");
+        installed.Args.Should().BeEmpty("the pack's dnx arguments name the package, not options of the tool");
+
+        File.WriteAllText(
+            directory.Project,
+            "[providers.roslyn-backed-mcp]\ncommand = \"dnx\"\nargs = [\"Darylmcd.RoslynMcp@5.3.0\", \"--yes\", \"--source\", \"https://api.nuget.org/v3/index.json\"]\n"
+        );
+        ConfigurationLoader.LoadFiles("", directory.Project).Value.Providers["roslyn-backed-mcp"].Args.Should().HaveCount(4);
+
+        File.WriteAllText(directory.Project, "[providers.ripwire]\ncommand = \"/opt/ripwire\"\n");
+        ConfigurationLoader.LoadFiles("", directory.Project).Value.Providers["ripwire"].Args.Should().Equal("--mcp");
+    }
+
+    [Fact]
     public void APackLoadStepEnvironmentAndWalkLoadAndAProjectSetsOneVariableWithoutLosingTheOthers()
     {
         using var directory = new ConfigurationDirectory();

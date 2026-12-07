@@ -615,6 +615,20 @@ configuration or in environment variables, never in `config.toml`. The
 reference (Providers › Projects with their own nuget.config) explains what
 dnx and the server do, with more examples.
 
+roslyn-backed-mcp (compiler-exact C# callers, references and impact) is
+started with `dnx` too, at a pinned version, so it needs only the .NET 10
+SDK and no install. It starts in the repository, so its first start
+downloads the package through the repository's NuGet configuration; if
+that configuration cannot reach nuget.org, give it the source the same
+way:
+
+```toml
+# .harness/config.toml
+[providers.roslyn-backed-mcp]
+command = "dnx"
+args = ["Darylmcd.RoslynMcp@5.3.0", "--yes", "--source", "https://api.nuget.org/v3/index.json"]
+```
+
 ## Package upgrades and vulnerabilities
 
 In a .NET repository, Architecture marks each NuGet package a project

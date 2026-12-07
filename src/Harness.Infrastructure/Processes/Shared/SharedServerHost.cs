@@ -185,7 +185,7 @@ public sealed class SharedServerHost : IDisposable
                 return (false, null);
             }
 
-            var memory = WorkingSet(server.Process.Id);
+            var memory = WorkingSet(server.Process);
             if (memory <= 0)
             {
                 return (false, null);
@@ -206,11 +206,22 @@ public sealed class SharedServerHost : IDisposable
         }
     }
 
-    private static long WorkingSet(int id)
+    /// <summary>The server's whole process tree: started through dnx, the server is a descendant of the launcher.</summary>
+    private static long WorkingSet(IProviderProcess server)
     {
+        if (OperatingSystem.IsWindows() && server is WindowsProviderProcess windows)
+        {
+            return windows.TreeWorkingSet();
+        }
+
+        if (!OperatingSystem.IsWindows() && server is UnixProviderProcess unix)
+        {
+            return unix.TreeWorkingSet();
+        }
+
         try
         {
-            using var process = Process.GetProcessById(id);
+            using var process = Process.GetProcessById(server.Id);
             process.Refresh();
             return process.WorkingSet64;
         }
