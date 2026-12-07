@@ -43,6 +43,7 @@
       "priority": "medium",
       "type": "feature",
       "blueprint": "BP-009",
+      "goal": "Make it **work**:\n\n- `harness` reads it\n- the docs say so",
       "claim": {
         "claimant": "claude-code",
         "claimed_at": "2026-11-13T09:00:00Z",

@@ -188,6 +188,12 @@ other tasks depend on it, naming them. An agent deletes a task
 (`task_delete`, with the same refusals) only when you ask it to, quoting
 your request; no command deletes one.
 
+A task's goal and a blueprint's goal and notes may be written in markdown
+(lists, emphasis, `code`, links, tables), as knowledge entries may:
+harness ui renders them in the task's dialog, on the blueprint's card and
+in the Inbox, and shows a one-line plain excerpt above a blueprint's tasks.
+Agents are told they may use it.
+
 Blueprints are kept in harness ui too: Work › Blueprints › New blueprint
 starts with the next free id (M17 after M16, or BP-001); the pencil on a
 blueprint's card changes its name, goal, exit criteria, notes and colour,

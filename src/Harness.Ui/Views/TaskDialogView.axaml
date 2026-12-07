@@ -33,7 +33,7 @@
           </Border>
           <StackPanel Spacing="6" IsVisible="{Binding HasGoal}">
             <TextBlock Classes="tlabel" Text="GOAL" />
-            <SelectableTextBlock Text="{Binding Task.Goal}" TextWrapping="Wrap" />
+            <c:HarnessMarkdown Name="Goal" Markdown="{Binding Task.Goal}" />
           </StackPanel>
           <StackPanel Spacing="6" IsVisible="{Binding HasCriteria}">
             <WrapPanel ItemSpacing="8">

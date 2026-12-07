@@ -218,13 +218,60 @@ public sealed class WorkViewTests
         bp9.ProgressText.Should().Be("0 of 2 tasks done");
         bp9.Counts.Select(c => c.Text).Should().Equal("ready 1");
         bp9.ExitShown.Should().Equal("Released", "Documented");
-        bp9.NoteItems.Should().Equal("one", "two");
+        bp9.HasNotes.Should().BeTrue();
 
         plan.CardChips.Single(c => c.Key == "all").On = true;
 
         plan.Cards.Select(c => (c.Id, c.StateLabel)).Should().Equal(("BP-009", "in progress"), ("BP-008", "done"));
         plan.Cards[0].CanMoveUp.Should().BeFalse();
         plan.Cards[0].CanMoveDown.Should().BeTrue();
+    });
+
+    [Fact]
+    public Task BlueprintGoalsAndNotesAndTaskGoalsRenderAsMarkdown() => Ui.RunAsync(async () =>
+    {
+        var (window, _, model) = await OpenAsync("blueprints");
+        var plan = Work(model).Plan;
+        plan.CardChips.Single(c => c.Key == "all").On = true;
+        Ui.Settle();
+
+        HarnessMarkdown Shown(Visual root, string markdown) =>
+            root.GetVisualDescendants().OfType<HarnessMarkdown>().Single(m => m.Markdown == markdown);
+        static bool Has(Visual viewer, string style) =>
+            viewer.GetVisualDescendants().OfType<Control>().Any(c => c.Classes.Contains(style));
+
+        // a markdown goal (BP-008) and notes (BP-009) render as lists; a plain goal stays one paragraph
+        var goal = Shown(window, "Release **v12**:\n\n- the `harness` binary\n- the docs");
+        var notes = Shown(window, "- one\n- two");
+        var plain = Shown(window, "Ship v13");
+        await Ui.UntilAsync(() => Has(goal, "markdown-list") && Has(notes, "markdown-list") && Has(plain, "markdown-paragraph"));
+        Has(plain, "markdown-list").Should().BeFalse();
+
+        // the line above a blueprint's tasks is its goal as plain text, without markup characters
+        MarkdownText.Plain(goal.Markdown).Should().Be("Release v12: the harness binary the docs");
+        plan.Groups.Single(g => g.Id == "BP-009").GoalText.Should().Be("Ship v13");
+
+        // a task's goal in its dialog
+        _ = plan.OpenTaskCommand.ExecuteAsync("TASK-0003");
+        var detail = await DialogAsync<TaskDialog>(model);
+        await detail.Loaded;
+        Ui.Settle();
+        var layer = window.GetVisualDescendants().OfType<DialogLayer>().Single();
+        var taskGoal = layer.GetVisualDescendants().OfType<HarnessMarkdown>().Single(m => m.Name == "Goal");
+        taskGoal.Markdown.Should().Be("Make it **work**:\n\n- `harness` reads it\n- the docs say so");
+        await Ui.UntilAsync(() => Has(taskGoal, "markdown-list"));
+        detail.Cancel();
+        await Ui.UntilAsync(() => !model.Services.Dialogs.IsOpen);
+
+        _ = plan.OpenTaskCommand.ExecuteAsync("TASK-0001");
+        detail = await DialogAsync<TaskDialog>(model);
+        await detail.Loaded;
+        Ui.Settle();
+        taskGoal = layer.GetVisualDescendants().OfType<HarnessMarkdown>().Single(m => m.Name == "Goal");
+        await Ui.UntilAsync(() => Has(taskGoal, "markdown-paragraph"));
+        Has(taskGoal, "markdown-list").Should().BeFalse("a plain goal reads as before");
+        detail.Cancel();
+        window.Close();
     });
 
     [Fact]

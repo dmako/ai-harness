@@ -152,8 +152,7 @@
                         </WrapPanel>
                       </DockPanel>
                       <SelectableTextBlock Classes="h3" Classes.muted="{Binding !Described}" Text="{Binding Heading}" />
-                      <TextBlock Text="{Binding Info.Goal}" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"
-                                 IsVisible="{Binding HasGoal}" />
+                      <c:HarnessMarkdown Name="BlueprintGoal" Markdown="{Binding Info.Goal}" IsVisible="{Binding HasGoal}" />
                       <StackPanel Spacing="4" IsVisible="{Binding HasTasks}">
                         <DockPanel>
                           <TextBlock DockPanel.Dock="Right" Classes="muted small" Text="{Binding ProgressText}" Margin="8,0,0,0" />
@@ -187,17 +186,10 @@
                         <Button Classes="link small" Content="{Binding ExitToggle}" AutomationProperties.Name="{Binding ExitToggle}" Command="{Binding ToggleExitCommand}"
                                 IsVisible="{Binding ExitMore}" />
                       </StackPanel>
-                      <StackPanel Spacing="2" IsVisible="{Binding NotesAsList}">
+                      <StackPanel Spacing="2" IsVisible="{Binding HasNotes}">
                         <TextBlock Classes="label" Text="Notes" />
-                        <ItemsControl ItemsSource="{Binding NoteItems}">
-                          <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="x:String">
-                              <TextBlock Classes="small" Text="{Binding StringFormat='• {0}'}" TextWrapping="Wrap" />
-                            </DataTemplate>
-                          </ItemsControl.ItemTemplate>
-                        </ItemsControl>
+                        <c:HarnessMarkdown Name="BlueprintNotes" Markdown="{Binding Info.Notes}" />
                       </StackPanel>
-                      <TextBlock Classes="muted small" Text="{Binding Info.Notes}" TextWrapping="Wrap" IsVisible="{Binding NotesAsText}" />
                       <Button Classes="link" Content="{Binding ShowTasks}" AutomationProperties.Name="{Binding ShowTasks}" IsVisible="{Binding HasTasks}"
                               Command="{Binding $parent[views:WorkView].((vm:WorkViewModel)DataContext).Plan.ShowTasksOfCommand}" CommandParameter="{Binding}" />
                     </StackPanel>
@@ -272,7 +264,7 @@
                           </WrapPanel>
                         </Button>
                       </DockPanel>
-                      <TextBlock Classes="muted small" Text="{Binding Goal}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
+                      <TextBlock Classes="muted small" Text="{Binding GoalText}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
                                  IsVisible="{Binding HasGoal}" Margin="6,0" />
                       <ItemsControl ItemsSource="{Binding Rows}" IsVisible="{Binding Open}">
                         <ItemsControl.ItemTemplate>
@@ -434,10 +426,14 @@
           <SelectableTextBlock FontWeight="SemiBold" Text="{Binding Title}" TextWrapping="Wrap" />
           <ItemsControl ItemsSource="{Binding Lines}">
             <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:Fact">
-                <SelectableTextBlock TextWrapping="Wrap">
-                  <Run FontWeight="SemiBold" Text="{Binding Label, Mode=OneWay, StringFormat='{}{0}: '}" /><Run Text="{Binding Value, Mode=OneWay}" />
-                </SelectableTextBlock>
+              <DataTemplate x:DataType="vm:ProposalLine">
+                <StackPanel Spacing="2">
+                  <SelectableTextBlock TextWrapping="Wrap" IsVisible="{Binding Plain}">
+                    <Run FontWeight="SemiBold" Text="{Binding Label, Mode=OneWay, StringFormat='{}{0}: '}" /><Run Text="{Binding Value, Mode=OneWay}" />
+                  </SelectableTextBlock>
+                  <TextBlock FontWeight="SemiBold" Text="{Binding Label}" IsVisible="{Binding Markdown}" />
+                  <c:HarnessMarkdown Markdown="{Binding Value}" IsVisible="{Binding Markdown}" />
+                </StackPanel>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>

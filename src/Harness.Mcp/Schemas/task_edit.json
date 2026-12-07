@@ -11,7 +11,7 @@
       },
       "goal": {
         "type": "string",
-        "description": "the outcome and why"
+        "description": "the outcome and why; markdown allowed (lists, emphasis, code, links)"
       },
       "acceptance": {
         "type": [

@@ -78,7 +78,7 @@
     <StackPanel Classes="dfield">
       <TextBlock Classes="dlabel" Text="Goal" />
       <TextBox Name="GoalField" Classes="goal" Text="{Binding Goal}" AcceptsReturn="True" TextWrapping="Wrap"
-               PlaceholderText="The outcome wanted, and why" AutomationProperties.Name="Goal" />
+               PlaceholderText="The outcome wanted, and why (markdown allowed)" AutomationProperties.Name="Goal" />
     </StackPanel>
 
     <Border Classes="fgroup">

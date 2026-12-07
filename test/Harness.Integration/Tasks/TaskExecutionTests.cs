@@ -486,6 +486,75 @@ public sealed class TaskExecutionTests
     }
 
     [Fact]
+    public async Task MarkdownGoalsAndNotesRoundTripThroughMcpAndTheBacklogFile()
+    {
+        const string Markdown =
+            "Do **this**:\n\n- `a: b` # not a comment\n- [a link](https://example.com)\n\n```yaml\nkey: value\n```";
+        using var state = new State();
+        await using var client = await StartAsync(state.Directory, "codex");
+        async Task<JsonElement> CallAsync(string tool, Dictionary<string, object?> arguments)
+        {
+            var result = await client.CallToolAsync(tool, arguments, cancellationToken: Token);
+            result.IsError.Should().NotBe(true);
+            return result.StructuredContent!.Value;
+        }
+
+        var blueprint = (
+            await CallAsync(
+                "task_blueprint_propose",
+                new()
+                {
+                    ["title"] = "Markdown",
+                    ["goal"] = Markdown,
+                    ["notes"] = Markdown,
+                    ["approved_by"] = "the user",
+                }
+            )
+        )
+            .GetProperty("blueprint_id")
+            .GetString()!;
+        var id = (
+            await CallAsync(
+                "task_propose",
+                new()
+                {
+                    ["title"] = "Rendered",
+                    ["goal"] = Markdown,
+                    ["acceptance"] = new[] { "it renders" },
+                    ["blueprint"] = blueprint,
+                    ["approved_by"] = "the user",
+                }
+            )
+        )
+            .GetProperty("task_id")
+            .GetString()!;
+
+        (await CallAsync("task_get", new() { ["id"] = id }))
+            .GetProperty("task")
+            .GetProperty("goal")
+            .GetString()
+            .Should()
+            .Be(Markdown);
+        var listed = (await CallAsync("task_blueprints", new()))
+            .GetProperty("blueprints")
+            .EnumerateArray()
+            .Single(b => b.GetProperty("id").GetString() == blueprint);
+        listed.GetProperty("goal").GetString().Should().Be(Markdown);
+        listed.GetProperty("notes").GetString().Should().Be(Markdown);
+
+        var file = Path.Combine(state.Directory, "backlog.yaml");
+        state.Store.Export(file, cancellationToken: Token);
+        var exported = BacklogCodec.Read(file);
+        exported.Tasks.Single(t => t.Id == id).Goal.Should().Be(Markdown);
+        var written = BacklogCodec.Parse(
+            BacklogCodec.Write(exported with { Blueprints = [new(blueprint, "Markdown", Markdown, [], Markdown)] })
+        );
+        written.Tasks.Single(t => t.Id == id).Goal.Should().Be(Markdown);
+        written.Blueprints.Single().Goal.Should().Be(Markdown);
+        written.Blueprints.Single().Notes.Should().Be(Markdown);
+    }
+
+    [Fact]
     public async Task TaskGetReturnsTheAgentSessionsThatWorkedOnTheTask()
     {
         using var state = new State();
