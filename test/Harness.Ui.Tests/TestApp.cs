@@ -34,6 +34,9 @@ internal static class Ui
         () => HeadlessUnitTestSession.StartNew(typeof(TestApp))
     );
 
+    /// <summary>The windows <see cref="Show"/> opened that are not closed yet (used on the UI thread only).</summary>
+    private static readonly List<Window> Open = [];
+
     /// <summary>
     /// Runs <paramref name="test"/> to its end on the UI thread. Only the Func&lt;Task&lt;T&gt;&gt; overload of Dispatch
     /// keeps the dispatcher running until the task ends; an async lambda as Func&lt;Task&gt; binds to the Func&lt;T&gt;
@@ -43,11 +46,33 @@ internal static class Ui
         Session.Value.Dispatch(
             async () =>
             {
-                await test();
+                try
+                {
+                    await test();
+                }
+                finally
+                {
+                    CloseLeftWindows();
+                }
                 return true;
             },
             TestContext.Current.CancellationToken
         );
+
+    /// <summary>
+    /// Closes the windows a test left open and runs what that queued, inside the test: the session's own teardown
+    /// drains the dispatcher in at most 5 s ("You've caused dispatcher loop"), which a slow runner can exceed while a
+    /// left view still reloads.
+    /// </summary>
+    private static void CloseLeftWindows()
+    {
+        foreach (var window in Open.ToArray())
+        {
+            window.Close();
+        }
+        Open.Clear();
+        Dispatcher.UIThread.RunJobs();
+    }
 
     /// <summary>
     /// The main view in a shown window of <paramref name="width"/> x <paramref name="height"/>, its Board loaded from
@@ -141,6 +166,8 @@ internal static class Ui
             Height = height,
             Content = content,
         };
+        Open.Add(window);
+        window.Closed += (_, _) => Open.Remove(window);
         window.Show();
         Dispatcher.UIThread.RunJobs();
         return window;
