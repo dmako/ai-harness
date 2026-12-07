@@ -49,6 +49,7 @@ public sealed partial class TaskStore
             throw new ArgumentException($"{d.Id} depends on unknown task {missing}");
         }
 
+        var starts = StartsBlueprint(c, t, d.Blueprint);
         using var ordinal = Command(c, t, "SELECT COALESCE(MAX(ordinal),-1)+1 FROM tasks");
         Insert(
             c,
@@ -63,6 +64,11 @@ public sealed partial class TaskStore
         );
         ReplaceDependencies(c, t, d);
         RecomputeReadiness(c, t);
+        if (starts)
+        {
+            PlaceBlueprintFirst(c, t, d.Blueprint);
+        }
+
         return Get(c, t, d.Id);
     }
 
@@ -186,10 +192,16 @@ public sealed partial class TaskStore
                     throw new ArgumentException("dependency cycle: " + string.Join(" -> ", cycle));
                 }
 
+                var starts = StartsBlueprint(c, t, d.Blueprint);
                 if (UpdateDefinition(c, t, d, current.Ordinal, current.Source, Stamp(), by, "definition edited"))
                 {
                     ReplaceDependencies(c, t, d);
                     RecomputeReadiness(c, t);
+                }
+
+                if (starts)
+                {
+                    PlaceBlueprintFirst(c, t, d.Blueprint);
                 }
 
                 return Get(c, t, id);

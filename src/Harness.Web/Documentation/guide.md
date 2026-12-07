@@ -178,8 +178,10 @@ among the cards shown keeps the hidden ones in their places). The order is
 saved with the project, so every listing of the blueprints (both views,
 `harness tasks blueprints`, the agents' `task_blueprints`) follows it, in
 any browser and after a restart; importing the backlog does not change it.
-A blueprint you have not placed yet, such as a new one, comes after the
-ordered ones.
+A new blueprint, however it is made (here, `harness tasks blueprints add`,
+an approved proposal, or a task naming one no blueprint has yet), goes
+first, and the ordered ones move down by one; one you have not placed
+comes after the ordered ones.
 
 To delete a task, use the bin at the end of its row: a dialog says what
 goes (the task, its criteria, its dependencies and its audit trail) before
