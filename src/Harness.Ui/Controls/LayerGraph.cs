@@ -263,56 +263,65 @@ public sealed class LayerGraph : Panel
     {
         var focus = Selected ?? _hover;
         var axis = Brush("Axis");
-        var outBrush = Brush("Accent");
-        var inBrush = Brush("CConvention");
-        foreach (var edge in Edges ?? [])
+        foreach (var edge in (Edges ?? []).Where(edge => Shown(edge, focus)))
         {
             if (!_nodes.TryGetValue(edge.From, out var from) || !_nodes.TryGetValue(edge.To, out var to))
             {
                 continue;
             }
-            var hot = focus is not null && (edge.From == focus || edge.To == focus);
-            if (focus is not null && !hot)
-            {
-                continue;
-            }
-            if (focus is null && (edge.Quiet || LinesOnFocus))
-            {
-                continue;
-            }
-            var a = from.Bounds;
-            var b = to.Bounds;
-            var down = b.Top > a.Bottom;
-            var start = new Point(a.Center.X, down ? a.Bottom : a.Top);
-            var end = new Point(b.Center.X, down ? b.Top : b.Bottom);
-            var middle = (start.Y + end.Y) / 2;
-            var brush = edge.Tone is { } tone ? Brush(tone) : axis;
-            if (hot && edge.Tone is null)
-            {
-                brush = edge.From == focus ? outBrush : inBrush;
-            }
+            var hot = focus is not null;
+            var brush = EdgeBrush(edge, focus, axis);
             var pen = new Pen(brush, hot ? 1.8 : 1.2, edge.Dashed ? new DashStyle([4, 3], 0) : null);
-            var geometry = new StreamGeometry();
-            using (var g = geometry.Open())
-            {
-                g.BeginFigure(start, false);
-                g.CubicBezierTo(new Point(start.X, middle), new Point(end.X, middle), end);
-                g.EndFigure(false);
-            }
-            context.DrawGeometry(null, pen, geometry);
-            // the arrowhead at the referenced node
-            var tip = end;
-            var dir = down ? -1 : 1;
-            var head = new StreamGeometry();
-            using (var g = head.Open())
-            {
-                g.BeginFigure(tip, true);
-                g.LineTo(new Point(tip.X - 4, tip.Y + (dir * 7)));
-                g.LineTo(new Point(tip.X + 4, tip.Y + (dir * 7)));
-                g.EndFigure(true);
-            }
-            context.DrawGeometry(brush, null, head);
+            DrawEdge(context, from.Bounds, to.Bounds, pen, brush);
         }
+    }
+
+    /// <summary>
+    /// Whether a line is drawn: with a focus only the focused node's, without one all but the quiet ones (none when
+    /// lines show on focus only).
+    /// </summary>
+    private bool Shown(GraphEdge edge, string? focus) =>
+        focus is null ? !edge.Quiet && !LinesOnFocus : edge.From == focus || edge.To == focus;
+
+    /// <summary>A line's own tone; else, on focus, outgoing or incoming; else the axis.</summary>
+    private IBrush EdgeBrush(GraphEdge edge, string? focus, IBrush axis)
+    {
+        if (edge.Tone is { } tone)
+        {
+            return Brush(tone);
+        }
+        if (focus is null)
+        {
+            return axis;
+        }
+        return Brush(edge.From == focus ? "Accent" : "CConvention");
+    }
+
+    /// <summary>The curve from one node to the other, and the arrowhead at the referenced one.</summary>
+    private static void DrawEdge(DrawingContext context, Rect a, Rect b, Pen pen, IBrush brush)
+    {
+        var down = b.Top > a.Bottom;
+        var start = new Point(a.Center.X, down ? a.Bottom : a.Top);
+        var end = new Point(b.Center.X, down ? b.Top : b.Bottom);
+        var middle = (start.Y + end.Y) / 2;
+        var geometry = new StreamGeometry();
+        using (var g = geometry.Open())
+        {
+            g.BeginFigure(start, false);
+            g.CubicBezierTo(new Point(start.X, middle), new Point(end.X, middle), end);
+            g.EndFigure(false);
+        }
+        context.DrawGeometry(null, pen, geometry);
+        var dir = down ? -1 : 1;
+        var head = new StreamGeometry();
+        using (var g = head.Open())
+        {
+            g.BeginFigure(end, true);
+            g.LineTo(new Point(end.X - 4, end.Y + (dir * 7)));
+            g.LineTo(new Point(end.X + 4, end.Y + (dir * 7)));
+            g.EndFigure(true);
+        }
+        context.DrawGeometry(brush, null, head);
     }
 
     private IBrush Brush(string key) =>
