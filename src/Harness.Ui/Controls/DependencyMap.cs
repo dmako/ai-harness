@@ -390,7 +390,32 @@ public sealed class DependencyMap : Panel
         _elbow.Clear();
         _bus.Clear();
         _rail.Clear();
-        var layers = m.Columns.Count;
+        var layerOf = LayersOf(m);
+        var ids = m.Columns.SelectMany(c => c).ToArray();
+        var twoAxis = ids.Length <= 12;
+        var xOf = Across(m, ids, layerOf, twoAxis);
+        var placed = m.Drawn.Where(e => xOf.ContainsKey(e.From) && xOf.ContainsKey(e.To)).ToArray();
+        var lanes = twoAxis ? PlaceLanes(placed, xOf, layerOf) : 0;
+        if (twoAxis)
+        {
+            PlaceElbows(placed, xOf, layerOf);
+            PlaceBuses(placed, layerOf);
+        }
+        var sideRoom = lanes > 0 ? 26 + (Math.Ceiling(lanes / 2.0) * LaneWidth) : 0;
+        var px = 14 + sideRoom;
+        foreach (var id in ids)
+        {
+            _pos[id] = new Point(px + xOf[id], Py + ((m.Columns.Count - 1 - layerOf[id]) * (NodeHeight + Gl)));
+        }
+        PlaceRails(m, ids, xOf, px);
+        var width = _pos.Values.Select(p => p.X).DefaultIfEmpty(0).Max() + NodeWidth + px;
+        var height = _pos.Values.Select(p => p.Y).DefaultIfEmpty(0).Max() + NodeHeight + Py;
+        _size = new Size(width, height);
+    }
+
+    /// <summary>The layer of each member: the index of its column.</summary>
+    private static Dictionary<string, int> LayersOf(DependencyModel m)
+    {
         var layerOf = new Dictionary<string, int>(StringComparer.Ordinal);
         for (var l = 0; l < m.Columns.Count; l++)
         {
@@ -399,48 +424,73 @@ public sealed class DependencyMap : Panel
                 layerOf[id] = l;
             }
         }
-        var ids = m.Columns.SelectMany(c => c).ToArray();
-        var twoAxis = ids.Length <= 12;
+        return layerOf;
+    }
+
+    /// <summary>
+    /// The x of each member within its layer: on the two-axis map grouped into columns by how many use it, else
+    /// centred in a row.
+    /// </summary>
+    private static Dictionary<string, double> Across(
+        DependencyModel m,
+        string[] ids,
+        Dictionary<string, int> layerOf,
+        bool twoAxis
+    )
+    {
         int FanIn(string id) => twoAxis ? m.UsedBy[id].Count : 0;
         var buckets = ids.Select(FanIn).Distinct().Order().ToList();
-        int ColIx(string id) => buckets.IndexOf(FanIn(id));
         var cell = new Dictionary<(int Layer, int Col), List<string>>();
         foreach (var id in ids)
         {
-            var k = (layerOf[id], ColIx(id));
+            var k = (layerOf[id], buckets.IndexOf(FanIn(id)));
             if (!cell.TryGetValue(k, out var list))
             {
                 cell[k] = list = [];
             }
             list.Add(id);
         }
-        var colW = buckets.Select((_, c) => Math.Max(1, cell.Where(x => x.Key.Col == c).Select(x => x.Value.Count).DefaultIfEmpty(1).Max()) * (NodeWidth + Ga)).ToArray();
+        var colW = buckets.Select((_, c) => ColumnWidth(cell, c)).ToArray();
         var colX = colW.Select((_, c) => colW.Take(c).Sum()).ToArray();
         var xOf = new Dictionary<string, double>(StringComparer.Ordinal);
         foreach (var (k, v) in cell)
         {
             for (var i = 0; i < v.Count; i++)
             {
-                xOf[v[i]] = twoAxis ? colX[k.Col] + (i * (NodeWidth + Ga)) : ((colW[0] - (v.Count * (NodeWidth + Ga))) / 2) + (i * (NodeWidth + Ga));
+                var start = twoAxis ? colX[k.Col] : (colW[0] - (v.Count * (NodeWidth + Ga))) / 2;
+                xOf[v[i]] = start + (i * (NodeWidth + Ga));
             }
         }
-        var gap = (DepEdge e) => Math.Abs(layerOf[e.From] - layerOf[e.To]);
-        var placed = m.Drawn.Where(e => xOf.ContainsKey(e.From) && xOf.ContainsKey(e.To)).ToArray();
-        var skips = !twoAxis ? [] : placed.Where(e => Math.Abs(xOf[e.From] - xOf[e.To]) < 0.5 && gap(e) > 1).OrderByDescending(gap).ToArray();
+        return xOf;
+    }
+
+    /// <summary>How wide a column is: its fullest cell's members side by side.</summary>
+    private static double ColumnWidth(Dictionary<(int Layer, int Col), List<string>> cell, int column) =>
+        Math.Max(1, cell.Where(x => x.Key.Col == column).Select(x => x.Value.Count).DefaultIfEmpty(1).Max())
+        * (NodeWidth + Ga);
+
+    /// <summary>
+    /// Edges skipping layers straight down go to side lanes, the longest first, alternating sides; returns how many.
+    /// </summary>
+    private int PlaceLanes(DepEdge[] placed, Dictionary<string, double> xOf, Dictionary<string, int> layerOf)
+    {
+        int Gap(DepEdge e) => Math.Abs(layerOf[e.From] - layerOf[e.To]);
+        var skips = placed.Where(e => Math.Abs(xOf[e.From] - xOf[e.To]) < 0.5 && Gap(e) > 1)
+            .OrderByDescending(Gap)
+            .ToArray();
         for (var i = 0; i < skips.Length; i++)
         {
             _lane[skips[i]] = (i % 2 == 1 ? -1 : 1, i / 2);
         }
-        var into = new Dictionary<string, List<DepEdge>>(StringComparer.Ordinal);
-        foreach (var e in placed.Where(e => twoAxis && !_lane.ContainsKey(e) && gap(e) >= 2))
-        {
-            if (!into.TryGetValue(e.To, out var list))
-            {
-                into[e.To] = list = [];
-            }
-            list.Add(e);
-        }
-        foreach (var es in into.Values)
+        return skips.Length;
+    }
+
+    /// <summary>Other edges skipping layers get elbows, spread by where they come from across their target.</summary>
+    private void PlaceElbows(DepEdge[] placed, Dictionary<string, double> xOf, Dictionary<string, int> layerOf)
+    {
+        var into = placed.Where(e => !_lane.ContainsKey(e) && Math.Abs(layerOf[e.From] - layerOf[e.To]) >= 2)
+            .GroupBy(e => e.To, StringComparer.Ordinal);
+        foreach (var es in into)
         {
             var sorted = es.OrderBy(e => xOf[e.From]).ToArray();
             for (var k = 0; k < sorted.Length; k++)
@@ -448,19 +498,20 @@ public sealed class DependencyMap : Panel
                 _elbow[sorted[k]] = (k, sorted.Length);
             }
         }
-        if (twoAxis)
+    }
+
+    /// <summary>A member used from above by three or more gets a bus.</summary>
+    private void PlaceBuses(DepEdge[] placed, Dictionary<string, int> layerOf)
+    {
+        foreach (var g in placed.Where(e => layerOf[e.From] > layerOf[e.To]).GroupBy(e => e.To).Where(g => g.Count() >= 3))
         {
-            foreach (var g in placed.Where(e => layerOf[e.From] > layerOf[e.To]).GroupBy(e => e.To).Where(g => g.Count() >= 3))
-            {
-                _bus.Add(g.Key);
-            }
+            _bus.Add(g.Key);
         }
-        var sideRoom = skips.Length > 0 ? 26 + (Math.Ceiling(skips.Length / 2.0) * LaneWidth) : 0;
-        var px = 14 + sideRoom;
-        foreach (var id in ids)
-        {
-            _pos[id] = new Point(px + xOf[id], Py + ((layers - 1 - layerOf[id]) * (NodeHeight + Gl)));
-        }
+    }
+
+    /// <summary>Libraries with a bus move right of the grid onto rails, level with the middle of their users.</summary>
+    private void PlaceRails(DependencyModel m, string[] ids, Dictionary<string, double> xOf, double px)
+    {
         var railIds = _bus.Where(m.Library.Contains).ToArray();
         var gridRight = ids.Where(id => !railIds.Contains(id)).Select(id => _pos[id].X + NodeWidth).DefaultIfEmpty(px).Max();
         for (var i = 0; i < railIds.Length; i++)
@@ -471,20 +522,22 @@ public sealed class DependencyMap : Panel
                 .OrderBy(u => _pos[u].Y)
                 .ThenBy(u => xOf[u])
                 .ToArray();
-            var ys = from.Select(u => _pos[u].Y + (NodeHeight / 2)).ToArray();
-            var mid = (ys[0] + ys[^1]) / 2;
+            var mid = (_pos[from[0]].Y + _pos[from[^1]].Y + NodeHeight) / 2;
             var x = gridRight + Rail + (i * (NodeWidth + Rail));
             _pos[id] = new Point(x, mid - (NodeHeight / 2));
-            var track = new Dictionary<string, double>(StringComparer.Ordinal);
-            for (var k = 0; k < from.Length; k++)
-            {
-                track[from[k]] = from.Length > 1 ? ((k / (double)(from.Length - 1)) - 0.5) * (Cable - 1.5) : 0;
-            }
-            _rail[id] = (x - Rail + 18, track);
+            _rail[id] = (x - Rail + 18, Tracks(from));
         }
-        var width = _pos.Values.Select(p => p.X).DefaultIfEmpty(0).Max() + NodeWidth + px;
-        var height = _pos.Values.Select(p => p.Y).DefaultIfEmpty(0).Max() + NodeHeight + Py;
-        _size = new Size(width, height);
+    }
+
+    /// <summary>Where each user's cable runs on a rail: spread evenly across it, one user in the middle.</summary>
+    private static Dictionary<string, double> Tracks(string[] from)
+    {
+        var track = new Dictionary<string, double>(StringComparer.Ordinal);
+        for (var k = 0; k < from.Length; k++)
+        {
+            track[from[k]] = from.Length > 1 ? ((k / (double)(from.Length - 1)) - 0.5) * (Cable - 1.5) : 0;
+        }
+        return track;
     }
 
     /// <summary>What is lit: the focused member, what it uses and what uses it, matching the filter.</summary>
