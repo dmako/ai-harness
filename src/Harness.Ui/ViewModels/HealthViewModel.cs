@@ -254,19 +254,32 @@ public sealed partial class HealthViewModel : SectionViewModel
 
     private void Show(HealthReport report)
     {
+        var issues = IssuesOf(report);
+        ShowSummary(report, issues);
+        ShowChecks(report);
+        ShowPaths(report.Status);
+        ShowSyncs(report.Status.Sync?.Runs ?? []);
+        OnPropertyChanged(nameof(HasFailing));
+        OnPropertyChanged(nameof(HasFresh));
+        OnPropertyChanged(nameof(HasSyncs));
+    }
+
+    /// <summary>What keeps the project from being plainly healthy: failing and warning checks, database, index.</summary>
+    private static List<string> IssuesOf(HealthReport report)
+    {
         var checks = report.Checks;
-        var status = report.Status;
-        var db = status.Database;
-        var sync = status.Sync;
-        int Count(string level) => checks.Count(c => c.Level == level);
+        var db = report.Status.Database;
+        var sync = report.Status.Sync;
         var issues = new List<string>();
-        if (Count("fail") > 0)
+        var failing = checks.Count(c => c.Level is "fail");
+        var warning = checks.Count(c => c.Level is "warn");
+        if (failing > 0)
         {
-            issues.Add(Shell.Plural(Count("fail"), "failing check"));
+            issues.Add(Shell.Plural(failing, "failing check"));
         }
-        if (Count("warn") > 0)
+        if (warning > 0)
         {
-            issues.Add(Shell.Plural(Count("warn"), "warning"));
+            issues.Add(Shell.Plural(warning, "warning"));
         }
         if (!db.Exists)
         {
@@ -280,7 +293,7 @@ public sealed partial class HealthViewModel : SectionViewModel
         {
             issues.Add(error);
         }
-        if (sync?.Stale is { Length: > 0 })
+        if (Stale(sync))
         {
             issues.Add("index stale");
         }
@@ -288,18 +301,22 @@ public sealed partial class HealthViewModel : SectionViewModel
         {
             issues.Add("never synced");
         }
+        return issues;
+    }
+
+    private static bool Stale(HealthSync? sync) => sync?.Stale is { Length: > 0 };
+
+    /// <summary>The headline, its tone and the summary line under it, and whether Sync now is offered.</summary>
+    private void ShowSummary(HealthReport report, List<string> issues)
+    {
+        var db = report.Status.Database;
+        var sync = report.Status.Sync;
         Healthy = report.Healthy;
-        if (!report.Healthy)
+        (Tone, Headline) = HeadlineOf(report.Healthy, issues.Count > 0);
+        var summary = new List<string>
         {
-            Tone = "fail";
-            Headline = "Needs a fix";
-        }
-        else
-        {
-            Tone = issues.Count > 0 ? "warn" : "ok";
-            Headline = issues.Count > 0 ? "Healthy, with notes" : "Healthy";
-        }
-        var summary = new List<string> { issues.Count > 0 ? string.Join(" · ", issues) : $"{checks.Count} checks pass" };
+            issues.Count > 0 ? string.Join(" · ", issues) : $"{report.Checks.Count} checks pass",
+        };
         if (issues.Count is 0 && db.SchemaVersion is { } schema)
         {
             summary.Add($"schema {schema}");
@@ -310,9 +327,22 @@ public sealed partial class HealthViewModel : SectionViewModel
         }
         summary.Add(report.Probed ? "providers checked" : "providers not checked");
         Summary = string.Join(" · ", summary);
-        CanSync = sync?.Stale is { Length: > 0 } || sync?.SyncedAt is null;
+        CanSync = Stale(sync) || sync?.SyncedAt is null;
+    }
 
-        var items = checks.Select(c => Item(c, report)).ToArray();
+    private static (string Tone, string Headline) HeadlineOf(bool healthy, bool notes)
+    {
+        if (!healthy)
+        {
+            return ("fail", "Needs a fix");
+        }
+        return notes ? ("warn", "Healthy, with notes") : ("ok", "Healthy");
+    }
+
+    /// <summary>What is wrong first, then the passing checks folded by area.</summary>
+    private void ShowChecks(HealthReport report)
+    {
+        var items = report.Checks.Select(c => Item(c, report)).ToArray();
         Lists.Sync(Failing, items.Where(c => c.Level is not "ok"));
         ChecksHint = Failing.Count > 0 ? "What is wrong first, with its fix; then what passes." : "";
         Lists.Sync(
@@ -321,42 +351,46 @@ public sealed partial class HealthViewModel : SectionViewModel
                 .Select(area => new CheckArea(area, [.. items.Where(c => c.Level is "ok" && Area(c.Name) == area)]))
                 .Where(a => a.Checks.Count > 0)
         );
+    }
 
-        Lists.Sync(
-            Paths,
-            new[]
-            {
-                new Fact("Project id", status.Project?.Id ?? ""),
-                new Fact("Copied from", status.Project?.CopiedFrom ?? ""),
-                new Fact("Root", status.ProjectRoot),
-                new Fact("State root", status.StateRoot != status.ProjectRoot ? status.StateRoot : ""),
-                new Fact("Database", db.Path),
-                new Fact("Config, global", status.Config?.Global ?? ""),
-                new Fact("Config, project", status.Config?.Project ?? ""),
-            }.Where(f => f.Value.Length > 0)
-        );
+    /// <summary>Paths and identifiers, and the Git facts.</summary>
+    private void ShowPaths(HealthStatus status)
+    {
+        Lists.Sync(Paths, PathsOf(status));
         GitError = status.Git is null ? status.GitError ?? "not a Git repository" : null;
         Lists.Sync(GitFacts, GitFactsOf(status));
-
-        var runs = sync?.Runs ?? [];
-        Lists.Sync(Fresh, FreshnessOf(runs));
-        Lists.Sync(
-            Syncs,
-            runs.Select(r => new SyncLine(
-                Shell.Ago(r.StartedAt),
-                r.Mode,
-                r.Status,
-                r.Status is "ok",
-                r.BaseCommit is { Length: >= 7 } b ? $"{b[..7]} → {Short(r.HeadCommit)}" : Short(r.HeadCommit),
-                $"+{r.Added} ~{r.Changed} -{r.Removed}",
-                string.Join(" · ", r.Providers.Select(p => $"{p.Name} {p.Status.Replace('_', ' ')}")),
-                r.Error is { Length: > 0 } e ? e : r.Reason
-            ))
-        );
-        OnPropertyChanged(nameof(HasFailing));
-        OnPropertyChanged(nameof(HasFresh));
-        OnPropertyChanged(nameof(HasSyncs));
     }
+
+    private static IEnumerable<Fact> PathsOf(HealthStatus status) =>
+        new[]
+        {
+            new Fact("Project id", status.Project?.Id ?? ""),
+            new Fact("Copied from", status.Project?.CopiedFrom ?? ""),
+            new Fact("Root", status.ProjectRoot),
+            new Fact("State root", status.StateRoot != status.ProjectRoot ? status.StateRoot : ""),
+            new Fact("Database", status.Database.Path),
+            new Fact("Config, global", status.Config?.Global ?? ""),
+            new Fact("Config, project", status.Config?.Project ?? ""),
+        }.Where(f => f.Value.Length > 0);
+
+    /// <summary>Index freshness per provider and the recent syncs.</summary>
+    private void ShowSyncs(IReadOnlyList<SyncRun> runs)
+    {
+        Lists.Sync(Fresh, FreshnessOf(runs));
+        Lists.Sync(Syncs, runs.Select(SyncLineOf));
+    }
+
+    private static SyncLine SyncLineOf(SyncRun r) =>
+        new(
+            Shell.Ago(r.StartedAt),
+            r.Mode,
+            r.Status,
+            r.Status is "ok",
+            r.BaseCommit is { Length: >= 7 } b ? $"{b[..7]} → {Short(r.HeadCommit)}" : Short(r.HeadCommit),
+            $"+{r.Added} ~{r.Changed} -{r.Removed}",
+            string.Join(" · ", r.Providers.Select(p => $"{p.Name} {p.Status.Replace('_', ' ')}")),
+            r.Error is { Length: > 0 } e ? e : r.Reason
+        );
 
     private static IEnumerable<Fact> GitFactsOf(HealthStatus status)
     {
