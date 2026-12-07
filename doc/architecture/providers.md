@@ -25,11 +25,6 @@ empty answers.
   including modern object rows and legacy table shapes.
 - Protocol adapters speak `harness-provider/1` and use advertised capabilities,
   explicit JSON requests and bounded responses.
-- The Graphify adapter exposes compiler-oriented symbol, caller, reference and
-  impact capabilities while session discovery/lifetime lives in Infrastructure. It has
-  no pack (TASK-0234): a provider runs it when its command is `harness-graphify`
-  (`GraphifyAdapter.Runs`), which lets its warm watch outlive the process and keeps
-  `harness sync` from starting it.
 - A generic MCP provider with a `resolve` mapping finds the repository's project
   in the provider's index. `harness sync` gives it a `NotIndexedMemo` (one file
   per provider and repository under `<global config dir>/providers/not-indexed`):

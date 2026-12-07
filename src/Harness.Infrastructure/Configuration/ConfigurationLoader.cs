@@ -183,8 +183,7 @@ public static class ConfigurationLoader
     {
         ["graphify-csharp"] =
             "the graphify-csharp pack was removed: use the roslyn-backed-mcp pack for C# callers, references and "
-            + "impact ([providers.roslyn-backed-mcp], dotnet tool install -g Darylmcd.RoslynMcp), or run "
-            + "harness-graphify yourself with type = \"harness\" and command = \"harness-graphify\"",
+            + "impact instead ([providers.roslyn-backed-mcp], dotnet tool install -g Darylmcd.RoslynMcp)",
     };
 
     /// <summary>Why a table naming a removed pack is refused; null when it does not, or only turns it off.</summary>

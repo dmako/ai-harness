@@ -29,7 +29,7 @@
       },
       "depth": {
         "type": "string",
-        "description": "light (default; always start here) or deep. Use deep only when the user explicitly asks for deeper or compiler-exact cross-project answers: it starts heavy providers (graphify) in every member and can take up to 60 s"
+        "description": "light (default; always start here) or deep. Use deep only when the user explicitly asks for deeper or compiler-exact cross-project answers: it starts heavy providers (the C# compiler server) in every member and can take up to 60 s"
       }
     },
     "required": [

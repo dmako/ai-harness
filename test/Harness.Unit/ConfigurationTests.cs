@@ -276,24 +276,17 @@ public sealed class ConfigurationTests
             .Invoking(() => ConfigurationLoader.LoadFiles("", directory.Project))
             .Should()
             .ThrowExactly<InvalidDataException>()
-            .WithMessage("*the graphify-csharp pack was removed*roslyn-backed-mcp*harness-graphify*");
+            .WithMessage("*the graphify-csharp pack was removed*roslyn-backed-mcp*");
     }
 
     [Fact]
-    public void TheRemovedGraphifyPackTurnedOffIsIgnoredAndHarnessGraphifyRunsWhenConfiguredInFull()
+    public void TheRemovedGraphifyPackTurnedOffIsIgnored()
     {
         using var directory = new ConfigurationDirectory();
-        File.WriteAllText(
-            directory.Project,
-            "[providers.graphify-csharp]\nenabled = false\n\n"
-                + "[providers.graphify]\ntype = \"harness\"\ncommand = \"C:/tools/harness-graphify.exe\"\n\n"
-                + "[providers.other]\ntype = \"harness\"\ncommand = \"harness-graphify-old\"\n"
-        );
+        File.WriteAllText(directory.Project, "[providers.graphify-csharp]\nenabled = false\n");
         var providers = ConfigurationLoader.LoadFiles("", directory.Project).Value.Providers;
 
         providers.Should().NotContainKey("graphify-csharp");
-        Harness.Core.Graphify.GraphifyAdapter.Runs(providers["graphify"]).Should().BeTrue();
-        Harness.Core.Graphify.GraphifyAdapter.Runs(providers["other"]).Should().BeFalse();
     }
 
     private sealed class ConfigurationDirectory : IDisposable

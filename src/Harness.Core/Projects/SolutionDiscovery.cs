@@ -1,5 +1,23 @@
 namespace Harness.Core.Projects;
 
+/// <summary>What a C# tool loads for a repository: its root's solution, one below it, or a choice to make.</summary>
+public sealed record SolutionInput(bool AtRoot = false, string Path = "", IReadOnlyList<string>? Candidates = null)
+{
+    public string Describe() =>
+        (AtRoot, Path, Candidates?.Count ?? 0) switch
+        {
+            (true, _, _) => "solution at the repository root",
+            (_, { Length: > 0 } path, _) => path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
+                ? "project " + path + " (no solution found)"
+                : "solution " + path,
+            (_, _, > 0) => "several solutions below the root (" + string.Join(", ", Candidates!) + "); none chosen",
+            _ => "no .sln, .slnx or .csproj at the root or two folders below it",
+        };
+
+    /// <summary>True when there is something to load or to choose from.</summary>
+    public bool Found => AtRoot || Path.Length > 0 || Candidates is { Count: > 0 };
+}
+
 /// <summary>
 /// The .NET build inputs of a repository: the .sln, .slnx and .csproj files at its root, else the solutions (or, without
 /// one, the projects) up to two folders below it, skipping hidden, build-output and dependency folders.
@@ -80,6 +98,23 @@ public static class SolutionDiscovery
             path.EndsWith(".sln", StringComparison.OrdinalIgnoreCase) && both.Contains(path + "x")
         );
         return (solutions.Count > 0 ? solutions : projects).Order(StringComparer.Ordinal).ToArray();
+    }
+
+    /// <summary>The input at the root, the single one below it, or the candidates to choose from.</summary>
+    public static SolutionInput Input(string root)
+    {
+        if (AtRoot(root).Count > 0)
+        {
+            return new(true);
+        }
+
+        var found = Below(root);
+        return found.Count switch
+        {
+            0 => new(),
+            1 => new(Path: found[0]),
+            _ => new(Candidates: found),
+        };
     }
 
     /// <summary>

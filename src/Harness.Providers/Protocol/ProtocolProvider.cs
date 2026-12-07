@@ -28,8 +28,7 @@ public sealed class ProtocolProvider : IProviderRefresher, IVersionedProvider, I
         IProviderProcessFactory factory,
         IReadOnlyDictionary<string, string?>? environment = null,
         McpRestartPolicy? policy = null,
-        TimeProvider? clock = null,
-        bool allowDetachedChildren = false
+        TimeProvider? clock = null
     )
     {
         Name = name;
@@ -40,7 +39,6 @@ public sealed class ProtocolProvider : IProviderRefresher, IVersionedProvider, I
                 name,
                 new(configuration.Command, configuration.Args)
                 {
-                    AllowDetachedChildren = allowDetachedChildren,
                     WorkingDirectory = configuration.Dir is "project" ? root : "",
                     Environment = environment ?? new Dictionary<string, string?>(),
                 }

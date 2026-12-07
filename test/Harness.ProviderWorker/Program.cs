@@ -7,11 +7,6 @@ using Harness.ProviderWorker;
 
 Console.InputEncoding = new UTF8Encoding(false, true);
 Console.OutputEncoding = new UTF8Encoding(false);
-if (Environment.GetEnvironmentVariable("HARNESS_FAKE_GRAPHIFY") is { Length: > 0 } graphifyDirectory)
-{
-    Environment.ExitCode = await GraphifyWorker.RunAsync(graphifyDirectory, args);
-    return;
-}
 if (Environment.GetEnvironmentVariable("HARNESS_FAKE_AGENT") is { Length: > 0 } agent)
 {
     Environment.ExitCode = await AgentWorker.RunAsync(agent, args);

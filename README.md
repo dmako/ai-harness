@@ -16,7 +16,7 @@ Intel macOS (`osx-x64`) is no longer supported.
 
 Extract the main archive into one directory and put that directory on your PATH.
 Keep the included SQLite native library (`e_sqlite3.dll`, `libe_sqlite3.so`, or
-`libe_sqlite3.dylib`) beside `harness`, `harness-graphify` and `harness-agents`.
+`libe_sqlite3.dylib`) beside `harness` and `harness-agents`.
 The browser application is embedded in `harness`. These are trimmed
 Native AOT .NET 11 executables: no preinstalled .NET, Node, or
 Python runtime is required for the core. Git is required for sync/history.
@@ -84,13 +84,13 @@ quarantine and block them until you explicitly trust them.
 Verify the download against `SHA256SUMS`. After attempting to run a trusted
 binary, open **System Settings > Privacy & Security > Open Anyway**, then confirm
 **Open**, as described in [Apple's instructions](https://support.apple.com/en-us/102445).
-Repeat for `harness-graphify` and `harness-agents` if they are blocked separately.
+Repeat for `harness-agents` if it is blocked separately.
 
 For trusted command-line downloads, you can instead remove the quarantine
 attribute from the specific extracted binaries:
 
 ```shell
-xattr -d com.apple.quarantine ./harness ./harness-graphify ./harness-agents ./libe_sqlite3.dylib
+xattr -d com.apple.quarantine ./harness ./harness-agents ./libe_sqlite3.dylib
 ```
 
 Apply the same per-file step to `harness-collect` or `harness-share` if you use

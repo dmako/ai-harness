@@ -1,6 +1,5 @@
 using AwesomeAssertions;
 using Harness.Infrastructure.Git;
-using Harness.Infrastructure.Graphify;
 using Harness.Infrastructure.Workspaces;
 using Harness.Integration.Sync;
 using Harness.Providers.Registry;
@@ -31,13 +30,11 @@ public sealed class DirectoryAliasTests
             .Should()
             .Be(physicalRoot);
         store.Discover(Path.Combine(aliasedRoot, ".claude")).Should().BeEmpty();
-        GraphifyDiscovery.Canonical(aliasedRoot).Should().Be(physicalRoot);
-        GraphifyDiscovery
-            .Canonical(aliasedChild)
+        GitRepository.PhysicalPath(aliasedRoot).Should().Be(physicalRoot);
+        GitRepository
+            .PhysicalPath(aliasedChild)
             .Should()
             .Be(Path.Combine(physicalRoot, ".claude", "worktrees", "linked"));
-        await using var manager = new GraphifySessionManager(new(aliasedRoot, "dotnet"));
-        manager.Root.Should().Be(physicalRoot);
         var filter = new NestedWorktreeFilter(aliasedRoot);
         filter.Skip(".claude/worktrees/linked/missing.cs").Should().BeTrue();
         filter.Skip(Path.Combine(aliasedChild, "missing.cs")).Should().BeTrue();

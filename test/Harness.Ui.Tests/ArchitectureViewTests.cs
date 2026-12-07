@@ -234,7 +234,7 @@ public sealed class ArchitectureViewTests
         s.Language.Should().Be("C#");
         s.Parts.Select(p => p.Name).Should().Equal(".NET");
         s.Summary.Should().Be("2 projects in 2 layers · 1 test projects");
-        s.Detail.Should().Be("solution: Fixture.slnx · graphify loads: solution at the repository root");
+        s.Detail.Should().Be("solution: Fixture.slnx · C# tools load: solution at the repository root");
         s.Board.SnapshotLine.Should().StartWith("Since the last change (").And.EndWith("): 1 new, 0 changed, 1 gone");
         s.Board.Groups.Select(g => (g.Kind, g.IsGroup)).Should().Equal(("complexity", true), ("boundary", false));
         var cx = s.Board.Groups[0];

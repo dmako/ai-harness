@@ -50,7 +50,7 @@ public sealed class McpProcessTests
         body.GetProperty("cwd")
             .GetString()
             .Should()
-            .Be(Harness.Infrastructure.Graphify.GraphifyDiscovery.Canonical(fixture.Root));
+            .Be(Harness.Infrastructure.Git.GitRepository.PhysicalPath(fixture.Root));
         body.GetProperty("environment").GetString().Should().Be(literal);
         body.GetProperty("process_arguments")[2].GetString().Should().Be(literal);
         var tail = client.StderrTail();

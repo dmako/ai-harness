@@ -95,7 +95,7 @@ public sealed class OverviewViewTests
         var api = new FixtureApi();
         api.Answers["/api/projects"] = Fixtures.Projects.Replace("\"checks_failed\": 0", "\"checks_failed\": 2", StringComparison.Ordinal);
         api.Answers[Root + "/tasks"] = Fixtures.Tasks(("TASK-0009", "blocked", "Stuck"));
-        api.Answers[Root + "/report"] = Fixtures.Report(false, ("warn", "graphify answered empty for 3 of 5 calls"), ("info", "just so you know"));
+        api.Answers[Root + "/report"] = Fixtures.Report(false, ("warn", "roslyn-backed-mcp answered empty for 3 of 5 calls"), ("info", "just so you know"));
         var (_, _, model) = await OpenAsync(1280, 800, api);
         var summary = Overview(model).Summary;
 
@@ -106,7 +106,7 @@ public sealed class OverviewViewTests
                 ("warn", "1 knowledge proposal waits for review", "#/p/prj_fixture/knowledge/inbox"),
                 ("warn", "2 task proposals wait for review", "#/p/prj_fixture/work/inbox"),
                 ("warn", "TASK-0009 is blocked: waits for the server", "#/p/prj_fixture/work/TASK-0009"),
-                ("warn", "graphify answered empty for 3 of 5 calls", "#/p/prj_fixture/agents")
+                ("warn", "roslyn-backed-mcp answered empty for 3 of 5 calls", "#/p/prj_fixture/agents")
             );
         summary.HasFindings.Should().BeTrue();
         summary.Proposals.Should().Be("3");

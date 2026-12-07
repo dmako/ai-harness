@@ -9,10 +9,9 @@ how to work with it.
 Harness needs Git and nothing else: no Node, no Python, no network access
 (only `harness update` and the Machine page's release check ask GitHub).
 
-1. Put `harness` (and `harness-graphify`, only if you configure it: see
-   Providers) on your `PATH`, e.g. `~/.local/bin`. On macOS and Linux make them
-   executable (`chmod +x`); on macOS the first run may need
-   `xattr -d com.apple.quarantine harness`.
+1. Put `harness` (and `harness-agents` beside it) on your `PATH`, e.g.
+   `~/.local/bin`. On macOS and Linux make them executable (`chmod +x`);
+   on macOS the first run may need `xattr -d com.apple.quarantine harness`.
 2. In a repository you work on:
 
    ```sh
@@ -189,16 +188,10 @@ says what is missing.
   uses more than `memory_mb` (3072). `harness providers sessions` and
   harness ui (Machine, and the project's Tools & providers) list it as
   *roslyn-backed-mcp (shared)* and restart or stop it.
-- **harness-graphify** (in the release archive) serves graphify-csharp's
-  warm sessions over the provider protocol. roslyn-backed-mcp replaced its
-  built-in mapping, so a table named `[providers.graphify-csharp]` is
-  refused with a message saying so (one with only `enabled = false` is
-  ignored). To keep using it, configure it in full: `type = "harness"`,
-  `command = "harness-graphify"`, `args = ["--graphify", "<path to
-  graphify-csharp>"]`, `only = ["code.callers", "code.references",
-  "code.impact"]`, `context = false` and `languages = ["csharp"]`. Its
-  sessions stop after 2 hours without queries; harness does not list them,
-  so stop one by hand with `graphify-csharp stop <id>`.
+- **graphify-csharp** is no longer supported: roslyn-backed-mcp replaced
+  it, and harness no longer ships `harness-graphify` (`harness update`
+  removes it). A table named `[providers.graphify-csharp]` is refused with
+  a message saying so; one with only `enabled = false` is ignored.
 - **nuget** answers `package_api` (a package's public API at the version
   you use). Packages from a private feed need the feed and its credentials
   in your NuGet configuration (`dotnet nuget update source <name> -u <user>

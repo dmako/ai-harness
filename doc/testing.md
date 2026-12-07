@@ -39,8 +39,7 @@ line target, mandatory control-flow braces, pattern matching and `is null` /
 
 Tests are independent of another repository or a separate language toolchain.
 Optional installed tools remain explicit: set `HARNESS_UI_BROWSER` for Chrome,
-`HARNESS_REAL_GRAPHIFY` for its backend, or `HARNESS_REAL_CODEBASE_MEMORY` for that
-server. Missing optional tools, Unix-only link/mode scenarios on Windows, and an
+or `HARNESS_REAL_CODEBASE_MEMORY` for that server. Missing optional tools, Unix-only link/mode scenarios on Windows, and an
 occupied default UI port produce explained skips rather than false passes.
 
 The browser tests (`UiBrowserTests`, with `HARNESS_UI_BROWSER` set to a 64-bit

@@ -67,8 +67,6 @@ namespace Harness.Core.Serialization;
 [JsonSerializable(typeof(Harness.Core.Findings.FindingsRead))]
 [JsonSerializable(typeof(Harness.Core.Findings.FindingTake))]
 [JsonSerializable(typeof(Harness.Core.Findings.WorkspaceMemberEvidence))]
-[JsonSerializable(typeof(Harness.Core.Graphify.GraphifyOptions))]
-[JsonSerializable(typeof(Harness.Core.Graphify.GraphifySession))]
 [JsonSerializable(typeof(Harness.Core.Hooks.HookCall))]
 [JsonSerializable(typeof(Harness.Core.Instructions.MarkedBlock))]
 [JsonSerializable(typeof(Harness.Core.Instructions.TextEdit))]

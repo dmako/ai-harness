@@ -2,7 +2,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Harness.Cli.Memory;
 using Harness.Core.Serialization;
-using Harness.Infrastructure.Graphify;
+using Harness.Core.Projects;
+using Harness.Infrastructure.Git;
 using Harness.Infrastructure.Processes.Shared;
 using Harness.Infrastructure.Projects;
 using Harness.Web;
@@ -167,12 +168,12 @@ internal sealed class SessionCommandRunner(ProjectLifecycle lifecycle, TextWrite
     )
     {
         var location = await lifecycle.LocateAsync(directory, allowNonGit: true, token);
-        var root = GraphifyDiscovery.Canonical(location.Root);
+        var root = GitRepository.PhysicalPath(location.Root);
         var changed = 0;
         // A shared server restarts its server process in place; the next question loads it again.
         foreach (
             var server in shared.Where(server =>
-                GraphifyDiscovery.PathComparer.Equals(GraphifyDiscovery.Canonical(server.Root), root)
+                PathIdentity.Comparer.Equals(GitRepository.PhysicalPath(server.Root), root)
             )
         )
         {

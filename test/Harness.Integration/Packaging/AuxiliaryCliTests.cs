@@ -16,7 +16,7 @@ public sealed class AuxiliaryCliTests
     [Fact]
     public async Task EmbeddedDocsAndRootCommandTreeExposeSupportedEntryPoints()
     {
-        using var fixture = new GraphifyFixture();
+        using var fixture = new CliFixture();
         var help = await RunAsync(fixture, "--help");
         help.Code.Should().Be(0);
         foreach (
@@ -63,8 +63,8 @@ public sealed class AuxiliaryCliTests
     [Fact]
     public async Task ProviderSessionCliListsSharedServersAndRefusesTheRemovedGraphifyPack()
     {
-        using var fixture = new GraphifyFixture();
-        var directory = Path.GetDirectoryName(fixture.RecordsPath)!;
+        using var fixture = new CliFixture();
+        var directory = fixture.Config;
         var files = new SharedServerFiles(Path.Combine(directory, "shared-servers"));
         Directory.CreateDirectory(files.Directory);
         // its broker is this test process, alive while the CLI reads it
@@ -112,7 +112,7 @@ public sealed class AuxiliaryCliTests
     }
 
     private static async Task<(int Code, string Output, string Error)> RunAsync(
-        GraphifyFixture fixture,
+        CliFixture fixture,
         params string[] args
     )
     {
@@ -132,7 +132,7 @@ public sealed class AuxiliaryCliTests
         {
             process.StartInfo.ArgumentList.Add(argument);
         }
-        process.StartInfo.Environment["HARNESS_CONFIG_DIR"] = Path.GetDirectoryName(fixture.RecordsPath);
+        process.StartInfo.Environment["HARNESS_CONFIG_DIR"] = fixture.Config;
         process.StartInfo.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
         process.Start();
         var output = process.StandardOutput.ReadToEndAsync(Token);
@@ -148,6 +148,36 @@ public sealed class AuxiliaryCliTests
             {
                 process.Kill(true);
                 await process.WaitForExitAsync(CancellationToken.None);
+            }
+        }
+    }
+
+    /// <summary>A repository folder and a configuration folder of their own, removed afterwards.</summary>
+    private sealed class CliFixture : IDisposable
+    {
+        private readonly string _directory = Path.Combine(
+            Path.GetTempPath(),
+            "harness-cli-" + Guid.NewGuid().ToString("N")
+        );
+
+        public CliFixture()
+        {
+            Directory.CreateDirectory(Root);
+            Directory.CreateDirectory(Config);
+        }
+
+        public string Root => Path.Combine(_directory, "repository");
+        public string Config => Path.Combine(_directory, "config");
+
+        public void Dispose()
+        {
+            try
+            {
+                Directory.Delete(_directory, recursive: true);
+            }
+            catch (IOException)
+            {
+                // a process may still hold a file; the temp folder is cleaned later
             }
         }
     }

@@ -1,14 +1,14 @@
 using System.Text.Json.Nodes;
 using Harness.Core.Architecture;
 using Harness.Core.Findings;
-using Harness.Core.Graphify;
 using Harness.Core.Memory;
+using Harness.Core.Projects;
 using Harness.Core.Serialization;
 using Harness.Core.Web;
 using Harness.Infrastructure.Architecture;
 using Harness.Infrastructure.Configuration;
 using Harness.Infrastructure.Findings;
-using Harness.Infrastructure.Graphify;
+using Harness.Infrastructure.Git;
 using Harness.Infrastructure.Memory;
 using Harness.Infrastructure.Processes.Shared;
 using Harness.Infrastructure.Storage;
@@ -308,11 +308,11 @@ internal sealed partial class UiReadService
         }
         else
         {
-            var root = GraphifyDiscovery.Canonical(
+            var root = GitRepository.PhysicalPath(
                 UiProjectCatalog.Text(await catalog.FindAsync(fields.Text("project"), token), "root")
             );
             chosen = running.Where(r =>
-                GraphifyDiscovery.PathComparer.Equals(GraphifyDiscovery.Canonical(r.Root), root)
+                PathIdentity.Comparer.Equals(GitRepository.PhysicalPath(r.Root), root)
             );
         }
         var changed = 0;

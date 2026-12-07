@@ -244,7 +244,7 @@ internal sealed partial class UiReadService
 
     private static string Input(AnalysisRepository repository)
     {
-        return Harness.Infrastructure.Graphify.GraphifyDiscovery.FindInput(repository.Root).Describe();
+        return Harness.Core.Projects.SolutionDiscovery.Input(repository.Root).Describe();
     }
 
     private async Task<JsonNode?> WorkspaceAsync(UiReadRequest request, CancellationToken token)

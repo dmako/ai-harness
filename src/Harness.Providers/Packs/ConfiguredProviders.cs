@@ -1,4 +1,3 @@
-using Harness.Core.Graphify;
 using Harness.Core.Providers;
 using Harness.Providers.Mcp;
 using Harness.Providers.Protocol;
@@ -7,7 +6,7 @@ using Harness.Providers.Search;
 
 namespace Harness.Providers.Packs;
 
-/// <summary>Composes expanded configuration; harness-graphify may keep its warm watch detached.</summary>
+/// <summary>Composes expanded configuration into a provider registry.</summary>
 public static class ConfiguredProviders
 {
     /// <summary>
@@ -52,8 +51,7 @@ public static class ConfiguredProviders
                             pair.Value,
                             root,
                             factory,
-                            environment,
-                            allowDetachedChildren: GraphifyAdapter.Runs(pair.Value)
+                            environment
                         ),
                         "mcp" => GenericMcpProvider.Build(
                             pair.Key,

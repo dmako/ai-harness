@@ -90,7 +90,7 @@ public sealed class AgentsViewTests
          "metrics":{"tools":[{"tool":"get_context","calls":30,"clients":["claude-code"],"last_at":"2026-11-13T09:00:00Z"},{"tool":"search_project","calls":12,"clients":["codex"],"last_at":"2026-11-12T09:00:00Z"}],"hooks":{"events":5,"sessions":2}},
          "knowledge":{"current_memories":9},"knowledge_reads":4,"knowledge_writes":2,
          "findings":[
-           {"level":"warn","audience":"user","area":"providers","message":"graphify answered empty for 3 of 5 calls","action":"harness sync","trend":{"days":[{"day":"2026-11-12","calls":3,"errors":1,"slow":0},{"day":"2026-11-13","calls":2,"errors":0,"slow":0}]}},
+           {"level":"warn","audience":"user","area":"providers","message":"roslyn-backed-mcp answered empty for 3 of 5 calls","action":"harness sync","trend":{"days":[{"day":"2026-11-12","calls":3,"errors":1,"slow":0},{"day":"2026-11-13","calls":2,"errors":0,"slow":0}]}},
            {"level":"info","audience":"user","area":"hooks","message":"history shown","history":"line one"},
            {"level":"warn","audience":"user","area":"providers","message":"ripwire failed: resolved"}]}
         """;
@@ -98,7 +98,7 @@ public sealed class AgentsViewTests
     private const string Providers = """
         {"languages":["csharp"],
          "providers":[
-           {"name":"graphify-csharp","type":"harness","command":"graphify-csharp serve","enabled":true,"pack":"graphify-csharp","shared":true,
+           {"name":"roslyn-backed-mcp","type":"mcp","command":"roslynmcp","enabled":true,"pack":"roslyn-backed-mcp","shared":true,
             "capabilities":[{"capability":"code.callers","declared":true,"metrics":{"calls":10,"errors":1,"error_rate":0.1}},{"capability":"code.impact","declared":true,"tool":"impact"},{"capability":"project.overview","declared":true}],
             "check":{"name":"nuget-config","level":"warn","detail":"the company feed is not configured","fix":"harness doctor --fix nuget-config","fixable":true}},
            {"name":"pyright","type":"mcp","command":"pyright","enabled":true,"inactive":"not used here: serves python","languages":["python"]},
@@ -159,12 +159,12 @@ public sealed class AgentsViewTests
 
         Agents(model).ShowsTools.Should().BeTrue();
         api.GetsWithQuery.Should().Contain(Root + "/providers?days=30");
-        var graphify = tools.Used.Single();
-        (graphify.Kind, graphify.PackTag, graphify.Summary).Should().Be(("provider protocol", "pack graphify-csharp", "10 calls · 10% failed"));
-        graphify.Quiet.Should().Be("Not called in 30 days: impact (impact), project.overview");
-        graphify.HasCheck.Should().BeTrue();
-        graphify.CanIndex.Should().BeTrue();
-        graphify.IsShared.Should().BeTrue();
+        var roslyn = tools.Used.Single();
+        (roslyn.Kind, roslyn.PackTag, roslyn.Summary).Should().Be(("MCP", "pack roslyn-backed-mcp", "10 calls · 10% failed"));
+        roslyn.Quiet.Should().Be("Not called in 30 days: impact (impact), project.overview");
+        roslyn.HasCheck.Should().BeTrue();
+        roslyn.CanIndex.Should().BeTrue();
+        roslyn.IsShared.Should().BeTrue();
         tools.Idle.Select(i => (i.Info.Name, i.Reason)).Should().Equal(("pyright", "serves python"), ("old", "disabled"));
         tools.Missing.Select(m => m.Capability).Should().Equal("change coupling");
         tools.Complete.Should().Be("✓ Complete: dependencies, duplicates (codebase-memory)");
@@ -175,18 +175,18 @@ public sealed class AgentsViewTests
     {
         var api = new FixtureApi();
         api.Answers[Root + "/providers"] = Providers;
-        api.Answers[Root + "/architecture"] = """{"structure":{"graphify-csharp":{"symbols":[{"type":"class","count":12},{"type":"method","count":80}],"version":"1"}}}""";
+        api.Answers[Root + "/architecture"] = """{"structure":{"roslyn-backed-mcp":{"symbols":[{"type":"class","count":12},{"type":"method","count":80}],"version":"1"}}}""";
         var (_, _, model) = await OpenAsync("agents/tools", api);
-        var graphify = Agents(model).Tools.Used.Single();
+        var roslyn = Agents(model).Tools.Used.Single();
 
-        await graphify.LoadIndexCommand.ExecuteAsync(null);
+        await roslyn.LoadIndexCommand.ExecuteAsync(null);
 
         api.UiGets.Should().Contain(Root + "/architecture");
-        graphify.HasIndexNote.Should().BeFalse();
-        var bars = graphify.IndexBars.Should().ContainSingle().Subject;
+        roslyn.HasIndexNote.Should().BeFalse();
+        var bars = roslyn.IndexBars.Should().ContainSingle().Subject;
         bars.Title.Should().Be("symbols");
         bars.Items.Should().Equal(new OverviewBar("class", 12, 12 / 80.0), new OverviewBar("method", 80, 1));
-        graphify.IndexTree.Should().BeOfType<TreeObject>().Which.Entries.Select(e => e.Key).Should().Equal("symbols", "version");
+        roslyn.IndexTree.Should().BeOfType<TreeObject>().Which.Entries.Select(e => e.Key).Should().Equal("symbols", "version");
     });
 
     [Theory]
@@ -198,8 +198,8 @@ public sealed class AgentsViewTests
         api.Answers[Root + "/providers"] = Providers;
         var labels = string.Join(",", Enumerable.Range(1, 22).Select(i => $"[\"Kind_{i}\",{100 - i}]"));
         api.Answers[Root + "/architecture"] = $$$$$"""
-            {"stale":"Indexed before the last sync.","withheld":["graphify-csharp"],"errors":["graphify-csharp: arch.layers timed out","ripwire: other"],
-             "structure":{"graphify-csharp":{
+            {"stale":"Indexed before the last sync.","withheld":["roslyn-backed-mcp"],"errors":["roslyn-backed-mcp: arch.layers timed out","ripwire: other"],
+             "structure":{"roslyn-backed-mcp":{
                "project":"C-repos-fixture","aspects_hint":"Summary view \u2014 \"all\" for everything","total_nodes":21897,"empty":[],"missing":null,
                "node_labels":{"cols":["label","count"],"rows":[{{{{{labels}}}}}]},
                "edge_types":{"cols":["type","count"],"rows":[["CALLS",21356],["USAGE",45041]]},
@@ -207,22 +207,22 @@ public sealed class AgentsViewTests
             """;
         var (window, _, model) = await OpenAsync("agents/tools", api, width);
         window.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
-        var graphify = Agents(model).Tools.Used.Single();
+        var roslyn = Agents(model).Tools.Used.Single();
         var expander = window.GetVisualDescendants().OfType<Expander>().Single(e => e.Header is "What it has indexed");
         expander.IsExpanded = true;
 
-        await graphify.LoadIndexCommand.ExecuteAsync(null);
+        await roslyn.LoadIndexCommand.ExecuteAsync(null);
         Ui.Settle();
 
-        graphify.IndexNotes.Should().Equal("Indexed before the last sync.", "Withheld until the next sync (index from another branch).");
-        graphify.IndexErrors.Should().Equal("graphify-csharp: arch.layers timed out");
-        graphify.IndexBars.Select(b => b.Title).Should().Equal("Things in the code", "Relations in the code");
-        var things = graphify.IndexBars[0].Items;
+        roslyn.IndexNotes.Should().Equal("Indexed before the last sync.", "Withheld until the next sync (index from another branch).");
+        roslyn.IndexErrors.Should().Equal("roslyn-backed-mcp: arch.layers timed out");
+        roslyn.IndexBars.Select(b => b.Title).Should().Equal("Things in the code", "Relations in the code");
+        var things = roslyn.IndexBars[0].Items;
         things.Should().HaveCount(12);
         things[0].Should().Be(new OverviewBar("kind 1", 99, 1));
-        graphify.IndexBars[1].Items.Select(i => (i.Name, i.CountText)).Should().Equal(("calls", "21,356"), ("usage", "45,041"));
+        roslyn.IndexBars[1].Items.Select(i => (i.Name, i.CountText)).Should().Equal(("calls", "21,356"), ("usage", "45,041"));
 
-        var tree = graphify.IndexTree.Should().BeOfType<TreeObject>().Subject;
+        var tree = roslyn.IndexTree.Should().BeOfType<TreeObject>().Subject;
         tree.Entries.Select(e => e.Key).Should().Equal("project", "aspects_hint", "total_nodes", "empty", "missing", "node_labels", "edge_types", "packages");
         tree.Entries[1].Value.Should().Be(new TreeText("Summary view — \"all\" for everything"));
         tree.Entries[3].Value.Should().Be(new TreeText("none", Muted: true));

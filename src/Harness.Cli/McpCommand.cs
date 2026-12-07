@@ -1,8 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
-using Harness.Core.Graphify;
 using Harness.Core.Projects;
 using Harness.Infrastructure.Configuration;
-using Harness.Infrastructure.Graphify;
 using Harness.Infrastructure.Processes;
 using Harness.Infrastructure.Projects;
 using Harness.Infrastructure.Providers;
@@ -38,7 +36,7 @@ internal sealed class McpCommand(
         }
 
         var location = await lifecycle.LocateAsync(settings.Project, allowNonGit: true, cancellationToken);
-        var languages = Languages(location.Root, location.Configuration.Value.Providers);
+        var languages = ProviderRouting.DetectLanguages(location.Root);
         await using var providers = ConfiguredProviders.Build(
             location.Configuration.Value.Providers,
             location.Root,
@@ -89,7 +87,7 @@ internal sealed class McpCommand(
                         member.Root,
                         new ProviderProcessFactory(),
                         light: !deep,
-                        detectedLanguages: deep ? Languages(member.Root, configuration.Value.Providers) : null,
+                        detectedLanguages: deep ? ProviderRouting.DetectLanguages(member.Root) : null,
                         builtInSearch: true
                     );
                 }
@@ -118,25 +116,5 @@ internal sealed class McpCommand(
         }
 
         return 0;
-    }
-
-    private static IReadOnlyList<string> Languages(
-        string root,
-        IReadOnlyDictionary<string, Harness.Core.Providers.ProviderConfiguration> configuration
-    )
-    {
-        var languages = ProviderRouting.DetectLanguages(root);
-        if (
-            configuration.Values.Any(provider => GraphifyAdapter.Runs(provider) && provider.IsEnabled())
-            && !languages.Contains("csharp", StringComparer.Ordinal)
-        )
-        {
-            var candidate = GraphifyDiscovery.FindInput(root);
-            if (candidate.AtRoot || candidate.Path.Length > 0 || candidate.Candidates is { Count: > 0 })
-            {
-                return [.. languages, "csharp"];
-            }
-        }
-        return languages;
     }
 }

@@ -1,5 +1,5 @@
 using System.Text.Json.Nodes;
-using Harness.Core.Graphify;
+using Harness.Core.Projects;
 using Harness.Core.Providers;
 using Harness.Core.Serialization;
 using Harness.Core.Web;
@@ -7,7 +7,6 @@ using Harness.Infrastructure.Architecture;
 using Harness.Infrastructure.Clients;
 using Harness.Infrastructure.Configuration;
 using Harness.Infrastructure.Git;
-using Harness.Infrastructure.Graphify;
 using Harness.Infrastructure.Hooks;
 using Harness.Infrastructure.Processes;
 using Harness.Infrastructure.Projects;
@@ -15,7 +14,6 @@ using Harness.Infrastructure.Storage;
 using Harness.Infrastructure.Sync;
 using Harness.Infrastructure.Telemetry;
 using Harness.Infrastructure.Tools;
-using Harness.Providers.Graphify;
 using Harness.Providers.Packs;
 using Harness.Providers.Registry;
 
@@ -503,9 +501,9 @@ internal sealed partial class UiReadService
 
     private static JsonObject? ProjectOf(IEnumerable<JsonObject> projects, string root) =>
         projects.FirstOrDefault(p =>
-            GraphifyDiscovery.PathComparer.Equals(
-                GraphifyDiscovery.Canonical(UiProjectCatalog.Text(p, "root")),
-                GraphifyDiscovery.Canonical(root)
+            PathIdentity.Comparer.Equals(
+                GitRepository.PhysicalPath(UiProjectCatalog.Text(p, "root")),
+                GitRepository.PhysicalPath(root)
             )
         );
 

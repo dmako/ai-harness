@@ -248,14 +248,6 @@
           "Harness.Web": "[0.13.0-localbuild, )"
         }
       },
-      "harness-graphify": {
-        "type": "Project",
-        "dependencies": {
-          "Harness.Core": "[0.13.0-localbuild, )",
-          "Harness.Infrastructure": "[0.13.0-localbuild, )",
-          "Harness.Providers": "[0.13.0-localbuild, )"
-        }
-      },
       "harness-share": {
         "type": "Project",
         "dependencies": {

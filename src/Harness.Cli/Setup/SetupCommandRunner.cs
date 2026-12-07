@@ -374,7 +374,7 @@ internal sealed class SetupCommandRunner(
             }
         }
         await output.WriteLineAsync(
-            "\nThe binaries stay: delete harness (and harness-graphify) from your PATH to finish.",
+            "\nThe binaries stay: delete harness (and harness-agents) from your PATH to finish.",
             CancellationToken.None
         );
         if (settings.DryRun)

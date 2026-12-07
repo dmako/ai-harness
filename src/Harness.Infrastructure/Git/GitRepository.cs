@@ -53,6 +53,23 @@ public sealed partial record GitRepository(string Root, string GitDir, string Co
         throw new NotRepositoryException(root);
     }
 
+    /// <summary>
+    /// The full path in its on-disk spelling, symbolic links resolved (see PhysicalDirectory); the full path as given
+    /// when it cannot be read. Two spellings of one directory compare equal with PathIdentity.Comparer.
+    /// </summary>
+    public static string PhysicalPath(string path)
+    {
+        var full = Path.GetFullPath(path);
+        try
+        {
+            return PhysicalDirectory(full);
+        }
+        catch (IOException)
+        {
+            return full;
+        }
+    }
+
     internal static string PhysicalDirectory(string path, int remainingLinks = 40)
     {
         if (!Directory.Exists(path))
