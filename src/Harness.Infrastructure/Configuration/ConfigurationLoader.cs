@@ -195,6 +195,10 @@ public static class ConfigurationLoader
     /// <summary>The tool runner a pack may start its server through, its args naming the package.</summary>
     private const string LauncherCommand = "dnx";
 
+    /// <summary>
+    /// Replaces each provider table that names a pack (by pack, or by its own name without a type) with the pack's
+    /// mapping and the table's own settings over it; a removed pack is refused unless only turned off.
+    /// </summary>
     private static void ExpandPacks(JsonObject layer)
     {
         if (layer["providers"] is not JsonObject providers)
@@ -205,29 +209,10 @@ public static class ConfigurationLoader
         foreach (var (name, value) in providers.ToArray())
         {
             var table = value!.AsObject();
-            var pack = table["pack"]?.GetValue<string>() ?? "";
-            if (
-                pack.Length == 0
-                && string.IsNullOrEmpty(table["type"]?.GetValue<string>())
-                && Packs.Contains(name, StringComparer.Ordinal)
-            )
-            {
-                pack = name;
-            }
-
-            if (pack.Length == 0 && string.IsNullOrEmpty(table["type"]?.GetValue<string>()))
-            {
-                pack = RemovedPacks.ContainsKey(name) ? name : "";
-            }
-
+            var pack = PackOf(name, table);
             if (pack.Length == 0)
             {
-                // [providers.search] without a type is the built-in search.
-                if (name == SearchTools.ProviderName && string.IsNullOrEmpty(table["type"]?.GetValue<string>()))
-                {
-                    table["type"] = SearchTools.ProviderType;
-                }
-
+                Unpacked(name, table);
                 continue;
             }
 
@@ -243,46 +228,84 @@ public static class ConfigurationLoader
                 continue;
             }
 
-            if (!Packs.Contains(pack, StringComparer.Ordinal))
-            {
-                throw new InvalidDataException($"providers.{name}.pack: unknown provider pack '{pack}'");
-            }
+            providers[name] = Expanded(name, pack, table);
+        }
+    }
 
-            using var stream = typeof(ConfigurationLoader).Assembly.GetManifestResourceStream(
-                $"Harness.Packs.{pack}.toml"
-            )!;
-            using var reader = new StreamReader(stream, StrictUtf8);
-            var expanded = Parse(reader.ReadToEnd());
-            // A pack started through dnx names its package in args: another command (an installed tool,
-            // command = "roslynmcp") takes none of them unless it gives its own.
-            if (
-                table["command"]?.GetValue<string>() is { } command
-                && command != LauncherCommand
-                && !table.ContainsKey("args")
-                && expanded["command"]?.GetValue<string>() is LauncherCommand
-            )
-            {
-                expanded.Remove("args");
-            }
+    /// <summary>The pack a table names: its pack key, else its own name when it has no type and a pack has it.</summary>
+    private static string PackOf(string name, JsonObject table)
+    {
+        if (table["pack"]?.GetValue<string>() is { Length: > 0 } pack)
+        {
+            return pack;
+        }
 
-            foreach (var (key, setting) in table)
-            {
-                // a capability or variable set here replaces the pack's; the others stay
-                if (key is "capabilities" or "env" && expanded[key] is JsonObject merged)
-                {
-                    foreach (var (entry, entrySetting) in setting!.AsObject())
-                    {
-                        merged[entry] = entrySetting?.DeepClone();
-                    }
-                }
-                else
-                {
-                    expanded[key] = setting?.DeepClone();
-                }
-            }
+        if (!string.IsNullOrEmpty(table["type"]?.GetValue<string>()))
+        {
+            return "";
+        }
 
-            expanded["pack"] = pack;
-            providers[name] = expanded;
+        return Packs.Contains(name, StringComparer.Ordinal) || RemovedPacks.ContainsKey(name) ? name : "";
+    }
+
+    /// <summary>A table without a pack: [providers.search] without a type is the built-in search.</summary>
+    private static void Unpacked(string name, JsonObject table)
+    {
+        if (name == SearchTools.ProviderName && string.IsNullOrEmpty(table["type"]?.GetValue<string>()))
+        {
+            table["type"] = SearchTools.ProviderType;
+        }
+    }
+
+    /// <summary>The pack's mapping with the table's settings over it.</summary>
+    private static JsonObject Expanded(string name, string pack, JsonObject table)
+    {
+        if (!Packs.Contains(pack, StringComparer.Ordinal))
+        {
+            throw new InvalidDataException($"providers.{name}.pack: unknown provider pack '{pack}'");
+        }
+
+        using var stream = typeof(ConfigurationLoader).Assembly.GetManifestResourceStream(
+            $"Harness.Packs.{pack}.toml"
+        )!;
+        using var reader = new StreamReader(stream, StrictUtf8);
+        var expanded = Parse(reader.ReadToEnd());
+        if (DropsLauncherArguments(table, expanded))
+        {
+            expanded.Remove("args");
+        }
+
+        foreach (var (key, setting) in table)
+        {
+            Merge(expanded, key, setting);
+        }
+
+        expanded["pack"] = pack;
+        return expanded;
+    }
+
+    /// <summary>
+    /// A pack started through dnx names its package in args: another command (an installed tool,
+    /// command = "roslynmcp") takes none of them unless it gives its own.
+    /// </summary>
+    private static bool DropsLauncherArguments(JsonObject table, JsonObject pack) =>
+        table["command"]?.GetValue<string>() is { } command
+        && command != LauncherCommand
+        && !table.ContainsKey("args")
+        && pack["command"]?.GetValue<string>() is LauncherCommand;
+
+    /// <summary>A capability or variable set in the table replaces the pack's; any other setting replaces it whole.</summary>
+    private static void Merge(JsonObject expanded, string key, JsonNode? setting)
+    {
+        if (key is not ("capabilities" or "env") || expanded[key] is not JsonObject merged)
+        {
+            expanded[key] = setting?.DeepClone();
+            return;
+        }
+
+        foreach (var (entry, entrySetting) in setting!.AsObject())
+        {
+            merged[entry] = entrySetting?.DeepClone();
         }
     }
 }
