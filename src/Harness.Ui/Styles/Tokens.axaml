@@ -58,6 +58,16 @@
       <SolidColorBrush x:Key="Selected" Color="#f0f6f6" />
       <SolidColorBrush x:Key="Fill" Color="#006b6c" />
       <SolidColorBrush x:Key="OnFill" Color="#ffffff" />
+      <!-- switches (ToggleSwitch, Fluent's blue otherwise): on is the primary fill with its ink, as a primary button -->
+      <StaticResource x:Key="ToggleSwitchFillOn" ResourceKey="Fill" />
+      <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="#59999a" />
+      <StaticResource x:Key="ToggleSwitchFillOnPressed" ResourceKey="Fill" />
+      <StaticResource x:Key="ToggleSwitchStrokeOn" ResourceKey="Fill" />
+      <SolidColorBrush x:Key="ToggleSwitchStrokeOnPointerOver" Color="#59999a" />
+      <StaticResource x:Key="ToggleSwitchStrokeOnPressed" ResourceKey="Fill" />
+      <StaticResource x:Key="ToggleSwitchKnobFillOn" ResourceKey="OnFill" />
+      <StaticResource x:Key="ToggleSwitchKnobFillOnPointerOver" ResourceKey="OnFill" />
+      <StaticResource x:Key="ToggleSwitchKnobFillOnPressed" ResourceKey="OnFill" />
       <SolidColorBrush x:Key="Gold" Color="#e2a33b" />
       <SolidColorBrush x:Key="GoldHover" Color="#f0c26a" />
       <SolidColorBrush x:Key="GoldInk" Color="#7d5208" />
@@ -195,6 +205,16 @@
       <SolidColorBrush x:Key="Selected" Color="#1f2524" />
       <SolidColorBrush x:Key="Fill" Color="#006b6c" />
       <SolidColorBrush x:Key="OnFill" Color="#f3ecdf" />
+      <!-- switches (ToggleSwitch, Fluent's blue otherwise): on is the primary fill with its ink, as a primary button -->
+      <StaticResource x:Key="ToggleSwitchFillOn" ResourceKey="Fill" />
+      <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="#43807d" />
+      <StaticResource x:Key="ToggleSwitchFillOnPressed" ResourceKey="Fill" />
+      <StaticResource x:Key="ToggleSwitchStrokeOn" ResourceKey="Fill" />
+      <SolidColorBrush x:Key="ToggleSwitchStrokeOnPointerOver" Color="#43807d" />
+      <StaticResource x:Key="ToggleSwitchStrokeOnPressed" ResourceKey="Fill" />
+      <StaticResource x:Key="ToggleSwitchKnobFillOn" ResourceKey="OnFill" />
+      <StaticResource x:Key="ToggleSwitchKnobFillOnPointerOver" ResourceKey="OnFill" />
+      <StaticResource x:Key="ToggleSwitchKnobFillOnPressed" ResourceKey="OnFill" />
       <SolidColorBrush x:Key="Gold" Color="#e2a33b" />
       <SolidColorBrush x:Key="GoldHover" Color="#f0c26a" />
       <SolidColorBrush x:Key="GoldInk" Color="#f0c26a" />

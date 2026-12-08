@@ -131,11 +131,11 @@
           <TextBlock Classes="hint" TextWrapping="Wrap"
                      Text="The agents and code tools harness found on this machine. Use the ones you want: one that is detected can be set up here; one you do not use is not a problem." />
           <TextBlock Name="ToolsOffer" Classes="small" FontWeight="SemiBold" Text="{Binding Offer}" IsVisible="{Binding HasOffer}" />
-          <Border Classes="card" Padding="0">
+          <Border Classes="card" Padding="0" ClipToBounds="True">
             <ItemsControl Name="ToolRows" ItemsSource="{Binding Rows}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:MachineToolRow">
-                  <Border Classes="trow" Padding="12,8">
+                  <Border Classes="trow" Classes.broken="{Binding IsBroken}" Padding="12,8">
                     <DockPanel>
                       <Button DockPanel.Dock="Right" VerticalAlignment="Center" Classes="small"
                               Content="{Binding SetUpLabel}" ToolTip.Tip="{Binding SetUpTip}"
@@ -147,14 +147,25 @@
                                     AutomationProperties.Name="{Binding SwitchName}"
                                     IsVisible="{Binding IsProvider}" IsEnabled="{Binding CanSwitch}"
                                     Command="{Binding $parent[views:MachineView].((vm:MachinePage)DataContext).Tools.SwitchCommand}" CommandParameter="{Binding}" />
-                      <c:Icon DockPanel.Dock="Left" Classes="lv" Kind="st-ok" IsVisible="{Binding IsConfigured}" VerticalAlignment="Top" Margin="0,2,8,0" />
-                      <c:Icon DockPanel.Dock="Left" Classes="lv" Kind="st-fail" IsVisible="{Binding IsBroken}" VerticalAlignment="Top" Margin="0,2,8,0" />
-                      <c:Icon DockPanel.Dock="Left" Classes="lv" Kind="level-info" IsVisible="{Binding IsInfo}" VerticalAlignment="Top" Margin="0,2,8,0" />
+                      <!-- the state at a glance: a green tick set up, a red cross broken, neutral otherwise -->
+                      <Border DockPanel.Dock="Left" Classes="tstate" Classes.lv-ok="{Binding IsConfigured}" Classes.lv-fail="{Binding IsBroken}"
+                              VerticalAlignment="Top" Margin="0,0,10,0">
+                        <Border Classes="cico">
+                          <Panel>
+                            <c:Icon Kind="st-ok" IsVisible="{Binding IsConfigured}" />
+                            <c:Icon Kind="st-fail" IsVisible="{Binding IsBroken}" />
+                            <c:Icon Kind="level-info" IsVisible="{Binding IsInfo}" />
+                          </Panel>
+                        </Border>
+                      </Border>
                       <StackPanel Spacing="2" Margin="0,0,12,0">
+                        <!-- the name, its kind and its state on one centred line -->
                         <WrapPanel ItemSpacing="8">
-                          <TextBlock FontWeight="SemiBold" Text="{Binding Entry.Title}" />
-                          <Border Classes="pill"><TextBlock Text="{Binding KindLabel}" /></Border>
-                          <TextBlock Classes="small" Classes.muted="{Binding IsMissing}" Text="{Binding StateLabel}" VerticalAlignment="Center" />
+                          <!-- the badge's height, so the line centres on it -->
+                          <Panel MinHeight="26"><TextBlock FontWeight="SemiBold" Text="{Binding Entry.Title}" VerticalAlignment="Center" /></Panel>
+                          <Border Classes="pill" VerticalAlignment="Center"><TextBlock Text="{Binding KindLabel}" /></Border>
+                          <TextBlock Classes="small" Classes.muted="{Binding IsMissing}" Classes.tbroken="{Binding IsBroken}"
+                                     Text="{Binding StateLabel}" VerticalAlignment="Center" />
                         </WrapPanel>
                         <TextBlock Classes="muted small" Text="{Binding Entry.Detail}" TextWrapping="Wrap" />
                         <SelectableTextBlock Classes="mono small" Text="{Binding Entry.Hint}" IsVisible="{Binding HasHint}" TextWrapping="Wrap" />
