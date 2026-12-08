@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using Harness.Core.Architecture;
+using Harness.Core.Providers;
 using Harness.Infrastructure.Configuration;
 using Xunit;
 
@@ -289,17 +290,21 @@ public sealed class ConfigurationTests
     }
 
     [Theory]
-    [InlineData("[providers.graphify-csharp]\n")]
-    [InlineData("[providers.csharp]\npack = \"graphify-csharp\"\n")]
-    public void TheRemovedGraphifyPackIsRefusedWithWhatReplacedIt(string toml)
+    [InlineData("[providers.graphify-csharp]\n", "graphify-csharp")]
+    [InlineData("[providers.csharp]\npack = \"graphify-csharp\"\n", "csharp")]
+    public void TheRemovedGraphifyPackFailsOnlyItsOwnProvider(string toml, string name)
     {
         using var directory = new ConfigurationDirectory();
-        File.WriteAllText(directory.Project, toml);
-        FluentActions
-            .Invoking(() => ConfigurationLoader.LoadFiles("", directory.Project))
+        File.WriteAllText(directory.Project, toml + "[providers.roslyn-backed-mcp]\n");
+        var providers = ConfigurationLoader.LoadFiles("", directory.Project).Value.Providers;
+
+        providers[name].Type.Should().Be(RemovedPacks.ProviderType);
+        providers[name].Pack.Should().Be("graphify-csharp");
+        providers["roslyn-backed-mcp"].Type.Should().Be("mcp", "the other providers still load");
+        RemovedPacks
+            .Message(name, "graphify-csharp")
             .Should()
-            .ThrowExactly<InvalidDataException>()
-            .WithMessage("*the graphify-csharp pack was removed*roslyn-backed-mcp*");
+            .Match("*the graphify-csharp pack was removed*roslyn-backed-mcp*enabled = false*");
     }
 
     [Fact]
@@ -308,6 +313,17 @@ public sealed class ConfigurationTests
         using var directory = new ConfigurationDirectory();
         File.WriteAllText(directory.Project, "[providers.graphify-csharp]\nenabled = false\n");
         var providers = ConfigurationLoader.LoadFiles("", directory.Project).Value.Providers;
+
+        providers.Should().NotContainKey("graphify-csharp");
+    }
+
+    [Fact]
+    public void TheRemovedGraphifyPackTurnedOffInTheProjectSilencesTheGlobalOne()
+    {
+        using var directory = new ConfigurationDirectory();
+        File.WriteAllText(directory.Global, "[providers.graphify-csharp]\ncommand = \"harness-graphify\"\n");
+        File.WriteAllText(directory.Project, "[providers.graphify-csharp]\nenabled = false\n");
+        var providers = ConfigurationLoader.LoadFiles(directory.Global, directory.Project).Value.Providers;
 
         providers.Should().NotContainKey("graphify-csharp");
     }

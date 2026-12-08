@@ -85,12 +85,24 @@ internal sealed partial class UiReadService
             )
         )
         {
-            checks.Add(
-                new(name, "ok", provider.IsEnabled() ? "configured: " + provider.Command + " (not probed)" : "disabled")
-            );
+            checks.Add(ConfiguredCheck(name, provider));
         }
         return (inspection, checks);
     }
+
+    /// <summary>A configured provider before it is probed; a removed pack still in use fails on its own.</summary>
+    private static HealthCheck ConfiguredCheck(string name, ProviderConfiguration provider) =>
+        provider switch
+        {
+            { Type: RemovedPacks.ProviderType } => new(
+                name,
+                "fail",
+                RemovedPacks.Detail(provider.Pack),
+                RemovedPacks.Fix(name, provider.Pack)
+            ),
+            _ when !provider.IsEnabled() => new(name, "ok", "disabled"),
+            _ => new(name, "ok", "configured: " + provider.Command + " (not probed)"),
+        };
 
     internal static IReadOnlyList<HealthCheck> ClientChecks(string root)
     {
@@ -327,7 +339,12 @@ internal sealed partial class UiReadService
             }
             Optional(
                 "inactive",
-                configured.IsEnabled() ? ProviderRouting.Inactive(configured.Languages, languages) : "disabled"
+                configured switch
+                {
+                    { Type: RemovedPacks.ProviderType } => RemovedPacks.Message(name, configured.Pack),
+                    _ when !configured.IsEnabled() => "disabled",
+                    _ => ProviderRouting.Inactive(configured.Languages, languages),
+                }
             );
             if (configured.Languages.Length > 0)
             {

@@ -98,6 +98,7 @@ public static class ConfigurationLoader
             }
         }
 
+        DropRemovedTurnedOff(effective);
         return new LoadedConfiguration(
             HarnessJson.Deserialize<HarnessConfiguration>(effective, JsonOptions)!,
             new ConfigurationSources(sources[0], sources[1])
@@ -178,26 +179,46 @@ public static class ConfigurationLoader
             )!
             .AsObject();
 
-    /// <summary>Packs harness no longer ships, and what replaced them.</summary>
-    private static readonly Dictionary<string, string> RemovedPacks = new(StringComparer.Ordinal)
+    /// <summary>
+    /// A table using a removed pack, as the loaded configuration keeps it: a provider of type
+    /// <see cref="RemovedPacks.ProviderType"/> naming the pack, which nothing starts and which is named unavailable
+    /// instead of failing the whole configuration; its enabled stays, so a later layer can turn it off.
+    /// </summary>
+    private static JsonObject Removed(string pack, JsonObject table)
     {
-        ["graphify-csharp"] =
-            "the graphify-csharp pack was removed: use the roslyn-backed-mcp pack for C# callers, references and "
-            + "impact instead ([providers.roslyn-backed-mcp]; it starts the server with dnx, which needs the .NET 10 SDK)",
-    };
+        JsonObject removed = new() { ["type"] = RemovedPacks.ProviderType, ["pack"] = pack };
+        if (table["enabled"] is { } enabled)
+        {
+            removed["enabled"] = enabled.DeepClone();
+        }
+        return removed;
+    }
 
-    /// <summary>Why a table naming a removed pack is refused; null when it does not, or only turns it off.</summary>
-    private static string? Removed(string name, string pack, JsonObject table) =>
-        RemovedPacks.TryGetValue(pack, out var replacement) && table["enabled"]?.GetValue<bool>() is not false
-            ? $"providers.{name}: {replacement}"
-            : null;
+    /// <summary>Drops the removed packs that are turned off once every layer is in: nothing is left to say.</summary>
+    private static void DropRemovedTurnedOff(JsonObject effective)
+    {
+        if (effective["providers"] is not JsonObject providers)
+        {
+            return;
+        }
+        foreach (var (name, value) in providers.ToArray())
+        {
+            if (
+                value?["type"]?.GetValue<string>() is RemovedPacks.ProviderType
+                && value["enabled"]?.GetValue<bool>() is false
+            )
+            {
+                providers.Remove(name);
+            }
+        }
+    }
 
     /// <summary>The tool runner a pack may start its server through, its args naming the package.</summary>
     private const string LauncherCommand = "dnx";
 
     /// <summary>
     /// Replaces each provider table that names a pack (by pack, or by its own name without a type) with the pack's
-    /// mapping and the table's own settings over it; a removed pack is refused unless only turned off.
+    /// mapping and the table's own settings over it; a removed pack becomes a provider named unavailable.
     /// </summary>
     private static void ExpandPacks(JsonObject layer)
     {
@@ -216,15 +237,10 @@ public static class ConfigurationLoader
                 continue;
             }
 
-            if (RemovedPacks.ContainsKey(pack))
+            if (RemovedPacks.Contains(pack))
             {
-                // a removed pack that is only turned off is dropped; one still in use says what replaced it
-                if (Removed(name, pack, table) is { } removed)
-                {
-                    throw new InvalidDataException(removed);
-                }
-
-                providers.Remove(name);
+                // a removed pack still in use fails only its own provider, not the whole configuration
+                providers[name] = Removed(pack, table);
                 continue;
             }
 
@@ -245,7 +261,7 @@ public static class ConfigurationLoader
             return "";
         }
 
-        return Packs.Contains(name, StringComparer.Ordinal) || RemovedPacks.ContainsKey(name) ? name : "";
+        return Packs.Contains(name, StringComparer.Ordinal) || RemovedPacks.Contains(name) ? name : "";
     }
 
     /// <summary>A table without a pack: [providers.search] without a type is the built-in search.</summary>

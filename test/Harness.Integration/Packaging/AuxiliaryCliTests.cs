@@ -98,9 +98,10 @@ public sealed class AuxiliaryCliTests
         (await RunAsync(fixture, "providers", "sessions")).Output.Should().Contain("No shared provider servers.");
 
         await File.WriteAllTextAsync(Path.Combine(directory, "config.toml"), "[providers.graphify-csharp]\n", Token);
+        // a removed pack still in use fails only its own provider: the configuration loads and nothing is restarted
         var removed = await RunAsync(fixture, "providers", "sessions", "restart", "--project", fixture.Root);
-        removed.Code.Should().Be(1);
-        removed.Error.Should().Contain("the graphify-csharp pack was removed").And.Contain("roslyn-backed-mcp");
+        removed.Code.Should().Be(0, removed.Error);
+        removed.Output.Should().Contain("Restarted 0 shared server(s)");
         await File.WriteAllTextAsync(
             Path.Combine(directory, "config.toml"),
             "[providers.graphify-csharp]\nenabled = false\n",

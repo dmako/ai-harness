@@ -28,7 +28,9 @@ public static class ConfiguredProviders
     )
     {
         ArgumentNullException.ThrowIfNull(providers);
-        var configured = providers.Where(pair => pair.Value.Type is not SearchTools.ProviderType).ToList();
+        var configured = providers
+            .Where(pair => pair.Value.Type is not (SearchTools.ProviderType or RemovedPacks.ProviderType))
+            .ToList();
         var explicitSearch = providers.ContainsKey(SearchTools.ProviderName);
         var search = builtInSearch || explicitSearch ? SearchTools.Status(providers, searchTools) : null;
         if (search is { Active: true })
@@ -84,6 +86,12 @@ public static class ConfiguredProviders
         if (search is { State: SearchTools.Missing })
         {
             registry.AddUnavailable(new(SearchTools.ProviderName, search.Detail, search.Fix));
+        }
+
+        // a removed pack still in use fails alone: named unavailable, with what replaced it
+        foreach (var (name, removed) in providers.Where(pair => pair.Value.Type is RemovedPacks.ProviderType))
+        {
+            registry.AddUnavailable(new(name, RemovedPacks.Detail(removed.Pack), RemovedPacks.Fix(name, removed.Pack)));
         }
 
         return registry;

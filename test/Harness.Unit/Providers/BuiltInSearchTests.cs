@@ -354,6 +354,25 @@ public sealed class BuiltInSearchTests
     }
 
     [Fact]
+    public async Task TheRegistryNamesARemovedPackUnavailableAndStillBuildsTheOthers()
+    {
+        var factory = new FakeFactory();
+        var providers = new Dictionary<string, ProviderConfiguration>
+        {
+            ["graphify-csharp"] = new() { Type = RemovedPacks.ProviderType, Pack = "graphify-csharp" },
+            ["search"] = new() { Type = "builtin" },
+        };
+        await using var registry = ConfiguredProviders.Build(providers, Root, factory, searchTools: Both);
+
+        registry.Providers().Select(provider => provider.Name).Should().Equal("search");
+        var unavailable = registry.Unavailable().Should().ContainSingle().Subject;
+        unavailable.Name.Should().Be("graphify-csharp");
+        unavailable.Detail.Should().Be("the graphify-csharp pack was removed");
+        unavailable.Fix.Should().Contain("roslyn-backed-mcp").And.Contain("enabled = false");
+        factory.Started.Should().BeEmpty("a removed pack is never started");
+    }
+
+    [Fact]
     public void ProvidersSearchLoadsAsTheBuiltInProviderAndRejectsWhatItCannotUse()
     {
         using var directory = new TempDirectory();
