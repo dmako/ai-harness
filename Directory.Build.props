@@ -7,7 +7,10 @@
     <RuntimeIdentifiers>win-x64;linux-x64;linux-arm64;osx-arm64</RuntimeIdentifiers>
   </PropertyGroup>
 
-  <PropertyGroup Condition="$([System.String]::Copy('$(MSBuildProjectDirectory)').StartsWith('$(MSBuildThisFileDirectory)src'))">
+  <!-- Compared ignoring case: Windows paths reach MSBuild as c:\ or C:\ depending on how a project is reached, and a
+       case-sensitive match turned IsAotCompatible (and with it Microsoft.NET.ILLink.Tasks in the lock files) on and
+       off between restores. -->
+  <PropertyGroup Condition="$([System.String]::Copy('$(MSBuildProjectDirectory)').ToUpperInvariant().StartsWith($([System.String]::Copy('$(MSBuildThisFileDirectory)src').ToUpperInvariant())))">
     <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
 
