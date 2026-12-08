@@ -61,6 +61,10 @@
                             AutomationProperties.Name="{Binding Name, StringFormat='Fix {0}'}"
                             Command="{Binding $parent[views:HealthView].((vm:HealthViewModel)DataContext).FixCommand}"
                             CommandParameter="{Binding}" />
+                    <!-- a provider that cannot run is switched off on Machine › Tools: a way there -->
+                    <c:AppLink DockPanel.Dock="Right" Classes="link" Href="#/machine" Content="Open Machine › Tools"
+                               VerticalAlignment="Center" Margin="12,0,0,0" IsVisible="{Binding OnMachine}"
+                               AutomationProperties.Name="{Binding Name, StringFormat='Open Machine › Tools for {0}'}" />
                     <Border DockPanel.Dock="Left" Classes="cico" Margin="0,0,14,0" VerticalAlignment="Center">
                       <c:Icon Kind="{Binding Icon}" Size="18" />
                     </Border>

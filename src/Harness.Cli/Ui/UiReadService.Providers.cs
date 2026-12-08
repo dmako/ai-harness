@@ -66,6 +66,14 @@ internal sealed partial class UiReadService
                 ["probed"] = probe,
                 ["fixable"] = checks.Where(HarnessFix.Fixable).Select(c => c.Name).ToArray(),
                 ["previewed"] = checks.Where(HarnessFix.Previewed).Select(c => c.Name).ToArray(),
+                // the checks fixed on Machine › Tools (a removed pack still in use): Health links there
+                ["machine_tools"] = inspection
+                    .Location.Configuration.Value.Providers.Where(pair =>
+                        pair.Value.Type is RemovedPacks.ProviderType && pair.Value.IsEnabled()
+                    )
+                    .Select(pair => pair.Key)
+                    .Where(name => checks.Any(c => c.Name == name && c.Level is "fail"))
+                    .ToArray(),
             }
         );
     }
