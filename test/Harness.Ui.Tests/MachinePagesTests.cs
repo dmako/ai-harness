@@ -190,6 +190,32 @@ public sealed class MachinePagesTests
     });
 
     [Fact]
+    public void ABrokenProviderIsShownAsAProblemWithWhatToDoAndATurnOff()
+    {
+        var row = new MachineToolRow(
+            new Api.ToolEntry
+            {
+                Name = "graphify-csharp",
+                Title = "graphify-csharp",
+                Kind = "provider",
+                State = "broken",
+                Detail = "[providers.graphify-csharp]: the graphify-csharp pack was removed",
+                CanSetUp = true,
+                Hint = "use the roslyn-backed-mcp pack instead; delete [providers.graphify-csharp] or set enabled = false in it",
+            }
+        );
+
+        row.StateLabel.Should().Be("Broken");
+        row.IsBroken.Should().BeTrue();
+        row.IsInfo.Should().BeFalse();
+        row.IsConfigured.Should().BeFalse();
+        row.HasHint.Should().BeTrue();
+        row.SetUpLabel.Should().Be("Turn off");
+        row.SetUpTip.Should().Be("Set enabled = false in [providers.graphify-csharp] in the global config");
+        row.CanSetUp.Should().BeTrue();
+    }
+
+    [Fact]
     public Task EverySettingShowsItsChoicesAtOnceAndKeepsOneChosen() => Ui.RunAsync(async () =>
     {
         var preferences = new InMemoryPreferences();

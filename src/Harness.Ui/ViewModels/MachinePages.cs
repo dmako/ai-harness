@@ -1141,17 +1141,23 @@ public sealed partial class MachineToolRow(ToolEntry entry) : ObservableObject
             _ => "Search",
         };
 
-    /// <summary>The state as a word; not being set up with one is an option, never a problem.</summary>
+    /// <summary>
+    /// The state as a word; not being set up with one is an option, never a problem; only a broken one (still
+    /// configured, but it cannot run) is.
+    /// </summary>
     public string StateLabel =>
         Entry.State switch
         {
             "configured" => "Set up",
             "available" => "Detected",
             "off" => "Off",
+            "broken" => "Broken",
             _ => "Not installed",
         };
 
     public bool IsConfigured => Entry.State is "configured";
+    public bool IsBroken => Entry.State is "broken";
+    public bool IsInfo => !IsConfigured && !IsBroken;
     public bool IsAvailable => Entry.State is "available" or "off";
     public bool IsMissing => Entry.State is "missing";
 
@@ -1159,6 +1165,7 @@ public sealed partial class MachineToolRow(ToolEntry entry) : ObservableObject
         (Entry.State, Entry.Kind) switch
         {
             ("off", _) => "Turn on",
+            ("broken", _) => "Turn off",
             (_, "client") => "Add harness",
             _ => "Set up",
         };
@@ -1168,11 +1175,12 @@ public sealed partial class MachineToolRow(ToolEntry entry) : ObservableObject
         (Entry.State, Entry.Kind) switch
         {
             ("off", _) => "Switch it back on in the global config",
+            ("broken", _) => $"Set enabled = false in [providers.{Entry.Name}] in the global config",
             (_, "client") => $"Add the harness MCP server to {Entry.Title}'s user configuration",
             _ => $"Add [providers.{Entry.Name}] with this command to the global config",
         };
 
-    public bool HasHint => IsMissing && Entry.Hint is { Length: > 0 };
+    public bool HasHint => (IsMissing || IsBroken) && Entry.Hint is { Length: > 0 };
     public bool HasHomepage => Entry.Homepage is { Length: > 0 };
 
     [ObservableProperty]
@@ -1186,7 +1194,8 @@ public sealed partial class MachineToolRow(ToolEntry entry) : ObservableObject
 /// <summary>
 /// The agent clients and provider tools harness detects on this machine (Claude Code, Codex, ripgrep, fd, ripwire,
 /// codebase-memory-mcp): each set up, detected (offered: one click sets it up), off or not installed (with how to
-/// install it). Not using one is a choice, so nothing here is shown as a warning.
+/// install it). Not using one is a choice, so none of those is shown as a warning; a broken one (still configured,
+/// but it cannot run: a removed pack) is, with what to do instead and a button that turns it off.
 /// </summary>
 public sealed partial class MachineToolsSection(UiServices services) : SectionViewModel("Agents and providers", null, [])
 {

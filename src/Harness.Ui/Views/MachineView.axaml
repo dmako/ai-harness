@@ -143,7 +143,8 @@
                               IsVisible="{Binding Entry.CanSetUp}" IsEnabled="{Binding CanSetUp}"
                               Command="{Binding $parent[views:MachineView].((vm:MachinePage)DataContext).Tools.SetUpCommand}" CommandParameter="{Binding}" />
                       <c:Icon DockPanel.Dock="Left" Classes="lv" Kind="st-ok" IsVisible="{Binding IsConfigured}" VerticalAlignment="Top" Margin="0,2,8,0" />
-                      <c:Icon DockPanel.Dock="Left" Classes="lv" Kind="level-info" IsVisible="{Binding !IsConfigured}" VerticalAlignment="Top" Margin="0,2,8,0" />
+                      <c:Icon DockPanel.Dock="Left" Classes="lv" Kind="st-fail" IsVisible="{Binding IsBroken}" VerticalAlignment="Top" Margin="0,2,8,0" />
+                      <c:Icon DockPanel.Dock="Left" Classes="lv" Kind="level-info" IsVisible="{Binding IsInfo}" VerticalAlignment="Top" Margin="0,2,8,0" />
                       <StackPanel Spacing="2" Margin="0,0,12,0">
                         <WrapPanel ItemSpacing="8">
                           <TextBlock FontWeight="SemiBold" Text="{Binding Entry.Title}" />

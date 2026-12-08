@@ -164,4 +164,34 @@ public sealed class MachineToolsTests : IDisposable
         (await act.Should().ThrowAsync<InvalidOperationException>()).WithMessage("ripwire is not installed*");
         File.Exists(Global).Should().BeFalse();
     }
+
+    [Fact]
+    public async Task ARemovedPackStillConfiguredIsListedBrokenAndSettingItUpTurnsItOff()
+    {
+        await File.WriteAllTextAsync(
+            Global,
+            "[providers.graphify-csharp]\ncommand = \"/bin/harness-graphify\"\n",
+            Token
+        );
+        var providers = ConfigurationLoader.LoadFiles(Global, "").Value.Providers;
+
+        var tools = MachineTools.Detect(providers, Clients, On(), "linux");
+
+        string[] names = [.. MachineTools.Names, "graphify-csharp"];
+        tools.Select(t => t.Name).Should().Equal(names);
+        var broken = tools.Single(t => t.Name == "graphify-csharp");
+        broken.State.Should().Be(MachineTools.Broken);
+        broken.Kind.Should().Be(MachineTools.Provider);
+        broken.Detail.Should().Be("[providers.graphify-csharp]: the graphify-csharp pack was removed");
+        broken.Hint.Should().Contain("roslyn-backed-mcp");
+        broken.CanSetUp.Should().BeTrue();
+
+        var result = await MachineTools.SetUpAsync(broken, Global, Clients, new("harness", ["mcp"]), Token);
+
+        result.Changed.Should().BeTrue();
+        (await File.ReadAllTextAsync(Global, Token)).Should().Contain("enabled = false");
+        var after = ConfigurationLoader.LoadFiles(Global, "").Value.Providers;
+        after.Should().NotContainKey("graphify-csharp");
+        MachineTools.Detect(after, Clients, On(), "linux").Select(t => t.Name).Should().Equal(MachineTools.Names);
+    }
 }

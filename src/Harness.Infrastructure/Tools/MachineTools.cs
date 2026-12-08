@@ -9,7 +9,8 @@ namespace Harness.Infrastructure.Tools;
 /// One tool harness works with on this machine: an agent client (Claude Code, Codex) that can have the harness MCP
 /// server, a provider (ripwire, codebase-memory) that harness can start, or a search tool (rg, fd) the built-in
 /// search uses. State is configured (harness uses it), available (found, harness is not set up with it: an option,
-/// not a problem), off (configured and switched off) or missing (not found; Hint says how to get it).
+/// not a problem), off (configured and switched off), missing (not found; Hint says how to get it) or broken (still
+/// configured, but it cannot run: a removed pack; Hint says what replaced it, and setting it up turns it off).
 /// </summary>
 public sealed record MachineTool(
     string Name,
@@ -42,6 +43,7 @@ public static class MachineTools
     public const string Available = "available";
     public const string Off = "off";
     public const string Missing = "missing";
+    public const string Broken = "broken";
 
     private sealed record Definition(
         string Name,
@@ -121,8 +123,29 @@ public static class MachineTools
                     _ => DetectProvider(definition, providers, locator),
                 }
             )
+            .Concat(DetectRemoved(providers))
             .ToArray();
     }
+
+    /// <summary>
+    /// Each provider the global config still names with a removed pack: it is there, but it cannot run, so it is
+    /// listed as broken with what replaced it, and setting it up turns it off.
+    /// </summary>
+    private static IEnumerable<MachineTool> DetectRemoved(IReadOnlyDictionary<string, ProviderConfiguration> providers) =>
+        providers
+            .Where(pair => pair.Value.Type is RemovedPacks.ProviderType)
+            .OrderBy(pair => pair.Key, StringComparer.Ordinal)
+            .Select(pair => new MachineTool(
+                pair.Key,
+                pair.Key,
+                Provider,
+                "",
+                "",
+                Broken,
+                $"[providers.{pair.Key}]: {RemovedPacks.Detail(pair.Value.Pack)}",
+                true,
+                RemovedPacks.Fix(pair.Key, pair.Value.Pack)
+            ));
 
     private static MachineTool DetectClient(Definition definition, ClientConfiguration clients, ToolLocator locator)
     {
@@ -238,7 +261,7 @@ public static class MachineTools
     /// Sets one tool up as <see cref="Detect"/> found it: a client gets the harness MCP server
     /// (<paramref name="server"/>) in its user configuration; a provider its [providers.&lt;name&gt;] table in the
     /// global config with the command found (enabled again when it was off); the built-in search is switched back
-    /// on. A tool that cannot be set up (missing, already configured) is refused with an
+    /// on; a broken provider (a removed pack) is turned off. A tool that cannot be set up (missing, already configured) is refused with an
     /// <see cref="InvalidOperationException"/>.
     /// </summary>
     public static async Task<MachineToolSetup> SetUpAsync(
@@ -283,7 +306,11 @@ public static class MachineTools
         else
         {
             table = "providers." + tool.Name;
-            if (tool.State is Available)
+            if (tool.State is Broken)
+            {
+                keys.Add(("enabled", "false"));
+            }
+            else if (tool.State is Available)
             {
                 keys.Add(("command", NuGetProviderCheck.Toml(tool.Path)));
             }
