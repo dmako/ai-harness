@@ -48,6 +48,10 @@ internal sealed partial class UiReadService : IUiWriteApi
             {
                 return await SetUpToolAsync(request, token);
             }
+            if (endpoint is "/api/tools/{name}/enabled")
+            {
+                return await SwitchToolAsync(request, token);
+            }
             if (endpoint is "/api/shared-servers/{action}")
             {
                 return await WriteSharedServerAsync(request, token);

@@ -20,6 +20,9 @@ public sealed class HealthReport
 
     /// <summary>The fixable checks whose fix writes a file: shown first with {check, preview: true}.</summary>
     public required IReadOnlyList<string> Previewed { get; init; }
+
+    /// <summary>The checks fixed on Machine › Tools (a provider that cannot run): Health links there.</summary>
+    public IReadOnlyList<string> MachineTools { get; init; } = [];
 }
 
 /// <summary>One of doctor's checks.</summary>

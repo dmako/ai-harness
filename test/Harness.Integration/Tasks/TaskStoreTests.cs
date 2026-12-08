@@ -224,6 +224,29 @@ public sealed class TaskStoreTests
     }
 
     [Fact]
+    public void AReadOnlyDatabaseWithStaleTasksIsReadAsItIsWithoutWriting()
+    {
+        using var s = new State();
+        s.Store.Import([Definition("T-1"), Definition("T-2"), Definition("T-3", "T-2")], "fixture", cancellationToken: Token);
+        SeedExpired(s.Database);
+        var before = Snapshot(s.Database);
+        using (var readOnly = HarnessDatabase.OpenReadOnly(s.Database.Path))
+        {
+            readOnly.IsReadOnly.Should().BeTrue();
+            var store = new TaskStore(readOnly);
+
+            // a workspace's Board reads other projects like this; refreshing the expired lease would write
+            var tasks = store.List(cancellationToken: Token);
+
+            tasks.Select(t => t.Id).Should().BeEquivalentTo("T-1", "T-2", "T-3");
+            tasks.Single(t => t.Id == "T-2").Status.Should().Be("review", "a read-only read shows the task as stored");
+            store.Blueprints(Token).Should().ContainSingle();
+        }
+        Snapshot(s.Database).Should().Be(before);
+        s.Store.Get("T-2", Token).Status.Should().Be("ready", "the project's own read still refreshes it");
+    }
+
+    [Fact]
     public void ExportPreservesCommentsAppendsOnlyMissingAndRejectsInvalidPlacement()
     {
         using var s = new State();

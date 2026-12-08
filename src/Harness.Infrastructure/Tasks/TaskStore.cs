@@ -104,7 +104,9 @@ public sealed partial class TaskStore(
 
     private T Read<T>(Func<SqliteConnection, SqliteTransaction, T> read, CancellationToken cancellationToken)
     {
-        var stale = false;
+        // a database opened read-only (another project's, read for a workspace's Board) is read as it is: refreshing
+        // writes, which it refuses (SQLite error 8), and its own harness refreshes it on its next read
+        var refresh = false;
         var result = database.ReadTransaction(
             (c, t) =>
             {
@@ -122,14 +124,15 @@ public sealed partial class TaskStore(
                     ("$now", Stamp()),
                     ("$before", ExternalBefore())
                 );
-                stale =
+                var stale =
                     Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture)
                         is not 0;
-                return stale ? default! : read(c, t);
+                refresh = stale && !database.IsReadOnly;
+                return refresh ? default! : read(c, t);
             },
             cancellationToken
         );
-        return !stale
+        return !refresh
             ? result
             : database.WithTransaction(
                 (c, t) =>

@@ -265,19 +265,31 @@ public sealed class ToolEntry
     /// <summary>Where it was found; null when it was not.</summary>
     public string? Path { get; init; }
 
-    /// <summary>configured, available (found, harness not set up with it), off or missing.</summary>
+    /// <summary>
+    /// configured, available (found, harness not set up with it), off, missing or broken (still configured, but it
+    /// cannot run: a removed pack).
+    /// </summary>
     public required string State { get; init; }
 
     public string? Detail { get; init; }
     public bool CanSetUp { get; init; }
 
-    /// <summary>How to install it, when it is missing.</summary>
+    /// <summary>A provider switched on (set up, or broken): what its switch shows.</summary>
+    public bool On { get; init; }
+
+    /// <summary>How to install it, when it is missing; what to do instead, when it is broken.</summary>
     public string? Hint { get; init; }
 
     public string? Homepage { get; init; }
 }
 
-/// <summary>POST /api/tools/{name}/setup: what changed, and the tools as they are now.</summary>
+/// <summary>POST /api/tools/{name}/enabled: switches a provider on or off.</summary>
+public sealed class ToolSwitch
+{
+    public bool Enabled { get; init; }
+}
+
+/// <summary>POST /api/tools/{name}/setup (and /enabled): what changed, and the tools as they are now.</summary>
 public sealed class ToolSetupAnswer
 {
     public required ToolSetupResult Result { get; init; }

@@ -206,6 +206,34 @@ public sealed class HealthViewTests
         window.Close();
     });
 
+    [Fact]
+    public Task AProviderThatCannotRunLinksToMachineToolsWhereItIsSwitchedOff() => Ui.RunAsync(async () =>
+    {
+        var health = System.Text.Json.Nodes.JsonNode.Parse(Fixtures.Health())!;
+        health["checks"]!.AsArray().Add(
+            new System.Text.Json.Nodes.JsonObject
+            {
+                ["name"] = "graphify-csharp",
+                ["level"] = "fail",
+                ["detail"] = "the graphify-csharp pack was removed",
+                ["fix"] = "use the roslyn-backed-mcp pack instead; delete [providers.graphify-csharp] or set enabled = false in it",
+            }
+        );
+        health["machine_tools"] = new System.Text.Json.Nodes.JsonArray("graphify-csharp");
+        var api = new FixtureApi();
+        api.Answers["/api/projects/prj_fixture/health"] = health.ToJsonString();
+        var (window, _, model) = await OpenAsync(1280, 800, api);
+
+        var failing = Health(model).Failing.ToDictionary(c => c.Name);
+        failing["graphify-csharp"].OnMachine.Should().BeTrue();
+        failing["codex"].OnMachine.Should().BeFalse("its fix is made here, with Fix it");
+        var links = window.GetVisualDescendants().OfType<HealthView>().Single()
+            .GetVisualDescendants().OfType<Harness.Ui.Controls.AppLink>()
+            .Where(l => l.IsEffectivelyVisible && Equals(l.Content, "Open Machine › Tools"))
+            .ToArray();
+        links.Should().ContainSingle().Which.Href.Should().Be("#/machine");
+    });
+
     private static async Task<(Window Window, FixtureApi Api, MainViewModel Model)> OpenAsync(int width, int height, FixtureApi? api = null)
     {
         var opened = await Ui.OpenMainAsync(width, height, api: api, address: Address);

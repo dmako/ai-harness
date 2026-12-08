@@ -16,7 +16,8 @@ public sealed record CheckItem(
     string? Fix,
     bool CanFix,
     bool Previewed,
-    string? Tip
+    string? Tip,
+    bool OnMachine = false
 )
 {
     public string Icon =>
@@ -47,6 +48,7 @@ public sealed record CheckItem(
         && CanFix == other.CanFix
         && Previewed == other.Previewed
         && Tip == other.Tip
+        && OnMachine == other.OnMachine
         && Lines.SequenceEqual(other.Lines);
 
     public override int GetHashCode() => HashCode.Combine(Name, Level, Value, Fix);
@@ -472,7 +474,8 @@ public sealed partial class HealthViewModel : SectionViewModel
             c.Fix,
             report.Fixable.Contains(c.Name),
             report.Previewed.Contains(c.Name),
-            tip
+            tip,
+            report.MachineTools.Contains(c.Name)
         );
     }
 

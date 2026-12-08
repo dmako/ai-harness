@@ -23,10 +23,7 @@ internal sealed partial class UiReadService
     /// <summary>POST /api/tools/{name}/setup: sets a detected tool up, then answers the tools as they are now.</summary>
     private async Task<JsonNode?> SetUpToolAsync(UiWriteRequest request, CancellationToken token)
     {
-        var name = request.Route.Value("name");
-        var tool =
-            DetectTools().FirstOrDefault(t => t.Name == name)
-            ?? throw new UiRequestException(404, "unknown tool \"" + name + "\"");
+        var tool = Tool(request);
         var result = await MachineTools.SetUpAsync(
             tool,
             lifecycle.GlobalConfigurationPath,
@@ -34,7 +31,45 @@ internal sealed partial class UiReadService
             SetupCommandRunner.Executable(""),
             token
         );
-        return UiJson.Node(
+        return SetUpAnswer(result);
+    }
+
+    /// <summary>
+    /// POST /api/tools/{name}/enabled {"enabled": true|false}: switches a provider on or off whatever its state, then
+    /// answers the tools as they are now.
+    /// </summary>
+    private async Task<JsonNode?> SwitchToolAsync(UiWriteRequest request, CancellationToken token)
+    {
+        var tool = Tool(request);
+        var on = new UiWriteBody(request.Body, "enabled").Flag("enabled");
+        MachineToolSetup result;
+        try
+        {
+            result = await MachineTools.SwitchAsync(
+                tool,
+                on,
+                lifecycle.GlobalConfigurationPath,
+                new ClientConfiguration(ClientPaths.Current()),
+                SetupCommandRunner.Executable(""),
+                token
+            );
+        }
+        catch (InvalidOperationException error)
+        {
+            throw new UiRequestException(400, error.Message);
+        }
+        return SetUpAnswer(result);
+    }
+
+    private MachineTool Tool(UiWriteRequest request)
+    {
+        var name = request.Route.Value("name");
+        return DetectTools().FirstOrDefault(t => t.Name == name)
+            ?? throw new UiRequestException(404, "unknown tool \"" + name + "\"");
+    }
+
+    private JsonNode? SetUpAnswer(MachineToolSetup result) =>
+        UiJson.Node(
             new JsonObjectMap
             {
                 ["result"] = new JsonObjectMap
@@ -47,7 +82,6 @@ internal sealed partial class UiReadService
                 ["tools"] = DetectTools().Select(ToolView).ToArray(),
             }
         );
-    }
 
     private IReadOnlyList<MachineTool> DetectTools()
     {
@@ -66,6 +100,7 @@ internal sealed partial class UiReadService
             ["state"] = tool.State,
             ["detail"] = tool.Detail,
             ["can_set_up"] = tool.CanSetUp,
+            ["on"] = tool.On,
             ["hint"] = tool.Hint,
             ["homepage"] = tool.Homepage,
         };

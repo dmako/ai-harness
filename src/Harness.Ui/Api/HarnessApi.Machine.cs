@@ -55,6 +55,18 @@ public sealed partial class HarnessApi
             UiJsonContext.Default.ToolSetupAnswer
         );
 
+    /// <summary>Switches a provider on or off in the global config, whatever its state.</summary>
+    public async Task<ToolSetupAnswer> SwitchToolAsync(string name, bool enabled, CancellationToken token) =>
+        Read(
+            await PostAsync(
+                $"api/tools/{Uri.EscapeDataString(name)}/enabled",
+                new ToolSwitch { Enabled = enabled },
+                UiJsonContext.Default.ToolSwitch,
+                token
+            ),
+            UiJsonContext.Default.ToolSetupAnswer
+        );
+
     public Task<SharedServers> SharedServersAsync(string? projectId, CancellationToken token) =>
         GetAsync(
             "api/shared-servers" + (projectId is null ? "" : "?project=" + Uri.EscapeDataString(projectId)),

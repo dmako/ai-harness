@@ -112,4 +112,29 @@
   <Style Selector="Border.trow.sync">
     <Setter Property="Padding" Value="14,10" />
   </Style>
+  <!-- a tool's state on Machine › Tools (Border.tstate around a halo): a size up from the list's, 26 px with a 16 px icon;
+       set up is the good halo (lv-ok), broken the critical one (lv-fail), anything else neutral, its word in the
+       critical ink when broken -->
+  <Style Selector="Border.tstate Border.cico">
+    <Setter Property="Width" Value="26" />
+    <Setter Property="Height" Value="26" />
+    <Setter Property="CornerRadius" Value="13" />
+  </Style>
+  <Style Selector="Border.tstate Border.cico c|Icon">
+    <Setter Property="Size" Value="16" />
+  </Style>
+  <Style Selector="Border.tstate:not(.lv-ok):not(.lv-fail) Border.cico">
+    <Setter Property="Background" Value="{DynamicResource Surface2}" />
+  </Style>
+  <Style Selector="Border.tstate:not(.lv-ok):not(.lv-fail) Border.cico c|Icon">
+    <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+  </Style>
+  <!-- a broken tool's whole row in the critical wash, so it stands out in the list -->
+  <Style Selector="Border.trow.broken">
+    <Setter Property="Background" Value="{DynamicResource CriticalWash}" />
+  </Style>
+  <Style Selector="TextBlock.tbroken">
+    <Setter Property="Foreground" Value="{DynamicResource Critical}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
 </Styles>

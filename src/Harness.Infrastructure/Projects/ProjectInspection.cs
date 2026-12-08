@@ -1,4 +1,5 @@
 using Harness.Core.Projects;
+using Harness.Core.Providers;
 using Harness.Core.Serialization;
 using Harness.Infrastructure.Git;
 using Harness.Infrastructure.Storage;
@@ -145,8 +146,23 @@ public sealed record ProjectInspection(
             checks.Add(NuGet);
         }
 
+        checks.AddRange(RemovedPackChecks());
         return checks;
     }
+
+    /// <summary>Each provider still using a removed pack: it alone fails, saying what replaced it.</summary>
+    private IEnumerable<HealthCheck> RemovedPackChecks() =>
+        Location
+            .Configuration.Value.Providers.Where(pair =>
+                pair.Value.Type is RemovedPacks.ProviderType && pair.Value.IsEnabled()
+            )
+            .OrderBy(pair => pair.Key, StringComparer.Ordinal)
+            .Select(pair => new HealthCheck(
+                pair.Key,
+                "fail",
+                RemovedPacks.Detail(pair.Value.Pack),
+                RemovedPacks.Fix(pair.Key, pair.Value.Pack)
+            ));
 
     private static string? EmptyToNull(string value) => value.Length == 0 ? null : value;
 

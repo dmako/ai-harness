@@ -199,8 +199,10 @@ says what is missing.
   *roslyn-backed-mcp (shared)* and restart or stop it.
 - **graphify-csharp** is no longer supported: roslyn-backed-mcp replaced
   it, and harness no longer ships `harness-graphify` (`harness update`
-  removes it). A table named `[providers.graphify-csharp]` is refused with
-  a message saying so; one with only `enabled = false` is ignored.
+  removes it). A `[providers.graphify-csharp]` table still in use fails
+  only that provider: provider_status, Health and the Providers page name
+  it unavailable with what replaced it, and every other provider keeps
+  serving. One with `enabled = false` is ignored.
 - **nuget** answers `package_api` (a package's public API at the version
   you use). Packages from a private feed need the feed and its credentials
   in your NuGet configuration (`dotnet nuget update source <name> -u <user>

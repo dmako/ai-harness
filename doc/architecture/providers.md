@@ -88,8 +88,9 @@ explicit `[providers.search]` entry. The `[providers.search]` table without a
 
 Embedded packs provide defaults for codebase-memory, NuGet, rg/fd (optional;
 superseded by the built-in search), ripwire and Roslyn-Backed-MCP, which replaced
-the graphify-csharp pack (TASK-0234). A table naming a removed pack is refused
-with what replaced it, unless it only sets `enabled = false`. They configure external tools rather than bundling those tools.
+the graphify-csharp pack (TASK-0234). A table still using a removed pack fails only
+its own provider (type `removed`, named unavailable with what replaced it) and
+the other providers still serve; one that sets `enabled = false` is ignored. They configure external tools rather than bundling those tools.
 Users can override commands, filters and capability mappings in TOML. Protocol
 and process-worker tests run with deterministic local test servers; installed
 backends have separately enabled smoke tests.
