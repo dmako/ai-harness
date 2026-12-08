@@ -82,7 +82,8 @@ internal sealed partial class UiReadService
         // a removed pack still in use is among the inspection's own checks (it fails there, for doctor too)
         foreach (
             var (name, provider) in inspection.Location.Configuration.Value.Providers.Where(pair =>
-                pair.Value.Type is not (SearchTools.ProviderType or RemovedPacks.ProviderType)
+                pair.Value.Type is not SearchTools.ProviderType
+                && !(pair.Value.Type is RemovedPacks.ProviderType && pair.Value.IsEnabled())
             )
         )
         {
@@ -330,8 +331,8 @@ internal sealed partial class UiReadService
                 "inactive",
                 configured switch
                 {
-                    { Type: RemovedPacks.ProviderType } => RemovedPacks.Message(name, configured.Pack),
                     _ when !configured.IsEnabled() => "disabled",
+                    { Type: RemovedPacks.ProviderType } => RemovedPacks.Message(name, configured.Pack),
                     _ => ProviderRouting.Inactive(configured.Languages, languages),
                 }
             );

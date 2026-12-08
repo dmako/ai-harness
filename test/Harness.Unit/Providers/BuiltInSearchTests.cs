@@ -360,6 +360,12 @@ public sealed class BuiltInSearchTests
         var providers = new Dictionary<string, ProviderConfiguration>
         {
             ["graphify-csharp"] = new() { Type = RemovedPacks.ProviderType, Pack = "graphify-csharp" },
+            ["old-graphify"] = new()
+            {
+                Type = RemovedPacks.ProviderType,
+                Pack = "graphify-csharp",
+                Enabled = false,
+            },
             ["search"] = new() { Type = "builtin" },
         };
         await using var registry = ConfiguredProviders.Build(providers, Root, factory, searchTools: Both);

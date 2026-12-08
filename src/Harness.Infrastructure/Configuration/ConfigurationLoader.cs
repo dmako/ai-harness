@@ -98,7 +98,6 @@ public static class ConfigurationLoader
             }
         }
 
-        DropRemovedTurnedOff(effective);
         return new LoadedConfiguration(
             HarnessJson.Deserialize<HarnessConfiguration>(effective, JsonOptions)!,
             new ConfigurationSources(sources[0], sources[1])
@@ -182,7 +181,8 @@ public static class ConfigurationLoader
     /// <summary>
     /// A table using a removed pack, as the loaded configuration keeps it: a provider of type
     /// <see cref="RemovedPacks.ProviderType"/> naming the pack, which nothing starts and which is named unavailable
-    /// instead of failing the whole configuration; its enabled stays, so a later layer can turn it off.
+    /// instead of failing the whole configuration; its enabled stays: one turned off is kept, so harness ui can list it
+    /// and switch it back on, and nothing reports it.
     /// </summary>
     private static JsonObject Removed(string pack, JsonObject table)
     {
@@ -192,25 +192,6 @@ public static class ConfigurationLoader
             removed["enabled"] = enabled.DeepClone();
         }
         return removed;
-    }
-
-    /// <summary>Drops the removed packs that are turned off once every layer is in: nothing is left to say.</summary>
-    private static void DropRemovedTurnedOff(JsonObject effective)
-    {
-        if (effective["providers"] is not JsonObject providers)
-        {
-            return;
-        }
-        foreach (var (name, value) in providers.ToArray())
-        {
-            if (
-                value?["type"]?.GetValue<string>() is RemovedPacks.ProviderType
-                && value["enabled"]?.GetValue<bool>() is false
-            )
-            {
-                providers.Remove(name);
-            }
-        }
     }
 
     /// <summary>The tool runner a pack may start its server through, its args naming the package.</summary>

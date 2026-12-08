@@ -88,8 +88,12 @@ public static class ConfiguredProviders
             registry.AddUnavailable(new(SearchTools.ProviderName, search.Detail, search.Fix));
         }
 
-        // a removed pack still in use fails alone: named unavailable, with what replaced it
-        foreach (var (name, removed) in providers.Where(pair => pair.Value.Type is RemovedPacks.ProviderType))
+        // a removed pack still in use fails alone: named unavailable, with what replaced it; one turned off is not
+        foreach (
+            var (name, removed) in providers.Where(pair =>
+                pair.Value.Type is RemovedPacks.ProviderType && pair.Value.IsEnabled()
+            )
+        )
         {
             registry.AddUnavailable(new(name, RemovedPacks.Detail(removed.Pack), RemovedPacks.Fix(name, removed.Pack)));
         }

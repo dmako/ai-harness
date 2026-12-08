@@ -153,7 +153,9 @@ public sealed record ProjectInspection(
     /// <summary>Each provider still using a removed pack: it alone fails, saying what replaced it.</summary>
     private IEnumerable<HealthCheck> RemovedPackChecks() =>
         Location
-            .Configuration.Value.Providers.Where(pair => pair.Value.Type is RemovedPacks.ProviderType)
+            .Configuration.Value.Providers.Where(pair =>
+                pair.Value.Type is RemovedPacks.ProviderType && pair.Value.IsEnabled()
+            )
             .OrderBy(pair => pair.Key, StringComparer.Ordinal)
             .Select(pair => new HealthCheck(
                 pair.Key,

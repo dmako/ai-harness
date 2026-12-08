@@ -140,8 +140,13 @@
                       <Button DockPanel.Dock="Right" VerticalAlignment="Center" Classes="small"
                               Content="{Binding SetUpLabel}" ToolTip.Tip="{Binding SetUpTip}"
                               AutomationProperties.Name="{Binding Entry.Title, StringFormat='Set up {0}'}"
-                              IsVisible="{Binding Entry.CanSetUp}" IsEnabled="{Binding CanSetUp}"
+                              IsVisible="{Binding ShowsButton}" IsEnabled="{Binding CanSetUp}"
                               Command="{Binding $parent[views:MachineView].((vm:MachinePage)DataContext).Tools.SetUpCommand}" CommandParameter="{Binding}" />
+                      <ToggleSwitch DockPanel.Dock="Right" VerticalAlignment="Center" OnContent="" OffContent=""
+                                    IsChecked="{Binding IsOn, Mode=OneWay}" ToolTip.Tip="{Binding SwitchTip}"
+                                    AutomationProperties.Name="{Binding SwitchName}"
+                                    IsVisible="{Binding IsProvider}" IsEnabled="{Binding CanSwitch}"
+                                    Command="{Binding $parent[views:MachineView].((vm:MachinePage)DataContext).Tools.SwitchCommand}" CommandParameter="{Binding}" />
                       <c:Icon DockPanel.Dock="Left" Classes="lv" Kind="st-ok" IsVisible="{Binding IsConfigured}" VerticalAlignment="Top" Margin="0,2,8,0" />
                       <c:Icon DockPanel.Dock="Left" Classes="lv" Kind="st-fail" IsVisible="{Binding IsBroken}" VerticalAlignment="Top" Margin="0,2,8,0" />
                       <c:Icon DockPanel.Dock="Left" Classes="lv" Kind="level-info" IsVisible="{Binding IsInfo}" VerticalAlignment="Top" Margin="0,2,8,0" />

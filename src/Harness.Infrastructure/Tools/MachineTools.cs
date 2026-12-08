@@ -10,7 +10,8 @@ namespace Harness.Infrastructure.Tools;
 /// server, a provider (ripwire, codebase-memory) that harness can start, or a search tool (rg, fd) the built-in
 /// search uses. State is configured (harness uses it), available (found, harness is not set up with it: an option,
 /// not a problem), off (configured and switched off), missing (not found; Hint says how to get it) or broken (still
-/// configured, but it cannot run: a removed pack; Hint says what replaced it, and setting it up turns it off).
+/// configured, but it cannot run: a removed pack; Hint says what replaced it, and setting it up turns it off). Table
+/// is a provider's [providers.&lt;table&gt;] in the global config, when it has one.
 /// </summary>
 public sealed record MachineTool(
     string Name,
@@ -22,8 +23,15 @@ public sealed record MachineTool(
     string Detail,
     bool CanSetUp,
     string? Hint = null,
-    string? Homepage = null
-);
+    string? Homepage = null,
+    string? Table = null
+)
+{
+    /// <summary>
+    /// Whether a provider is switched on: set up, or broken (on, but it cannot run); what harness ui's switch shows.
+    /// </summary>
+    public bool On => State is MachineTools.Configured or MachineTools.Broken;
+}
 
 /// <summary>The result of setting a tool up: what changed and where.</summary>
 public sealed record MachineToolSetup(string Name, bool Changed, string Path, string Message);
@@ -129,7 +137,7 @@ public static class MachineTools
 
     /// <summary>
     /// Each provider the global config still names with a removed pack: it is there, but it cannot run, so it is
-    /// listed as broken with what replaced it, and setting it up turns it off.
+    /// listed as broken with what replaced it, and setting it up turns it off; one turned off is listed off.
     /// </summary>
     private static IEnumerable<MachineTool> DetectRemoved(IReadOnlyDictionary<string, ProviderConfiguration> providers) =>
         providers
@@ -141,10 +149,12 @@ public static class MachineTools
                 Provider,
                 "",
                 "",
-                Broken,
-                $"[providers.{pair.Key}]: {RemovedPacks.Detail(pair.Value.Pack)}",
+                pair.Value.IsEnabled() ? Broken : Off,
+                $"[providers.{pair.Key}]: {RemovedPacks.Detail(pair.Value.Pack)}"
+                    + (pair.Value.IsEnabled() ? "" : "; enabled = false"),
                 true,
-                RemovedPacks.Fix(pair.Key, pair.Value.Pack)
+                RemovedPacks.Fix(pair.Key, pair.Value.Pack),
+                Table: pair.Key
             ));
 
     private static MachineTool DetectClient(Definition definition, ClientConfiguration clients, ToolLocator locator)
@@ -208,13 +218,13 @@ public static class MachineTools
             var path = locator.Find(configured.Command, definition.Executables);
             if (!configured.IsEnabled())
             {
-                return Tool(definition, path, Off, $"[providers.{name}] enabled = false", true);
+                return Tool(definition, path, Off, $"[providers.{name}] enabled = false", true) with { Table = name };
             }
             var detail =
                 path.Length > 0
                     ? $"[providers.{name}] runs {path}"
                     : $"[providers.{name}] runs {Command(configured, definition)}, which is not found";
-            return Tool(definition, path, Configured, detail, false);
+            return Tool(definition, path, Configured, detail, false) with { Table = name };
         }
         var found = locator.Find("", definition.Executables);
         return found.Length > 0
@@ -305,7 +315,7 @@ public static class MachineTools
         }
         else
         {
-            table = "providers." + tool.Name;
+            table = "providers." + (tool.Table ?? tool.Name);
             if (tool.State is Broken)
             {
                 keys.Add(("enabled", "false"));
@@ -320,6 +330,47 @@ public static class MachineTools
             }
         }
         return await SetGlobalAsync(tool.Name, globalConfigurationPath, table, keys, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Switches a provider on or off, whatever its state: enabled = true or false in its [providers.&lt;table&gt;] in the
+    /// global config. One only detected (no table yet) is set up when switched on; one not installed, or a tool that
+    /// is not a provider, is refused with an <see cref="InvalidOperationException"/>.
+    /// </summary>
+    public static async Task<MachineToolSetup> SwitchAsync(
+        MachineTool tool,
+        bool on,
+        string globalConfigurationPath,
+        ClientConfiguration clients,
+        ServerSpec server,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(tool);
+        if (tool.Kind is not Provider)
+        {
+            throw new InvalidOperationException($"{tool.Title} is not a provider: only providers are switched");
+        }
+        if (tool.State is Missing)
+        {
+            throw new InvalidOperationException($"{tool.Title} is not installed: {tool.Hint}");
+        }
+        if (tool.Table is null)
+        {
+            // only detected: switching it on sets it up, and it is off already
+            return on
+                ? await SetUpAsync(tool, globalConfigurationPath, clients, server, cancellationToken)
+                    .ConfigureAwait(false)
+                : new(tool.Name, false, globalConfigurationPath, $"{tool.Title} is not set up: it is off already");
+        }
+        return await SetGlobalAsync(
+                tool.Name,
+                globalConfigurationPath,
+                "providers." + tool.Table,
+                [("enabled", on ? "true" : "false")],
+                cancellationToken
+            )
             .ConfigureAwait(false);
     }
 

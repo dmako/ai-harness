@@ -166,7 +166,7 @@ public sealed class MachineToolsTests : IDisposable
     }
 
     [Fact]
-    public async Task ARemovedPackStillConfiguredIsListedBrokenAndSettingItUpTurnsItOff()
+    public async Task ARemovedPackStillConfiguredIsListedBrokenAndSwitchesOffAndOnLikeAnyProvider()
     {
         await File.WriteAllTextAsync(
             Global,
@@ -185,13 +185,62 @@ public sealed class MachineToolsTests : IDisposable
         broken.Detail.Should().Be("[providers.graphify-csharp]: the graphify-csharp pack was removed");
         broken.Hint.Should().Contain("roslyn-backed-mcp");
         broken.CanSetUp.Should().BeTrue();
+        broken.On.Should().BeTrue("it is switched on, though it cannot run");
 
-        var result = await MachineTools.SetUpAsync(broken, Global, Clients, new("harness", ["mcp"]), Token);
+        var result = await MachineTools.SwitchAsync(broken, false, Global, Clients, new("harness", ["mcp"]), Token);
 
         result.Changed.Should().BeTrue();
         (await File.ReadAllTextAsync(Global, Token)).Should().Contain("enabled = false");
-        var after = ConfigurationLoader.LoadFiles(Global, "").Value.Providers;
-        after.Should().NotContainKey("graphify-csharp");
-        MachineTools.Detect(after, Clients, On(), "linux").Select(t => t.Name).Should().Equal(MachineTools.Names);
+        var off = Detect().Single(t => t.Name == "graphify-csharp");
+        off.State.Should().Be(MachineTools.Off, "it is still there, only switched off");
+        off.On.Should().BeFalse();
+
+        await MachineTools.SwitchAsync(off, true, Global, Clients, new("harness", ["mcp"]), Token);
+
+        Detect().Single(t => t.Name == "graphify-csharp").State.Should().Be(MachineTools.Broken);
     }
+
+    [Fact]
+    public async Task AProviderSwitchesOffAndOnWhateverItsStateAndOnlyDetectedIsSetUp()
+    {
+        await File.WriteAllTextAsync(Global, "[providers.code]\npack = \"ripwire\"\ncommand = \"/bin/ripwire\"\n", Token);
+        var ripwire = Detect(On("ripwire", "codebase-memory-mcp")).Single(t => t.Name == "ripwire");
+        ripwire.State.Should().Be(MachineTools.Configured);
+        ripwire.Table.Should().Be("code");
+
+        await MachineTools.SwitchAsync(ripwire, false, Global, Clients, new("harness", ["mcp"]), Token);
+
+        var off = Detect(On("ripwire", "codebase-memory-mcp")).ToDictionary(t => t.Name);
+        off["ripwire"].State.Should().Be(MachineTools.Off);
+        (await File.ReadAllTextAsync(Global, Token)).Should().Contain("[providers.code]").And.Contain("enabled = false");
+
+        await MachineTools.SwitchAsync(off["ripwire"], true, Global, Clients, new("harness", ["mcp"]), Token);
+        await MachineTools.SwitchAsync(off["codebase-memory"], true, Global, Clients, new("harness", ["mcp"]), Token);
+
+        var on = Detect(On("ripwire", "codebase-memory-mcp")).ToDictionary(t => t.Name);
+        on["ripwire"].State.Should().Be(MachineTools.Configured);
+        on["codebase-memory"].State.Should().Be(MachineTools.Configured, "switching on one only detected sets it up");
+        on["codebase-memory"].Table.Should().Be("codebase-memory");
+    }
+
+    [Fact]
+    public async Task AMissingProviderOrAToolThatIsNotAProviderIsNotSwitched()
+    {
+        var tools = Detect(On("claude")).ToDictionary(t => t.Name);
+
+        var missing = () => MachineTools.SwitchAsync(tools["ripwire"], true, Global, Clients, new("harness", ["mcp"]), Token);
+        var client = () => MachineTools.SwitchAsync(tools["claude-code"], true, Global, Clients, new("harness", ["mcp"]), Token);
+
+        (await missing.Should().ThrowAsync<InvalidOperationException>()).WithMessage("ripwire is not installed*");
+        (await client.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*not a provider*");
+        File.Exists(Global).Should().BeFalse();
+    }
+
+    private IReadOnlyList<MachineTool> Detect(ToolLocator? locator = null) =>
+        MachineTools.Detect(
+            File.Exists(Global) ? ConfigurationLoader.LoadFiles(Global, "").Value.Providers : None,
+            Clients,
+            locator ?? On(),
+            "linux"
+        );
 }

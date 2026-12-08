@@ -274,13 +274,22 @@ public sealed class ToolEntry
     public string? Detail { get; init; }
     public bool CanSetUp { get; init; }
 
+    /// <summary>A provider switched on (set up, or broken): what its switch shows.</summary>
+    public bool On { get; init; }
+
     /// <summary>How to install it, when it is missing; what to do instead, when it is broken.</summary>
     public string? Hint { get; init; }
 
     public string? Homepage { get; init; }
 }
 
-/// <summary>POST /api/tools/{name}/setup: what changed, and the tools as they are now.</summary>
+/// <summary>POST /api/tools/{name}/enabled: switches a provider on or off.</summary>
+public sealed class ToolSwitch
+{
+    public bool Enabled { get; init; }
+}
+
+/// <summary>POST /api/tools/{name}/setup (and /enabled): what changed, and the tools as they are now.</summary>
 public sealed class ToolSetupAnswer
 {
     public required ToolSetupResult Result { get; init; }

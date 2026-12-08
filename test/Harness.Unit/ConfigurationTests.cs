@@ -308,13 +308,15 @@ public sealed class ConfigurationTests
     }
 
     [Fact]
-    public void TheRemovedGraphifyPackTurnedOffIsIgnored()
+    public void TheRemovedGraphifyPackTurnedOffIsKeptOff()
     {
         using var directory = new ConfigurationDirectory();
         File.WriteAllText(directory.Project, "[providers.graphify-csharp]\nenabled = false\n");
         var providers = ConfigurationLoader.LoadFiles("", directory.Project).Value.Providers;
 
-        providers.Should().NotContainKey("graphify-csharp");
+        // kept, so harness ui can list it and switch it back on; nothing reports a provider turned off
+        providers["graphify-csharp"].Type.Should().Be(RemovedPacks.ProviderType);
+        providers["graphify-csharp"].IsEnabled().Should().BeFalse();
     }
 
     [Fact]
@@ -325,7 +327,7 @@ public sealed class ConfigurationTests
         File.WriteAllText(directory.Project, "[providers.graphify-csharp]\nenabled = false\n");
         var providers = ConfigurationLoader.LoadFiles(directory.Global, directory.Project).Value.Providers;
 
-        providers.Should().NotContainKey("graphify-csharp");
+        providers["graphify-csharp"].IsEnabled().Should().BeFalse();
     }
 
     private sealed class ConfigurationDirectory : IDisposable

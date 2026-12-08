@@ -1183,12 +1183,38 @@ public sealed partial class MachineToolRow(ToolEntry entry) : ObservableObject
     public bool HasHint => (IsMissing || IsBroken) && Entry.Hint is { Length: > 0 };
     public bool HasHomepage => Entry.Homepage is { Length: > 0 };
 
+    /// <summary>A provider has a switch, as telemetry does: on or off whatever its state, once it is installed.</summary>
+    public bool IsProvider => Entry.Kind is "provider";
+
+    /// <summary>The switch's position: set up or broken is on; off, detected or not installed is off.</summary>
+    public bool IsOn => Entry.On;
+
+    /// <summary>The set-up button, for what has no switch (agents, search).</summary>
+    public bool ShowsButton => Entry.CanSetUp && !IsProvider;
+
+    public string SwitchName => $"Use {Entry.Title}";
+
+    /// <summary>What the switch does, as its tooltip.</summary>
+    public string SwitchTip =>
+        (IsOn, Entry.State) switch
+        {
+            (true, _) => "Switch it off in the global config (enabled = false)",
+            (_, "available") => $"Add [providers.{Entry.Name}] with this command to the global config",
+            (_, "missing") => "Not installed: install it first",
+            _ => "Switch it back on in the global config",
+        };
+
     [ObservableProperty]
     public partial bool Busy { get; set; }
 
     public bool CanSetUp => Entry.CanSetUp && !Busy;
+    public bool CanSwitch => IsProvider && !IsMissing && !Busy;
 
-    partial void OnBusyChanged(bool value) => OnPropertyChanged(nameof(CanSetUp));
+    partial void OnBusyChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanSetUp));
+        OnPropertyChanged(nameof(CanSwitch));
+    }
 }
 
 /// <summary>
@@ -1250,6 +1276,34 @@ public sealed partial class MachineToolsSection(UiServices services) : SectionVi
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
             services.Toasts.Fail($"Could not set up {row.Entry.Title}", exception.Message);
+        }
+        finally
+        {
+            row.Busy = false;
+        }
+    }
+
+    /// <summary>Switches a provider the other way (on or off) in the global config, whatever its state.</summary>
+    [RelayCommand]
+    private async Task SwitchAsync(MachineToolRow row)
+    {
+        if (!row.CanSwitch)
+        {
+            return;
+        }
+        var on = !row.IsOn;
+        row.Busy = true;
+        try
+        {
+            var answer = await services.Api.SwitchToolAsync(row.Entry.Name, on, CancellationToken.None);
+            services.Toasts.Show(answer.Result.Message);
+            Show(answer.Tools, null);
+        }
+        catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
+        {
+            services.Toasts.Fail($"Could not turn {row.Entry.Title} {(on ? "on" : "off")}", exception.Message);
+            // the switch moved on its own when clicked: put it back where the configuration is
+            Show([.. Rows.Select(r => r.Entry)], null);
         }
         finally
         {

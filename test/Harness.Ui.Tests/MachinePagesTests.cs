@@ -210,10 +210,40 @@ public sealed class MachinePagesTests
         row.IsInfo.Should().BeFalse();
         row.IsConfigured.Should().BeFalse();
         row.HasHint.Should().BeTrue();
-        row.SetUpLabel.Should().Be("Turn off");
-        row.SetUpTip.Should().Be("Set enabled = false in [providers.graphify-csharp] in the global config");
-        row.CanSetUp.Should().BeTrue();
+        row.IsProvider.Should().BeTrue();
+        row.ShowsButton.Should().BeFalse("a provider has a switch instead");
+        row.IsOn.Should().BeFalse("this entry does not say it is on");
+        row.CanSwitch.Should().BeTrue();
     }
+
+    [Fact]
+    public Task EveryInstalledProviderHasASwitchThatTurnsItOnOrOff() => Ui.RunAsync(async () =>
+    {
+        var (api, model, page) = await MachineAsync();
+        await Ui.UntilAsync(() => page.Tools.HasContent);
+        var rows = page.Tools.Rows.ToDictionary(r => r.Entry.Name);
+
+        rows["ripwire"].IsProvider.Should().BeTrue();
+        rows["ripwire"].CanSwitch.Should().BeTrue("it is installed (detected)");
+        rows["ripwire"].IsOn.Should().BeFalse();
+        rows["ripwire"].ShowsButton.Should().BeFalse();
+        rows["codebase-memory"].CanSwitch.Should().BeFalse("it is not installed");
+        rows["codex"].IsProvider.Should().BeFalse();
+        rows["codex"].ShowsButton.Should().BeTrue("an agent keeps its set-up button");
+        api.Reply = (path, _) =>
+            path == "/api/tools/ripwire/enabled"
+                ? """{"result":{"name":"ripwire","changed":true,"path":"config.toml","message":"set [providers.ripwire] in config.toml"},"tools":[{"name":"ripwire","title":"ripwire","kind":"provider","state":"configured","detail":"[providers.ripwire] runs C:\\tools\\ripwire.exe","can_set_up":false,"on":true}]}"""
+                : null;
+
+        await page.Tools.SwitchCommand.ExecuteAsync(rows["ripwire"]);
+
+        api.Posts[^1].Path.Should().Be("/api/tools/ripwire/enabled");
+        api.Posts[^1].Body.Should().Be("""{"enabled":true}""");
+        var row = page.Tools.Rows.Single();
+        row.IsOn.Should().BeTrue();
+        row.SwitchTip.Should().Contain("Switch it off");
+        model.Services.Toasts.Items.Should().Contain(t => t.Text == "set [providers.ripwire] in config.toml");
+    });
 
     [Fact]
     public Task EverySettingShowsItsChoicesAtOnceAndKeepsOneChosen() => Ui.RunAsync(async () =>
