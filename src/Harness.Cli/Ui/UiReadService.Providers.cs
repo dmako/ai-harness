@@ -79,30 +79,19 @@ internal sealed partial class UiReadService
         var inspection = await lifecycle.InspectAsync(UiProjectCatalog.Text(project, "root"), token);
         var checks = inspection.Checks(lifecycle.Version).ToList();
         checks.AddRange(ClientChecks(inspection.Location.Root));
+        // a removed pack still in use is among the inspection's own checks (it fails there, for doctor too)
         foreach (
             var (name, provider) in inspection.Location.Configuration.Value.Providers.Where(pair =>
-                pair.Value.Type is not SearchTools.ProviderType
+                pair.Value.Type is not (SearchTools.ProviderType or RemovedPacks.ProviderType)
             )
         )
         {
-            checks.Add(ConfiguredCheck(name, provider));
+            checks.Add(
+                new(name, "ok", provider.IsEnabled() ? "configured: " + provider.Command + " (not probed)" : "disabled")
+            );
         }
         return (inspection, checks);
     }
-
-    /// <summary>A configured provider before it is probed; a removed pack still in use fails on its own.</summary>
-    private static HealthCheck ConfiguredCheck(string name, ProviderConfiguration provider) =>
-        provider switch
-        {
-            { Type: RemovedPacks.ProviderType } => new(
-                name,
-                "fail",
-                RemovedPacks.Detail(provider.Pack),
-                RemovedPacks.Fix(name, provider.Pack)
-            ),
-            _ when !provider.IsEnabled() => new(name, "ok", "disabled"),
-            _ => new(name, "ok", "configured: " + provider.Command + " (not probed)"),
-        };
 
     internal static IReadOnlyList<HealthCheck> ClientChecks(string root)
     {

@@ -297,6 +297,28 @@ public sealed class ProjectLifecycleTests
     }
 
     [Fact]
+    public async Task ARemovedPackStillInUseFailsOnlyItsOwnCheckAndInitStillRuns()
+    {
+        using var fixture = new ProjectFixture();
+        var root = await fixture.CreateRepositoryAsync("removed");
+        Directory.CreateDirectory(fixture.GlobalDirectory);
+        await File.WriteAllTextAsync(
+            fixture.GlobalConfig,
+            "[providers.graphify-csharp]\ncommand = \"harness-graphify\"\n",
+            TestContext.Current.CancellationToken
+        );
+        await fixture.Lifecycle.InitAsync(root, cancellationToken: TestContext.Current.CancellationToken);
+        var inspection = await fixture.Lifecycle.InspectAsync(root, TestContext.Current.CancellationToken);
+        inspection.ConfigurationError.Should().BeNull();
+        var checks = inspection.Checks("test");
+        checks.Should().Contain(check => check.Name == "config" && check.Level == "ok");
+        var removed = checks.Should().ContainSingle(check => check.Name == "graphify-csharp").Subject;
+        removed.Level.Should().Be("fail");
+        removed.Detail.Should().Be("the graphify-csharp pack was removed");
+        removed.Fix.Should().Contain("roslyn-backed-mcp");
+    }
+
+    [Fact]
     public async Task InspectionDoesNotMigrateAnOldDatabaseOrWriteRegistry()
     {
         using var fixture = new ProjectFixture();
