@@ -80,6 +80,24 @@ public sealed class NuGetSettings
     public static NuGetSettings Load(string directory, string? userFile = null)
     {
         ArgumentNullException.ThrowIfNull(directory);
+        var files = FolderFiles(directory);
+        userFile ??= DefaultUserFile();
+        var user = userFile.Length > 0 && File.Exists(userFile) ? userFile : "";
+
+        // the lowest priority first: the user-level file, then the folders from the root down to the closest
+        var order = (user.Length > 0 ? [user] : Array.Empty<string>()).Concat(Enumerable.Reverse(files));
+        var reading = new Reading();
+        foreach (var file in order)
+        {
+            reading.Read(file);
+        }
+
+        return reading.Settings(files, user);
+    }
+
+    /// <summary>The nuget.config of each folder from <paramref name="directory"/> up to the root, the closest first.</summary>
+    private static List<string> FolderFiles(string directory)
+    {
         List<string> files = [];
         for (var folder = new DirectoryInfo(Path.GetFullPath(directory)); folder is not null; folder = folder.Parent)
         {
@@ -89,174 +107,206 @@ public sealed class NuGetSettings
             }
         }
 
-        userFile ??= DefaultUserFile();
-        var user = userFile.Length > 0 && File.Exists(userFile) ? userFile : "";
+        return files;
+    }
 
-        // the lowest priority first: the user-level file, then the folders from the root down to the closest
-        var order = (user.Length > 0 ? [user] : Array.Empty<string>()).Concat(Enumerable.Reverse(files)).ToArray();
-        List<NuGetSource> sources = [];
-        HashSet<string> disabled = new(StringComparer.OrdinalIgnoreCase);
-        Dictionary<string, List<string>> mapping = new(StringComparer.OrdinalIgnoreCase);
-        List<string> mappingFiles = [];
-        List<string> errors = [];
-        Dictionary<string, NuGetCredential> credentials = new(StringComparer.OrdinalIgnoreCase);
-        var cleared = "";
-        foreach (var file in order)
+    /// <summary>The configuration as the files read so far leave it, each overriding the ones before.</summary>
+    private sealed class Reading
+    {
+        private readonly List<NuGetSource> _sources = [];
+        private readonly HashSet<string> _disabled = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, List<string>> _mapping = new(StringComparer.OrdinalIgnoreCase);
+        private readonly List<string> _mappingFiles = [];
+        private readonly List<string> _errors = [];
+        private readonly Dictionary<string, NuGetCredential> _credentials = new(StringComparer.OrdinalIgnoreCase);
+        private string _cleared = "";
+
+        /// <summary>Applies one file; one that cannot be read is an error and changes nothing.</summary>
+        public void Read(string file)
         {
-            XElement root;
-            try
+            if (Root(file) is not { } root)
             {
-                root = XDocument.Load(file).Root ?? new XElement("configuration");
-            }
-            catch (Exception error) when (error is XmlException or IOException or UnauthorizedAccessException)
-            {
-                errors.Add($"{file}: {error.Message}");
-                continue;
+                return;
             }
 
-            if (root.Element("packageSources") is { } declared)
+            foreach (var item in Items(root, "packageSources"))
             {
-                foreach (var item in declared.Elements())
-                {
-                    switch (item.Name.LocalName)
-                    {
-                        case "clear":
-                            sources.Clear();
-                            cleared = file;
-                            break;
-                        case "add" when Attribute(item, "key") is { Length: > 0 } key:
-                            sources.RemoveAll(source => source.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
-                            sources.Add(new(key, Attribute(item, "value"), true, file));
-                            break;
-                        case "remove" when Attribute(item, "key") is { Length: > 0 } key:
-                            sources.RemoveAll(source => source.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
-                            break;
-                    }
-                }
+                Source(item, file);
             }
 
-            if (root.Element("disabledPackageSources") is { } off)
+            foreach (var item in Items(root, "disabledPackageSources"))
             {
-                foreach (var item in off.Elements())
-                {
-                    switch (item.Name.LocalName)
-                    {
-                        case "clear":
-                            disabled.Clear();
-                            break;
-                        case "add" when Attribute(item, "key") is { Length: > 0 } key:
-                            if (Attribute(item, "value").Equals("true", StringComparison.OrdinalIgnoreCase))
-                            {
-                                disabled.Add(key);
-                            }
-                            else
-                            {
-                                disabled.Remove(key);
-                            }
-
-                            break;
-                    }
-                }
+                Disabled(item);
             }
 
             if (root.Element("packageSourceCredentials") is { } secrets)
             {
-                ReadCredentials(secrets, credentials);
+                ReadCredentials(secrets, _credentials);
             }
 
-            if (root.Element("packageSourceMapping") is { } mapped)
+            foreach (var item in Items(root, "packageSourceMapping"))
             {
-                foreach (var item in mapped.Elements())
+                Mapped(item, file);
+            }
+        }
+
+        /// <summary>The entries of one section of the file; none when it has no such section.</summary>
+        private static IEnumerable<XElement> Items(XElement root, string section) =>
+            root.Element(section)?.Elements() ?? [];
+
+        /// <summary>The file's configuration element; null, with the error kept, when it cannot be read.</summary>
+        private XElement? Root(string file)
+        {
+            try
+            {
+                return XDocument.Load(file).Root ?? new XElement("configuration");
+            }
+            catch (Exception error) when (error is XmlException or IOException or UnauthorizedAccessException)
+            {
+                _errors.Add($"{file}: {error.Message}");
+                return null;
+            }
+        }
+
+        private void Source(XElement item, string file)
+        {
+            switch (item.Name.LocalName)
+            {
+                case "clear":
+                    _sources.Clear();
+                    _cleared = file;
+                    break;
+                case "add" when Attribute(item, "key") is { Length: > 0 } key:
+                    _sources.RemoveAll(source => source.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
+                    _sources.Add(new(key, Attribute(item, "value"), true, file));
+                    break;
+                case "remove" when Attribute(item, "key") is { Length: > 0 } key:
+                    _sources.RemoveAll(source => source.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
+                    break;
+            }
+        }
+
+        private void Disabled(XElement item)
+        {
+            switch (item.Name.LocalName)
+            {
+                case "clear":
+                    _disabled.Clear();
+                    break;
+                case "add" when Attribute(item, "key") is { Length: > 0 } key:
+                    if (Attribute(item, "value").Equals("true", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _disabled.Add(key);
+                    }
+                    else
+                    {
+                        _disabled.Remove(key);
+                    }
+
+                    break;
+            }
+        }
+
+        private void Mapped(XElement item, string file)
+        {
+            if (item.Name.LocalName is "clear")
+            {
+                _mapping.Clear();
+                _mappingFiles.Clear();
+                return;
+            }
+
+            if (item.Name.LocalName is not "packageSource" || Attribute(item, "key") is not { Length: > 0 } key)
+            {
+                return;
+            }
+
+            if (!_mapping.TryGetValue(key, out var patterns))
+            {
+                _mapping[key] = patterns = [];
+            }
+
+            patterns.AddRange(
+                item.Elements()
+                    .Where(package => package.Name.LocalName is "package")
+                    .Select(package => Attribute(package, "pattern"))
+                    .Where(pattern => pattern.Length > 0)
+            );
+            if (!_mappingFiles.Contains(file))
+            {
+                _mappingFiles.Add(file);
+            }
+        }
+
+        /// <summary>One file's packageSourceCredentials: an element per source key (spaces encoded as _x0020_).</summary>
+        private static void ReadCredentials(XElement secrets, Dictionary<string, NuGetCredential> credentials)
+        {
+            foreach (var source in secrets.Elements())
+            {
+                if (source.Name.LocalName is "clear")
                 {
-                    if (item.Name.LocalName is "clear")
-                    {
-                        mapping.Clear();
-                        mappingFiles.Clear();
-                    }
-                    else if (item.Name.LocalName is "packageSource" && Attribute(item, "key") is { Length: > 0 } key)
-                    {
-                        if (!mapping.TryGetValue(key, out var patterns))
-                        {
-                            mapping[key] = patterns = [];
-                        }
-
-                        patterns.AddRange(
-                            item.Elements()
-                                .Where(package => package.Name.LocalName is "package")
-                                .Select(package => Attribute(package, "pattern"))
-                                .Where(pattern => pattern.Length > 0)
-                        );
-                        if (!mappingFiles.Contains(file))
-                        {
-                            mappingFiles.Add(file);
-                        }
-                    }
+                    credentials.Clear();
+                    continue;
                 }
+
+                var values = source
+                    .Elements()
+                    .Where(item => item.Name.LocalName is "add")
+                    .GroupBy(item => Attribute(item, "key"), StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(
+                        group => group.Key,
+                        group => Attribute(group.Last(), "value"),
+                        StringComparer.OrdinalIgnoreCase
+                    );
+                var user = values.GetValueOrDefault("Username", "");
+                var (password, problem) = ("", "no password");
+                if (values.TryGetValue("ClearTextPassword", out var clear))
+                {
+                    (password, problem) = (Environment.ExpandEnvironmentVariables(clear), "");
+                }
+                else if (values.TryGetValue("Password", out var encrypted))
+                {
+                    (password, problem) = NuGetPasswords.Decrypt(encrypted);
+                }
+
+                if (problem.Length is 0 && password.Contains('%', StringComparison.Ordinal))
+                {
+                    problem = "its ClearTextPassword names an environment variable that is not set";
+                }
+
+                credentials[XmlConvert.DecodeName(source.Name.LocalName)] = new(user, password, problem);
             }
         }
 
-        if (sources.Count is 0 && cleared.Length is 0)
+        private static string Attribute(XElement element, string name) =>
+            element.Attributes().FirstOrDefault(a => a.Name.LocalName.Equals(name, StringComparison.Ordinal))?.Value.Trim()
+            ?? "";
+
+        public NuGetSettings Settings(List<string> files, string user)
         {
-            // no file names a source: NuGet uses nuget.org (and writes it to a new user-level NuGet.Config)
-            sources.Add(new("nuget.org", "https://api.nuget.org/v3/index.json", true, ""));
-        }
-
-        return new()
-        {
-            Files = files,
-            UserFile = user,
-            Sources = sources.Select(source => source with { Enabled = !disabled.Contains(source.Key) }).ToArray(),
-            Mapping = mapping
-                .Where(pair => pair.Value.Count > 0)
-                .ToDictionary(
-                    pair => pair.Key,
-                    pair => (IReadOnlyList<string>)pair.Value,
-                    StringComparer.OrdinalIgnoreCase
-                ),
-            MappingFiles = mappingFiles,
-            ClearedIn = cleared,
-            Errors = errors,
-            Credentials = credentials,
-        };
-    }
-
-    /// <summary>One file's packageSourceCredentials: an element per source key (spaces encoded as _x0020_).</summary>
-    private static void ReadCredentials(XElement secrets, Dictionary<string, NuGetCredential> credentials)
-    {
-        foreach (var source in secrets.Elements())
-        {
-            if (source.Name.LocalName is "clear")
+            if (_sources.Count is 0 && _cleared.Length is 0)
             {
-                credentials.Clear();
-                continue;
+                // no file names a source: NuGet uses nuget.org (and writes it to a new user-level NuGet.Config)
+                _sources.Add(new("nuget.org", "https://api.nuget.org/v3/index.json", true, ""));
             }
 
-            var values = source
-                .Elements()
-                .Where(item => item.Name.LocalName is "add")
-                .GroupBy(item => Attribute(item, "key"), StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(
-                    group => group.Key,
-                    group => Attribute(group.Last(), "value"),
-                    StringComparer.OrdinalIgnoreCase
-                );
-            var user = values.GetValueOrDefault("Username", "");
-            var (password, problem) = ("", "no password");
-            if (values.TryGetValue("ClearTextPassword", out var clear))
+            return new()
             {
-                (password, problem) = (Environment.ExpandEnvironmentVariables(clear), "");
-            }
-            else if (values.TryGetValue("Password", out var encrypted))
-            {
-                (password, problem) = NuGetPasswords.Decrypt(encrypted);
-            }
-
-            if (problem.Length is 0 && password.Contains('%', StringComparison.Ordinal))
-            {
-                problem = "its ClearTextPassword names an environment variable that is not set";
-            }
-
-            credentials[XmlConvert.DecodeName(source.Name.LocalName)] = new(user, password, problem);
+                Files = files,
+                UserFile = user,
+                Sources = _sources.Select(source => source with { Enabled = !_disabled.Contains(source.Key) }).ToArray(),
+                Mapping = _mapping
+                    .Where(pair => pair.Value.Count > 0)
+                    .ToDictionary(
+                        pair => pair.Key,
+                        pair => (IReadOnlyList<string>)pair.Value,
+                        StringComparer.OrdinalIgnoreCase
+                    ),
+                MappingFiles = _mappingFiles,
+                ClearedIn = _cleared,
+                Errors = _errors,
+                Credentials = _credentials,
+            };
         }
     }
 
@@ -327,8 +377,4 @@ public sealed class NuGetSettings
 
         return pattern.Equals(id, StringComparison.OrdinalIgnoreCase) ? int.MaxValue : -1;
     }
-
-    private static string Attribute(XElement element, string name) =>
-        element.Attributes().FirstOrDefault(a => a.Name.LocalName.Equals(name, StringComparison.Ordinal))?.Value.Trim()
-        ?? "";
 }

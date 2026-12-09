@@ -220,66 +220,11 @@ public sealed partial class SystemSection : SectionViewModel
         var members = s.Nodes.Where(n => n.Kind is "service" or "frontend").ToArray();
         var silent = members.Where(n => !talking.Contains(n.Id) && DatabasesOf(s, n.Id).Count is 0).ToArray();
         var shown = members.Except(silent).ToArray();
-        var others = shown.Length - 1;
-        SystemCard Card(SystemNode n)
-        {
-            var callers = calls.Where(l => l.To == n.Id && members.Any(m => m.Id == l.From)).Select(l => l.From).Distinct().Count();
-            var dbs = DatabasesOf(s, n.Id);
-            var mark = n.MemberId is { } member && _stacks?.GetValueOrDefault(member) is { } stack ? stack.Mark : null;
-            return new SystemCard(
-                n.Id,
-                n.Name,
-                n.Kind,
-                $"calls {calls.Count(l => l.From == n.Id)} · called by {callers}",
-                n.Name,
-                mark,
-                others > 1 && callers == others,
-                [
-                    .. dbs.Select(d =>
-                        new SystemDatabase(
-                            d.Name,
-                            d.Detail is "per tenant",
-                            DatabaseTip(d)
-                        )
-                    ),
-                ]
-            );
-        }
-        // callers before the called (higher layers call lower ones), outside systems and brokers last
-        var layers = shown.Select(n => n.Layer).Distinct().OrderByDescending(l => l).ToArray();
-        var columns = new List<SystemColumn>();
-        for (var i = 0; i < layers.Length; i++)
-        {
-            var label = "";
-            if (layers.Length > 1 && i == 0)
-            {
-                label = "callers";
-            }
-            else if (layers.Length > 1 && i == layers.Length - 1)
-            {
-                label = "called";
-            }
-            columns.Add(new SystemColumn(label, [.. shown.Where(n => n.Layer == layers[i]).Select(Card)]));
-        }
+        var columns = LayerColumns(shown, n => MemberCard(s, calls, members, shown.Length - 1, n));
         var outside = s.Nodes.Where(n => n.Kind is "external" or "broker").ToArray();
         if (outside.Length > 0)
         {
-            columns.Add(
-                new SystemColumn(
-                    "outside",
-                    [
-                        .. outside.Select(n =>
-                            new SystemCard(
-                                n.Id,
-                                n.Kind is "broker" ? "⇄ " + n.Name : n.Name,
-                                n.Kind,
-                                n.Kind is "broker" ? "broker" : "outside the workspace",
-                                n.Detail is { Length: > 0 } d ? $"declared by {d}" : n.Name
-                            )
-                        ),
-                    ]
-                )
-            );
+            columns.Add(new SystemColumn("outside", [.. outside.Select(OutsideCard)]));
         }
         Columns = columns;
         Lines =
@@ -290,23 +235,81 @@ public sealed partial class SystemSection : SectionViewModel
         ];
         CallKinds = [.. new[] { "grpc", "http", "messaging" }.Where(st => calls.Any(l => l.Style == st))];
         Silent = silent.Length > 0 ? $"Services with no call, configured address or database found: {string.Join(", ", silent.Select(n => n.Name))}." : null;
-        Lists.Sync(
-            Services,
-            members.Select(n =>
-            {
-                var outs = calls.Where(l => l.From == n.Id).Select(l => Label(l.To)).Distinct().ToArray();
-                var ins = calls.Where(l => l.To == n.Id).Select(l => Label(l.From)).Distinct().ToArray();
-                var dbs = DatabasesOf(s, n.Id).Count;
-                var line = string.Join(
-                    " · ",
-                    new[] { outs.Length > 0 ? "calls " + string.Join(", ", outs) : null, ins.Length > 0 ? "called by " + string.Join(", ", ins) : null, dbs > 0 ? Shell.Plural(dbs, "database") : null }.OfType<string>()
-                );
-                return new ServiceLine(n.Id, n.Name, line.Length > 0 ? line : "no calls found");
-            })
-        );
+        Lists.Sync(Services, members.Select(n => ServiceLineOf(s, calls, n)));
         Contracts(s);
         OnPropertyChanged(nameof(HasSilent));
         OnPropertyChanged(nameof(HasMap));
+    }
+
+    /// <summary>A member's card: its calls, its callers (all the others: a hub), language mark and databases.</summary>
+    private SystemCard MemberCard(SystemAnswer s, SystemLink[] calls, SystemNode[] members, int others, SystemNode n)
+    {
+        var callers = calls.Where(l => l.To == n.Id && members.Any(m => m.Id == l.From)).Select(l => l.From).Distinct().Count();
+        var mark = n.MemberId is { } member && _stacks?.GetValueOrDefault(member) is { } stack ? stack.Mark : null;
+        return new SystemCard(
+            n.Id,
+            n.Name,
+            n.Kind,
+            $"calls {calls.Count(l => l.From == n.Id)} · called by {callers}",
+            n.Name,
+            mark,
+            others > 1 && callers == others,
+            [.. DatabasesOf(s, n.Id).Select(d => new SystemDatabase(d.Name, d.Detail is "per tenant", DatabaseTip(d)))]
+        );
+    }
+
+    /// <summary>Callers before the called (higher layers call lower ones): one column per layer.</summary>
+    private static List<SystemColumn> LayerColumns(SystemNode[] shown, Func<SystemNode, SystemCard> card)
+    {
+        var layers = shown.Select(n => n.Layer).Distinct().OrderByDescending(l => l).ToArray();
+        var columns = new List<SystemColumn>();
+        for (var i = 0; i < layers.Length; i++)
+        {
+            columns.Add(new SystemColumn(LayerLabel(i, layers.Length), [.. shown.Where(n => n.Layer == layers[i]).Select(card)]));
+        }
+        return columns;
+    }
+
+    private static string LayerLabel(int index, int count)
+    {
+        if (count < 2)
+        {
+            return "";
+        }
+        if (index == 0)
+        {
+            return "callers";
+        }
+        return index == count - 1 ? "called" : "";
+    }
+
+    /// <summary>An outside system's or a broker's card.</summary>
+    private static SystemCard OutsideCard(SystemNode n)
+    {
+        var broker = n.Kind is "broker";
+        return new SystemCard(
+            n.Id,
+            broker ? "⇄ " + n.Name : n.Name,
+            n.Kind,
+            broker ? "broker" : "outside the workspace",
+            n.Detail is { Length: > 0 } d ? $"declared by {d}" : n.Name
+        );
+    }
+
+    /// <summary>A member's line in the list: whom it calls, who calls it and its databases.</summary>
+    private ServiceLine ServiceLineOf(SystemAnswer s, SystemLink[] calls, SystemNode n)
+    {
+        var outs = calls.Where(l => l.From == n.Id).Select(l => Label(l.To)).Distinct().ToArray();
+        var ins = calls.Where(l => l.To == n.Id).Select(l => Label(l.From)).Distinct().ToArray();
+        var dbs = DatabasesOf(s, n.Id).Count;
+        string?[] parts =
+        [
+            outs.Length > 0 ? "calls " + string.Join(", ", outs) : null,
+            ins.Length > 0 ? "called by " + string.Join(", ", ins) : null,
+            dbs > 0 ? Shell.Plural(dbs, "database") : null,
+        ];
+        var line = string.Join(" · ", parts.OfType<string>());
+        return new ServiceLine(n.Id, n.Name, line.Length > 0 ? line : "no calls found");
     }
 
     /// <summary>The contracts used between members by who uses whom (one line per pair), the rest folded.</summary>

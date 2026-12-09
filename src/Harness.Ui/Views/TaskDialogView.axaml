@@ -119,12 +119,14 @@
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
+              <!-- disabled while no agent client is installed; the reason shows below it (TASK-0239) -->
               <Expander Header="Start an agent on this task" AutomationProperties.Name="Start an agent on this task"
-                        IsExpanded="{Binding AgentSessions.FormOpen}" c:OnDemand.Content="{Binding AgentSessions}">
+                        IsExpanded="{Binding AgentSessions.FormOpen}" IsEnabled="{Binding AgentSessions.CanStartAgents}"
+                        c:OnDemand.Content="{Binding AgentSessions}">
                 <c:OnDemand.Template>
                   <!-- built only while the fold is open (TASK-0013) -->
                   <DataTemplate x:DataType="vm:AgentSessionsViewModel">
-                    <StackPanel Spacing="6">
+                    <StackPanel Spacing="6" IsEnabled="{Binding CanStartAgents}">
                       <TextBlock Classes="label" Text="Agent" />
                       <ComboBox ItemsSource="{Binding Clients}" SelectedItem="{Binding Client}"
                                 AutomationProperties.Name="Agent" HorizontalAlignment="Stretch" />
@@ -151,6 +153,9 @@
                   </DataTemplate>
                 </c:OnDemand.Template>
               </Expander>
+              <TextBlock Classes="muted small" Text="{Binding AgentSessions.Unavailable}" TextWrapping="Wrap"
+                         AutomationProperties.Name="No agent available"
+                         IsVisible="{Binding AgentSessions.Unavailable, Converter={x:Static ObjectConverters.IsNotNull}}" />
               <ItemsControl ItemsSource="{Binding AgentSessions.Hosts}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:AgentPanel">

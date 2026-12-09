@@ -188,6 +188,48 @@ internal sealed class WindowsProviderProcess : IProviderProcess
 
     public void KillTree() => _job.Dispose();
 
+    /// <summary>
+    /// The working set of every process in the job: a launcher (dnx's cmd.exe and dotnet) starts the server as a
+    /// descendant, so the started process alone is not what grows. 0 once the job is closed or cannot be read.
+    /// </summary>
+    internal long TreeWorkingSet()
+    {
+        const int Capacity = 256;
+        // JOBOBJECT_BASIC_PROCESS_ID_LIST: two DWORD counts, then ULONG_PTR ids.
+        using var list = new NativeMemory(8 + (Capacity * IntPtr.Size));
+        Marshal.WriteInt32(list.Pointer, 0, Capacity);
+        bool read;
+        try
+        {
+            read = !_job.IsClosed && Native.QueryInformationJobObject(_job, 3, list.Pointer, 8 + (Capacity * IntPtr.Size), IntPtr.Zero);
+        }
+        catch (ObjectDisposedException)
+        {
+            return 0;
+        }
+
+        if (!read)
+        {
+            return 0;
+        }
+
+        var count = Math.Min(Marshal.ReadInt32(list.Pointer, 4), Capacity);
+        long total = 0;
+        for (var i = 0; i < count; i++)
+        {
+            var id = (int)Marshal.ReadIntPtr(list.Pointer, 8 + (i * IntPtr.Size));
+            try
+            {
+                using var process = Process.GetProcessById(id);
+                total += process.WorkingSet64;
+            }
+            catch (Exception error) when (error is ArgumentException or InvalidOperationException)
+            { /* It exited after the list was read. */
+            }
+        }
+        return total;
+    }
+
     [SuppressMessage(
         "Minor Code Smell",
         "S6966:Awaitable method should be used",
@@ -343,6 +385,17 @@ internal sealed class WindowsProviderProcess : IProviderProcess
             int informationClass,
             IntPtr information,
             int length
+        );
+
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool QueryInformationJobObject(
+            SafeFileHandle job,
+            int informationClass,
+            IntPtr information,
+            int length,
+            IntPtr returnLength
         );
 
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]

@@ -43,15 +43,7 @@ internal sealed class UiAgents(string models = "") : IAsyncDisposable
     public static bool ModelsOffline => Environment.GetEnvironmentVariable("HARNESS_AGENT_MODELS_OFFLINE") is "1";
 
     /// <summary>The client's executable: HARNESS_CLAUDE_COMMAND / HARNESS_CODEX_COMMAND, else claude or codex.</summary>
-    private static string Command(string client)
-    {
-        var variable = client is AgentClients.Codex ? "HARNESS_CODEX_COMMAND" : "HARNESS_CLAUDE_COMMAND";
-        if (Environment.GetEnvironmentVariable(variable) is { Length: > 0 } command)
-        {
-            return command;
-        }
-        return client is AgentClients.Codex ? "codex" : "claude";
-    }
+    private static string Command(string client) => AgentAvailability.Command(client);
 
     /// <summary>
     /// Starts a host for a task; returns its key at once, while the host opens the client's session. An empty
@@ -78,6 +70,15 @@ internal sealed class UiAgents(string models = "") : IAsyncDisposable
         if (resume.Length is 0 && prompt.Trim().Length is 0)
         {
             throw new UiRequestException(400, "give the agent a prompt");
+        }
+        // a client that is not installed would only fail inside the detached host
+        if (AgentAvailability.Of(client) is { Available: false } missing)
+        {
+            AgentAvailability.Refresh();
+            if (AgentAvailability.Of(client) is { Available: false })
+            {
+                throw new UiRequestException(409, missing.Hint);
+            }
         }
         var root = UiProjectCatalog.Text(project, "root");
         var database = UiProjectCatalog.Text(project, "db_path");
@@ -120,8 +121,7 @@ internal sealed class UiAgents(string models = "") : IAsyncDisposable
             arguments.AddRange(["--models", models]);
         }
         // HARNESS_CLAUDE_COMMAND / HARNESS_CODEX_COMMAND: a client that is not on PATH as claude or codex
-        var variable = client is AgentClients.Codex ? "HARNESS_CODEX_COMMAND" : "HARNESS_CLAUDE_COMMAND";
-        if (Environment.GetEnvironmentVariable(variable) is { Length: > 0 } command)
+        if (AgentAvailability.Override(client) is { } command)
         {
             arguments.AddRange(["--command", command]);
         }
@@ -192,6 +192,28 @@ internal sealed class UiAgents(string models = "") : IAsyncDisposable
         }
         return modes;
     }
+
+    /// <summary>
+    /// Each client the start dialog may offer, in order: {client, label, available, command, path, hint}; the dialog
+    /// lists only the available ones and disables itself when none is.
+    /// </summary>
+    public static JsonArray ClientAvailability() =>
+        new([
+            .. AgentAvailability
+                .Current()
+                .Select(a =>
+                    (JsonNode?)
+                        new JsonObject
+                        {
+                            ["client"] = a.Client,
+                            ["label"] = a.Label,
+                            ["available"] = a.Available,
+                            ["command"] = a.Command,
+                            ["path"] = a.Path,
+                            ["hint"] = a.Hint,
+                        }
+                ),
+        ]);
 
     /// <summary>A probe of the client's models is running.</summary>
     public bool RefreshingModels(string client) => _probes.TryGetValue(client, out var probe) && !probe.IsCompleted;

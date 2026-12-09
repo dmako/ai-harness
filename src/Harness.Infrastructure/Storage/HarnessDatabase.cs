@@ -14,6 +14,7 @@ public sealed class HarnessDatabase : IDisposable
     private HarnessDatabase(string path, StorageOptions options, bool readOnly)
     {
         Path = path;
+        IsReadOnly = readOnly;
         _options = options;
         _connectionString = new SqliteConnectionStringBuilder
         {
@@ -25,6 +26,9 @@ public sealed class HarnessDatabase : IDisposable
     }
 
     public string Path { get; }
+
+    /// <summary>Opened with <see cref="OpenReadOnly"/>: reads only, nothing is written (another project's database).</summary>
+    public bool IsReadOnly { get; }
 
     public static int LatestSchemaVersion => MigrationCatalog.All.Count;
 

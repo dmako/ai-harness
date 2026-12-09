@@ -121,7 +121,7 @@ internal sealed class AgentServer : IAsyncDisposable
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime, _closing.Token);
         var token = linked.Token;
-        var command = _options.Command ?? AgentCommand.Of(_options.Client is AgentClients.Codex ? "codex" : "claude");
+        var command = _options.Command ?? AgentCommand.Of(AgentAvailability.DefaultCommand(_options.Client));
         try
         {
             _session =

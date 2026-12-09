@@ -40,6 +40,19 @@ public sealed class AgentCatalog
     public IReadOnlyList<AgentModel> Models { get; init; } = [];
     public bool Refreshing { get; init; }
     public string? Error { get; init; }
+    /// <summary>The client's CLI was found; one that was not is never probed (TASK-0239).</summary>
+    public bool Available { get; init; } = true;
+}
+
+/// <summary>Whether an agent client can be started on the harness ui machine, and how to make it so.</summary>
+public sealed class AgentClientState
+{
+    public required string Client { get; init; }
+    public string Label { get; init; } = "";
+    public bool Available { get; init; }
+    public string Command { get; init; } = "";
+    public string Path { get; init; } = "";
+    public string Hint { get; init; } = "";
 }
 
 public sealed class AgentModel

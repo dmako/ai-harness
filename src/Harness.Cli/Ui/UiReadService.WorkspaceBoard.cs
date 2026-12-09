@@ -176,11 +176,14 @@ internal sealed partial class UiReadService
             }
             catch (Exception exception) when (ReadError(exception))
             {
-                read.Add(new(id, member.Name, member.Title, [], [], "not readable"));
+                // the reason, so a member left out says what to fix instead of only that it was left out
+                read.Add(new(id, member.Name, member.Title, [], [], "not readable: " + FirstLine(exception.Message)));
             }
         }
         return read;
     }
+
+    private static string FirstLine(string message) => message.Split('\n')[0].TrimEnd('\r');
 
     private static JsonObjectMap MemberView(MemberTasks member)
     {

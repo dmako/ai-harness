@@ -178,8 +178,10 @@ among the cards shown keeps the hidden ones in their places). The order is
 saved with the project, so every listing of the blueprints (both views,
 `harness tasks blueprints`, the agents' `task_blueprints`) follows it, in
 any browser and after a restart; importing the backlog does not change it.
-A blueprint you have not placed yet, such as a new one, comes after the
-ordered ones.
+A new blueprint, however it is made (here, `harness tasks blueprints add`,
+an approved proposal, or a task naming one no blueprint has yet), goes
+first, and the ordered ones move down by one; one you have not placed
+comes after the ordered ones.
 
 To delete a task, use the bin at the end of its row: a dialog says what
 goes (the task, its criteria, its dependencies and its audit trail) before
@@ -614,6 +616,20 @@ one whole and is undone by removing it. Keep feed credentials in the NuGet
 configuration or in environment variables, never in `config.toml`. The
 reference (Providers › Projects with their own nuget.config) explains what
 dnx and the server do, with more examples.
+
+roslyn-backed-mcp (compiler-exact C# callers, references and impact) is
+started with `dnx` too, at a pinned version, so it needs only the .NET 10
+SDK and no install. It starts in the repository, so its first start
+downloads the package through the repository's NuGet configuration; if
+that configuration cannot reach nuget.org, give it the source the same
+way:
+
+```toml
+# .harness/config.toml
+[providers.roslyn-backed-mcp]
+command = "dnx"
+args = ["Darylmcd.RoslynMcp@5.3.0", "--yes", "--source", "https://api.nuget.org/v3/index.json"]
+```
 
 ## Package upgrades and vulnerabilities
 

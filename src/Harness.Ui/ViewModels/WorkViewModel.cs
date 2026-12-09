@@ -666,57 +666,88 @@ public sealed partial class WorkPlan : SectionViewModel, Controls.IHoverIntent
 
     private void DrawTasks()
     {
-        var all = _tasks;
-        bool InFilter(TaskSummary t) => BlueprintFilter.Length is 0 || (t.Blueprint ?? "—") == BlueprintFilter;
-        var shown = all.Where(t => _statuses.Contains(t.Status) && InFilter(t)).ToArray();
-        var deferred = _statuses.Contains("deferred") ? [] : all.Where(t => t.Status is "deferred" && InFilter(t)).ToArray();
+        var shown = _tasks.Where(t => _statuses.Contains(t.Status) && InFilter(t)).ToArray();
+        var deferred = _statuses.Contains("deferred") ? [] : _tasks.Where(t => t.Status is "deferred" && InFilter(t)).ToArray();
         if (shown.Length is 0 && deferred.Length is 0)
         {
-            var done = all.Count(t => t.Status is "done");
-            TasksEmpty = all.Count > 0 && done == all.Count ? $"No open tasks: all {all.Count} are done." : "No tasks match.";
-            OffersDone = !_statuses.Contains("done") && done > 0;
-            Groups.Clear();
-            Lists.Sync(Targets, []);
+            ShowNoTasks();
             return;
         }
         TasksEmpty = null;
         OffersDone = false;
-        bool In(TaskSummary t, string m) => (t.Blueprint ?? "—") == m;
-        // blueprints with something to work on first, those holding only deferred tasks after them
-        var order = _order.Where(m => shown.Any(t => In(t, m))).Concat(_order.Where(m => !shown.Any(t => In(t, m)) && deferred.Any(t => In(t, m)))).ToArray();
+        var order = GroupOrder(shown, deferred);
         var movable = BlueprintFilter.Length > 0 ? [] : order.Where(m => m is not "—").ToList();
-        var groups = new List<TaskGroup>();
-        foreach (var m in order)
-        {
-            var group = Groups.FirstOrDefault(g => g.Id == m) ?? new TaskGroup(m);
-            var info = _blueprints.FirstOrDefault(b => b.Id == m);
-            var mine = all.Where(t => In(t, m)).ToArray();
-            var rows = shown.Where(t => In(t, m)).ToArray();
-            var reasons = deferred.Where(t => In(t, m)).GroupBy(t => t.BlockedReason ?? "").ToArray();
-            var done = mine.Count(t => t.Status is "done");
-            group.Title = info?.Title;
-            group.Color = info?.Color;
-            group.Goal = info?.Goal;
-            group.Open = !_collapsed.Contains(m);
-            group.CountText = $"{rows.Length} shown" + (reasons.Length > 0 ? $", {reasons.Sum(r => r.Count())} deferred" : "");
-            group.Progress = mine.Length > 0 ? done / (double)mine.Length : 0;
-            group.ProgressText = $"{done} of {mine.Length} tasks done";
-            var at = movable.IndexOf(m);
-            group.Movable = at >= 0;
-            group.CanMoveUp = at > 0;
-            group.CanMoveDown = at >= 0 && at < movable.Count - 1;
-            Lists.Sync(group.Rows, rows.Select(Row));
-            Lists.Sync(group.Deferred, reasons.Select(r => new DeferredLine(r.Key.Length > 0 ? r.Key : "no reason given", r.Count())));
-            groups.Add(group);
-        }
-        Lists.Sync(Groups, groups);
+        Lists.Sync(Groups, order.Select(m => GroupOf(m, shown, deferred, movable)).ToList());
         // the blueprints with nothing shown (and "no blueprint"), as targets for a move
         Lists.Sync(
             Targets,
-            _order.Where(m => !order.Contains(m)).Concat(_order.Contains("—") ? [] : ["—"]).Select(m =>
-                new TaskGroup(m) { Title = _blueprints.FirstOrDefault(b => b.Id == m)?.Title, Color = _blueprints.FirstOrDefault(b => b.Id == m)?.Color }
-            )
+            _order.Where(m => !order.Contains(m)).Concat(_order.Contains("—") ? [] : ["—"]).Select(TargetOf)
         );
+    }
+
+    private static string BlueprintOf(TaskSummary t) => t.Blueprint ?? "—";
+
+    private bool InFilter(TaskSummary t) => BlueprintFilter.Length is 0 || BlueprintOf(t) == BlueprintFilter;
+
+    /// <summary>Nothing to show: says why, and offers the done tasks when they are what is hidden.</summary>
+    private void ShowNoTasks()
+    {
+        var done = _tasks.Count(t => t.Status is "done");
+        TasksEmpty = _tasks.Count > 0 && done == _tasks.Count
+            ? $"No open tasks: all {_tasks.Count} are done."
+            : "No tasks match.";
+        OffersDone = !_statuses.Contains("done") && done > 0;
+        Groups.Clear();
+        Lists.Sync(Targets, []);
+    }
+
+    /// <summary>Blueprints with something to work on first, those holding only deferred tasks after them.</summary>
+    private string[] GroupOrder(TaskSummary[] shown, TaskSummary[] deferred)
+    {
+        var working = _order.Where(m => shown.Any(t => BlueprintOf(t) == m)).ToArray();
+        var waiting = _order.Where(m => !working.Contains(m) && deferred.Any(t => BlueprintOf(t) == m));
+        return [.. working, .. waiting];
+    }
+
+    /// <summary>One blueprint's group: its header, progress, moves, shown rows and deferred reasons.</summary>
+    private TaskGroup GroupOf(string m, TaskSummary[] shown, TaskSummary[] deferred, List<string> movable)
+    {
+        var group = Groups.FirstOrDefault(g => g.Id == m) ?? new TaskGroup(m);
+        var mine = _tasks.Where(t => BlueprintOf(t) == m).ToArray();
+        var rows = shown.Where(t => BlueprintOf(t) == m).ToArray();
+        var reasons = deferred.Where(t => BlueprintOf(t) == m).GroupBy(t => t.BlockedReason ?? "").ToArray();
+        Describe(group, mine);
+        var deferredText = reasons.Length > 0 ? $", {reasons.Sum(r => r.Count())} deferred" : "";
+        group.CountText = $"{rows.Length} shown" + deferredText;
+        var at = movable.IndexOf(m);
+        group.Movable = at >= 0;
+        group.CanMoveUp = at > 0;
+        group.CanMoveDown = at >= 0 && at < movable.Count - 1;
+        Lists.Sync(group.Rows, rows.Select(Row));
+        Lists.Sync(group.Deferred, reasons.Select(DeferredOf));
+        return group;
+    }
+
+    /// <summary>A group's blueprint title, color, goal, whether it is open, and how many of its tasks are done.</summary>
+    private void Describe(TaskGroup group, TaskSummary[] mine)
+    {
+        var info = _blueprints.FirstOrDefault(b => b.Id == group.Id);
+        var done = mine.Count(t => t.Status is "done");
+        group.Title = info?.Title;
+        group.Color = info?.Color;
+        group.Goal = info?.Goal;
+        group.Open = !_collapsed.Contains(group.Id);
+        group.Progress = mine.Length > 0 ? done / (double)mine.Length : 0;
+        group.ProgressText = $"{done} of {mine.Length} tasks done";
+    }
+
+    private static DeferredLine DeferredOf(IGrouping<string, TaskSummary> reason) =>
+        new(reason.Key.Length > 0 ? reason.Key : "no reason given", reason.Count());
+
+    private TaskGroup TargetOf(string m)
+    {
+        var info = _blueprints.FirstOrDefault(b => b.Id == m);
+        return new TaskGroup(m) { Title = info?.Title, Color = info?.Color };
     }
 
     private TaskRow Row(TaskSummary t)

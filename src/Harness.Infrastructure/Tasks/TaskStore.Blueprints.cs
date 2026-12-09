@@ -353,7 +353,7 @@ public sealed partial class TaskStore
         return command.ExecuteScalar() as string ?? "";
     }
 
-    /// <summary>Describes a new blueprint, placed after the others.</summary>
+    /// <summary>Describes a new blueprint, placed first in the author's order.</summary>
     public BlueprintDefinition CreateBlueprint(
         BlueprintDefinition definition,
         string source,
@@ -386,8 +386,29 @@ public sealed partial class TaskStore
             }
         }
 
+        var named = BlueprintIds(c, t).Contains(d.Id);
         SaveBlueprint(c, t, d, source);
+        if (!named)
+        {
+            PlaceBlueprintFirst(c, t, d.Id);
+        }
+
         return d;
+    }
+
+    /// <summary>Whether a task naming this blueprint starts it: a name no blueprint has yet.</summary>
+    private static bool StartsBlueprint(SqliteConnection c, SqliteTransaction t, string blueprint) =>
+        blueprint.Length is not 0 && !BlueprintIds(c, t).Contains(blueprint);
+
+    /// <summary>
+    /// A new blueprint is usually the current work: it goes first in the author's order and every ordered blueprint
+    /// moves down by one, keeping theirs; those without a place stay after them as they were.
+    /// </summary>
+    private static void PlaceBlueprintFirst(SqliteConnection c, SqliteTransaction t, string id)
+    {
+        Execute(c, t, "DELETE FROM blueprint_order WHERE id=$id", ("$id", id));
+        Execute(c, t, "UPDATE blueprint_order SET position=position+1");
+        Execute(c, t, "INSERT INTO blueprint_order(id,position) VALUES($id,0)", ("$id", id));
     }
 
     /// <summary>

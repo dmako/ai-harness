@@ -28,8 +28,11 @@ internal sealed partial class UiReadService
         foreach (var client in AgentPermissionModes.Clients)
         {
             var known = store.Read(client);
+            // probing starts the client's CLI: a client that is not installed is never probed
+            var available = AgentAvailability.IsAvailable(client);
             if (
-                agents is not null
+                available
+                && agents is not null
                 && request.Trusted
                 && !UiAgents.ModelsOffline
                 && known.IsStale(now)
@@ -38,7 +41,9 @@ internal sealed partial class UiReadService
             {
                 agents.RefreshModels(client, store, GlobalDirectory);
             }
-            clients[client] = CatalogJson(known, now, agents?.RefreshingModels(client) ?? false);
+            var json = CatalogJson(known, now, agents?.RefreshingModels(client) ?? false);
+            json["available"] = available;
+            clients[client] = json;
         }
         return new JsonObject { ["clients"] = clients, ["max_age_hours"] = AgentModelCatalog.MaxAge.TotalHours };
     }

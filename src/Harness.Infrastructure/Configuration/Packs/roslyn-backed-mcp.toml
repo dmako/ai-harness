@@ -1,11 +1,13 @@
 # Roslyn-Backed-MCP (https://github.com/sight-picture/Roslyn-Backed-MCP),
-# verified with 5.2.0 (dotnet tool install --global Darylmcd.RoslynMcp):
-# compiler-exact C# references and callers from an MSBuild workspace the
-# server holds and reloads after a change. It replaced the graphify-csharp
-# pack (TASK-0231, TASK-0234): symbols are asked by their qualified name
+# verified with 5.3.0, started with dnx (the .NET 10 SDK's tool runner, so
+# nothing is installed beforehand; the package is pinned): compiler-exact C#
+# references and callers from an MSBuild workspace the server holds and
+# reloads after a change. It replaced the graphify-csharp pack (TASK-0231,
+# TASK-0234): symbols are asked by their qualified name
 # (Namespace.Type.Member), a short name is not found.
 type = "mcp"
-command = "roslynmcp"
+command = "dnx"
+args = ["Darylmcd.RoslynMcp@5.3.0", "--yes"]
 dir = "project"
 only = ["code.callers", "code.references", "code.impact"]
 context = false
@@ -16,7 +18,8 @@ timeout_ms = 300000
 # One server per solution for every session on the machine: a large
 # solution's load (about 1.5 minutes and 1 GB for a hundred projects) and
 # each reload after an edit are paid once. It grows with reloads, so it is
-# restarted past 3 GiB.
+# restarted past 3 GiB (the launcher's whole process tree: dnx starts the
+# server as its descendant).
 shared = true
 memory_mb = 3072
 # Every path-taking tool refuses a path outside these roots.

@@ -178,20 +178,29 @@ public static class ConfigurationLoader
             )!
             .AsObject();
 
-    /// <summary>Packs harness no longer ships, and what replaced them.</summary>
-    private static readonly Dictionary<string, string> RemovedPacks = new(StringComparer.Ordinal)
+    /// <summary>
+    /// A table using a removed pack, as the loaded configuration keeps it: a provider of type
+    /// <see cref="RemovedPacks.ProviderType"/> naming the pack, which nothing starts and which is named unavailable
+    /// instead of failing the whole configuration; its enabled stays: one turned off is kept, so harness ui can list it
+    /// and switch it back on, and nothing reports it.
+    /// </summary>
+    private static JsonObject Removed(string pack, JsonObject table)
     {
-        ["graphify-csharp"] =
-            "the graphify-csharp pack was removed: use the roslyn-backed-mcp pack for C# callers, references and "
-            + "impact instead ([providers.roslyn-backed-mcp], dotnet tool install -g Darylmcd.RoslynMcp)",
-    };
+        JsonObject removed = new() { ["type"] = RemovedPacks.ProviderType, ["pack"] = pack };
+        if (table["enabled"] is { } enabled)
+        {
+            removed["enabled"] = enabled.DeepClone();
+        }
+        return removed;
+    }
 
-    /// <summary>Why a table naming a removed pack is refused; null when it does not, or only turns it off.</summary>
-    private static string? Removed(string name, string pack, JsonObject table) =>
-        RemovedPacks.TryGetValue(pack, out var replacement) && table["enabled"]?.GetValue<bool>() is not false
-            ? $"providers.{name}: {replacement}"
-            : null;
+    /// <summary>The tool runner a pack may start its server through, its args naming the package.</summary>
+    private const string LauncherCommand = "dnx";
 
+    /// <summary>
+    /// Replaces each provider table that names a pack (by pack, or by its own name without a type) with the pack's
+    /// mapping and the table's own settings over it; a removed pack becomes a provider named unavailable.
+    /// </summary>
     private static void ExpandPacks(JsonObject layer)
     {
         if (layer["providers"] is not JsonObject providers)
@@ -202,72 +211,98 @@ public static class ConfigurationLoader
         foreach (var (name, value) in providers.ToArray())
         {
             var table = value!.AsObject();
-            var pack = table["pack"]?.GetValue<string>() ?? "";
-            if (
-                pack.Length == 0
-                && string.IsNullOrEmpty(table["type"]?.GetValue<string>())
-                && Packs.Contains(name, StringComparer.Ordinal)
-            )
-            {
-                pack = name;
-            }
-
-            if (pack.Length == 0 && string.IsNullOrEmpty(table["type"]?.GetValue<string>()))
-            {
-                pack = RemovedPacks.ContainsKey(name) ? name : "";
-            }
-
+            var pack = PackOf(name, table);
             if (pack.Length == 0)
             {
-                // [providers.search] without a type is the built-in search.
-                if (name == SearchTools.ProviderName && string.IsNullOrEmpty(table["type"]?.GetValue<string>()))
-                {
-                    table["type"] = SearchTools.ProviderType;
-                }
-
+                Unpacked(name, table);
                 continue;
             }
 
-            if (RemovedPacks.ContainsKey(pack))
+            if (RemovedPacks.Contains(pack))
             {
-                // a removed pack that is only turned off is dropped; one still in use says what replaced it
-                if (Removed(name, pack, table) is { } removed)
-                {
-                    throw new InvalidDataException(removed);
-                }
-
-                providers.Remove(name);
+                // a removed pack still in use fails only its own provider, not the whole configuration
+                providers[name] = Removed(pack, table);
                 continue;
             }
 
-            if (!Packs.Contains(pack, StringComparer.Ordinal))
-            {
-                throw new InvalidDataException($"providers.{name}.pack: unknown provider pack '{pack}'");
-            }
+            providers[name] = Expanded(name, pack, table);
+        }
+    }
 
-            using var stream = typeof(ConfigurationLoader).Assembly.GetManifestResourceStream(
-                $"Harness.Packs.{pack}.toml"
-            )!;
-            using var reader = new StreamReader(stream, StrictUtf8);
-            var expanded = Parse(reader.ReadToEnd());
-            foreach (var (key, setting) in table)
-            {
-                // a capability or variable set here replaces the pack's; the others stay
-                if (key is "capabilities" or "env" && expanded[key] is JsonObject merged)
-                {
-                    foreach (var (entry, entrySetting) in setting!.AsObject())
-                    {
-                        merged[entry] = entrySetting?.DeepClone();
-                    }
-                }
-                else
-                {
-                    expanded[key] = setting?.DeepClone();
-                }
-            }
+    /// <summary>The pack a table names: its pack key, else its own name when it has no type and a pack has it.</summary>
+    private static string PackOf(string name, JsonObject table)
+    {
+        if (table["pack"]?.GetValue<string>() is { Length: > 0 } pack)
+        {
+            return pack;
+        }
 
-            expanded["pack"] = pack;
-            providers[name] = expanded;
+        if (!string.IsNullOrEmpty(table["type"]?.GetValue<string>()))
+        {
+            return "";
+        }
+
+        return Packs.Contains(name, StringComparer.Ordinal) || RemovedPacks.Contains(name) ? name : "";
+    }
+
+    /// <summary>A table without a pack: [providers.search] without a type is the built-in search.</summary>
+    private static void Unpacked(string name, JsonObject table)
+    {
+        if (name == SearchTools.ProviderName && string.IsNullOrEmpty(table["type"]?.GetValue<string>()))
+        {
+            table["type"] = SearchTools.ProviderType;
+        }
+    }
+
+    /// <summary>The pack's mapping with the table's settings over it.</summary>
+    private static JsonObject Expanded(string name, string pack, JsonObject table)
+    {
+        if (!Packs.Contains(pack, StringComparer.Ordinal))
+        {
+            throw new InvalidDataException($"providers.{name}.pack: unknown provider pack '{pack}'");
+        }
+
+        using var stream = typeof(ConfigurationLoader).Assembly.GetManifestResourceStream(
+            $"Harness.Packs.{pack}.toml"
+        )!;
+        using var reader = new StreamReader(stream, StrictUtf8);
+        var expanded = Parse(reader.ReadToEnd());
+        if (DropsLauncherArguments(table, expanded))
+        {
+            expanded.Remove("args");
+        }
+
+        foreach (var (key, setting) in table)
+        {
+            Merge(expanded, key, setting);
+        }
+
+        expanded["pack"] = pack;
+        return expanded;
+    }
+
+    /// <summary>
+    /// A pack started through dnx names its package in args: another command (an installed tool,
+    /// command = "roslynmcp") takes none of them unless it gives its own.
+    /// </summary>
+    private static bool DropsLauncherArguments(JsonObject table, JsonObject pack) =>
+        table["command"]?.GetValue<string>() is { } command
+        && command != LauncherCommand
+        && !table.ContainsKey("args")
+        && pack["command"]?.GetValue<string>() is LauncherCommand;
+
+    /// <summary>A capability or variable set in the table replaces the pack's; any other setting replaces it whole.</summary>
+    private static void Merge(JsonObject expanded, string key, JsonNode? setting)
+    {
+        if (key is not ("capabilities" or "env") || expanded[key] is not JsonObject merged)
+        {
+            expanded[key] = setting?.DeepClone();
+            return;
+        }
+
+        foreach (var (entry, entrySetting) in setting!.AsObject())
+        {
+            merged[entry] = entrySetting?.DeepClone();
         }
     }
 }

@@ -66,6 +66,14 @@ internal sealed partial class UiReadService
                 ["probed"] = probe,
                 ["fixable"] = checks.Where(HarnessFix.Fixable).Select(c => c.Name).ToArray(),
                 ["previewed"] = checks.Where(HarnessFix.Previewed).Select(c => c.Name).ToArray(),
+                // the checks fixed on Machine › Tools (a removed pack still in use): Health links there
+                ["machine_tools"] = inspection
+                    .Location.Configuration.Value.Providers.Where(pair =>
+                        pair.Value.Type is RemovedPacks.ProviderType && pair.Value.IsEnabled()
+                    )
+                    .Select(pair => pair.Key)
+                    .Where(name => checks.Any(c => c.Name == name && c.Level is "fail"))
+                    .ToArray(),
             }
         );
     }
@@ -79,9 +87,11 @@ internal sealed partial class UiReadService
         var inspection = await lifecycle.InspectAsync(UiProjectCatalog.Text(project, "root"), token);
         var checks = inspection.Checks(lifecycle.Version).ToList();
         checks.AddRange(ClientChecks(inspection.Location.Root));
+        // a removed pack still in use is among the inspection's own checks (it fails there, for doctor too)
         foreach (
             var (name, provider) in inspection.Location.Configuration.Value.Providers.Where(pair =>
                 pair.Value.Type is not SearchTools.ProviderType
+                && !(pair.Value.Type is RemovedPacks.ProviderType && pair.Value.IsEnabled())
             )
         )
         {
@@ -327,7 +337,12 @@ internal sealed partial class UiReadService
             }
             Optional(
                 "inactive",
-                configured.IsEnabled() ? ProviderRouting.Inactive(configured.Languages, languages) : "disabled"
+                configured switch
+                {
+                    _ when !configured.IsEnabled() => "disabled",
+                    { Type: RemovedPacks.ProviderType } => RemovedPacks.Message(name, configured.Pack),
+                    _ => ProviderRouting.Inactive(configured.Languages, languages),
+                }
             );
             if (configured.Languages.Length > 0)
             {

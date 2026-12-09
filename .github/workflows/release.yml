@@ -6,7 +6,7 @@ on:
         description: Release Draft Version
         required: true
         type: string
-        default: '0.14'
+        default: '0.15'
 permissions:
   contents: read
 jobs:

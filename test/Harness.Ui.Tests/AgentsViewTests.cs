@@ -98,7 +98,7 @@ public sealed class AgentsViewTests
     private const string Providers = """
         {"languages":["csharp"],
          "providers":[
-           {"name":"roslyn-backed-mcp","type":"mcp","command":"roslynmcp","enabled":true,"pack":"roslyn-backed-mcp","shared":true,
+           {"name":"roslyn-backed-mcp","type":"mcp","command":"dnx","enabled":true,"pack":"roslyn-backed-mcp","shared":true,
             "capabilities":[{"capability":"code.callers","declared":true,"metrics":{"calls":10,"errors":1,"error_rate":0.1}},{"capability":"code.impact","declared":true,"tool":"impact"},{"capability":"project.overview","declared":true}],
             "check":{"name":"nuget-config","level":"warn","detail":"the company feed is not configured","fix":"harness doctor --fix nuget-config","fixable":true}},
            {"name":"pyright","type":"mcp","command":"pyright","enabled":true,"inactive":"not used here: serves python","languages":["python"]},

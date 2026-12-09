@@ -121,7 +121,7 @@ public sealed class UiFixtureShapeTests
             Key = "0123456789abcdef0123456789abcdef",
             Provider = "roslyn-backed-mcp",
             Root = fixture.Root,
-            Command = "roslynmcp",
+            Command = "dnx",
             State = "ready",
             BrokerPid = Environment.ProcessId,
             ServerPid = Environment.ProcessId,

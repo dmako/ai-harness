@@ -58,6 +58,33 @@
       <SolidColorBrush x:Key="Selected" Color="#f0f6f6" />
       <SolidColorBrush x:Key="Fill" Color="#006b6c" />
       <SolidColorBrush x:Key="OnFill" Color="#ffffff" />
+      <!-- switches (ToggleSwitch, Fluent's otherwise): on is the primary fill with a Surface knob; off a quiet Surface2
+           track with a Border edge and a Muted knob, its edge Muted under the pointer; disabled a ghost of off (no fill,
+           its edge and knob in Border), so it never reads as only off -->
+      <StaticResource x:Key="ToggleSwitchFillOn" ResourceKey="Fill" />
+      <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="#59999a" />
+      <StaticResource x:Key="ToggleSwitchFillOnPressed" ResourceKey="Fill" />
+      <StaticResource x:Key="ToggleSwitchStrokeOn" ResourceKey="Fill" />
+      <SolidColorBrush x:Key="ToggleSwitchStrokeOnPointerOver" Color="#59999a" />
+      <StaticResource x:Key="ToggleSwitchStrokeOnPressed" ResourceKey="Fill" />
+      <StaticResource x:Key="ToggleSwitchKnobFillOn" ResourceKey="Surface" />
+      <StaticResource x:Key="ToggleSwitchKnobFillOnPointerOver" ResourceKey="Surface" />
+      <StaticResource x:Key="ToggleSwitchKnobFillOnPressed" ResourceKey="Surface" />
+      <StaticResource x:Key="ToggleSwitchFillOff" ResourceKey="Surface2" />
+      <StaticResource x:Key="ToggleSwitchFillOffPointerOver" ResourceKey="Surface2" />
+      <StaticResource x:Key="ToggleSwitchFillOffPressed" ResourceKey="Surface2" />
+      <StaticResource x:Key="ToggleSwitchStrokeOff" ResourceKey="Border" />
+      <StaticResource x:Key="ToggleSwitchStrokeOffPointerOver" ResourceKey="Muted" />
+      <StaticResource x:Key="ToggleSwitchStrokeOffPressed" ResourceKey="Muted" />
+      <StaticResource x:Key="ToggleSwitchKnobFillOff" ResourceKey="Muted" />
+      <StaticResource x:Key="ToggleSwitchKnobFillOffPointerOver" ResourceKey="Muted" />
+      <StaticResource x:Key="ToggleSwitchKnobFillOffPressed" ResourceKey="Muted" />
+      <SolidColorBrush x:Key="ToggleSwitchFillOffDisabled" Color="Transparent" />
+      <StaticResource x:Key="ToggleSwitchStrokeOffDisabled" ResourceKey="Border" />
+      <StaticResource x:Key="ToggleSwitchKnobFillOffDisabled" ResourceKey="Border" />
+      <StaticResource x:Key="ToggleSwitchFillOnDisabled" ResourceKey="AccentWash" />
+      <StaticResource x:Key="ToggleSwitchStrokeOnDisabled" ResourceKey="AccentWash" />
+      <StaticResource x:Key="ToggleSwitchKnobFillOnDisabled" ResourceKey="Surface" />
       <SolidColorBrush x:Key="Gold" Color="#e2a33b" />
       <SolidColorBrush x:Key="GoldHover" Color="#f0c26a" />
       <SolidColorBrush x:Key="GoldInk" Color="#7d5208" />
@@ -195,6 +222,33 @@
       <SolidColorBrush x:Key="Selected" Color="#1f2524" />
       <SolidColorBrush x:Key="Fill" Color="#006b6c" />
       <SolidColorBrush x:Key="OnFill" Color="#f3ecdf" />
+      <!-- switches (ToggleSwitch, Fluent's otherwise): on is the primary fill with a Surface knob; off a quiet Surface2
+           track with a Border edge and a Muted knob, its edge Muted under the pointer; disabled a ghost of off (no fill,
+           its edge and knob in Border), so it never reads as only off -->
+      <StaticResource x:Key="ToggleSwitchFillOn" ResourceKey="Fill" />
+      <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="#43807d" />
+      <StaticResource x:Key="ToggleSwitchFillOnPressed" ResourceKey="Fill" />
+      <StaticResource x:Key="ToggleSwitchStrokeOn" ResourceKey="Fill" />
+      <SolidColorBrush x:Key="ToggleSwitchStrokeOnPointerOver" Color="#43807d" />
+      <StaticResource x:Key="ToggleSwitchStrokeOnPressed" ResourceKey="Fill" />
+      <StaticResource x:Key="ToggleSwitchKnobFillOn" ResourceKey="Surface" />
+      <StaticResource x:Key="ToggleSwitchKnobFillOnPointerOver" ResourceKey="Surface" />
+      <StaticResource x:Key="ToggleSwitchKnobFillOnPressed" ResourceKey="Surface" />
+      <StaticResource x:Key="ToggleSwitchFillOff" ResourceKey="Surface2" />
+      <StaticResource x:Key="ToggleSwitchFillOffPointerOver" ResourceKey="Surface2" />
+      <StaticResource x:Key="ToggleSwitchFillOffPressed" ResourceKey="Surface2" />
+      <StaticResource x:Key="ToggleSwitchStrokeOff" ResourceKey="Border" />
+      <StaticResource x:Key="ToggleSwitchStrokeOffPointerOver" ResourceKey="Muted" />
+      <StaticResource x:Key="ToggleSwitchStrokeOffPressed" ResourceKey="Muted" />
+      <StaticResource x:Key="ToggleSwitchKnobFillOff" ResourceKey="Muted" />
+      <StaticResource x:Key="ToggleSwitchKnobFillOffPointerOver" ResourceKey="Muted" />
+      <StaticResource x:Key="ToggleSwitchKnobFillOffPressed" ResourceKey="Muted" />
+      <SolidColorBrush x:Key="ToggleSwitchFillOffDisabled" Color="Transparent" />
+      <StaticResource x:Key="ToggleSwitchStrokeOffDisabled" ResourceKey="Border" />
+      <StaticResource x:Key="ToggleSwitchKnobFillOffDisabled" ResourceKey="Border" />
+      <StaticResource x:Key="ToggleSwitchFillOnDisabled" ResourceKey="AccentWash" />
+      <StaticResource x:Key="ToggleSwitchStrokeOnDisabled" ResourceKey="AccentWash" />
+      <StaticResource x:Key="ToggleSwitchKnobFillOnDisabled" ResourceKey="Surface" />
       <SolidColorBrush x:Key="Gold" Color="#e2a33b" />
       <SolidColorBrush x:Key="GoldHover" Color="#f0c26a" />
       <SolidColorBrush x:Key="GoldInk" Color="#f0c26a" />

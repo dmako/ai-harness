@@ -114,6 +114,12 @@ internal static class ConfigurationValidation
 
     private static void ValidateProvider(string key, ProviderConfiguration provider)
     {
+        if (provider.Type is RemovedPacks.ProviderType)
+        {
+            // a removed pack still in use: nothing to start or check, it is named unavailable instead
+            return;
+        }
+
         Require(
             provider.Type is "mcp" or "harness" or SearchTools.ProviderType,
             $"{key}: set pack, type = \"mcp\" or type = \"harness\""

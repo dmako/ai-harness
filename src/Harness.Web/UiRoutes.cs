@@ -54,6 +54,7 @@ public static class UiRoutes
         "/api/projects/{id}/scm/choice",
         "/api/projects/{id}/scm/test",
         "/api/tools/{name}/setup",
+        "/api/tools/{name}/enabled",
     ];
     public static IReadOnlyList<string> Reads { get; } =
     [

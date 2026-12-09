@@ -28,95 +28,10 @@ public static partial class ConfigurationExample
             return new(text, [], [], "not valid TOML: fix it first");
         }
 
-        var newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-        string[] raw = text.Length is 0 ? [] : text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
-        // a file that ends with a line break keeps it; a new file gets one
-        var ending = raw.Length is 0 || raw[^1].Length is 0;
-        var lines = Classify(raw.Length > 0 && raw[^1].Length is 0 ? raw[..^1] : raw);
+        var (newline, ending, lines) = SplitLines(text);
         var output = lines.Select(line => line.Source).ToList();
-        List<string> set = [];
         var start = lines.FindIndex(line => line.Kind is Kind.Header && line.Table == table);
-        if (start < 0)
-        {
-            if (output.Count > 0 && output[^1].Trim().Length > 0)
-            {
-                output.Add("");
-            }
-
-            output.Add("[" + table + "]");
-            foreach (var (key, value) in keys)
-            {
-                output.Add($"{key} = {value}");
-                set.Add(table + "." + key);
-            }
-        }
-        else
-        {
-            var stop = start + 1;
-            while (stop < lines.Count && !(lines[stop].Kind is Kind.Header || IsTableComment(lines[stop])))
-            {
-                stop++;
-            }
-
-            // edits from the bottom up keep the indexes above them valid
-            List<(int At, int Length, string[] Text)> edits = [];
-            var last = start;
-            for (var index = start + 1; index < stop; index++)
-            {
-                if (lines[index].Kind is Kind.Key or Kind.Continuation)
-                {
-                    last = index;
-                }
-            }
-
-            List<string> appended = [];
-            foreach (var (key, value) in keys)
-            {
-                var at = -1;
-                for (var index = start + 1; index < stop && at < 0; index++)
-                {
-                    if (lines[index].Kind is Kind.Key && lines[index].Key == key)
-                    {
-                        at = index;
-                    }
-                }
-
-                if (at < 0)
-                {
-                    appended.Add($"{key} = {value}");
-                    set.Add(table + "." + key);
-                    continue;
-                }
-
-                var length = 1;
-                while (at + length < lines.Count && lines[at + length].Kind is Kind.Continuation)
-                {
-                    length++;
-                }
-
-                var current = string.Join("\n", lines.Skip(at).Take(length).Select(line => line.Source));
-                if (SameValue(current, $"{key} = {value}"))
-                {
-                    continue;
-                }
-
-                var indent = lines[at].Source[..(lines[at].Source.Length - lines[at].Source.TrimStart().Length)];
-                edits.Add((at, length, [$"{indent}{key} = {value}"]));
-                set.Add(table + "." + key);
-            }
-
-            if (appended.Count > 0)
-            {
-                edits.Add((last + 1, 0, [.. appended]));
-            }
-
-            foreach (var (at, length, replacement) in edits.OrderByDescending(edit => edit.At))
-            {
-                output.RemoveRange(at, length);
-                output.InsertRange(at, replacement);
-            }
-        }
-
+        var set = start < 0 ? AddTable(output, table, keys) : EditTable(lines, output, start, table, keys);
         if (set.Count is 0)
         {
             return new(text, [], []);
@@ -127,6 +42,148 @@ public static partial class ConfigurationExample
             ? new(text, [], [], "could not be changed safely; it is left as it was")
             : new(updated, set, []);
     }
+
+    /// <summary>
+    /// The file's line break, whether it ends with one (a file that does keeps it; a new file gets one) and its lines
+    /// classified, without the empty one after the last break.
+    /// </summary>
+    private static (string Newline, bool Ending, List<Line> Lines) SplitLines(string text)
+    {
+        var newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        string[] raw = text.Length is 0 ? [] : text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+        var ending = raw.Length is 0 || raw[^1].Length is 0;
+        return (newline, ending, Classify(raw.Length > 0 && raw[^1].Length is 0 ? raw[..^1] : raw));
+    }
+
+    /// <summary>A missing table goes at the end, after a blank line, with every key; returns the keys set.</summary>
+    private static List<string> AddTable(
+        List<string> output,
+        string table,
+        IReadOnlyList<(string Key, string Value)> keys
+    )
+    {
+        if (output.Count > 0 && output[^1].Trim().Length > 0)
+        {
+            output.Add("");
+        }
+
+        output.Add("[" + table + "]");
+        List<string> set = [];
+        foreach (var (key, value) in keys)
+        {
+            output.Add($"{key} = {value}");
+            set.Add(table + "." + key);
+        }
+
+        return set;
+    }
+
+    /// <summary>
+    /// Rewrites the keys the table has (unless they already have the value) and adds the others after its last key;
+    /// returns the keys set.
+    /// </summary>
+    private static List<string> EditTable(
+        List<Line> lines,
+        List<string> output,
+        int start,
+        string table,
+        IReadOnlyList<(string Key, string Value)> keys
+    )
+    {
+        var stop = TableEnd(lines, start);
+        // edits from the bottom up keep the indexes above them valid
+        List<(int At, int Length, string[] Text)> edits = [];
+        List<string> appended = [];
+        List<string> set = [];
+        foreach (var (key, value) in keys)
+        {
+            var at = KeyAt(lines, start, stop, key);
+            if (at < 0)
+            {
+                appended.Add($"{key} = {value}");
+                set.Add(table + "." + key);
+                continue;
+            }
+
+            var length = ValueLength(lines, at);
+            var current = string.Join("\n", lines.Skip(at).Take(length).Select(line => line.Source));
+            if (SameValue(current, $"{key} = {value}"))
+            {
+                continue;
+            }
+
+            edits.Add((at, length, [$"{Indent(lines[at].Source)}{key} = {value}"]));
+            set.Add(table + "." + key);
+        }
+
+        if (appended.Count > 0)
+        {
+            edits.Add((LastKey(lines, start, stop) + 1, 0, [.. appended]));
+        }
+
+        foreach (var (at, length, replacement) in edits.OrderByDescending(edit => edit.At))
+        {
+            output.RemoveRange(at, length);
+            output.InsertRange(at, replacement);
+        }
+
+        return set;
+    }
+
+    /// <summary>Where the table ends: the next header, or a commented one, else the end of the file.</summary>
+    private static int TableEnd(List<Line> lines, int start)
+    {
+        var stop = start + 1;
+        while (stop < lines.Count && !(lines[stop].Kind is Kind.Header || IsTableComment(lines[stop])))
+        {
+            stop++;
+        }
+
+        return stop;
+    }
+
+    /// <summary>The table's last key or continuation line; its header when it has none.</summary>
+    private static int LastKey(List<Line> lines, int start, int stop)
+    {
+        var last = start;
+        for (var index = start + 1; index < stop; index++)
+        {
+            if (lines[index].Kind is Kind.Key or Kind.Continuation)
+            {
+                last = index;
+            }
+        }
+
+        return last;
+    }
+
+    /// <summary>The line that sets the key in the table; -1 when it does not.</summary>
+    private static int KeyAt(List<Line> lines, int start, int stop, string key)
+    {
+        for (var index = start + 1; index < stop; index++)
+        {
+            if (lines[index].Kind is Kind.Key && lines[index].Key == key)
+            {
+                return index;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>How many lines a key's value takes: its own and the continuations after it.</summary>
+    private static int ValueLength(List<Line> lines, int at)
+    {
+        var length = 1;
+        while (at + length < lines.Count && lines[at + length].Kind is Kind.Continuation)
+        {
+            length++;
+        }
+
+        return length;
+    }
+
+    private static string Indent(string source) => source[..(source.Length - source.TrimStart().Length)];
 
     /// <summary>A commented table header ends the table above it as far as an edit goes: keys go above it.</summary>
     private static bool IsTableComment(Line line) => line.Kind is Kind.CommentedHeader;

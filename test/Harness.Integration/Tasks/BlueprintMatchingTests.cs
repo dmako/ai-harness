@@ -88,7 +88,7 @@ public sealed class BlueprintMatchingTests
         store.Blueprints(Token).Single().Total.Should().Be(2, "its tasks stay");
 
         store.ApproveBlueprint(separate.Id, null, "author", "new", Token).Blueprint.Id.Should().Be("BP-002");
-        store.Blueprints(Token).Select(b => b.Definition.Id).Should().Equal("BP-001", "BP-002");
+        store.Blueprints(Token).Select(b => b.Definition.Id).Should().Equal(["BP-002", "BP-001"], "the new one goes first");
     }
 
     [Fact]

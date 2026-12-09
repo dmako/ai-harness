@@ -211,11 +211,12 @@ public sealed record NuGetVersionRange(
             return NuGetVersion.Parse(value) is { } floor ? new(floor, true, null, false, value) : null;
         }
 
-        if (value.Length < 3 || value[^1] is not (']' or ')'))
-        {
-            return null;
-        }
+        return value.Length < 3 || value[^1] is not (']' or ')') ? null : Interval(value);
+    }
 
+    /// <summary>A range in brackets: one version exactly, or two bounds of which at most one is open.</summary>
+    private static NuGetVersionRange? Interval(string value)
+    {
         var minInclusive = value[0] is '[';
         var maxInclusive = value[^1] is ']';
         var inner = value[1..^1].Split(',');
@@ -227,23 +228,19 @@ public sealed record NuGetVersionRange(
                 : null;
         }
 
-        if (inner.Length is not 2)
+        if (inner.Length is not 2 || !Bound(inner[0], out var min) || !Bound(inner[1], out var max))
         {
             return null;
         }
 
-        var min = inner[0].Trim().Length is 0 ? null : NuGetVersion.Parse(inner[0]);
-        var max = inner[1].Trim().Length is 0 ? null : NuGetVersion.Parse(inner[1]);
-        if (
-            min is null && inner[0].Trim().Length > 0
-            || max is null && inner[1].Trim().Length > 0
-            || min is null && max is null
-        )
-        {
-            return null;
-        }
+        return min is null && max is null ? null : new(min, minInclusive, max, maxInclusive, value);
+    }
 
-        return new(min, minInclusive, max, maxInclusive, value);
+    /// <summary>One bound: an empty one is open (null); false when it is not a version.</summary>
+    private static bool Bound(string part, out NuGetVersion? version)
+    {
+        version = part.Trim().Length is 0 ? null : NuGetVersion.Parse(part);
+        return version is not null || part.Trim().Length is 0;
     }
 
     public bool Contains(NuGetVersion version)

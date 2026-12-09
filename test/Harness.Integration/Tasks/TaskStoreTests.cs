@@ -224,6 +224,29 @@ public sealed class TaskStoreTests
     }
 
     [Fact]
+    public void AReadOnlyDatabaseWithStaleTasksIsReadAsItIsWithoutWriting()
+    {
+        using var s = new State();
+        s.Store.Import([Definition("T-1"), Definition("T-2"), Definition("T-3", "T-2")], "fixture", cancellationToken: Token);
+        SeedExpired(s.Database);
+        var before = Snapshot(s.Database);
+        using (var readOnly = HarnessDatabase.OpenReadOnly(s.Database.Path))
+        {
+            readOnly.IsReadOnly.Should().BeTrue();
+            var store = new TaskStore(readOnly);
+
+            // a workspace's Board reads other projects like this; refreshing the expired lease would write
+            var tasks = store.List(cancellationToken: Token);
+
+            tasks.Select(t => t.Id).Should().BeEquivalentTo("T-1", "T-2", "T-3");
+            tasks.Single(t => t.Id == "T-2").Status.Should().Be("review", "a read-only read shows the task as stored");
+            store.Blueprints(Token).Should().ContainSingle();
+        }
+        Snapshot(s.Database).Should().Be(before);
+        s.Store.Get("T-2", Token).Status.Should().Be("ready", "the project's own read still refreshes it");
+    }
+
+    [Fact]
     public void ExportPreservesCommentsAppendsOnlyMissingAndRejectsInvalidPlacement()
     {
         using var s = new State();
@@ -362,14 +385,14 @@ public sealed class TaskStoreTests
         );
         s.Store.CreateBlueprint(new("M3", "Three"), "ui", Token);
         s.Store.Import([Definition("T-1") with { Blueprint = "M9" }], "fixture", cancellationToken: Token);
-        Colors().Should().Be("M1=teal M2=rose M3=orange M9=", "a blueprint only tasks name has no colour yet");
+        Colors().Should().Be("M3=orange M1=teal M2=rose M9=", "a blueprint only tasks name has no colour yet");
         s.Store.EditBlueprint("M9", new("", "Nine"), "ui", Token);
-        Colors().Should().Be("M1=teal M2=rose M3=orange M9=blue");
+        Colors().Should().Be("M3=orange M1=teal M2=rose M9=blue");
 
         // an edit without a colour keeps it; one with a colour sets it; an unknown one is refused
         s.Store.EditBlueprint("M1", new("", "One again"), "ui", Token);
         s.Store.EditBlueprint("M3", new("", "Three", Color: "Violet"), "ui", Token);
-        Colors().Should().Be("M1=teal M2=rose M3=violet M9=blue");
+        Colors().Should().Be("M3=violet M1=teal M2=rose M9=blue");
         FluentActions
             .Invoking(() => s.Store.EditBlueprint("M3", new("", "Three", Color: "mauve"), "ui", Token))
             .Should()
@@ -387,7 +410,7 @@ public sealed class TaskStoreTests
         s.Store.Export(path, cancellationToken: Token);
         BacklogCodec.Read(path).Blueprints.Select(b => b.Id + "=" + b.Color).Should().Contain(["M3=violet", "M2=rose"]);
         s.Store.ImportBlueprints([new("M1", "One again"), new("M2", "Two")], "fixture", cancellationToken: Token);
-        Colors().Should().StartWith("M1=teal M2=rose");
+        Colors().Should().StartWith("M3=violet M1=teal M2=rose");
 
         // all 16 used: the set starts again from the first
         s.Store.ImportBlueprints(
@@ -454,26 +477,27 @@ public sealed class TaskStoreTests
             .Should()
             .Equal("M7", "M3", "M1", "M2");
         Listed().Should().Be("M7@0 M3@1 M1 M2", "unordered blueprints follow, in their usual order");
+        TaskViews.Blueprint(s.Store.Blueprints(Token)[^1]).Should().NotContainKey("order");
 
-        // a new blueprint has no place yet; re-importing the backlog keeps the author's order
+        // a new blueprint goes first; re-importing the backlog keeps the author's order
         s.Store.CreateBlueprint(new("M4", "Four"), "ui", Token);
         s.Store.ImportBlueprints(
             [new("M1", "One"), new("M2", "Two"), new("M3", "Three edited")],
             "fixture",
             cancellationToken: Token
         );
-        Listed().Should().Be("M7@0 M3@1 M1 M2 M4");
+        Listed().Should().Be("M4@0 M7@1 M3@2 M1 M2");
 
         // a new order replaces the old one whole; removing a blueprint takes its place with it
         s.Store.ReorderBlueprints(["M2", "M4", "M1", "M3", "M7"], Token);
         s.Store.RemoveBlueprint("M4", BlueprintTasks.Keep, "", "human", Token);
         s.Store.CreateBlueprint(new("M4", "Four again"), "ui", Token);
-        Listed().Should().Be("M2@0 M1@2 M3@3 M7@4 M4", "the recreated M4 starts unordered");
+        Listed().Should().Be("M4@0 M2@1 M1@3 M3@4 M7@5", "the recreated M4 goes first again");
         new TaskStore(s.Database)
             .Blueprints(Token)
             .Select(b => b.Definition.Id)
             .Should()
-            .Equal(["M2", "M1", "M3", "M7", "M4"], "the order is stored, not held by one store");
+            .Equal(["M4", "M2", "M1", "M3", "M7"], "the order is stored, not held by one store");
 
         FluentActions
             .Invoking(() => s.Store.ReorderBlueprints(["M1", "M404"], Token))
@@ -485,9 +509,54 @@ public sealed class TaskStoreTests
             .Should()
             .Throw<ArgumentException>()
             .WithMessage("*twice*");
-        Listed().Should().Be("M2@0 M1@2 M3@3 M7@4 M4", "a refused order changes nothing");
+        Listed().Should().Be("M4@0 M2@1 M1@3 M3@4 M7@5", "a refused order changes nothing");
         TaskViews.Blueprint(s.Store.Blueprints(Token)[0]).Should().ContainKey("order").WhoseValue.Should().Be(0);
-        TaskViews.Blueprint(s.Store.Blueprints(Token)[^1]).Should().NotContainKey("order");
+    }
+
+    [Fact]
+    public void ANewBlueprintGoesFirstAndAnEditOrATaskInAKnownOneKeepsTheOrder()
+    {
+        using var s = new State();
+        s.Store.ImportBlueprints(
+            [new("M1", "One"), new("M2", "Two"), new("M3", "Three")],
+            "fixture",
+            cancellationToken: Token
+        );
+        string Listed() =>
+            string.Join(
+                " ",
+                s.Store.Blueprints(Token).Select(b => b.Definition.Id + (b.Order is { } o ? "@" + o : ""))
+            );
+
+        // with no order yet the new one is first and the rest keep their listing after it
+        s.Store.CreateBlueprint(new("M4", "Four"), "ui", Token);
+        Listed().Should().Be("M4@0 M1 M2 M3");
+
+        // a task first naming a blueprint starts it, first; one naming a known blueprint moves nothing
+        var origin = new TaskOrigin("human", "cli", "manual");
+        s.Store.Create(new() { Title = "Started", Blueprint = "M8", Acceptance = ["ok"] }, "T", origin, Token);
+        s.Store.Create(new() { Title = "Known", Blueprint = "M2", Acceptance = ["ok"] }, "T", origin, Token);
+        Listed().Should().Be("M8@0 M4@1 M1 M2 M3");
+
+        // re-describing a blueprint, also one only tasks named, keeps its place
+        s.Store.EditBlueprint("M4", new("", "Four edited", "goal"), "ui", Token);
+        s.Store.EditBlueprint("M8", new("", "Eight"), "ui", Token);
+        s.Store.EditBlueprint("M2", new("", "Two edited"), "ui", Token);
+        Listed().Should().Be("M8@0 M4@1 M1 M2 M3");
+
+        // an ordered list shifts down by one, keeping its order
+        s.Store.ReorderBlueprints(["M3", "M1", "M8"], Token);
+        var edited = s.Store.Create(new() { Title = "Moved", Acceptance = ["ok"] }, "T", origin, Token);
+        s.Store.Edit(edited.Id, edited.Definition with { Blueprint = "M9" }, "human", Token);
+        Listed().Should().Be("M9@0 M3@1 M1@2 M8@3 M2 M4", "a task edited into a new blueprint starts it, first");
+
+        // an approved blueprint proposal is created first too
+        s.Store.ProposeBlueprint("", new("", "Five", "the next work"), "next up", "agent", "human", "", Token);
+        var listed = s.Store.Blueprints(Token);
+        listed[0].Definition.Title.Should().Be("Five");
+        listed[0].Order.Should().Be(0);
+        listed[1].Definition.Id.Should().Be("M9");
+        listed[1].Order.Should().Be(1);
     }
 
     [Fact]
@@ -514,7 +583,7 @@ public sealed class TaskStoreTests
         var ten = s.Store.Blueprints(Token).Single(b => b.Definition.Id == "M10").Definition;
         (ten.Title, ten.Goal, ten.Notes).Should().Be(("Ten edited", "Goal", "Notes"));
         ten.Exit.Should().Equal("exit");
-        s.Store.Blueprints(Token).Select(b => b.Definition.Id).Should().Equal("M9", "CHK-A", "M10");
+        s.Store.Blueprints(Token).Select(b => b.Definition.Id).Should().Equal("M10", "M9", "CHK-A");
         FluentActions
             .Invoking(() => s.Store.EditBlueprint("M404", new("", "x"), "ui", Token))
             .Should()
@@ -615,7 +684,7 @@ public sealed class TaskStoreTests
         s.Store.Blueprints(Token)
             .Select(b => (b.Definition.Id, b.Definition.Title))
             .Should()
-            .Equal(("M1", "Restated by the author"), ("M2", "Two"));
+            .Equal(("M2", "Two"), ("M1", "Restated by the author"));
         s.Store.RejectBlueprint(rejected.Id, " not now ", "human", Token).Note.Should().Be("not now");
         FluentActions
             .Invoking(() => s.Store.ApproveBlueprint(rejected.Id, null, "human", cancellationToken: Token))

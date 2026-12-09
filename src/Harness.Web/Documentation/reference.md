@@ -153,16 +153,19 @@ command = "/path/to/codebase-memory-mcp"
 command = "/path/to/ripwire"
 
 [providers.roslyn-backed-mcp]      # compiler-exact C# callers, references, impact
-command = "roslynmcp"
+command = "dnx"
+args = ["Darylmcd.RoslynMcp@5.3.0", "--yes"]
 
 [providers.nuget]                  # package_api for C# packages
 command = "dnx"
 args = ["DimonSmart.NugetMcpServer@1.1.10", "--yes", "--source", "https://api.nuget.org/v3/index.json"]
 ```
 
-Install each tool as its own documentation says (Roslyn-Backed-MCP and
-NugetMcpServer are .NET tools: `dotnet tool install -g Darylmcd.RoslynMcp`,
-`dotnet tool install -g DimonSmart.NugetMcpServer`). Every provider also takes
+Install codebase-memory and ripwire as their own documentation says.
+Roslyn-Backed-MCP and NugetMcpServer are .NET tools that `dnx` (part of the
+.NET 10 SDK) fetches and starts at the pinned version, so they need no
+install step; a table without `command` uses these defaults for
+roslyn-backed-mcp. Every provider also takes
 `enabled = false` and `timeout_ms`. `harness doctor` checks each one and
 says what is missing.
 
@@ -173,8 +176,13 @@ says what is missing.
   until a repository is indexed in its index directory (`CBM_CACHE_DIR`, or
   `~/.cache/codebase-memory-mcp`), its configuration changes, or a day has
   passed.
-- **roslyn-backed-mcp** (`dotnet tool install -g Darylmcd.RoslynMcp`) loads the repository's solution into the
-  server on the first question: the single `.slnx`, `.sln` or `.csproj` at
+- **roslyn-backed-mcp** starts `dnx Darylmcd.RoslynMcp@5.3.0 --yes`
+  (the .NET 10 SDK is the only prerequisite; the first start downloads the
+  package, from the feeds of the project's NuGet configuration, see nuget
+  below). To use a globally installed tool instead
+  (`dotnet tool install -g Darylmcd.RoslynMcp`), set `command = "roslynmcp"`:
+  a command other than `dnx` does not take the pack's `args`. It loads the repository's
+  solution into the server on the first question: the single `.slnx`, `.sln` or `.csproj` at
   the root, else the single one up to two folders below it. Name another
   with `[providers.roslyn-backed-mcp.load]` and `args = { path = "src/App.slnx" }`
   plus `tool = "workspace_load"` and `value = "workspaceId"`. That first
@@ -184,14 +192,17 @@ says what is missing.
   come from the server; impact walks the callers four hops. The pack shares
   one server per solution (`shared = true`): every agent session on the
   solution talks to it, so it loads once. It outlives the sessions, stops
-  after `idle_minutes` (120) without a question and is restarted when it
-  uses more than `memory_mb` (3072). `harness providers sessions` and
+  after `idle_minutes` (120) without a question and is restarted when its
+  process tree (dnx and the server it starts) uses more than `memory_mb`
+  (3072). `harness providers sessions` and
   harness ui (Machine, and the project's Tools & providers) list it as
   *roslyn-backed-mcp (shared)* and restart or stop it.
 - **graphify-csharp** is no longer supported: roslyn-backed-mcp replaced
   it, and harness no longer ships `harness-graphify` (`harness update`
-  removes it). A table named `[providers.graphify-csharp]` is refused with
-  a message saying so; one with only `enabled = false` is ignored.
+  removes it). A `[providers.graphify-csharp]` table still in use fails
+  only that provider: provider_status, Health and the Providers page name
+  it unavailable with what replaced it, and every other provider keeps
+  serving. One with `enabled = false` is ignored.
 - **nuget** answers `package_api` (a package's public API at the version
   you use). Packages from a private feed need the feed and its credentials
   in your NuGet configuration (`dotnet nuget update source <name> -u <user>
@@ -726,7 +737,7 @@ list` or in harness ui (Work).
 | Command | What it does |
 |---|---|
 | `harness tasks add --title … [--goal --accept … --depends … --blueprint --type --priority --scope --prefix --id]` | Adds a task by hand with the next free id of the prefix (default: the prefix of the backlog's newest task). `--depends` takes this project's task ids, or `<project>:<task id>` for another registered project's task (its short name, folder name, parent/folder or id, any case; a name two projects share is refused): the task stays in the backlog until that one is done, and goes back if it reopens (its status is read again after 30 s). Backlog files and `task_propose` take the same form. harness ui: Work › Tasks › New task, whose dependency search offers the workspace's other projects' open tasks. |
-| `harness tasks blueprints` | The blueprints (formerly milestones): what each group of tasks is for, its exit criteria and progress. `harness tasks list --blueprint M5` and the agents' `task_next` take one blueprint's tasks. The former names (`tasks milestones`, `--milestone`, the backlog keys `milestones:` and `milestone:`) are still accepted. harness ui: Work › Blueprints, where blueprints are also created, edited and removed (with their tasks moved or deleted). Listed in the order the author gave them in harness ui (drag a blueprint, or use its up and down arrows: its header in Work › Tasks while all blueprints are shown, or its card in Work › Blueprints), then the ones not yet placed in the backlog's order; each placed one has `order` in `--json` and in `task_blueprints`, which agents list them with. |
+| `harness tasks blueprints` | The blueprints (formerly milestones): what each group of tasks is for, its exit criteria and progress. `harness tasks list --blueprint M5` and the agents' `task_next` take one blueprint's tasks. The former names (`tasks milestones`, `--milestone`, the backlog keys `milestones:` and `milestone:`) are still accepted. harness ui: Work › Blueprints, where blueprints are also created, edited and removed (with their tasks moved or deleted). Listed in the order the author gave them in harness ui (drag a blueprint, or use its up and down arrows: its header in Work › Tasks while all blueprints are shown, or its card in Work › Blueprints), then the ones not yet placed in the backlog's order; a new blueprint, by any route, is placed first; each placed one has `order` in `--json` and in `task_blueprints`, which agents list them with. |
 | `harness tasks blueprints add [--id --title --goal --exit … --notes --color]` | Adds a blueprint: the next free id (M17 after M16, or BP-001) and the name "New blueprint" unless given, and the first of the 16 colours no other blueprint uses unless `--color` names one (teal, orange, blue, rose, green, violet, amber, cyan, pink, lime, indigo, red, fuchsia, yellow, slate, purple). |
 | `harness tasks blueprints edit <id> [--title --goal --exit … --notes --color]` | Restates a blueprint; what is not given stays, `--exit ""` clears its exit criteria. Its id stays. `--color` sets its colour on harness ui's Board and in Work › Tasks; an unknown colour is refused. |
 | `harness tasks blueprints remove <id> [--tasks move/delete --to <blueprint>]` | Removes a blueprint. One with tasks needs `--tasks move` (to `--to`, or to no blueprint without it; `--to` alone moves too) or `--tasks delete`, which is refused while an agent holds one of them; tasks elsewhere lose their dependencies on deleted ones. |
@@ -813,6 +824,11 @@ started detached beside `harness`:
 - `HARNESS_CLAUDE_COMMAND` and `HARNESS_CODEX_COMMAND` name the client when
   it is not on PATH as `claude` or `codex`; `HARNESS_AGENTS_PATH` names the
   host when it is not beside `harness`.
+- The **Agent** box offers only the agents harness ui finds: the command
+  above on its PATH (it looks again every 30 seconds and before a start).
+  With neither found, Start an agent is disabled and says how to install
+  one or which variable to set; harness ui reads PATH and the variables when
+  it starts, so restart it after installing.
 
 ## harness ui
 
