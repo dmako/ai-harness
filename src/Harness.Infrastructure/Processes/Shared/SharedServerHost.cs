@@ -47,6 +47,7 @@ public sealed class SharedServerHost : IDisposable
     private Task<JsonNode>? _initializing;
     private long _nextId;
     private long _calls;
+    private int _answering;
     private int _loadCount;
     private int _restarts;
     private long _memory;
@@ -193,7 +194,9 @@ public sealed class SharedServerHost : IDisposable
 
             _memory = memory;
             _peakMemory = Math.Max(_peakMemory, memory);
-            if (_shared.MemoryLimit <= 0 || memory <= _shared.MemoryLimit || _pending.Count > 0)
+            // a request a connection still waits for (an initialize before it is forwarded or after its answer is
+            // read but not yet written back) holds the restart like one the server still answers
+            if (_shared.MemoryLimit <= 0 || memory <= _shared.MemoryLimit || _pending.Count > 0 || _answering > 0)
             {
                 return (false, null);
             }
@@ -301,12 +304,7 @@ public sealed class SharedServerHost : IDisposable
     /// <summary>One connection: a harness process's MCP messages, or a single control line.</summary>
     private async Task ServeAsync(Connection connection, CancellationToken token)
     {
-        lock (_gate)
-        {
-            _connections.Add(connection);
-        }
-
-        Record();
+        var joined = false;
         try
         {
             using var reader = new StreamReader(connection.Pipe, Utf8, false, PipeBuffer, leaveOpen: true);
@@ -321,6 +319,19 @@ public sealed class SharedServerHost : IDisposable
                 {
                     await ControlAsync(connection, control.GetValue<string>()).ConfigureAwait(false);
                     return;
+                }
+
+                // a client joins with its first MCP message; a control connection is never one, so a server that
+                // exits (ServerGoneAsync closes every client) cannot close a stop or restart before it is answered
+                if (!joined)
+                {
+                    joined = true;
+                    lock (_gate)
+                    {
+                        _connections.Add(connection);
+                    }
+
+                    Record();
                 }
 
                 _ = HandleAsync(connection, message);
@@ -410,33 +421,44 @@ public sealed class SharedServerHost : IDisposable
             return;
         }
 
-        JsonObject answer;
+        lock (_gate)
+        {
+            _calls++;
+            _answering++;
+            _lastCall = DateTimeOffset.UtcNow;
+        }
+
         try
+        {
+            JsonObject answer;
+            try
+            {
+                answer = method switch
+                {
+                    "initialize" => Result(await InitializeAsync(message).ConfigureAwait(false)),
+                    "ping" => Result(new JsonObject()),
+                    "tools/call" when _shared.LoadTool.Length > 0
+                        && message["params"]?["name"]?.GetValue<string>() == _shared.LoadTool =>
+                        await LoadAsync(connection, message).ConfigureAwait(false),
+                    _ => await ForwardAsync(connection, message).ConfigureAwait(false),
+                };
+            }
+            catch (Exception error) when (error is not OperationCanceledException || !_stop.IsCancellationRequested)
+            {
+                answer = Failure(error.Message);
+            }
+
+            answer["jsonrpc"] = "2.0";
+            answer["id"] = id.DeepClone();
+            await connection.SendAsync(answer).ConfigureAwait(false);
+        }
+        finally
         {
             lock (_gate)
             {
-                _calls++;
-                _lastCall = DateTimeOffset.UtcNow;
+                _answering--;
             }
-
-            answer = method switch
-            {
-                "initialize" => Result(await InitializeAsync(message).ConfigureAwait(false)),
-                "ping" => Result(new JsonObject()),
-                "tools/call" when _shared.LoadTool.Length > 0
-                    && message["params"]?["name"]?.GetValue<string>() == _shared.LoadTool =>
-                    await LoadAsync(connection, message).ConfigureAwait(false),
-                _ => await ForwardAsync(connection, message).ConfigureAwait(false),
-            };
         }
-        catch (Exception error) when (error is not OperationCanceledException || !_stop.IsCancellationRequested)
-        {
-            answer = Failure(error.Message);
-        }
-
-        answer["jsonrpc"] = "2.0";
-        answer["id"] = id.DeepClone();
-        await connection.SendAsync(answer).ConfigureAwait(false);
     }
 
     private static JsonObject Result(JsonNode result) => new() { ["result"] = result.DeepClone() };
