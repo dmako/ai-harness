@@ -50,7 +50,7 @@ uninstall` alone lets you pick what to remove.
 |---|---|
 | `harness init` | Creates `.harness/` for the repository (safe to rerun), and the project and global `config.toml` with every option commented out; run again after an upgrade, it brings both up to date (see Configuration). |
 | `harness update` | Installs the newest release from GitHub over the running harness: the archive for this platform, verified against `SHA256SUMS` before anything changes; each replaced file is moved aside (`NAME.old`, deleted once it no longer runs) and put back if the update fails. Only harness's own files are touched. `--check` only prints this version and the newest one (GitHub is asked at most once a day; offline the newest is unknown). `--prerelease` counts prereleases. After installing, the new harness runs `harness migrate --providers` and the update says which provider versions moved and which were kept. Restart `harness ui` afterwards and run `harness migrate`. |
-| `harness migrate` | After an upgrade: brings the machine (global config, knowledge databases, user-scope MCP entries and hooks) and then every registered project (what `init` does, plus the guidance, hooks and MCP entries it already has) up to date, and syncs every worktree that exists. Projects run in parallel (`--jobs N`, default the processor count up to 4). `--full` makes the syncs full ones, `--dry-run` changes nothing, and `--json` gives a per-project result. It also moves provider versions (Providers â€ş Provider versions); `--providers` does only that. Exits 1 when a project failed or was skipped (its folder is missing; it stays registered). |
+| `harness migrate` | After an upgrade: brings the machine (global config, knowledge databases, user-scope MCP entries and hooks) and then every registered project (what `init` does, plus the guidance, hooks and MCP entries it already has) up to date, and syncs every worktree that exists. Projects run in parallel (`--jobs N`, default the processor count up to 4). `--full` makes the syncs full ones, `--dry-run` changes nothing, and `--json` gives a per-project result. It also moves provider versions (Providers › Provider versions); `--providers` does only that. Exits 1 when a project failed or was skipped (its folder is missing; it stays registered). |
 | `harness install` / `uninstall` | In a terminal: the setup wizard. With flags: adds or removes harness in Claude Code / Codex (`--client`, `--scope`, `--dry-run`). |
 | `harness doctor` | Checks the installation, database, clients, hooks, providers, NuGet package sources and SCM connections, with a fix for each problem (`--all`: every project on the machine; `--fix nuget-config`, with `--dry-run` to only show it: writes the nuget provider's project override). |
 | `harness status` | The project, its Git state, database and clients. |
@@ -225,7 +225,7 @@ changed:
   `config.toml`, line by line. A version you chose is kept and reported
   (*kept*: harness's version is newer). `harness migrate --providers` does only
   this; `--dry-run` shows it.
-- **harness ui** (Machine â€ş Agents and providers) lists each such provider of
+- **harness ui** (Machine › Agents and providers) lists each such provider of
   the global config with its package and version and asks its package
   sources (your NuGet configuration, cached 24 h) for the newest stable
   version. **Update** pins that version in the provider's table of the global

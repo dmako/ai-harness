@@ -259,7 +259,7 @@ public sealed class MachinePagesTests
         var row = page.Tools.Rows.Single();
 
         row.HasPin.Should().BeTrue();
-        row.PinLine.Should().Be("Darylmcd.RoslynMcp 5.3.0 Â· 5.4.1 available");
+        row.PinLine.Should().Be("Darylmcd.RoslynMcp 5.3.0 · 5.4.1 available");
         row.ShowsUpdate.Should().BeTrue();
         row.UpdateLabel.Should().Be("Update to 5.4.1");
         row.RestartOffered.Should().BeFalse();

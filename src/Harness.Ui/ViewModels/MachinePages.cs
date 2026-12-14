@@ -1218,7 +1218,7 @@ public sealed partial class MachineToolRow(ToolEntry entry) : ObservableObject
     [NotifyPropertyChangedFor(nameof(PinLine), nameof(CanUpdate), nameof(ShowsUpdate), nameof(UpdateLabel))]
     public partial string? Latest { get; set; }
 
-    /// <summary>"Darylmcd.RoslynMcp 5.3.0 Â· 5.4.1 available": the pinned package and version, and a newer one.</summary>
+    /// <summary>"Darylmcd.RoslynMcp 5.3.0 · 5.4.1 available": the pinned package and version, and a newer one.</summary>
     public string PinLine
     {
         get
@@ -1230,10 +1230,10 @@ public sealed partial class MachineToolRow(ToolEntry entry) : ObservableObject
             var pinned = $"{Entry.Package} {Entry.Version}";
             if (Latest is { Length: > 0 } latest)
             {
-                return $"{pinned} Â· {latest} available";
+                return $"{pinned} · {latest} available";
             }
             return Entry.DefaultVersion is { Length: > 0 } harness && harness != Entry.Version
-                ? $"{pinned} Â· harness uses {harness}"
+                ? $"{pinned} · harness uses {harness}"
                 : pinned;
         }
     }

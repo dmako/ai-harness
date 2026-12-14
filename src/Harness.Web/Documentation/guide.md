@@ -638,7 +638,7 @@ args = ["Darylmcd.RoslynMcp@5.4.1", "--yes", "--source", "https://api.nuget.org/
 When a harness release pins a newer version, `harness update` (and
 `harness migrate`) moves a pin like this one, which names the version an
 earlier harness pinned, to the new one; a version you chose yourself is kept
-and reported, and Machine â€ş Agents and providers offers its update.
+and reported, and Machine › Agents and providers offers its update.
 
 ## Package upgrades and vulnerabilities
 
