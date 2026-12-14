@@ -643,6 +643,15 @@ roslyn-config`) writes the values it proposes, then offers to restart the
 running server. The reference (Providers › Roslyn-Backed-MCP settings) lists
 them.
 
+Harness loads the repository's solution into it in the background when an
+agent session starts, so the first C# question does not wait for the load,
+and reloads it after a checkout, merge or pull that changed a solution or
+project file. Its state (loading, ready, what the server says is missing, or
+the error of a failed load) is the **workspace** check in Health and
+`harness doctor`, and is shown on each shared server in Machine › Tools; a
+failed load has a Fix that loads it again, and Restart. The reference
+(Providers › Roslyn-Backed-MCP workspace) explains each state.
+
 When a harness release pins a newer version, `harness update` (and
 `harness migrate`) moves a pin like this one, which names the version an
 earlier harness pinned, to the new one; a version you chose yourself is kept

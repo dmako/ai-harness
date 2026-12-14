@@ -151,6 +151,31 @@ public sealed class HealthViewTests
     });
 
     [Fact]
+    public Task AWorkspaceThatStillFailsToLoadAfterTheRetryOffersToRestartItsServer() => Ui.RunAsync(async () =>
+    {
+        var (_, api, model) = await OpenAsync(1280, 800);
+        api.Reply = (path, _) =>
+            path.EndsWith("/restart", StringComparison.Ordinal)
+                ? """{"result":{"name":"roslyn-backed-mcp","changed":true,"message":"Stopped the shared server of roslyn-backed-mcp"},"tools":[]}"""
+                : """{"ok":false,"message":"harness doctor --fix workspace failed (exit 1)","output":"roslyn-backed-mcp: failed: loading App.slnx failed in 2.1 s: The Request timer expired","restart":"roslyn-backed-mcp"}""";
+        var health = Health(model);
+
+        // the fixture's unpreviewed check stands for the workspace: its retry failed, so Restart is offered
+        var fixing = health.FixCommand.ExecuteAsync(health.Failing.Single(c => c.Name == "claude-code"));
+        await Ui.UntilAsync(() => model.Services.Dialogs.Current is ConfirmDialog);
+        var restart = (ConfirmDialog)model.Services.Dialogs.Current!;
+        restart.Title.Should().Be("Restart roslyn-backed-mcp?");
+        restart.Message.Should().StartWith("Its workspace still fails to load");
+        await restart.AcceptCommand.ExecuteAsync(null);
+        await fixing;
+
+        api.Posts.Select(p => p.Path).Should().Equal(Fix, "/api/tools/roslyn-backed-mcp/restart");
+        model.Services.Toasts.Items.Select(t => t.Text)
+            .Should()
+            .Contain(["harness doctor --fix workspace failed (exit 1)", "Stopped the shared server of roslyn-backed-mcp"]);
+    });
+
+    [Fact]
     public Task ACancelledPreviewWritesNothing() => Ui.RunAsync(async () =>
     {
         var (_, api, model) = await OpenAsync(1280, 800);

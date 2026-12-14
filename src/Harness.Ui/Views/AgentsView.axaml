@@ -252,7 +252,12 @@
                                   <Button Classes="ghost small" Content="Stop" AutomationProperties.Name="Stop"
                                           Command="{Binding $parent[views:AgentsView].((vm:AgentsViewModel)DataContext).Servers.StopCommand}" CommandParameter="{Binding}" />
                                 </StackPanel>
-                                <TextBlock Classes="small" Text="{Binding Line}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                <StackPanel Spacing="2" VerticalAlignment="Center">
+                                  <TextBlock Classes="small" Text="{Binding Line}" TextWrapping="Wrap" />
+                                  <TextBlock Classes="small" Classes.muted="{Binding !WorkspaceWarns}" Classes.error="{Binding WorkspaceWarns}"
+                                             Text="{Binding WorkspaceLine}" IsVisible="{Binding HasWorkspace}" TextWrapping="Wrap"
+                                             AutomationProperties.Name="{Binding WorkspaceLine}" />
+                                </StackPanel>
                               </DockPanel>
                             </DataTemplate>
                           </ItemsControl.ItemTemplate>

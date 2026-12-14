@@ -59,6 +59,41 @@ public sealed partial class HarnessStateSession
     /// The provider's settings against the repository, when harness checks them (roslyn-backed-mcp, TASK-0243) and
     /// something is off: what an agent sees before a question fails, with the fix the user can run.
     /// </summary>
+    /// <summary>
+    /// The provider's workspace for this repository (TASK-0244): its state, the server's readiness verdict, project
+    /// and error counts and how long it took, so an agent knows whether its C# answers can be trusted yet.
+    /// </summary>
+    private JsonElement? WorkspaceOf(string provider)
+    {
+        if (globalConfigurationPath is null)
+        {
+            return null;
+        }
+
+        if (
+            ProviderWorkspaceState
+                .For(location.Configuration, location.Root, globalConfigurationPath)
+                .FirstOrDefault(view => view.Provider == provider) is not { } view
+        )
+        {
+            return null;
+        }
+
+        return HarnessJson.SerializeToElement(
+            new JsonObjectMap
+            {
+                ["state"] = view.State,
+                ["level"] = view.Level,
+                ["detail"] = view.Detail,
+                ["verdict"] = view.Recorded?.Verdict ?? "",
+                ["projects"] = view.Recorded?.Projects ?? 0,
+                ["errors"] = view.Recorded?.Errors ?? 0,
+                ["load_ms"] = view.Recorded?.Ms ?? 0,
+                ["fix"] = view.State is "failed" ? ProviderWorkspaceView.Retry : null,
+            }
+        );
+    }
+
     private JsonElement? SettingsCheck(string provider)
     {
         if (globalConfigurationPath is null)
@@ -112,6 +147,11 @@ public sealed partial class HarnessStateSession
         if (SettingsCheck(provider) is { } configuration)
         {
             result["configuration"] = configuration;
+        }
+
+        if (WorkspaceOf(provider) is { } workspace)
+        {
+            result["workspace"] = workspace;
         }
 
         if (!File.Exists(location.DatabasePath))

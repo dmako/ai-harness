@@ -69,6 +69,9 @@ internal sealed class SyncCommand(
             notIndexed: notIndexed,
             observations: new Core.Providers.ProviderObservations(
                 Core.Providers.ProviderObservations.DirectoryFor(lifecycle.GlobalConfigurationPath)
+            ),
+            workspaces: new Core.Providers.ProviderWorkspaces(
+                Core.Providers.ProviderWorkspaces.DirectoryFor(lifecycle.GlobalConfigurationPath)
             )
         );
         // The exact-complexity worker is this executable, started detached by 'harness complexity measure'.

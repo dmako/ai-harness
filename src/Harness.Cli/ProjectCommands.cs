@@ -1,8 +1,12 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Harness.Core.Providers;
 using Harness.Core.Serialization;
 using Harness.Infrastructure.Configuration;
+using Harness.Infrastructure.Processes;
 using Harness.Infrastructure.Projects;
+using Harness.Providers.Packs;
+using Harness.Providers.Registry;
 
 namespace Harness.Cli;
 
@@ -333,10 +337,15 @@ internal sealed class DoctorCommand(
             return await RoslynFixAsync(settings, cancellationToken);
         }
 
+        if (settings.Fix == ProviderWorkspaceView.Check)
+        {
+            return await WorkspaceFixAsync(settings, cancellationToken);
+        }
+
         if (settings.Fix != NuGetProviderCheck.Name)
         {
             await output.WriteLineAsync(
-                $"harness doctor --fix: no fix for '{settings.Fix}' (fixable: {NuGetProviderCheck.Name}, {RoslynProviderCheck.Name})",
+                $"harness doctor --fix: no fix for '{settings.Fix}' (fixable: {NuGetProviderCheck.Name}, {RoslynProviderCheck.Name}, {ProviderWorkspaceView.Check})",
                 CancellationToken.None
             );
             return 2;
@@ -426,6 +435,74 @@ internal sealed class DoctorCommand(
         }
 
         return fix.File.Ok ? 0 : 1;
+    }
+
+    /// <summary>
+    /// 'harness doctor --fix workspace': loads each provider's workspace again now, waiting up to 100 s (a shared
+    /// server goes on loading after that), and says the state it is in then (TASK-0244).
+    /// </summary>
+    private async Task<int> WorkspaceFixAsync(DoctorSettings settings, CancellationToken cancellationToken)
+    {
+        var location = await lifecycle.LocateAsync(settings.Project, allowNonGit: true, cancellationToken);
+        var loaded = location.Configuration;
+        var views = ProviderWorkspaceState.For(loaded, location.Root, lifecycle.GlobalConfigurationPath);
+        if (views.Count is 0)
+        {
+            await output.WriteLineAsync("workspace: no provider loads a workspace for this repository", CancellationToken.None);
+            return 0;
+        }
+
+        if (settings.DryRun)
+        {
+            foreach (var view in views)
+            {
+                await output.WriteLineAsync(
+                    $"Would load the workspace of {view.Provider} again now (it is {view.State}).",
+                    CancellationToken.None
+                );
+            }
+
+            await output.WriteLineAsync("Dry run: nothing was changed.", CancellationToken.None);
+            return 0;
+        }
+
+        var names = views.Select(view => view.Provider).ToHashSet(StringComparer.Ordinal);
+        await using (
+            var registry = ConfiguredProviders.Build(
+                loaded.Value.Providers.Where(pair => names.Contains(pair.Key)).ToDictionary(StringComparer.Ordinal),
+                location.Root,
+                new ProviderProcessFactory(),
+                detectedLanguages: ProviderRouting.DetectLanguages(location.Root),
+                observations: new ProviderObservations(ProviderObservations.DirectoryFor(lifecycle.GlobalConfigurationPath)),
+                workspaces: new ProviderWorkspaces(ProviderWorkspaces.DirectoryFor(lifecycle.GlobalConfigurationPath))
+            )
+        )
+        {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            limit.CancelAfter(TimeSpan.FromSeconds(100));
+            foreach (var provider in registry.Providers().OfType<IProviderWarmup>())
+            {
+                try
+                {
+                    await provider.WarmAsync(limit.Token);
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    await output.WriteLineAsync(
+                        $"{provider.Name}: still loading after 100 s; a shared server goes on, harness doctor shows when it is done",
+                        CancellationToken.None
+                    );
+                }
+            }
+        }
+
+        var after = ProviderWorkspaceState.For(loaded, location.Root, lifecycle.GlobalConfigurationPath);
+        foreach (var view in after)
+        {
+            await output.WriteLineAsync($"{view.Provider}: {view.State}: {view.Detail}", CancellationToken.None);
+        }
+
+        return after.Any(view => view.State is "failed") ? 1 : 0;
     }
 
     private async Task WriteChecksAsync(IReadOnlyList<HealthCheck> checks)

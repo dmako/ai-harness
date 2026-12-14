@@ -75,3 +75,12 @@ public sealed class ProviderNotIndexedException : Exception
     public ProviderNotIndexedException(string message, Exception innerException)
         : base(message, innerException) { }
 }
+
+/// <summary>
+/// A provider that can prepare what its first question needs (a workspace load) before the question arrives: an agent
+/// session starts it in the background and never waits for it.
+/// </summary>
+public interface IProviderWarmup : IProvider
+{
+    Task WarmAsync(CancellationToken cancellationToken = default);
+}

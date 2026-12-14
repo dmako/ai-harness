@@ -46,8 +46,12 @@ internal sealed class McpCommand(
             new ProviderProcessFactory(),
             detectedLanguages: languages,
             builtInSearch: true,
-            observations: observations
+            observations: observations,
+            workspaces: new Core.Providers.ProviderWorkspaces(
+                Core.Providers.ProviderWorkspaces.DirectoryFor(lifecycle.GlobalConfigurationPath)
+            )
         );
+        providers.Warm(cancellationToken);
         await using var calls = new TelemetryRecorder(
             location.DatabasePath,
             location.Configuration.Value.Storage.BusyTimeoutMs,

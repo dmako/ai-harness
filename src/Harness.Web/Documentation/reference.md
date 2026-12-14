@@ -52,7 +52,7 @@ uninstall` alone lets you pick what to remove.
 | `harness update` | Installs the newest release from GitHub over the running harness: the archive for this platform, verified against `SHA256SUMS` before anything changes; each replaced file is moved aside (`NAME.old`, deleted once it no longer runs) and put back if the update fails. Only harness's own files are touched. `--check` only prints this version and the newest one (GitHub is asked at most once a day; offline the newest is unknown). `--prerelease` counts prereleases. After installing, the new harness runs `harness migrate --providers` and the update says which provider versions moved and which were kept. Restart `harness ui` afterwards and run `harness migrate`. |
 | `harness migrate` | After an upgrade: brings the machine (global config, knowledge databases, user-scope MCP entries and hooks) and then every registered project (what `init` does, plus the guidance, hooks and MCP entries it already has) up to date, and syncs every worktree that exists. Projects run in parallel (`--jobs N`, default the processor count up to 4). `--full` makes the syncs full ones, `--dry-run` changes nothing, and `--json` gives a per-project result. It also moves provider versions (Providers › Provider versions); `--providers` does only that. Exits 1 when a project failed or was skipped (its folder is missing; it stays registered). |
 | `harness install` / `uninstall` | In a terminal: the setup wizard. With flags: adds or removes harness in Claude Code / Codex (`--client`, `--scope`, `--dry-run`). |
-| `harness doctor` | Checks the installation, database, clients, hooks, providers, NuGet package sources and SCM connections, with a fix for each problem (`--all`: every project on the machine; `--fix nuget-config`, with `--dry-run` to only show it: writes the nuget provider's project override; `--fix roslyn-config` writes the roslyn-backed-mcp settings it proposes, see Providers › Roslyn-Backed-MCP settings). |
+| `harness doctor` | Checks the installation, database, clients, hooks, providers, NuGet package sources and SCM connections, with a fix for each problem (`--all`: every project on the machine; `--fix nuget-config`, with `--dry-run` to only show it: writes the nuget provider's project override; `--fix roslyn-config` writes the roslyn-backed-mcp settings it proposes, see Providers › Roslyn-Backed-MCP settings; `--fix workspace` loads a workspace that failed to load again, see Providers › Roslyn-Backed-MCP workspace). |
 | `harness status` | The project, its Git state, database and clients. |
 | `harness sync` | Refreshes the recorded state (branch, HEAD, files, findings). The Git hooks run it for you. |
 | `harness instructions` | Adds the harness guidance for agents to AGENTS.md / CLAUDE.md (`--remove`). |
@@ -264,6 +264,53 @@ already sets, each line saying the old and the new value. Nothing is changed
 without that step. A running shared server keeps the old values until it is
 restarted: harness ui then offers Restart, and the command line names
 `harness providers sessions restart`.
+
+### Roslyn-Backed-MCP workspace
+
+Every C# answer of roslyn-backed-mcp comes from a workspace: the repository's
+solution (its `.slnx`, `.sln`, or the one `.csproj`) loaded into the server.
+Harness opens it, keeps it in step with the repository and says how ready it
+is:
+
+- **Session start.** When an agent session starts on a repository with C#
+  and the provider is on, harness loads the workspace in the background,
+  compiled ahead (`prewarm`). The session does not wait for it; the first C#
+  question finds it ready, or waits for the load still under way.
+- **One load per solution.** The shared server of the worktree keeps the
+  workspace; every later session and question reuses it (the server answers a
+  second load of the same solution with the workspace it has). A restarted
+  server loads it again.
+- **After Git changes.** The Git hooks (after a checkout, merge or rewrite,
+  such as a pull with rebase) and `harness sync` reload the workspace when a
+  solution, project or build file changed (`*.sln`, `*.slnx`, `*.slnf`,
+  `*.csproj`, `*.props`, `*.targets`, `global.json`, `nuget.config`,
+  `packages.lock.json`). Edits to source files the server follows by itself.
+  A sync reloads only a workspace a running server holds; it never starts a
+  server to do it. A question asked during the reload waits for it and is
+  answered from the reloaded workspace.
+- **Closed when no longer needed.** When the solution it holds is gone or
+  another one is found, harness closes the old workspace and loads the new
+  one.
+
+After each load and reload harness asks the server's readiness report and
+shows the workspace's state in `harness doctor` (the **workspace** check), in
+harness ui (Health, and each shared server on Machine › Tools and on the
+project's Agents › Tools & providers) and in `provider_status` (its
+`workspace`):
+
+| State | Meaning |
+| --- | --- |
+| `not loaded` | No running server holds it; the next agent session or C# question loads it. |
+| `loading`, `reloading` | A load, or a reload after a solution or project change, is under way; a question waits for it. |
+| `ready` | Loaded and ready: C# answers are compiler-exact. With the project count, errors and how long the load took. |
+| `restore-needed`, `build-needed`, `analyzer-limited` | Loaded, but the server says what keeps it from being complete (packages not restored, outputs not built, analyzers not loaded) and what to do. Shown, but not as a warning: answers may miss what that part holds, but the server can also say it of a repository that is restored. |
+| `stale` | Files changed on disk and the server has not caught up yet; it reloads at the next question. |
+| `failed` | The load or reload failed; the server's error is shown. |
+
+A failed workspace's Fix (in Health, or `harness doctor --fix workspace`)
+loads it again now, waiting up to 100 s; when it still fails while a shared
+server runs, harness ui offers Restart, which stops that server so the next
+question or session loads the workspace in a new one.
 
 ### Provider versions
 

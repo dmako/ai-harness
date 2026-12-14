@@ -180,12 +180,32 @@ public static partial class ConfigurationExample
                 new("tool", "\"workspace_load\""),
                 new("args", "{ path = \"{solution}\" }", "{root}, or {solution}: the .slnx, .sln or .csproj found"),
                 new("value", "\"workspaceId\"", "where the value is in the answer"),
+                new("close", "\"workspace_close\"", "frees it once its solution is gone or another is found"),
+                new("close_args", "{ workspaceId = \"{load}\" }"),
             ]
         ),
         new(
             "providers.<name>.refresh",
-            "brings its index up to date on sync",
-            [new("tool", "\"index\""), new("args", "{ path = \"{root}\" }"), new("skip", "''")]
+            "brings its index up to date on sync ({load} in args: reloads the load's workspace, only if a server holds it)",
+            [
+                new("tool", "\"index\""),
+                new("args", "{ path = \"{root}\" }"),
+                new("skip", "''"),
+                new("paths", "[]", "only when a changed file's name matches one (\"*.csproj\"); empty: every sync"),
+            ]
+        ),
+        new(
+            "providers.<name>.readiness",
+            "asked after each load and reload: the workspace state doctor, harness ui and provider_status show",
+            [
+                new("tool", "\"workspace_readiness_report\""),
+                new("args", "{ workspaceId = \"{load}\" }"),
+                new("verdict", "\"workspace.verdict\"", "ready, or what keeps it from being"),
+                new("projects", "\"workspace.projectCount\""),
+                new("errors", "\"workspace.readinessSummary.workspaceErrorCount\""),
+                new("hint", "\"workspace.readinessSummary.restoreHint\"", "what to do when it is not ready"),
+                new("behind", "\"workspace.readinessSummary.isStale\"", "true when it lags behind the files"),
+            ]
         ),
         new(
             "providers.<name>.resolve",
@@ -254,6 +274,7 @@ public static partial class ConfigurationExample
                 "index_worktrees",
                 "env",
                 "load",
+                "readiness",
                 "shared",
                 "idle_minutes",
                 "memory_mb",
@@ -273,12 +294,15 @@ public static partial class ConfigurationExample
         ("providers.*.capabilities.*.chain.where", null),
         ("providers.*.capabilities.*.overloads", ["tool", "args", "items", "value", "arg", "next", "page"]),
         ("providers.*.capabilities.*.overloads.args", null),
-        ("providers.*.refresh", ["tool", "args", "skip"]),
+        ("providers.*.refresh", ["tool", "args", "skip", "paths"]),
         ("providers.*.refresh.args", null),
         ("providers.*.resolve", ["tool", "args", "items", "match", "value", "fix", "index"]),
         ("providers.*.resolve.args", null),
-        ("providers.*.load", ["tool", "args", "value"]),
+        ("providers.*.load", ["tool", "args", "value", "close", "close_args"]),
         ("providers.*.load.args", null),
+        ("providers.*.load.close_args", null),
+        ("providers.*.readiness", ["tool", "args", "verdict", "projects", "errors", "hint", "behind"]),
+        ("providers.*.readiness.args", null),
     ];
 
     private static string[] Levels => ["note", "warn", "problem"];

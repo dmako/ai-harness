@@ -38,6 +38,12 @@ public sealed record ProviderConfiguration
     /// <summary>A call made once per server process before any capability call (type mcp); its value is <c>{load}</c>.</summary>
     public LoadMapping? Load { get; set; }
 
+    /// <summary>
+    /// A call that reports the loaded workspace's readiness (type mcp, with a load step): asked in the background after
+    /// each load and reload, its answer is the workspace state harness shows.
+    /// </summary>
+    public ReadinessMapping? Readiness { get; set; }
+
     /// <summary>The built-in search's ripgrep (type builtin): a path or a name on PATH; empty finds rg.</summary>
     public string Rg { get; set; } = "";
 
@@ -114,6 +120,14 @@ public sealed record LoadMapping
 
     /// <summary>Where in the answer the value later calls use as <c>{load}</c> is, such as a workspace id.</summary>
     public string Value { get; set; } = "";
+
+    /// <summary>
+    /// The call that frees what the load holds once harness no longer needs it (the solution it loaded is gone or
+    /// another one is found); its arguments may use <c>{load}</c>.
+    /// </summary>
+    public string Close { get; set; } = "";
+
+    public Dictionary<string, JsonElement> CloseArgs { get; set; } = new(StringComparer.Ordinal);
 }
 
 public sealed record RefreshMapping
@@ -121,6 +135,28 @@ public sealed record RefreshMapping
     public string Tool { get; set; } = "";
     public Dictionary<string, JsonElement> Args { get; set; } = new(StringComparer.Ordinal);
     public string Skip { get; set; } = "";
+
+    /// <summary>
+    /// File names (globs such as <c>*.csproj</c>) a sync's changes must touch for the refresh to run; none runs it
+    /// on every sync. A full sync always runs it.
+    /// </summary>
+    public string[] Paths { get; set; } = [];
+}
+
+/// <summary>Where the readiness call's answer says the workspace's state (paths into the answer, as items fields).</summary>
+public sealed record ReadinessMapping
+{
+    public string Tool { get; set; } = "";
+    public Dictionary<string, JsonElement> Args { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>The verdict: ready, or what keeps it from being (restore-needed, build-needed, ...).</summary>
+    public string Verdict { get; set; } = "";
+    public string Projects { get; set; } = "";
+    public string Errors { get; set; } = "";
+    public string Hint { get; set; } = "";
+
+    /// <summary>True when files changed on disk since the load and the server has not caught up.</summary>
+    public string Behind { get; set; } = "";
 }
 
 public sealed record ResolveMapping

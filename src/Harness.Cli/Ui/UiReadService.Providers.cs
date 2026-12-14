@@ -498,6 +498,33 @@ internal sealed partial class UiReadService
         return result;
     }
 
+    /// <summary>
+    /// The workspace the shared server holds, as its provider last recorded it for the server's repository (TASK-0244);
+    /// null for a provider that records none.
+    /// </summary>
+    private JsonObject? Workspace(Harness.Infrastructure.Processes.Shared.SharedServerRecord record)
+    {
+        var recorded = new Core.Providers.ProviderWorkspaces(
+            Core.Providers.ProviderWorkspaces.DirectoryFor(lifecycle.GlobalConfigurationPath)
+        ).Read(record.Provider, record.Root);
+        if (recorded is null)
+        {
+            return null;
+        }
+
+        var view = ProviderWorkspaceState.Describe(
+            record.Provider,
+            recorded,
+            workspace => workspace.Shared && workspace.Key == record.Key
+        );
+        return new JsonObject
+        {
+            ["state"] = view.State,
+            ["level"] = view.Level,
+            ["detail"] = view.Detail,
+        };
+    }
+
     /// <summary>The machine's or one project's shared provider servers (TASK-0232).</summary>
     private JsonNode? SharedServers(UiReadRequest request, IReadOnlyList<JsonObject> projects)
     {
@@ -520,6 +547,11 @@ internal sealed partial class UiReadService
                 ["ready"] = state is "ready",
                 ["summary"] = SharedServerListing.Summary(record),
             };
+            if (Workspace(record) is { } workspace)
+            {
+                view["workspace"] = workspace;
+            }
+
             result.Add(WithProject(view, project));
         }
         return UiJson.Node(new JsonObjectMap { ["servers"] = result });

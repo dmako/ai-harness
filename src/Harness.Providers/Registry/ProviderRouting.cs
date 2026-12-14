@@ -119,11 +119,16 @@ public static class ProviderRouting
     }
 
     private class Routed(IProvider provider, string[] only, string inactive)
-        : IProvider,
-            IVersionedProvider,
-            IProviderDiscovery
+        : IVersionedProvider,
+            IProviderDiscovery,
+            IProviderWarmup
     {
         protected string InactiveReason => inactive;
+
+        public Task WarmAsync(CancellationToken cancellationToken = default) =>
+            inactive.Length is 0 && provider is IProviderWarmup warmup
+                ? warmup.WarmAsync(cancellationToken)
+                : Task.CompletedTask;
 
         public Task DiscoverAsync(CancellationToken cancellationToken = default) =>
             inactive.Length is 0 && provider is IProviderDiscovery discovery

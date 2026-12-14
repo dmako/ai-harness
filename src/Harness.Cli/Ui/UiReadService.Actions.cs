@@ -113,6 +113,31 @@ internal sealed partial class UiReadService
         return result;
     }
 
+    /// <summary>
+    /// A workspace that still failed to load after the retry names its provider to restart when its shared server
+    /// runs: a new server loads it from scratch at the next question or session.
+    /// </summary>
+    private JsonObject WithWorkspaceRestart(JsonObject result, string root)
+    {
+        if (result["ok"]?.GetValue<bool>() is true)
+        {
+            return result;
+        }
+
+        var loaded = ConfigurationLoader.LoadFiles(lifecycle.GlobalConfigurationPath, ConfigurationPaths.ProjectPath(root));
+        if (
+            ProviderWorkspaceState
+                .For(loaded, root, lifecycle.GlobalConfigurationPath)
+                .FirstOrDefault(view => view.State is "failed") is { } failed
+            && RoslynProviderFix.Running(lifecycle.GlobalConfigurationPath, failed.Provider, root).Count > 0
+        )
+        {
+            result["restart"] = failed.Provider;
+        }
+
+        return result;
+    }
+
     private async Task<JsonNode?> FixAsync(JsonObject project, JsonObject body, CancellationToken token)
     {
         RequirePresent(project);
@@ -134,7 +159,12 @@ internal sealed partial class UiReadService
         if (!fields.Flag("preview"))
         {
             var result = await HarnessFix.RunAsync(root, command, token);
-            return name == RoslynProviderCheck.Name ? WithRestart(result, root) : result;
+            return name switch
+            {
+                RoslynProviderCheck.Name => WithRestart(result, root),
+                _ when name == ProviderWorkspaceView.Check => WithWorkspaceRestart(result, root),
+                _ => result,
+            };
         }
 
         return HarnessFix.Previewed(check)

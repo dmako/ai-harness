@@ -478,6 +478,41 @@ public sealed class MachinePagesTests
     });
 
     [Fact]
+    public Task ASharedServerRowSaysWhetherItsWorkspaceIsReadyLoadingOrFailed() => Ui.RunAsync(async () =>
+    {
+        var api = new FixtureApi();
+        api.Answers["/api/shared-servers"] = """
+            {"servers":[{"id":"0123456789abcdef0123456789abcdef","root":"C:\\repos\\fixture","provider":"roslyn-backed-mcp","state":"ready","ready":true,"summary":"ready, 1 session","workspace":{"state":"ready","level":"ok","detail":"Harness.slnx loaded in 8.3 s, 21 projects"}},
+                        {"id":"1123456789abcdef0123456789abcdef","root":"C:\\repos\\loading","provider":"roslyn-backed-mcp","state":"ready","ready":true,"summary":"ready, 1 session","workspace":{"state":"loading","level":"ok","detail":"loading App.slnx since 21:30:00; a question waits for it"}},
+                        {"id":"2123456789abcdef0123456789abcdef","root":"C:\\repos\\broken","provider":"roslyn-backed-mcp","state":"ready","ready":true,"summary":"ready, 1 session","workspace":{"state":"failed","level":"warn","detail":"loading App.slnx failed in 2.1 s: The Request timer expired"}},
+                        {"id":"3123456789abcdef0123456789abcdef","root":"C:\\repos\\other","provider":"other-mcp","state":"ready","ready":true,"summary":"ready, 1 session"}]}
+            """;
+        var (window, _, model) = await Ui.OpenMainAsync(1280, 800, api: api, address: "#/machine");
+        var page = model.Page.Should().BeOfType<MachinePage>().Subject;
+        await Ui.UntilAsync(() => page.Servers.HasContent);
+        Ui.Settle();
+        var rows = page.Servers.Rows;
+
+        rows.Select(r => (r.HasWorkspace, r.WorkspaceWarns, r.WorkspaceLine))
+            .Should()
+            .Equal(
+                (true, false, "workspace ready: Harness.slnx loaded in 8.3 s, 21 projects"),
+                (true, false, "workspace loading: loading App.slnx since 21:30:00; a question waits for it"),
+                (true, true, "workspace failed: loading App.slnx failed in 2.1 s: The Request timer expired"),
+                (false, false, "")
+            );
+        var shown = window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text).ToArray();
+        shown.Should().Contain("workspace failed: loading App.slnx failed in 2.1 s: The Request timer expired");
+        shown.Should().Contain("workspace ready: Harness.slnx loaded in 8.3 s, 21 projects");
+        window
+            .GetVisualDescendants()
+            .OfType<TextBlock>()
+            .Single(t => t.Text == "workspace failed: loading App.slnx failed in 2.1 s: The Request timer expired")
+            .Classes.Should()
+            .Contain("error");
+    });
+
+    [Fact]
     public Task SearchWithoutAQueryShowsWhatEachKindIsSearchedBy() => Ui.RunAsync(async () =>
     {
         var (_, api, model) = await Ui.OpenMainAsync(1280, 800, address: "#/search");

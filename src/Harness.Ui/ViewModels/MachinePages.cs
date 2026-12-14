@@ -128,6 +128,13 @@ public sealed record SharedServerRow(SharedServer Server)
     /// <summary>"roslyn-backed-mcp · 2 sessions · 1.2 GB": the provider, then the summary after the state.</summary>
     public string Detail => string.Join(" · ", (Server.Summary ?? "").Split(", ").Skip(1).Prepend(Server.Provider));
     public string Line => Server.Provider + ": " + (Server.Summary ?? Server.State ?? "");
+
+    /// <summary>"workspace ready: Harness.slnx loaded in 8.3 s, 21 projects", or nothing for a server without one.</summary>
+    public string WorkspaceLine =>
+        Server.Workspace is { } workspace ? "workspace " + workspace.State + ": " + workspace.Detail : "";
+
+    public bool HasWorkspace => Server.Workspace is not null;
+    public bool WorkspaceWarns => Server.Workspace is { Level: not "ok" };
     public bool Ready => StateWord is "ready";
     public bool Loading => !Ready && StateWord is not "stopping";
     public bool Bad => !Ready && !Loading;

@@ -23,6 +23,21 @@ public sealed class RoslynMcpContractTests
             "inputs": ["autoRestore", "evictPolicy", "expandSanctionedRoots", "path", "prewarm", "verbose"],
             "answers": ["workspaceId", "projectCount", "documentCount"]
           },
+          "workspace_reload": {
+            "inputs": ["autoRestore", "verbose", "workspaceId"],
+            "answers": ["workspaceId", "workspaceVersion", "projectCount", "isStale", "isReady", "restoreHint"]
+          },
+          "workspace_readiness_report": {
+            "inputs": ["workspaceId"],
+            "answers": ["reportKind", "loadedWorkspaces", "workspace", "workspace.verdict", "workspace.projectCount",
+              "workspace.readinessSummary", "workspace.readinessSummary.workspaceErrorCount",
+              "workspace.readinessSummary.restoreHint", "workspace.readinessSummary.isStale",
+              "workspace.readinessSummary.isReady"]
+          },
+          "workspace_close": {
+            "inputs": ["drainProcesses", "workspaceId"],
+            "answers": ["success", "workspaceId"]
+          },
           "find_references": {
             "inputs": ["allowElicitation", "candidateOffset", "column", "filePath", "limit", "line", "metadataName",
               "offset", "projectFilter", "summary", "symbolHandle", "workspaceId"],
@@ -60,7 +75,13 @@ public sealed class RoslynMcpContractTests
     [Fact]
     public void EveryToolAndArgumentThePackSendsIsInThePinnedVersion()
     {
-        List<(string Tool, IEnumerable<string> Arguments)> calls = [(Pack.Load!.Tool, Pack.Load.Args.Keys)];
+        List<(string Tool, IEnumerable<string> Arguments)> calls =
+        [
+            (Pack.Load!.Tool, Pack.Load.Args.Keys),
+            (Pack.Load.Close, Pack.Load.CloseArgs.Keys),
+            (Pack.Refresh!.Tool, Pack.Refresh.Args.Keys),
+            (Pack.Readiness!.Tool, Pack.Readiness.Args.Keys),
+        ];
         foreach (var (_, mapping) in Pack.Capabilities.Where(pair => pair.Value.Walk.Length is 0))
         {
             calls.Add((mapping.Tool, mapping.Args.Keys));
@@ -71,7 +92,18 @@ public sealed class RoslynMcpContractTests
             }
         }
 
-        calls.Select(call => call.Tool).Distinct().Should().BeEquivalentTo("workspace_load", "find_references", "callers_callees");
+        calls
+            .Select(call => call.Tool)
+            .Distinct()
+            .Should()
+            .BeEquivalentTo(
+                "workspace_load",
+                "workspace_close",
+                "workspace_reload",
+                "workspace_readiness_report",
+                "find_references",
+                "callers_callees"
+            );
         foreach (var (tool, arguments) in calls)
         {
             Inputs(tool).Should().Contain(arguments, $"{tool} of {Pinned} takes every argument the pack sends it");
@@ -97,5 +129,33 @@ public sealed class RoslynMcpContractTests
         }
 
         Pack.Capabilities["code.impact"].Walk.Should().Be("code.callers", "impact walks the callers, not impact_analysis");
+    }
+
+    [Theory]
+    [InlineData("""{"error":true,"category":"Timeout","message":"The Request timer expired"}""", "The Request timer expired")]
+    [InlineData("""{"error":"no such workspace"}""", "no such workspace")]
+    [InlineData("""{"error":{"message":"nested"}}""", "nested")]
+    public void AToolErrorSaysTheServersMessageWhetherErrorIsTheMessageOrOnlyAFlag(string answer, string message)
+    {
+        var result = new ModelContextProtocol.Protocol.CallToolResult
+        {
+            IsError = true,
+            Content = [new ModelContextProtocol.Protocol.TextContentBlock { Text = answer }],
+        };
+
+        Harness.Providers.Mcp.McpMapping.ToolError("roslyn-backed-mcp", "workspace_load", result).Detail.Should().Be(message);
+    }
+
+    [Fact]
+    public void TheWorkspaceIsClosedReloadedAndReportedByItsIdWithTheFieldsThePinnedVersionAnswers()
+    {
+        Pack.Load!.CloseArgs["workspaceId"].GetString().Should().Be("{load}");
+        Pack.Refresh!.Args["workspaceId"].GetString().Should().Be("{load}");
+        Pack.Refresh.Paths.Should().Contain(["*.slnx", "*.sln", "*.csproj"]);
+        var readiness = Pack.Readiness!;
+        readiness.Args["workspaceId"].GetString().Should().Be("{load}");
+        Answers(readiness.Tool)
+            .Should()
+            .Contain([readiness.Verdict, readiness.Projects, readiness.Errors, readiness.Hint, readiness.Behind]);
     }
 }

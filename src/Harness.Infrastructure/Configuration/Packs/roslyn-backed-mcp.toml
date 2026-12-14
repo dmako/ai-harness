@@ -46,11 +46,33 @@ memory_mb = 3072
 #     must stay); ROSLYNMCP_OBSERVABILITY_SINK (file) its diagnostic log.
 env = { ROSLYNMCP_SANCTIONED_ROOTS = "{root}", ROSLYNMCP_REQUEST_TIMEOUT_SECONDS = "300", ROSLYNMCP_RATE_LIMIT_MAX_REQUESTS = "400" }
 
-# The workspace every later call names; loaded again by a restarted server.
+# The workspace every later call names: loaded in the background when an agent session starts, again by a restarted
+# server, and closed once the solution it holds is gone or another one is found. prewarm compiles it during the load,
+# so the first question does not (measured on this repository: load 14 s to 30 s, first question 17 s to 2 s).
 [load]
 tool = "workspace_load"
-args = { path = "{solution}" }
+args = { path = "{solution}", prewarm = true }
 value = "workspaceId"
+close = "workspace_close"
+close_args = { workspaceId = "{load}" }
+
+# A sync (the Git hooks after a checkout, merge or rewrite, or harness sync) reloads the workspace when a solution,
+# project or build file changed and a server already holds it; edits to sources the server follows by itself.
+[refresh]
+tool = "workspace_reload"
+args = { workspaceId = "{load}", verbose = false }
+paths = ["*.sln", "*.slnx", "*.slnf", "*.csproj", "*.props", "*.targets", "global.json", "nuget.config", "packages.lock.json"]
+
+# The workspace's state after each load and reload: the server's verdict (ready, restore-needed, build-needed or
+# analyzer-limited), project and error counts, what to do, and whether it lags behind the files.
+[readiness]
+tool = "workspace_readiness_report"
+args = { workspaceId = "{load}" }
+verdict = "workspace.verdict"
+projects = "workspace.projectCount"
+errors = "workspace.readinessSummary.workspaceErrorCount"
+hint = "workspace.readinessSummary.restoreHint"
+behind = "workspace.readinessSummary.isStale"
 
 # One item per reference, named by the member it is in.
 [capabilities."code.references"]

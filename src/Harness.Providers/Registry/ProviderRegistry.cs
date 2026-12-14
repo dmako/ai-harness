@@ -34,6 +34,31 @@ public sealed class ProviderRegistry : IContextProviderRegistry, IAsyncDisposabl
         }
     }
 
+    /// <summary>
+    /// Starts what each provider's first question needs (a C# workspace load) in the background, as an agent session
+    /// starts: nothing waits for it, and a failure is recorded for doctor, harness ui and provider_status (TASK-0244).
+    /// </summary>
+    public void Warm(CancellationToken cancellationToken)
+    {
+        foreach (var provider in Providers().OfType<IProviderWarmup>())
+        {
+            _ = Task.Run(
+                async () =>
+                {
+                    try
+                    {
+                        await provider.WarmAsync(cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (Exception)
+                    {
+                        // Best effort: the first question loads it and reports what failed.
+                    }
+                },
+                CancellationToken.None
+            );
+        }
+    }
+
     /// <summary>Records a provider that could not be registered, for provider_status to name.</summary>
     public void AddUnavailable(UnavailableProvider provider)
     {

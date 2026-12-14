@@ -1,0 +1,262 @@
+using System.Diagnostics;
+using System.Text.Json.Nodes;
+using AwesomeAssertions;
+using Harness.Core.Providers;
+using Harness.Core.Sync;
+using Harness.Infrastructure.Configuration;
+using Harness.Infrastructure.Processes;
+using Harness.Integration.Sync;
+using Harness.Providers.Mcp;
+using Harness.Providers.Packs;
+using Xunit;
+
+namespace Harness.Integration.Providers;
+
+/// <summary>
+/// The roslyn-backed-mcp pack's workspace against the fake MCP worker (TASK-0244): loaded in the background when a
+/// session starts, reloaded by a sync only when a solution or project file changed, closed once its solution is gone,
+/// and its state and readiness recorded.
+/// </summary>
+[Collection("Provider processes")]
+public sealed class ProviderWorkspaceTests
+{
+    private const string Name = "roslyn-backed-mcp";
+
+    private const string Readiness = """
+        {"workspace":{"verdict":"restore-needed","projectCount":2,
+          "readinessSummary":{"workspaceErrorCount":1,"restoreHint":"Run dotnet restore","isStale":false}}}
+        """;
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    /// <summary>The pack against the worker, whose answers are files in <paramref name="worker"/>; not shared.</summary>
+    private static ProviderConfiguration Pack(string worker) =>
+        ConfigurationLoader.PackDefaults(Name)! with
+        {
+            Command = "dotnet",
+            Args = [ProviderFixture.Worker, "normal", worker],
+            TimeoutMs = 10000,
+            Shared = false,
+            Env = new(StringComparer.Ordinal) { ["HARNESS_PROVIDER_CALLS"] = Calls(worker) },
+        };
+
+    private static string Calls(string worker) => Path.Combine(worker, "calls.log");
+
+    private static string[] Called(string worker) =>
+        File.Exists(Calls(worker)) ? File.ReadAllLines(Calls(worker)) : [];
+
+    private static ProviderFixture Worker()
+    {
+        var fixture = new ProviderFixture();
+        fixture.Write("workspace_load.json", """{"workspaceId":"ws-1"}""");
+        fixture.Write("workspace_readiness_report.json", Readiness);
+        fixture.Write("workspace_reload.json", """{"workspaceId":"ws-1","workspaceVersion":2}""");
+        fixture.Write("find_references.json", """{"items":[],"hasMore":false}""");
+        return fixture;
+    }
+
+    private static async Task<ProviderWorkspace> RecordedAsync(ProviderWorkspaces store, string root, Func<ProviderWorkspace, bool> done)
+    {
+        var deadline = Stopwatch.StartNew();
+        while (true)
+        {
+            if (store.Read(Name, root) is { } recorded && done(recorded))
+            {
+                return recorded;
+            }
+
+            deadline.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(30), "the workspace should have been recorded by now");
+            await Task.Delay(50, Token);
+        }
+    }
+
+    [Fact]
+    public async Task ASessionStartLoadsTheWorkspaceInTheBackgroundSoTheFirstQuestionDoesNotWaitForIt()
+    {
+        using var fixture = Worker();
+        fixture.Write("App.slnx", "<Solution />");
+        fixture.Write("workspace_load.delay", "1500");
+        var store = new ProviderWorkspaces(Path.Combine(fixture.Root, "workspaces"));
+        await using var registry = ConfiguredProviders.Build(
+            new Dictionary<string, ProviderConfiguration>(StringComparer.Ordinal) { [Name] = Pack(fixture.Root) },
+            fixture.Root,
+            new ProviderProcessFactory(),
+            detectedLanguages: ["csharp"],
+            workspaces: store
+        );
+
+        var started = Stopwatch.StartNew();
+        registry.Warm(Token);
+        started.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(1), "a session start never waits for the load");
+
+        (await RecordedAsync(store, fixture.Root, recorded => recorded.State is "loading")).Solution.Should().Be(
+            Path.Combine(fixture.Root, "App.slnx")
+        );
+        var loaded = await RecordedAsync(store, fixture.Root, recorded => recorded.Verdict.Length > 0);
+        loaded.Should().BeEquivalentTo(
+            new ProviderWorkspace
+            {
+                State = "loaded",
+                Verdict = "restore-needed",
+                Projects = 2,
+                Errors = 1,
+                Detail = "Run dotnet restore",
+                Solution = Path.Combine(fixture.Root, "App.slnx"),
+                Workspace = "ws-1",
+                Pid = Environment.ProcessId,
+            },
+            options => options.Excluding(recorded => recorded.At).Excluding(recorded => recorded.Ms)
+        );
+        loaded.Ms.Should().BeGreaterThanOrEqualTo(1400);
+
+        var question = Stopwatch.StartNew();
+        var provider = registry.Providers().Single(provider => provider.Name == Name);
+        (await provider.ExecuteAsync(new(Capabilities.References, "App.Core.Service.Run"), Token)).Error.Should().BeNull();
+        question.Elapsed.Should().BeLessThan(TimeSpan.FromMilliseconds(1400), "the workspace was loaded before it");
+        // find_references twice: once for the name's overloads, once for its references.
+        Called(fixture.Root)
+            .Should()
+            .Equal("workspace_load", "workspace_readiness_report", "find_references", "find_references");
+    }
+
+    [Fact]
+    public async Task ABranchSwitchThatChangesAProjectFileReloadsTheWorkspaceAndASourceEditDoesNot()
+    {
+        using var sync = await SyncFixture.CreateAsync();
+        sync.Write("App.slnx", "<Solution />");
+        sync.Write("src/App/App.csproj", "<Project />");
+        await sync.CommitAsync("solution");
+        await sync.RunAsync();
+        using var worker = Worker();
+        var store = new ProviderWorkspaces(Path.Combine(worker.Root, "workspaces"));
+        await using var provider = GenericMcpProvider.Build(
+            Name,
+            Pack(worker.Root),
+            sync.Root,
+            new ProviderProcessFactory(),
+            workspaces: store
+        );
+        var refresher = provider.Should().BeAssignableTo<IProviderRefresher>().Subject;
+        await ((IProviderWarmup)provider).WarmAsync(Token);
+
+        sync.Write("src/App/Program.cs", "class Program {}");
+        await sync.CommitAsync("edit");
+        var edited = (await sync.RunAsync(new() { Refreshers = [refresher] })).Files!;
+        edited.Providers.Should().Equal(new ProviderOutcome(Name, "skipped", "no solution or project file changed"));
+
+        await sync.GitAsync("switch", "-c", "topic");
+        sync.Write("src/App/App.csproj", "<Project><PropertyGroup /></Project>");
+        await sync.CommitAsync("project");
+        var switched = (await sync.RunAsync(new() { Refreshers = [refresher] })).Files!;
+        switched.BranchSwitch.Should().BeTrue();
+        switched.Providers.Should().Equal(new ProviderOutcome(Name, "refreshed", "workspace_reload: reloaded App.slnx"));
+
+        var reload = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(worker.Root, "workspace_reload.args"), Token))!;
+        reload["workspaceId"]!.GetValue<string>().Should().Be("ws-1");
+        reload["verbose"]!.GetValue<bool>().Should().BeFalse();
+        Called(worker.Root)
+            .Should()
+            .Equal("workspace_load", "workspace_readiness_report", "workspace_reload", "workspace_readiness_report");
+        var recorded = store.Read(Name, sync.Root)!;
+        recorded.State.Should().Be("loaded");
+        recorded.Verdict.Should().Be("restore-needed");
+    }
+
+    [Fact]
+    public async Task ASyncNeverStartsAServerJustToReloadAWorkspaceNoneHolds()
+    {
+        using var fixture = Worker();
+        fixture.Write("App.slnx", "<Solution />");
+        await using var provider = GenericMcpProvider.Build(
+            Name,
+            Pack(fixture.Root),
+            fixture.Root,
+            new ProviderProcessFactory(),
+            workspaces: new ProviderWorkspaces(Path.Combine(fixture.Root, "workspaces"))
+        );
+
+        var result = await ((IProviderRefresher)provider).RefreshAsync(new(false, ["src/App/App.csproj"]), Token);
+
+        result.Should().Be(new RefreshResult(true, "no running server holds a workspace to reload"));
+        Called(fixture.Root).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TheWorkspaceOfASolutionThatIsGoneIsClosedAndTheOneFoundNowIsLoaded()
+    {
+        using var fixture = Worker();
+        var app = Path.Combine(fixture.Root, "App.slnx");
+        var other = Path.Combine(fixture.Root, "Other.slnx");
+        fixture.Write("App.slnx", "<Solution />");
+        fixture.Write(
+            "workspace_load.keyed.json",
+            new JsonObject
+            {
+                ["key"] = "path",
+                ["answers"] = new JsonObject
+                {
+                    [app] = new JsonObject { ["workspaceId"] = "ws-1" },
+                    [other] = new JsonObject { ["workspaceId"] = "ws-2" },
+                },
+            }.ToJsonString()
+        );
+        var store = new ProviderWorkspaces(Path.Combine(fixture.Root, "workspaces"));
+        await using var provider = GenericMcpProvider.Build(
+            Name,
+            Pack(fixture.Root),
+            fixture.Root,
+            new ProviderProcessFactory(),
+            workspaces: store
+        );
+        await ((IProviderWarmup)provider).WarmAsync(Token);
+        store.Read(Name, fixture.Root)!.Workspace.Should().Be("ws-1");
+
+        File.Delete(app);
+        fixture.Write("Other.slnx", "<Solution />");
+        var result = await ((IProviderRefresher)provider).RefreshAsync(new(false, ["App.slnx", "Other.slnx"]), Token);
+
+        result.Should().Be(new RefreshResult(false, "workspace_load: loaded Other.slnx"));
+        var close = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(fixture.Root, "workspace_close.args"), Token))!;
+        close["workspaceId"]!.GetValue<string>().Should().Be("ws-1");
+        Called(fixture.Root)
+            .Should()
+            .Equal(
+                "workspace_load",
+                "workspace_readiness_report",
+                "workspace_close",
+                "workspace_load",
+                "workspace_readiness_report"
+            );
+        var recorded = store.Read(Name, fixture.Root)!;
+        recorded.Workspace.Should().Be("ws-2");
+        recorded.Solution.Should().Be(other);
+    }
+
+    [Fact]
+    public async Task AFailedLoadIsRecordedWithTheServersErrorAndTheQuestionReportsIt()
+    {
+        using var fixture = Worker();
+        fixture.Write("App.slnx", "<Solution />");
+        fixture.Write(
+            "workspace_load.json",
+            """{"error":true,"category":"Timeout","message":"The Request timer expired after 2,1s (configured for 2,0s)."}"""
+        );
+        fixture.Write("workspace_load.error", "");
+        var store = new ProviderWorkspaces(Path.Combine(fixture.Root, "workspaces"));
+        await using var provider = GenericMcpProvider.Build(
+            Name,
+            Pack(fixture.Root),
+            fixture.Root,
+            new ProviderProcessFactory(),
+            workspaces: store
+        );
+
+        await ((IProviderWarmup)provider).WarmAsync(Token);
+
+        var recorded = store.Read(Name, fixture.Root)!;
+        recorded.State.Should().Be("failed");
+        recorded.Detail.Should().Contain("Request timer expired");
+        var answer = await provider.ExecuteAsync(new(Capabilities.References, "App.Core.Service.Run"), Token);
+        answer.Error.Should().BeOfType<ProviderException>().Which.Detail.Should().Contain("Request timer expired");
+    }
+}

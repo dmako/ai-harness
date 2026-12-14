@@ -402,6 +402,11 @@ public sealed class ProjectLifecycle(string? globalConfigurationPath = null, str
             {
                 inspection = inspection with { Roslyn = RoslynProviderFix.Health(roslyn) };
             }
+
+            inspection = inspection with
+            {
+                Workspaces = [.. ProviderWorkspaceState.For(loaded, root, GlobalConfigurationPath).Select(view => view.Health())],
+            };
         }
 
         if (!location.Initialized)

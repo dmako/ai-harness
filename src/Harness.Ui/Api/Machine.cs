@@ -198,6 +198,19 @@ public sealed class SharedServer
 
     public string? ProjectId { get; init; }
     public string? ProjectName { get; init; }
+
+    /// <summary>The workspace the server holds for its repository (TASK-0244); null for a server without one.</summary>
+    public ServerWorkspace? Workspace { get; init; }
+}
+
+/// <summary>A shared server's workspace: not loaded, loading, reloading, ready, stale, failed or the server's verdict.</summary>
+public sealed class ServerWorkspace
+{
+    public required string State { get; init; }
+
+    /// <summary>ok, or warn when C# answers cannot be trusted yet.</summary>
+    public string Level { get; init; } = "ok";
+    public string Detail { get; init; } = "";
 }
 
 /// <summary>POST /api/shared-servers/{restart|stop}: one server by its key, or a project's servers.</summary>

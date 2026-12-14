@@ -323,6 +323,9 @@
                             <SelectableTextBlock Classes="mono small muted" Text="{Binding Server.Id}" VerticalAlignment="Center" TextWrapping="Wrap" />
                           </WrapPanel>
                           <TextBlock Classes="muted small" Text="{Binding Detail}" TextWrapping="Wrap" />
+                          <TextBlock Classes="small" Classes.muted="{Binding !WorkspaceWarns}" Classes.error="{Binding WorkspaceWarns}"
+                                     Text="{Binding WorkspaceLine}" IsVisible="{Binding HasWorkspace}" TextWrapping="Wrap"
+                                     AutomationProperties.Name="{Binding WorkspaceLine}" />
                         </StackPanel>
                       </DockPanel>
                     </Border>

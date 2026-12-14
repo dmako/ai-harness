@@ -25,6 +25,7 @@ public static class ConfiguredProviders
         NotIndexedMemo? notIndexed = null,
         ProviderObservations? observations = null,
         bool builtInSearch = false,
+        ProviderWorkspaces? workspaces = null,
         SearchToolset? searchTools = null
     )
     {
@@ -63,7 +64,8 @@ public static class ConfiguredProviders
                             factory,
                             environment,
                             notIndexed: notIndexed,
-                            observations: observations
+                            observations: observations,
+                            workspaces: workspaces
                         ),
                         SearchTools.ProviderType => new RgFdProvider(
                             pair.Key,
