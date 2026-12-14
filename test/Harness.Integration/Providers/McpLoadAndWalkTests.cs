@@ -265,6 +265,56 @@ public sealed class McpLoadAndWalkTests
     }
 
     [Fact]
+    public async Task TheLoadAndAFailureAboutALimitAreRecordedButAMissIsNot()
+    {
+        using var fixture = new ProviderFixture();
+        fixture.Write("workspace_load.json", """{"workspaceId":"ws-1"}""");
+        fixture.Write("refs.json", """{"error":true,"message":"Rate limit exceeded: 120 per 60 s"}""");
+        fixture.Write("refs.error", "");
+        fixture.Write("find.json", """{"error":true,"category":"NotFound","message":"no symbol"}""");
+        fixture.Write("find.error", "");
+        var configuration = new ProviderConfiguration
+        {
+            Type = "mcp",
+            Load = new()
+            {
+                Tool = "workspace_load",
+                Args = new(StringComparer.Ordinal) { ["path"] = JsonSerializer.SerializeToElement("{root}") },
+                Value = "workspaceId",
+            },
+            Capabilities = new(StringComparer.Ordinal)
+            {
+                [Capabilities.References] = new() { Tool = "refs", Items = "items" },
+                [Capabilities.Callers] = new() { Tool = "find", Items = "items" },
+            },
+        };
+        var directory = Path.Combine(fixture.Root, "observed");
+        var observations = new ProviderObservations(directory);
+        await using (
+            var provider = GenericMcpProvider.Build(
+                "roslyn",
+                configuration with
+                {
+                    Command = "dotnet",
+                    Args = [ProviderFixture.Worker, "normal", fixture.Root],
+                    TimeoutMs = 10000,
+                },
+                fixture.Root,
+                new ProviderProcessFactory(),
+                observations: observations
+            )
+        )
+        {
+            (await provider.ExecuteAsync(new(Capabilities.References, "x"), Token)).Error.Should().NotBeNull();
+            (await provider.ExecuteAsync(new(Capabilities.Callers, "x"), Token)).Error.Should().NotBeNull();
+        }
+
+        var calls = observations.Read("roslyn", fixture.Root);
+        calls.Select(call => (call.Tool, call.Ok)).Should().Equal(("workspace_load", true), ("refs", false));
+        calls[1].Error.Should().Contain("Rate limit exceeded");
+    }
+
+    [Fact]
     public async Task TheLoadRunsOncePerServerProcessAgainAfterARestartAndItsFailuresAreTheAnswer()
     {
         using var fixture = new ProviderFixture();

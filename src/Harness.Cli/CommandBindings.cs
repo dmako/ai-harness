@@ -110,7 +110,7 @@ internal static class CommandBindings
         var fixOption = new Option<string>("--fix")
         {
             DefaultValueFactory = _ => "",
-            Description = "Apply the fix harness can make for this check (nuget-config) and show the change",
+            Description = "Apply the fix harness can make for this check (nuget-config, roslyn-config) and show the change",
         };
         command.Options.Add(fixOption);
         var dryRunOption = new Option<bool>("--dry-run")

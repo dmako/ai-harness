@@ -850,6 +850,40 @@ public sealed class UiWriteTests
     }
 
     [Fact]
+    public async Task TheRoslynSettingsCheckIsOnItsProviderCardAndInHealthWithAFixShownFirst()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        var global = Path.Combine(fixture.Global, "config.toml");
+        var globalText = File.Exists(global) ? await File.ReadAllTextAsync(global, Token) : "";
+        await File.WriteAllTextAsync(
+            global,
+            globalText + "\n[providers.roslyn-backed-mcp]\nenv = { ROSLYNMCP_MAX_WORKSPACES = \"0\" }\n",
+            Token
+        );
+        await using var server = await UiFixture.StartAsync(fixture);
+        var root = $"/api/projects/{ProjectId(fixture)}";
+
+        var providers = await UiTests.ReadAsync(server.Client, root + "/providers");
+        var roslyn = providers["providers"]!.AsArray().Single(p => p!["name"]!.GetValue<string>() == "roslyn-backed-mcp")!;
+        roslyn["check"]!["name"]!.GetValue<string>().Should().Be("roslyn-config");
+        roslyn["check"]!["level"]!.GetValue<string>().Should().Be("warn");
+        roslyn["check"]!["detail"]!.GetValue<string>().Should().Contain("ROSLYNMCP_MAX_WORKSPACES is 0");
+        roslyn["check"]!["fixable"]!.GetValue<bool>().Should().BeTrue();
+        var health = await UiTests.ReadAsync(server.Client, root + "/health");
+        health["previewed"]!.AsArray().Select(n => n!.GetValue<string>()).Should().Contain("roslyn-config");
+
+        var preview = await PostAsync(server.Client, root + "/fix", """{"check":"roslyn-config","preview":true}""");
+        preview["ok"]!.GetValue<bool>().Should().BeTrue(preview.ToJsonString());
+        preview["output"]!.GetValue<string>().Should().Contain("ROSLYNMCP_MAX_WORKSPACES: 0 to 16");
+        (await File.ReadAllTextAsync(global, Token)).Should().Contain("ROSLYNMCP_MAX_WORKSPACES = \"0\"");
+
+        var written = await PostAsync(server.Client, root + "/fix", """{"check":"roslyn-config"}""");
+        written["ok"]!.GetValue<bool>().Should().BeTrue(written.ToJsonString());
+        written["restart"].Should().BeNull("no shared server of it runs");
+        (await File.ReadAllTextAsync(global, Token)).Should().Contain("env = { ROSLYNMCP_MAX_WORKSPACES = \"16\" }");
+    }
+
+    [Fact]
     public async Task TaskIsDeletedFromTheUiUnlessAnotherDependsOnIt()
     {
         using var fixture = await SyncFixture.CreateAsync();

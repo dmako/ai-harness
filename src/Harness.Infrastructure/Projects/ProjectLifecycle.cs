@@ -397,6 +397,11 @@ public sealed class ProjectLifecycle(string? globalConfigurationPath = null, str
             {
                 inspection = inspection with { NuGet = NuGetProviderFix.Health(nuget) };
             }
+
+            if (RoslynProviderFix.Check(loaded, root, GlobalConfigurationPath) is { } roslyn)
+            {
+                inspection = inspection with { Roslyn = RoslynProviderFix.Health(roslyn) };
+            }
         }
 
         if (!location.Initialized)

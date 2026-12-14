@@ -540,6 +540,96 @@ public sealed class ProjectLifecycleTests
     }
 
     [Fact]
+    public async Task DoctorChecksTheRoslynSettingsAndItsFixWritesTheProposedValuesOnce()
+    {
+        using var fixture = new ProjectFixture();
+        var token = TestContext.Current.CancellationToken;
+        var root = await fixture.CreateRepositoryAsync("roslyn");
+        Directory.CreateDirectory(fixture.GlobalDirectory);
+        await File.WriteAllTextAsync(fixture.GlobalConfig, "[providers.roslyn-backed-mcp]\n", token);
+        var config = ConfigurationPaths.ProjectPath(root);
+        Directory.CreateDirectory(Path.GetDirectoryName(config)!);
+        const string Before =
+            "# ours\n[providers.roslyn-backed-mcp]  # the project's own\nenv = { ROSLYNMCP_MAX_WORKSPACES = \"0\" }\n";
+        await File.WriteAllTextAsync(config, Before, token);
+        // a load the server cut off at its request timeout, as the provider recorded it
+        new Harness.Core.Providers.ProviderObservations(
+            Harness.Core.Providers.ProviderObservations.DirectoryFor(fixture.GlobalConfig)
+        ).Record(
+            "roslyn-backed-mcp",
+            root,
+            new(
+                DateTimeOffset.UtcNow,
+                "workspace_load",
+                300_100,
+                false,
+                false,
+                "The Request timer expired after 300,1s. Increase ROSLYNMCP_REQUEST_TIMEOUT_SECONDS if this operation needs more time."
+            )
+        );
+
+        var doctor = await fixture.CliAsync("doctor", "--project", root, "--json");
+        doctor.Code.Should().Be(0, doctor.Output + doctor.Error);
+        using (var json = JsonDocument.Parse(doctor.Output))
+        {
+            var check = json
+                .RootElement.GetProperty("checks")
+                .EnumerateArray()
+                .Single(c => c.GetProperty("name").GetString() == "roslyn-config");
+            check.GetProperty("level").GetString().Should().Be("warn");
+            check
+                .GetProperty("detail")
+                .GetString()
+                .Should()
+                .Contain("ROSLYNMCP_MAX_WORKSPACES is 0")
+                .And.Contain("1 call(s) failed at ROSLYNMCP_REQUEST_TIMEOUT_SECONDS (300 s)");
+            check.GetProperty("fix").GetString().Should().StartWith("harness doctor --fix roslyn-config");
+        }
+
+        var dry = await fixture.CliAsync("doctor", "--fix", "roslyn-config", "--project", root, "--dry-run");
+        dry.Code.Should().Be(0, dry.Output + dry.Error);
+        dry.Output.Should()
+            .Contain($"Would set in [providers.roslyn-backed-mcp] of {config}:")
+            .And.Contain("ROSLYNMCP_MAX_WORKSPACES: 0 to 16")
+            .And.Contain("ROSLYNMCP_REQUEST_TIMEOUT_SECONDS: 300 to 600")
+            .And.Contain("timeout_ms: 300000 to 600000")
+            .And.Contain("Dry run: nothing was changed.");
+        (await File.ReadAllTextAsync(config, token)).Should().Be(Before);
+
+        // the project's table is the one the provider came from; the global one is left alone
+        var fix = await fixture.CliAsync("doctor", "--fix", "roslyn-config", "--project", root, "--json");
+        fix.Code.Should().Be(0, fix.Output + fix.Error);
+        using (var json = JsonDocument.Parse(fix.Output))
+        {
+            json.RootElement.GetProperty("changes")
+                .EnumerateArray()
+                .Select(c => (c.GetProperty("key").GetString(), c.GetProperty("from").GetString(), c.GetProperty("to").GetString()))
+                .Should()
+                .Equal(
+                    ("ROSLYNMCP_MAX_WORKSPACES", "0", "16"),
+                    ("ROSLYNMCP_REQUEST_TIMEOUT_SECONDS", "300", "600"),
+                    ("timeout_ms", "300000", "600000")
+                );
+        }
+
+        (await File.ReadAllTextAsync(config, token))
+            .Should()
+            .Be(
+                "# ours\n[providers.roslyn-backed-mcp]  # the project's own\n"
+                    + "env = { ROSLYNMCP_MAX_WORKSPACES = \"16\", ROSLYNMCP_REQUEST_TIMEOUT_SECONDS = \"600\" }\n"
+                    + "timeout_ms = 600000\n"
+            );
+        (await File.ReadAllTextAsync(fixture.GlobalConfig, token)).Should().Be("[providers.roslyn-backed-mcp]\n");
+        var env = ConfigurationLoader.LoadFiles(fixture.GlobalConfig, config).Value.Providers["roslyn-backed-mcp"].Env;
+        env.Should().Contain("ROSLYNMCP_SANCTIONED_ROOTS", "{root}").And.Contain("ROSLYNMCP_REQUEST_TIMEOUT_SECONDS", "600");
+
+        // the recorded failure is past the new limit's reach now; nothing is left to propose
+        var again = await fixture.CliAsync("doctor", "--fix", "roslyn-config", "--project", root);
+        again.Code.Should().Be(0, again.Output + again.Error);
+        again.Output.Should().Contain("roslyn-config: nothing to fix");
+    }
+
+    [Fact]
     public async Task InspectionReadsCommittedLiveWalAndDoesNotChangeDatabaseRows()
     {
         using var fixture = new ProjectFixture();

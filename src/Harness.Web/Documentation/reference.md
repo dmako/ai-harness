@@ -52,7 +52,7 @@ uninstall` alone lets you pick what to remove.
 | `harness update` | Installs the newest release from GitHub over the running harness: the archive for this platform, verified against `SHA256SUMS` before anything changes; each replaced file is moved aside (`NAME.old`, deleted once it no longer runs) and put back if the update fails. Only harness's own files are touched. `--check` only prints this version and the newest one (GitHub is asked at most once a day; offline the newest is unknown). `--prerelease` counts prereleases. After installing, the new harness runs `harness migrate --providers` and the update says which provider versions moved and which were kept. Restart `harness ui` afterwards and run `harness migrate`. |
 | `harness migrate` | After an upgrade: brings the machine (global config, knowledge databases, user-scope MCP entries and hooks) and then every registered project (what `init` does, plus the guidance, hooks and MCP entries it already has) up to date, and syncs every worktree that exists. Projects run in parallel (`--jobs N`, default the processor count up to 4). `--full` makes the syncs full ones, `--dry-run` changes nothing, and `--json` gives a per-project result. It also moves provider versions (Providers › Provider versions); `--providers` does only that. Exits 1 when a project failed or was skipped (its folder is missing; it stays registered). |
 | `harness install` / `uninstall` | In a terminal: the setup wizard. With flags: adds or removes harness in Claude Code / Codex (`--client`, `--scope`, `--dry-run`). |
-| `harness doctor` | Checks the installation, database, clients, hooks, providers, NuGet package sources and SCM connections, with a fix for each problem (`--all`: every project on the machine; `--fix nuget-config`, with `--dry-run` to only show it: writes the nuget provider's project override). |
+| `harness doctor` | Checks the installation, database, clients, hooks, providers, NuGet package sources and SCM connections, with a fix for each problem (`--all`: every project on the machine; `--fix nuget-config`, with `--dry-run` to only show it: writes the nuget provider's project override; `--fix roslyn-config` writes the roslyn-backed-mcp settings it proposes, see Providers › Roslyn-Backed-MCP settings). |
 | `harness status` | The project, its Git state, database and clients. |
 | `harness sync` | Refreshes the recorded state (branch, HEAD, files, findings). The Git hooks run it for you. |
 | `harness instructions` | Adds the harness guidance for agents to AGENTS.md / CLAUDE.md (`--remove`). |
@@ -211,6 +211,59 @@ says what is missing.
   -p <token> --store-password-in-clear-text`); harness says plainly when the
   feed cannot be reached. A repository with its own `nuget.config` may need
   a project override: see below.
+
+### Roslyn-Backed-MCP settings
+
+The server (Darylmcd.RoslynMcp 5.4.1) reads these `ROSLYNMCP_*` variables from
+the provider's `env`; an unset one keeps the server's default. The pack sets
+the first, raises the request timeout to `timeout_ms` (a large solution loads
+longer than 120 s) and the rate limit above what one impact search asks.
+
+| Variable | Default | Effect on harness |
+|---|---|---|
+| `ROSLYNMCP_SANCTIONED_ROOTS` | none | the only folders a path may name; unset, every path is refused and nothing loads. The pack sets `{root}`, the worktree. |
+| `ROSLYNMCP_MAX_WORKSPACES` | 16 | solutions one server holds; a load past it is refused. harness has each server (one per worktree) load one. |
+| `ROSLYNMCP_REQUEST_TIMEOUT_SECONDS` | 120 | any one call, the solution's load included. The pack sets 300. |
+| `ROSLYNMCP_BUILD_TIMEOUT_SECONDS` | 300 | a build, and the budget of a load's restore |
+| `ROSLYNMCP_RESTORE_TIMEOUT_SECONDS` | 90 | a load's or reload's automatic restore |
+| `ROSLYNMCP_RATE_LIMIT_MAX_REQUESTS` | 120 | calls one server answers per window, every session together. The pack sets 400. |
+| `ROSLYNMCP_RATE_LIMIT_WINDOW_SECONDS` | 60 | the rate limit's window |
+| `ROSLYNMCP_TEST_TIMEOUT_SECONDS`, `_VULN_SCAN_TIMEOUT_SECONDS`, `_SCRIPT_TIMEOUT_SECONDS` | 600, 300, 10 | tools harness does not call |
+| `ROSLYNMCP_PREVIEW_MAX_ENTRIES`, `_PREVIEW_TTL_MINUTES` | 20, 5 | refactoring previews, which harness does not use |
+| `ROSLYNMCP_PATH_VALIDATION_FAIL_OPEN` | false | true lets every path through when no root is sanctioned |
+| `ROSLYNMCP_REFERENCE_RESPONSE_MAX_BYTES` | (not documented) | caps a reference answer; a small cap truncates callers and references |
+| `ROSLYNMCP_TOOL_TIERS` | (not documented) | hides tool tiers; the tools harness maps must stay |
+| `ROSLYNMCP_OBSERVABILITY_SINK` | file | the server's diagnostic log: file, stderr or disabled |
+
+harness records each load of the provider, each call of 5 s or more and each
+failure that names a limit (a timeout, a refused call, a full workspace table,
+a path outside the roots), the last 50 per repository, in
+`providers/observed` next to the global config. `harness doctor`'s
+**roslyn-config** check compares the settings with the repository (its
+worktrees, the solution's projects) and with what was recorded, before a
+question fails:
+
+- the sanctioned roots must hold the worktree (a failure: nothing loads);
+- `ROSLYNMCP_MAX_WORKSPACES` at least the solutions one server loads;
+- the request and build timeouts above the load or build measured (or, before
+  one is, about 1.2 s per project) and above any failure at them: it proposes
+  twice what was measured, or twice the limit a call failed at;
+- the rate limit at least the 200 calls one impact search may make;
+- `timeout_ms` above the load and the server's request timeout, so harness
+  does not give up on a call the server still answers;
+- `memory_mb` above what the solution needs (about 10 MB per project, or the
+  most a running shared server used).
+
+A failure recorded before the provider's configuration last changed no longer
+counts. The same findings are on the provider's card (Agents › Tools &
+providers), in Health and in `provider_status`. `harness doctor --fix
+roslyn-config` (Fix in harness ui, which shows the change first) writes the
+proposed values into the provider's table, in the project's config when it has
+one, else the global one: server settings into its `env` next to the ones it
+already sets, each line saying the old and the new value. Nothing is changed
+without that step. A running shared server keeps the old values until it is
+restarted: harness ui then offers Restart, and the command line names
+`harness providers sessions restart`.
 
 ### Provider versions
 

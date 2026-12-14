@@ -147,7 +147,12 @@ internal sealed partial class UiReadService
     /// </summary>
     private async Task<JsonNode?> RestartToolAsync(UiWriteRequest request, CancellationToken token)
     {
-        var tool = Tool(request);
+        var name = request.Route.Value("name");
+        // a provider a project's config sets up is not on Machine › Tools; its running servers still restart
+        var tool = DetectTools().FirstOrDefault(t => t.Name == name)
+            ?? (RunningServers(name).Length > 0
+                ? new MachineTool(name, name, MachineTools.Provider, "", "", MachineTools.Configured, "", false, Table: name)
+                : throw new UiRequestException(404, "unknown tool \"" + name + "\""));
         var table = tool.Table ?? tool.Name;
         var stopped = 0;
         foreach (var record in RunningServers(table))

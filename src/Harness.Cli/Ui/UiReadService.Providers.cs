@@ -313,6 +313,8 @@ internal sealed partial class UiReadService
         var languages = ProviderRouting.DetectLanguages(root);
         // the nuget provider against the repository's nuget.config, with Fix where harness can write the override
         var nuget = NuGetProviderFix.Check(location.Configuration, location.Root, lifecycle.NuGetUserFile);
+        // the roslyn-backed-mcp provider's settings against the repository, with Fix where harness proposes a value
+        var roslyn = RoslynProviderFix.Check(location.Configuration, location.Root, lifecycle.GlobalConfigurationPath);
         List<JsonObject> providers = [];
         foreach (var (name, configured) in configuration.Providers.OrderBy(p => p.Key, StringComparer.Ordinal))
         {
@@ -388,9 +390,18 @@ internal sealed partial class UiReadService
                 })
                 .ToArray();
             view["capabilities"] = capabilities.Length is 0 ? null : UiJson.Node(capabilities);
+            HealthCheck? health = null;
             if (nuget is not null && nuget.Provider == name)
             {
-                var check = NuGetProviderFix.Health(nuget);
+                health = NuGetProviderFix.Health(nuget);
+            }
+            else if (roslyn is not null && roslyn.Provider == name)
+            {
+                health = RoslynProviderFix.Health(roslyn);
+            }
+
+            if (health is { } check)
+            {
                 view["check"] = new JsonObject
                 {
                     ["name"] = check.Name,

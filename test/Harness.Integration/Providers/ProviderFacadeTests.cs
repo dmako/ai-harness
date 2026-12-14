@@ -243,6 +243,38 @@ public sealed class ProviderFacadeTests
     }
 
     [Fact]
+    public async Task ProviderStatusTellsAnAgentWhatIsOffInTheRoslynSettingsBeforeAQuestionFails()
+    {
+        using var fixture = new ProviderFixture();
+        var global = Path.Combine(fixture.Root, "global", "config.toml");
+        Directory.CreateDirectory(Path.GetDirectoryName(global)!);
+        await File.WriteAllTextAsync(
+            global,
+            "[providers.roslyn-backed-mcp]\nenv = { ROSLYNMCP_SANCTIONED_ROOTS = \"\" }\n",
+            Token
+        );
+        var lifecycle = new ProjectLifecycle(global);
+        var location = await lifecycle.LocateAsync(fixture.Root, allowNonGit: true, Token);
+        await using var session = new HarnessStateSession(
+            location,
+            lifecycle.Registry,
+            new("test", "", "test", "test"),
+            global
+        );
+
+        var stats = await session.ReadProviderStatisticsAsync("roslyn-backed-mcp", Token);
+
+        var configuration = stats["configuration"];
+        configuration.GetProperty("level").GetString().Should().Be("fail");
+        configuration.GetProperty("fix").GetString().Should().StartWith("harness doctor --fix roslyn-config");
+        var finding = configuration.GetProperty("findings")[0];
+        finding.GetProperty("setting").GetString().Should().Be("ROSLYNMCP_SANCTIONED_ROOTS");
+        finding.GetProperty("proposed").GetString().Should().Be("{root}");
+        finding.GetProperty("message").GetString().Should().Contain("refuses every path");
+        (await session.ReadProviderStatisticsAsync("nuget", Token)).Should().NotContainKey("configuration");
+    }
+
+    [Fact]
     public async Task FacadeMetadataAndRecorderNeverInitializeStorageButReadExistingStatistics()
     {
         using var fixture = new ProviderFixture();

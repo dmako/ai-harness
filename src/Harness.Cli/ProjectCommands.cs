@@ -328,10 +328,15 @@ internal sealed class DoctorCommand(
     /// </summary>
     private async Task<int> FixAsync(DoctorSettings settings, CancellationToken cancellationToken)
     {
+        if (settings.Fix == RoslynProviderCheck.Name)
+        {
+            return await RoslynFixAsync(settings, cancellationToken);
+        }
+
         if (settings.Fix != NuGetProviderCheck.Name)
         {
             await output.WriteLineAsync(
-                $"harness doctor --fix: no fix for '{settings.Fix}' (fixable: {NuGetProviderCheck.Name})",
+                $"harness doctor --fix: no fix for '{settings.Fix}' (fixable: {NuGetProviderCheck.Name}, {RoslynProviderCheck.Name})",
                 CancellationToken.None
             );
             return 2;
@@ -365,6 +370,62 @@ internal sealed class DoctorCommand(
         }
 
         return fix.Ok ? 0 : 1;
+    }
+
+    /// <summary>
+    /// 'harness doctor --fix roslyn-config': the proposed roslyn-backed-mcp settings written into the provider's table,
+    /// each with its old and new value, and the running shared servers to restart for them.
+    /// </summary>
+    private async Task<int> RoslynFixAsync(DoctorSettings settings, CancellationToken cancellationToken)
+    {
+        var fix = await RoslynProviderFix.ApplyAsync(
+            settings.Project,
+            lifecycle.GlobalConfigurationPath,
+            settings.DryRun,
+            cancellationToken
+        );
+        if (settings.Json)
+        {
+            var json = new System.Text.Json.Nodes.JsonObject
+            {
+                ["path"] = fix.File.Path,
+                ["changed"] = fix.File.Changed,
+                ["ok"] = fix.File.Ok,
+                ["message"] = fix.File.Message,
+                ["provider"] = fix.Provider,
+                ["changes"] = new System.Text.Json.Nodes.JsonArray(
+                    [
+                        .. fix.Applied.Select(finding =>
+                            (System.Text.Json.Nodes.JsonNode)
+                                new System.Text.Json.Nodes.JsonObject
+                                {
+                                    ["key"] = finding.Key,
+                                    ["from"] = finding.Current,
+                                    ["to"] = finding.Proposed,
+                                    ["why"] = finding.Message,
+                                }
+                        ),
+                    ]
+                ),
+                ["running"] = new System.Text.Json.Nodes.JsonArray(
+                    [.. fix.Running.Select(record => (System.Text.Json.Nodes.JsonNode)record.Key)]
+                ),
+            };
+            await output.WriteLineAsync(json.ToJsonString(), CancellationToken.None);
+            return fix.File.Ok ? 0 : 1;
+        }
+
+        foreach (var line in RoslynProviderFix.Report(fix))
+        {
+            await output.WriteLineAsync(line, CancellationToken.None);
+        }
+
+        if (fix.File.Changed && settings.DryRun)
+        {
+            await output.WriteLineAsync("Dry run: nothing was changed.", CancellationToken.None);
+        }
+
+        return fix.File.Ok ? 0 : 1;
     }
 
     private async Task WriteChecksAsync(IReadOnlyList<HealthCheck> checks)

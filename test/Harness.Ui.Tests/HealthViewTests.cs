@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.VisualTree;
 using AwesomeAssertions;
+using Harness.Ui.Services;
 using Harness.Ui.ViewModels;
 using Harness.Ui.Views;
 using Xunit;
@@ -94,6 +95,59 @@ public sealed class HealthViewTests
             .Equal((Fix, """{"check":"codex","preview":true}"""), (Fix, """{"check":"codex"}"""));
         model.Services.Toasts.Items.Should().Contain(t => t.Text == "Updated the Codex configuration");
         await Ui.UntilAsync(() => api.Gets.Count(g => g.EndsWith("/health", StringComparison.Ordinal)) > gets);
+    });
+
+    [Fact]
+    public Task AFixThatChangedAProvidersSettingsOffersToRestartItsRunningServer() => Ui.RunAsync(async () =>
+    {
+        var (_, api, model) = await OpenAsync(1280, 800);
+        api.Reply = (path, body) =>
+        {
+            if (path.EndsWith("/restart", StringComparison.Ordinal))
+            {
+                return """{"result":{"name":"roslyn-backed-mcp","changed":true,"message":"Stopped the shared server of roslyn-backed-mcp"},"tools":[]}""";
+            }
+
+            return body.Contains("preview", StringComparison.Ordinal)
+                ? """{"ok":true,"output":"Would set in [providers.roslyn-backed-mcp] of C:\\repo\\.harness\\config.toml:\n  ROSLYNMCP_MAX_WORKSPACES: 0 to 16\nDry run: nothing was changed."}"""
+                : """{"ok":true,"message":"Set in [providers.roslyn-backed-mcp]","restart":"roslyn-backed-mcp"}""";
+        };
+        var health = Health(model);
+
+        // the fixture's previewed check stands for roslyn-config: shown first, written, then Restart is offered
+        var fixing = health.FixCommand.ExecuteAsync(health.Failing.Single(c => c.Name == "codex"));
+        await Ui.UntilAsync(() => model.Services.Dialogs.Current is FixPreviewDialog);
+        var preview = (FixPreviewDialog)model.Services.Dialogs.Current!;
+        preview.Diff.Should().Be("  ROSLYNMCP_MAX_WORKSPACES: 0 to 16");
+        await preview.AcceptCommand.ExecuteAsync(null);
+        await Ui.UntilAsync(() => model.Services.Dialogs.Current is ConfirmDialog);
+        var restart = (ConfirmDialog)model.Services.Dialogs.Current!;
+        restart.Title.Should().Be("Restart roslyn-backed-mcp?");
+        restart.AcceptLabel.Should().Be("Restart");
+        await restart.AcceptCommand.ExecuteAsync(null);
+        await fixing;
+
+        api.Posts.Select(p => p.Path)
+            .Should()
+            .Equal(Fix, Fix, "/api/tools/roslyn-backed-mcp/restart");
+        model.Services.Toasts.Items.Select(t => t.Text)
+            .Should()
+            .Contain(["Set in [providers.roslyn-backed-mcp]", "Stopped the shared server of roslyn-backed-mcp"]);
+    });
+
+    [Fact]
+    public Task ARestartThatIsDeclinedStopsNothing() => Ui.RunAsync(async () =>
+    {
+        var (_, api, model) = await OpenAsync(1280, 800);
+        api.Reply = (_, _) => """{"ok":true,"message":"Set","restart":"roslyn-backed-mcp"}""";
+        var health = Health(model);
+
+        var fixing = health.FixCommand.ExecuteAsync(health.Failing.Single(c => c.Name == "claude-code"));
+        await Ui.UntilAsync(() => model.Services.Dialogs.Current is ConfirmDialog);
+        model.Services.Dialogs.Current!.Cancel();
+        await fixing;
+
+        api.Posts.Select(p => p.Path).Should().Equal(Fix);
     });
 
     [Fact]

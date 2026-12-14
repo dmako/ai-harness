@@ -635,6 +635,14 @@ command = "dnx"
 args = ["Darylmcd.RoslynMcp@5.4.1", "--yes", "--source", "https://api.nuget.org/v3/index.json"]
 ```
 
+Its settings (the folders it may read, how long a load may take, how many
+calls it answers) are checked against the repository and what the provider
+was measured doing: `harness doctor` reports **roslyn-config** before a
+question fails, and its Fix (in Health, or `harness doctor --fix
+roslyn-config`) writes the values it proposes, then offers to restart the
+running server. The reference (Providers › Roslyn-Backed-MCP settings) lists
+them.
+
 When a harness release pins a newer version, `harness update` (and
 `harness migrate`) moves a pin like this one, which names the version an
 earlier harness pinned, to the new one; a version you chose yourself is kept

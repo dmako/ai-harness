@@ -29,7 +29,7 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
     private const int WalkLimit = 200;
 
     /// <summary>The most calls one walk makes, so a wide fan-out cannot keep a search busy.</summary>
-    private const int WalkCalls = 200;
+    private const int WalkCalls = ProviderLimits.WalkCalls;
 
     public GenericMcpProvider(
         string name,
@@ -96,6 +96,47 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
     public string Name { get; }
     public string ServerVersion => _supervisor.ServerVersion;
 
+    /// <summary>Where loads, slow calls and failures about a limit are recorded (TASK-0243); none when null.</summary>
+    public ProviderObservations? Observations { get; init; }
+
+    /// <summary>A tool call, its duration and failure recorded when <see cref="ProviderObservations.Worth"/>.</summary>
+    private async Task<CallToolResult> ObservedAsync(string tool, Task<CallToolResult> call)
+    {
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        try
+        {
+            var result = await call.ConfigureAwait(false);
+            Observe(tool, started, result.IsError is true ? McpMapping.Text(result) : "", false);
+            return result;
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            Observe(tool, started, error.Message, error is TimeoutException);
+            throw;
+        }
+    }
+
+    private void Observe(string tool, long started, string error, bool timedOut)
+    {
+        if (Observations is null)
+        {
+            return;
+        }
+
+        var observed = new ProviderObservedCall(
+            DateTimeOffset.UtcNow,
+            tool,
+            (long)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+            error.Length is 0 && !timedOut,
+            timedOut,
+            error
+        );
+        if (ProviderObservations.Worth(observed, tool == _configuration.Load?.Tool))
+        {
+            Observations.Record(Name, _root, observed);
+        }
+    }
+
     public static IProvider Build(
         string name,
         ProviderConfiguration configuration,
@@ -105,7 +146,8 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
         McpRestartPolicy? policy = null,
         TimeProvider? timeProvider = null,
         bool? linkedWorktree = null,
-        NotIndexedMemo? notIndexed = null
+        NotIndexedMemo? notIndexed = null,
+        ProviderObservations? observations = null
     ) =>
         configuration.Refresh is null
             ? new GenericMcpProvider(
@@ -119,6 +161,9 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
                 linkedWorktree,
                 notIndexed
             )
+            {
+                Observations = observations,
+            }
             : new Refreshing(
                 name,
                 configuration,
@@ -129,7 +174,10 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
                 timeProvider,
                 linkedWorktree,
                 notIndexed
-            );
+            )
+            {
+                Observations = observations,
+            };
 
     public IReadOnlyList<CapabilityInfo> Capabilities() =>
         _plans
@@ -415,8 +463,10 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
                 values["solution"] = solution;
             }
 
-            var result = await client
-                .CallToolAsync(mapping.Tool, McpMapping.Arguments(mapping.Args, values), cancellationToken)
+            var result = await ObservedAsync(
+                    mapping.Tool,
+                    client.CallToolAsync(mapping.Tool, McpMapping.Arguments(mapping.Args, values), cancellationToken)
+                )
                 .ConfigureAwait(false);
             if (result.IsError is true)
             {
@@ -652,8 +702,10 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
                     args[mapping.Page] = long.Parse(offset, NumberStyles.Integer, CultureInfo.InvariantCulture);
                 }
 
-                var result = await _supervisor
-                    .CallToolAsync(mapping.Tool, args, cancellationToken)
+                var result = await ObservedAsync(
+                        mapping.Tool,
+                        _supervisor.CallToolAsync(mapping.Tool, args, cancellationToken)
+                    )
                     .ConfigureAwait(false);
                 if (result.IsError is true)
                 {
@@ -703,8 +755,10 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
         CallToolResult result;
         try
         {
-            result = await _supervisor
-                .CallToolAsync(mapping.Tool, McpMapping.Arguments(mapping.Args, values), cancellationToken)
+            result = await ObservedAsync(
+                    mapping.Tool,
+                    _supervisor.CallToolAsync(mapping.Tool, McpMapping.Arguments(mapping.Args, values), cancellationToken)
+                )
                 .ConfigureAwait(false);
         }
         catch (Exception error) when (error is not OperationCanceledException)
@@ -1063,7 +1117,8 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
                     : pair.Value.Clone(),
             StringComparer.Ordinal
         );
-        var result = await _supervisor.CallToolAsync(mapping.Tool, arguments, cancellationToken).ConfigureAwait(false);
+        var result = await ObservedAsync(mapping.Tool, _supervisor.CallToolAsync(mapping.Tool, arguments, cancellationToken))
+            .ConfigureAwait(false);
         var text = McpMapping.Text(result);
         if (Pattern(mapping.Skip)?.IsMatch(text) is true)
         {

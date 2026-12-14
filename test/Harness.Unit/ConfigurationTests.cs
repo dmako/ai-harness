@@ -255,7 +255,13 @@ public sealed class ConfigurationTests
         );
         var provider = ConfigurationLoader.LoadFiles("", directory.Project).Value.Providers["roslyn-backed-mcp"];
         provider.Env.Should().Equal(
-            new Dictionary<string, string> { ["ROSLYNMCP_SANCTIONED_ROOTS"] = "{root}", ["EXTRA"] = "1" }
+            new Dictionary<string, string>
+            {
+                ["ROSLYNMCP_SANCTIONED_ROOTS"] = "{root}",
+                ["ROSLYNMCP_REQUEST_TIMEOUT_SECONDS"] = "300",
+                ["ROSLYNMCP_RATE_LIMIT_MAX_REQUESTS"] = "400",
+                ["EXTRA"] = "1",
+            }
         );
         provider.Load!.Tool.Should().Be("workspace_load");
         provider.Load.Args["path"].GetString().Should().Be("src/App.slnx");

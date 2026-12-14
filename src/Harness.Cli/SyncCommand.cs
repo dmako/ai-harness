@@ -66,7 +66,10 @@ internal sealed class SyncCommand(
             configured,
             location.Root,
             new ProviderProcessFactory(),
-            notIndexed: notIndexed
+            notIndexed: notIndexed,
+            observations: new Core.Providers.ProviderObservations(
+                Core.Providers.ProviderObservations.DirectoryFor(lifecycle.GlobalConfigurationPath)
+            )
         );
         // The exact-complexity worker is this executable, started detached by 'harness complexity measure'.
         var launcher = Environment.ProcessPath is { Length: > 0 } self

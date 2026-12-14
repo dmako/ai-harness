@@ -33,6 +33,9 @@ public sealed record ProjectInspection(
     /// <summary>The nuget provider against the repository's nuget.config, when a nuget provider is enabled.</summary>
     public HealthCheck? NuGet { get; init; }
 
+    /// <summary>The roslyn-backed-mcp provider's settings against the repository, when one is enabled.</summary>
+    public HealthCheck? Roslyn { get; init; }
+
     /// <summary>The SCM and project the repository's remotes (or its [scm] configuration) point to.</summary>
     public Harness.Scm.ScmResolution? Scm { get; init; }
 
@@ -144,6 +147,11 @@ public sealed record ProjectInspection(
         if (NuGet is not null)
         {
             checks.Add(NuGet);
+        }
+
+        if (Roslyn is not null)
+        {
+            checks.Add(Roslyn);
         }
 
         checks.AddRange(RemovedPackChecks());

@@ -55,12 +55,65 @@ public sealed partial class HarnessStateSession
         return snapshot;
     }
 
+    /// <summary>
+    /// The provider's settings against the repository, when harness checks them (roslyn-backed-mcp, TASK-0243) and
+    /// something is off: what an agent sees before a question fails, with the fix the user can run.
+    /// </summary>
+    private JsonElement? SettingsCheck(string provider)
+    {
+        if (globalConfigurationPath is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            if (
+                RoslynProviderFix.Check(location.Configuration, location.Root, globalConfigurationPath) is not { } check
+                || check.Provider != provider
+                || check.Findings.Count is 0
+            )
+            {
+                return null;
+            }
+
+            return HarnessJson.SerializeToElement(
+                new JsonObjectMap
+                {
+                    ["level"] = check.Level,
+                    ["detail"] = check.Detail,
+                    ["fix"] = check.Fix,
+                    ["findings"] = check
+                        .Findings.Select(finding => new JsonObjectMap
+                        {
+                            ["id"] = finding.Id,
+                            ["level"] = finding.Level,
+                            ["setting"] = finding.Key,
+                            ["value"] = finding.Current,
+                            ["proposed"] = finding.Proposed,
+                            ["message"] = finding.Message,
+                        })
+                        .ToArray(),
+                }
+            );
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     public async Task<IReadOnlyDictionary<string, JsonElement>> ReadProviderStatisticsAsync(
         string provider,
         CancellationToken cancellationToken
     )
     {
         var result = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        if (SettingsCheck(provider) is { } configuration)
+        {
+            result["configuration"] = configuration;
+        }
+
         if (!File.Exists(location.DatabasePath))
         {
             return result;

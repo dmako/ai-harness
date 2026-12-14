@@ -201,6 +201,19 @@ public static class ConfigurationLoader
     /// The provider tables one config.toml text sets args in, as written there: the table's name, its command (the
     /// table's own, else its pack's) and the args. A text that is not valid TOML has none.
     /// </summary>
+    /// <summary>A provider's table as one config file writes it (no pack or other layer merged); null without one.</summary>
+    internal static JsonObject? ProviderTable(string text, string name)
+    {
+        try
+        {
+            return Parse(text.StartsWith('\uFEFF', StringComparison.Ordinal) ? text[1..] : text)["providers"]?[name] as JsonObject;
+        }
+        catch (TomlException)
+        {
+            return null;
+        }
+    }
+
     internal static IReadOnlyList<(string Name, string Command, IReadOnlyList<string> Args)> ProviderArgs(string text)
     {
         JsonObject layer;

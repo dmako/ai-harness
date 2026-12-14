@@ -22,8 +22,29 @@ timeout_ms = 300000
 # server as its descendant).
 shared = true
 memory_mb = 3072
-# Every path-taking tool refuses a path outside these roots.
-env = { ROSLYNMCP_SANCTIONED_ROOTS = "{root}" }
+# The server's settings (ROSLYNMCP_*, 5.4.1; unset ones keep its default).
+# harness doctor's roslyn-config checks them against the repository and
+# what the provider was measured doing, and proposes values to set here:
+#   ROSLYNMCP_SANCTIONED_ROOTS (none: every path refused) the folders a
+#     path may name; {root} is the worktree the server starts in.
+#   ROSLYNMCP_MAX_WORKSPACES (16) solutions one server holds; harness has
+#     each server load one.
+#   ROSLYNMCP_REQUEST_TIMEOUT_SECONDS (120) any one call, the solution's
+#     load included: set to timeout_ms, as a large solution loads longer.
+#   ROSLYNMCP_BUILD_TIMEOUT_SECONDS (300) a build and a load's restore.
+#   ROSLYNMCP_RESTORE_TIMEOUT_SECONDS (90) a load's automatic restore.
+#   ROSLYNMCP_RATE_LIMIT_MAX_REQUESTS (120) calls per
+#     ROSLYNMCP_RATE_LIMIT_WINDOW_SECONDS (60), every session together: set
+#     above the 200 calls one impact search may make.
+#   ROSLYNMCP_TEST_TIMEOUT_SECONDS (600), ROSLYNMCP_VULN_SCAN_TIMEOUT_SECONDS
+#     (300), ROSLYNMCP_SCRIPT_TIMEOUT_SECONDS (10),
+#     ROSLYNMCP_PREVIEW_MAX_ENTRIES (20), ROSLYNMCP_PREVIEW_TTL_MINUTES (5):
+#     tools harness does not call.
+#   ROSLYNMCP_PATH_VALIDATION_FAIL_OPEN (false) true lets every path through
+#     without roots; ROSLYNMCP_REFERENCE_RESPONSE_MAX_BYTES caps a reference
+#     answer; ROSLYNMCP_TOOL_TIERS hides tool tiers (the tools harness maps
+#     must stay); ROSLYNMCP_OBSERVABILITY_SINK (file) its diagnostic log.
+env = { ROSLYNMCP_SANCTIONED_ROOTS = "{root}", ROSLYNMCP_REQUEST_TIMEOUT_SECONDS = "300", ROSLYNMCP_RATE_LIMIT_MAX_REQUESTS = "400" }
 
 # The workspace every later call names; loaded again by a restarted server.
 [load]
