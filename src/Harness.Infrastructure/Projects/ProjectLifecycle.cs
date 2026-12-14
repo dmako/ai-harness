@@ -434,20 +434,16 @@ public sealed class ProjectLifecycle(string? globalConfigurationPath = null, str
                     Project = ProjectStore.Load(database),
                     Worktrees = ProjectStore.Worktrees(database),
                 };
-                if (
-                    loaded.Value.Architecture.Complexity.Metrics.Enabled
-                    && inspection.Project is { } project
-                    && head is not null
-                )
+                if (loaded.Value.Architecture.Complexity.Metrics.Enabled && inspection.Project is { } project)
                 {
                     var status = Architecture
-                        .Metrics.MetricsStore.For(GlobalConfigurationPath, project.Id)
-                        .Status(head.Commit);
+                        .Metrics.ComplexityStore.For(GlobalConfigurationPath, project.Id)
+                        .Status();
                     inspection = inspection with
                     {
                         Metrics = new(
                             "metrics",
-                            status.State is "failed" or "unsupported" ? "warn" : "ok",
+                            status.State is "failed" ? "warn" : "ok",
                             status.State + ": " + status.Detail,
                             status.Fix
                         ),

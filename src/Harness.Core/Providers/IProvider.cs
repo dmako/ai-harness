@@ -84,3 +84,24 @@ public interface IProviderWarmup : IProvider
 {
     Task WarmAsync(CancellationToken cancellationToken = default);
 }
+
+/// <summary>
+/// A provider that measures C# members' exact cyclomatic complexity from the workspace it holds (TASK-0245).
+/// </summary>
+public interface IComplexityProvider : IProvider
+{
+    /// <summary>The provider, tool and version that measure: stored values from another source are measured again.</summary>
+    string ComplexitySource { get; }
+
+    /// <summary>How many files one question should name.</summary>
+    int ComplexityBatch { get; }
+
+    /// <summary>
+    /// The members of these files (repository-relative, '/'-separated), with paths in the same form; null when no
+    /// workspace is loaded here or held by a running shared server: a measurement never starts a server.
+    /// </summary>
+    Task<IReadOnlyList<Architecture.MeasuredMember>?> ComplexityAsync(
+        IReadOnlyList<string> files,
+        CancellationToken cancellationToken = default
+    );
+}

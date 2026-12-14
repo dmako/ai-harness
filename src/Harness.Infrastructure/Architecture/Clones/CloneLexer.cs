@@ -195,10 +195,19 @@ internal static class CloneLexer
         {
             var start = _index;
             var firstLine = _line;
+            var quote = SkipString();
+            Tokens.Add(new(_go && quote is '\'' ? 'n' : 's', source[start.._index], firstLine));
+        }
+
+        /// <summary>Reads past the string (with its prefixes) starting here; returns its quote.</summary>
+        private char SkipString()
+        {
             var verbatim = false;
+            var interpolated = false;
             while (_index < source.Length && source[_index] is '@' or '$')
             {
-                verbatim |= source[_index++] is '@';
+                verbatim |= source[_index] is '@';
+                interpolated |= source[_index++] is '$';
             }
             var quote = source[_index];
             if (quote is '"' && _index + 2 < source.Length && source.AsSpan(_index, 3).SequenceEqual("\"\"\""))
@@ -207,9 +216,38 @@ internal static class CloneLexer
             }
             else
             {
-                ReadQuoted(quote, verbatim);
+                ReadQuoted(quote, verbatim, interpolated && !_go && !_js);
             }
-            Tokens.Add(new(_go && quote is '\'' ? 'n' : 's', source[start.._index], firstLine));
+            return quote;
+        }
+
+        /// <summary>
+        /// Reads past a C# interpolation hole from its '{' to its '}', with the strings inside it (TASK-0245), so a
+        /// quote in $"{(a ? "x" : "y")}" does not end the string.
+        /// </summary>
+        private void SkipHole()
+        {
+            _index++;
+            var depth = 0;
+            while (_index < source.Length)
+            {
+                var character = source[_index];
+                if (character is '"' or '\'' || character is '@' or '$' && At(1) is '"' or '@' or '$')
+                {
+                    SkipString();
+                    continue;
+                }
+
+                if (character is '}' && depth-- is 0)
+                {
+                    _index++;
+                    return;
+                }
+
+                depth += character is '{' ? 1 : 0;
+                CountLine(character);
+                _index++;
+            }
         }
 
         private void ReadRawString()
@@ -226,13 +264,26 @@ internal static class CloneLexer
         /// Reads past the closing quote; an ordinary string also stops before a line break, leaving it
         /// unread and uncounted: the whitespace step counts it.
         /// </summary>
-        private void ReadQuoted(char quote, bool verbatim)
+        private void ReadQuoted(char quote, bool verbatim, bool interpolated = false)
         {
             var escapes = !verbatim && quote is not '`';
             _index++;
             while (_index < source.Length)
             {
                 var character = source[_index];
+                if (interpolated && character is '{')
+                {
+                    if (At(1) is '{')
+                    {
+                        _index += 2;
+                    }
+                    else
+                    {
+                        SkipHole();
+                    }
+                    continue;
+                }
+
                 if (character is '\n' && escapes)
                 {
                     return;
@@ -319,9 +370,19 @@ internal static class CloneLexer
                 (_go ? GoOperators : CLikeOperators).FirstOrDefault(op =>
                     source.AsSpan(_index).StartsWith(op, StringComparison.Ordinal)
                 ) ?? character.ToString();
-            Tokens.Add(new('p', punctuation, _line));
+            // A conditional index's ? is kind 'c', so complexity tells it from a ternary's (TASK-0245).
+            Tokens.Add(new(ConditionalIndex() ? 'c' : 'p', punctuation, _line));
             _index += punctuation.Length;
         }
+
+        /// <summary>
+        /// C#'s a?[i], written without a space, unlike a ternary's ? [x] : y and a nullable array type's ?[].
+        /// </summary>
+        private bool ConditionalIndex() =>
+            !_js
+            && !_go
+            && source.AsSpan(_index).StartsWith("?[", StringComparison.Ordinal)
+            && !source.AsSpan(_index).StartsWith("?[]", StringComparison.Ordinal);
 
         private void SkipWhile(Func<char, bool> predicate)
         {

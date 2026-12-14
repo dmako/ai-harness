@@ -10,7 +10,7 @@ using ModelContextProtocol.Protocol;
 
 namespace Harness.Providers.Mcp;
 
-public partial class GenericMcpProvider : IVersionedProvider, IProviderWarmup
+public partial class GenericMcpProvider : IVersionedProvider, IProviderWarmup, IComplexityProvider
 {
     private readonly ProviderConfiguration _configuration;
     private readonly IProviderProcessFactory _factory;

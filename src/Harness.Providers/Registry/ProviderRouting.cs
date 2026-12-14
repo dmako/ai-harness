@@ -121,9 +121,23 @@ public static class ProviderRouting
     private class Routed(IProvider provider, string[] only, string inactive)
         : IVersionedProvider,
             IProviderDiscovery,
-            IProviderWarmup
+            IProviderWarmup,
+            IComplexityProvider
     {
         protected string InactiveReason => inactive;
+
+        private IComplexityProvider? Measuring => inactive.Length is 0 ? provider as IComplexityProvider : null;
+
+        public string ComplexitySource => Measuring?.ComplexitySource ?? "";
+
+        public int ComplexityBatch => Measuring?.ComplexityBatch ?? 1;
+
+        public Task<IReadOnlyList<Core.Architecture.MeasuredMember>?> ComplexityAsync(
+            IReadOnlyList<string> files,
+            CancellationToken cancellationToken = default
+        ) =>
+            Measuring?.ComplexityAsync(files, cancellationToken)
+            ?? Task.FromResult<IReadOnlyList<Core.Architecture.MeasuredMember>?>(null);
 
         public Task WarmAsync(CancellationToken cancellationToken = default) =>
             inactive.Length is 0 && provider is IProviderWarmup warmup

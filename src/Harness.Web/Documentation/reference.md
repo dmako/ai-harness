@@ -312,6 +312,32 @@ loads it again now, waiting up to 100 s; when it still fails while a shared
 server runs, harness ui offers Restart, which stops that server so the next
 question or session loads the workspace in a new one.
 
+### Exact C# complexity
+
+Harness counts every function's cyclomatic complexity from its source. With
+`[architecture.complexity.metrics] enabled = true`, C# members get exact values
+from roslyn-backed-mcp instead, measured from the workspace it holds (its
+`get_complexity_metrics`), on Windows, Linux and macOS:
+
+- **When:** a sync (the Git hooks, or `harness sync`) measures the C# files
+  whose content changed since they were last measured, ten per call, for at
+  most `timeout_ms` (120 s by default); the next sync goes on with the rest.
+  Tests, generated and vendored files are left out, as they are for the count.
+- **Only with a running server:** a sync measures only while a running server
+  holds the workspace (an agent session's, or one `harness doctor --fix
+  workspace` started); it never starts one for this. Until then those files
+  keep the count from source, and later syncs measure them.
+- **Same rules:** harness counts as the server does (each `case`, switch
+  arm and `catch` adds one; `?.` adds nothing), so a member keeps its level
+  when exact values arrive or drop out. A finding with an exact value says
+  *Measured by Roslyn-Backed-MCP* with the maintainability index.
+
+`harness doctor` (the **metrics** check) and `provider_status`
+(`complexity_metrics`) show the state: `ready`, `partial` (how many files are
+exact, and why the others wait), `waiting` (nothing measured yet) or `failed`
+(the server's error, a warning). The values are kept in
+`metrics/<project id>/complexity.json` next to the global configuration.
+
 ### Provider versions
 
 A provider started with `dnx` names its package and version in `args`
@@ -553,9 +579,9 @@ problem = 51                      # ... as a problem
 [architecture.complexity.typescript]  # optional: one language's own thresholds
 warn = 31
 
-[architecture.complexity.metrics]     # exact .NET values (Windows, .NET SDK)
-enabled = false                       # true: sync starts a background run per HEAD
-timeout_ms = 600000                   # a longer run fails and keeps the counted values
+[architecture.complexity.metrics]     # exact C# values from roslyn-backed-mcp's workspace
+enabled = false                       # true: syncs measure changed C# files while a server holds the workspace
+timeout_ms = 120000                   # how long one sync measures; the rest waits for the next sync
 
 [architecture.packages]           # NuGet upgrades and vulnerabilities (see Providers)
 enabled = true                    # false: no package source is read

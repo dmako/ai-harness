@@ -18,7 +18,7 @@ public sealed record ProjectSyncResult(
 {
     public IReadOnlyList<Harness.Infrastructure.Findings.FindingSync> Findings { get; init; } = [];
 
-    /// <summary>What the exact-complexity worker does for HEAD, if enabled: started, measuring, ready, ...</summary>
+    /// <summary>What the sync did to exact C# complexity, if enabled (TASK-0245); empty when it is off.</summary>
     public string Metrics { get; init; } = "";
 
     /// <summary>What merging the team's shared knowledge changed; null when the file did not change.</summary>
@@ -28,8 +28,7 @@ public sealed record ProjectSyncResult(
 public sealed class ProjectSynchronizer(
     ProjectLifecycle lifecycle,
     TimeProvider? clock = null,
-    Harness.Core.Providers.IProviderRegistry? providers = null,
-    Architecture.Metrics.IMetricsLauncher? metricsLauncher = null
+    Harness.Core.Providers.IProviderRegistry? providers = null
 )
 {
     public async Task<ProjectSyncResult> RunAsync(
@@ -67,6 +66,7 @@ public sealed class ProjectSynchronizer(
         WorktreeIdentity[] removed = [];
         Harness.Core.Memory.SharedKnowledgeMerge? knowledge = null;
         IReadOnlyList<Harness.Infrastructure.Findings.FindingSync> findings = [];
+        var metrics = "";
         // Harness's own work runs while the providers refresh; only its provider questions wait (TASK-0104).
         async Task AlongsideAsync(Task<IReadOnlyList<Harness.Core.Sync.ProviderOutcome>> refreshed)
         {
@@ -75,15 +75,16 @@ public sealed class ProjectSynchronizer(
             AgentUsage(database, location.Configuration.Value, token);
             await NoteSyncAsync(registration, database, token).ConfigureAwait(false);
             await ResolveTelemetryAsync(database, repository, worktree, head.Commit, token).ConfigureAwait(false);
-            findings = await new Harness.Infrastructure.Findings.FindingSets(
+            var sets = new Harness.Infrastructure.Findings.FindingSets(
                 location.Root,
                 registration.Project.Id,
                 database,
                 lifecycle.GlobalConfigurationPath,
                 lifecycle.Registry
-            )
-                .SyncAsync(head.Commit, providers, refreshed, MayKeep(options, refreshed), token)
+            );
+            findings = await sets.SyncAsync(head.Commit, providers, refreshed, MayKeep(options, refreshed), token)
                 .ConfigureAwait(false);
+            metrics = sets.ComplexitySummary;
         }
 
         if (covered is 0)
@@ -113,34 +114,6 @@ public sealed class ProjectSynchronizer(
             run?.State
             ?? SyncStore.LoadState(database, worktree)
             ?? throw new InvalidDataException("load sync state: no recorded state");
-        var metrics = "";
-        if (metricsLauncher is not null)
-        {
-            try
-            {
-                metrics = await Architecture
-                    .Metrics.MetricsScheduler.ScheduleAsync(
-                        location,
-                        registration.Project.Id,
-                        head.Commit,
-                        lifecycle.GlobalConfigurationPath,
-                        metricsLauncher,
-                        token
-                    )
-                    .ConfigureAwait(false);
-            }
-            catch (Exception error)
-                when (error
-                        is IOException
-                            or UnauthorizedAccessException
-                            or InvalidOperationException
-                            or System.ComponentModel.Win32Exception
-                )
-            { /* The exact-value worker is optional; sync keeps its lexical findings. */
-                metrics = "not started: " + error.Message.Split('\n')[0];
-            }
-        }
-
         return new(location, registration, previous, removed, covered, run, state)
         {
             Findings = findings,

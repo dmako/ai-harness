@@ -124,3 +124,21 @@ page = "candidateOffset"
 [capabilities."code.impact"]
 walk = "code.callers"
 depth = 4
+
+# Exact cyclomatic complexity of C# members (TASK-0245): a sync asks it for the C# files whose content changed, while a
+# running server holds the workspace and [architecture.complexity.metrics] is enabled. One answer holds at most 1000
+# items, so a batch answered with 1000 is split and asked again.
+[complexity]
+tool = "get_complexity_metrics"
+args = { workspaceId = "{load}", limit = 1000 }
+files = "filePaths"
+batch = 10
+limit = 1000
+items = "metrics"
+path = "filePath"
+line = "line"
+name = "symbolName"
+type = "containingType"
+kind = "symbolKind"
+value = "cyclomaticComplexity"
+maintainability = "maintainabilityIndex"

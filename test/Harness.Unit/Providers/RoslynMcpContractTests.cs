@@ -9,8 +9,8 @@ namespace Harness.Unit.Providers;
 /// <summary>
 /// The roslyn-backed-mcp pack against the protocol of the Roslyn-Backed-MCP version it pins: every tool it calls and
 /// every argument it sends are in that version's tools/list, and every answer field it reads is one that version
-/// answers with. Taken from Darylmcd.RoslynMcp 5.4.1 (tools/list, and answers to workspace_load, find_references and
-/// callers_callees on this repository); when the pack moves to another version, take them again from it.
+/// answers with. Taken from Darylmcd.RoslynMcp 5.4.1 (tools/list, and answers to workspace_load, find_references,
+/// callers_callees and get_complexity_metrics on this repository); when the pack moves to another version, take them again from it.
 /// </summary>
 public sealed class RoslynMcpContractTests
 {
@@ -47,6 +47,12 @@ public sealed class RoslynMcpContractTests
               "candidates", "candidates.label", "candidates.symbolHandle", "candidates.kind", "nextCandidateOffset",
               "error", "category", "message", "closestMatches"]
           },
+          "get_complexity_metrics": {
+            "inputs": ["filePath", "filePaths", "limit", "minComplexity", "projectName", "workspaceId"],
+            "answers": ["count", "metrics", "metrics.symbolName", "metrics.symbolKind", "metrics.filePath",
+              "metrics.line", "metrics.cyclomaticComplexity", "metrics.linesOfCode", "metrics.maxNestingDepth",
+              "metrics.parameterCount", "metrics.containingType", "metrics.maintainabilityIndex"]
+          },
           "callers_callees": {
             "inputs": ["calleesLimit", "callersLimit", "column", "filePath", "line", "metadataName", "symbolHandle",
               "workspaceId"],
@@ -81,6 +87,7 @@ public sealed class RoslynMcpContractTests
             (Pack.Load.Close, Pack.Load.CloseArgs.Keys),
             (Pack.Refresh!.Tool, Pack.Refresh.Args.Keys),
             (Pack.Readiness!.Tool, Pack.Readiness.Args.Keys),
+            (Pack.Complexity!.Tool, [.. Pack.Complexity.Args.Keys, Pack.Complexity.Files]),
         ];
         foreach (var (_, mapping) in Pack.Capabilities.Where(pair => pair.Value.Walk.Length is 0))
         {
@@ -101,6 +108,7 @@ public sealed class RoslynMcpContractTests
                 "workspace_close",
                 "workspace_reload",
                 "workspace_readiness_report",
+                "get_complexity_metrics",
                 "find_references",
                 "callers_callees"
             );
@@ -157,5 +165,34 @@ public sealed class RoslynMcpContractTests
         Answers(readiness.Tool)
             .Should()
             .Contain([readiness.Verdict, readiness.Projects, readiness.Errors, readiness.Hint, readiness.Behind]);
+    }
+
+    [Fact]
+    public void ComplexityIsMeasuredFromTheWorkspaceWithTheFieldsThePinnedVersionAnswers()
+    {
+        var complexity = Pack.Complexity!;
+        complexity.Tool.Should().Be("get_complexity_metrics");
+        complexity.Args["workspaceId"].GetString().Should().Be("{load}");
+        complexity.Args["limit"].GetInt32().Should().Be(complexity.Limit, "a full answer is split at the limit it asks");
+        complexity.Limit.Should().Be(1000, "5.4.1 refuses a limit above 1000 and has no paging");
+        complexity.Files.Should().Be("filePaths");
+        complexity.Batch.Should().BeInRange(1, 40);
+        Answers(complexity.Tool)
+            .Should()
+            .Contain(
+                [
+                    complexity.Items,
+                    .. new[]
+                    {
+                        complexity.Path,
+                        complexity.Line,
+                        complexity.Name,
+                        complexity.Type,
+                        complexity.Kind,
+                        complexity.Value,
+                        complexity.Maintainability,
+                    }.Select(field => complexity.Items + "." + field),
+                ]
+            );
     }
 }

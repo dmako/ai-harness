@@ -57,10 +57,10 @@ public static partial class ConfigurationExample
         ),
         new(
             "architecture.complexity.metrics",
-            "exact .NET values (Windows, .NET SDK)",
+            "exact C# values from roslyn-backed-mcp's workspace",
             [
-                new("enabled", "false", "true: sync starts a background run per HEAD"),
-                new("timeout_ms", "600000", "a longer run fails and keeps the counted values"),
+                new("enabled", "false", "true: syncs measure changed C# files while a server holds the workspace"),
+                new("timeout_ms", "120000", "how long one sync measures; the rest waits for the next sync"),
             ]
         ),
         new(
@@ -208,6 +208,25 @@ public static partial class ConfigurationExample
             ]
         ),
         new(
+            "providers.<name>.complexity",
+            "exact C# cyclomatic complexity of changed files, asked by syncs ([architecture.complexity.metrics])",
+            [
+                new("tool", "\"get_complexity_metrics\""),
+                new("args", "{ workspaceId = \"{load}\", limit = 1000 }"),
+                new("files", "\"filePaths\"", "the argument that takes the files' absolute paths"),
+                new("batch", "10", "files per call"),
+                new("limit", "1000", "an answer with this many items is split and asked again"),
+                new("items", "\"metrics\""),
+                new("path", "\"filePath\""),
+                new("line", "\"line\""),
+                new("name", "\"symbolName\""),
+                new("type", "\"containingType\""),
+                new("kind", "\"symbolKind\""),
+                new("value", "\"cyclomaticComplexity\""),
+                new("maintainability", "\"maintainabilityIndex\""),
+            ]
+        ),
+        new(
             "providers.<name>.resolve",
             "finds the index of a worktree",
             [
@@ -275,6 +294,7 @@ public static partial class ConfigurationExample
                 "env",
                 "load",
                 "readiness",
+                "complexity",
                 "shared",
                 "idle_minutes",
                 "memory_mb",
@@ -303,6 +323,25 @@ public static partial class ConfigurationExample
         ("providers.*.load.close_args", null),
         ("providers.*.readiness", ["tool", "args", "verdict", "projects", "errors", "hint", "behind"]),
         ("providers.*.readiness.args", null),
+        (
+            "providers.*.complexity",
+            [
+                "tool",
+                "args",
+                "files",
+                "batch",
+                "limit",
+                "items",
+                "path",
+                "line",
+                "name",
+                "type",
+                "kind",
+                "value",
+                "maintainability",
+            ]
+        ),
+        ("providers.*.complexity.args", null),
     ];
 
     private static string[] Levels => ["note", "warn", "problem"];

@@ -44,6 +44,12 @@ public sealed record ProviderConfiguration
     /// </summary>
     public ReadinessMapping? Readiness { get; set; }
 
+    /// <summary>
+    /// A call that measures members' exact cyclomatic complexity in the loaded workspace (type mcp, with a load step):
+    /// syncs ask it for C# files whose content changed, when [architecture.complexity.metrics] is enabled.
+    /// </summary>
+    public ComplexityMapping? Complexity { get; set; }
+
     /// <summary>The built-in search's ripgrep (type builtin): a path or a name on PATH; empty finds rg.</summary>
     public string Rg { get; set; } = "";
 
@@ -157,6 +163,34 @@ public sealed record ReadinessMapping
 
     /// <summary>True when files changed on disk since the load and the server has not caught up.</summary>
     public string Behind { get; set; } = "";
+}
+
+/// <summary>
+/// How the complexity call is asked (its argument <c>Files</c> takes absolute paths) and where its answer's items say
+/// each member's file, line, name, type, kind, complexity and maintainability index.
+/// </summary>
+public sealed record ComplexityMapping
+{
+    public string Tool { get; set; } = "";
+    public Dictionary<string, JsonElement> Args { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>The argument that takes the files' absolute paths, as an array.</summary>
+    public string Files { get; set; } = "";
+
+    /// <summary>Files per call.</summary>
+    public int Batch { get; set; } = 10;
+
+    /// <summary>The most items one answer holds: a call answered with that many is split and asked again.</summary>
+    public int Limit { get; set; }
+
+    public string Items { get; set; } = "";
+    public string Path { get; set; } = "";
+    public string Line { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Type { get; set; } = "";
+    public string Kind { get; set; } = "";
+    public string Value { get; set; } = "";
+    public string Maintainability { get; set; } = "";
 }
 
 public sealed record ResolveMapping

@@ -2,57 +2,99 @@
 
 Cyclomatic complexity findings (blueprint `Metrics`) come from two sources.
 Harness counts complexity lexically from the tokens its clone extractor already
-reads, on every sync. For .NET projects, a background worker can replace those
-counts with exact values from `Microsoft.CodeAnalysis.Metrics`. This page
-records how that worker runs the tool (spike TASK-0040, 2026-10-25).
+reads, on every sync. For C#, syncs can replace those counts with exact values
+that the `roslyn-backed-mcp` provider measures from the workspace it already
+holds (TASK-0245). Exact values used to come from a Windows-only background
+worker that ran `Microsoft.CodeAnalysis.Metrics`' `Metrics.exe` (TASK-0040,
+TASK-0041). TASK-0245 removed that worker.
 
-## Running Microsoft.CodeAnalysis.Metrics
+## Exact values from Roslyn-Backed-MCP
 
-Harness runs the package's `Metrics.exe` directly from a cache it owns. It
-passes each project explicitly with `/project:` and writes `/out:` under harness
-state. Nothing is added to the analysed repository, and its working tree stays
-unchanged; the worker never restores the analysed projects.
+The pack's `[complexity]` table maps the server's `get_complexity_metrics` tool.
+With `[architecture.complexity.metrics] enabled = true`, the sync measures C#
+files after the providers refresh:
 
-- The cache holds the package's `Metrics/` folder plus the `BuildHost-net472`
-  and `BuildHost-netcore` folders from `Microsoft.CodeAnalysis.Workspaces.MSBuild`.
-  Releases 4.14.0 to 5.6.0 omit the build host, so SDK-style projects fail with
-  "The build host could not be found". Version 5.6.0 bundles Workspaces.MSBuild
-  4.12.0-3.24572.7, and the build host from package 4.12.0 works with it. Pin
-  both versions.
-- `/solution:` rejects `.slnx` files. Harness passes the projects it already
-  knows from its build reader instead. They go in dependency order, lowest
-  first: a project that an earlier project already loaded as a reference fails
-  with "already part of the workspace". Test projects can be left out.
-- The tool needs restored projects (`obj/project.assets.json`). It does not
-  restore them itself.
+- **Which files:** the files the lexical counter reads, that is `.cs` files that
+  are not tests, generated or vendored. A file keeps the values stored for it
+  while its content (SHA-256) stays the same. Only new and changed files are
+  asked again.
+- **Only from a running server:** files are asked only while a running server
+  holds the workspace, such as an agent session's shared server or one started
+  by `harness doctor --fix workspace`. A sync never starts a server just to
+  measure. Files it cannot measure keep their lexical count. The findings are
+  computed again on the next sync until they are measured.
+- **Batches and time:** ten files go in one call, with `filePaths` and
+  `limit = 1000`. Version 5.4.1 has no paging, so an answer of 1000 items is
+  split in half and asked again. `timeout_ms` (default 120 s) bounds one sync's
+  measuring, and the next sync measures the rest.
+- **Storage:** the values are stored beside the global configuration in
+  `metrics/<project id>/complexity.json`, per file with its hash and the source
+  (provider, tool and pinned version). Values from another source or version are
+  measured again. The first save deletes what the Metrics.exe worker left: its
+  `runs/`, `worker.json`, `report.xml`, `worker.log` and the
+  `tools/metrics-5.6.0` cache.
+- **Status:** doctor's `metrics` check and provider_status's
+  `complexity_metrics` report one of these states: `ready`, `partial` (how many
+  files are exact, and why the rest wait), `waiting` (nothing measured yet) or
+  `failed` (the server's error; doctor warns). The coverage entry for
+  `arch.complexity` lists `roslyn-backed-mcp` and, until all files are exact,
+  says so in a note.
 
-The alternative is `dotnet msbuild /t:Metrics` with the package targets injected
-through `CustomAfterMicrosoftCommonTargets` and `MetricsOutputFile` redirected.
-It works and leaves the tree unchanged. However, it runs the same executable
-once per project, and each run loads all of that project's references again.
+On this repository (commit e35190e, 724 tracked `.cs` files, tests included),
+loading the solution with `prewarm` took 28 s. Measuring every file took 20.7 s
+in batches of 10, giving 11953 members. Batches of 40 took 10.6 s, but three of
+their answers reached the 1000-item limit. `Metrics.exe` took 55 s for the 16
+projects and reported 11825 members.
 
-| On this repository | Direct run (chosen) | msbuild `/t:Metrics /m` |
-| --- | --- | --- |
-| Projects | 9 product projects | 13, including tests |
-| Wall time | 18.2 s | 22.3 s |
-| Peak memory | ~0.4 GB tool + ~0.1 GB build host | ~1.8 GB over 13 processes |
-| One project | 4.5 s (Core) to 6.5 s (Cli) | n/a |
+### Joining measured and counted members
 
-A method's complexity depends only on its own project's source. After a sync,
-the worker reruns only the projects that own changed files, in one process. The
-fixed cost is about 4 s per run.
+The server gives the line where a declaration starts, its attributes included;
+the lexical counter gives the line of the member's name. A counted member is
+joined with the measured member of the same file and name (`Type.Member`;
+constructors, `.ctor` to the server, become `Type.Type`) that starts closest at
+or before its line, at most 60 lines earlier. That also tells overloads apart.
+Members only the server reports, mostly properties, are added.
 
-## The worker
+## Counting rules
 
-The worker (TASK-0041) restores the tool once, into `tools/metrics-5.6.0` next to
-the global configuration. It writes a small project there with `PackageDownload`
-items for both pinned packages and runs `dotnet restore`, so NuGet verifies the
-package signatures and the user's sources and proxies apply. That project's own
-`nuget.config` clears inherited package source mappings, which would otherwise
-hide the two packages. It targets the SDK's bundled framework, so it needs no
-other package. Runs live in `metrics/<project id>/runs/<commit>.json` beside
-them; the newest 20 are kept. On a one-project fixture, the first run, restore
-included, took about 18 s.
+Harness follows the server's rules, so a member keeps its level when exact
+values replace the count or drop out:
+
+- **Adds one:** `if`; each `case` label; each switch-expression arm (the
+  discard `_` included); each `catch`; `for`, `foreach`, `while` (a
+  `do … while` counts once); `?:`; `??`; `&&`; `||`.
+- **Adds nothing:** `?.`, `?[`, `??=`, exception filters (`when`), pattern
+  `and`/`or`, `default:`.
+
+Lambdas and local functions count toward their containing member. Branches
+inside interpolated-string holes count too: `$"{(a ? 1 : 0)}"` adds one. The
+lexer reads strings nested inside a hole (`$"{(a ? "x" : "y")}"`), which it used
+to end at the inner quote. It tells a conditional index `a?[i]` from a ternary
+followed by a collection expression (`a ? [x] : y`) by the space after `?`.
+
+`Metrics.exe` counted differently: `?.` added one, while switch-expression arms
+and `catch` added nothing. Until TASK-0245 the lexical counter followed those
+rules.
+
+| On this repository | Members joined | Same value | Same band | Mean difference |
+| --- | --- | --- | --- | --- |
+| Server against `Metrics.exe` | 7941 | 51.8% | 98.6% | 0.73 |
+| Server against the old lexical rules | 4661 | 73.1% | 97.7% | 0.60 |
+| Server against the lexical rules now | 4647 | 96.9% | 99.8% | 0.04 |
+| `Metrics.exe` against the old lexical rules | 4836 | 97.3% | 99.7% | 0.04 |
+
+The largest differences between the server and `Metrics.exe` are switch
+expressions that only map values: a flag-mapping switch scored 57 against 7. In
+`src/`, the server's values give 305 notes, 10 warnings and 1 problem; those of
+`Metrics.exe` give 281 notes and 4 warnings.
+
+Two kinds of difference remain between the server and the lexical count:
+
+- **Deconstructing `foreach`:** the server does not count
+  `foreach (var (a, b) in …)`, so harness counts one more on 112 members.
+  Harness counts it as any other loop.
+- **A ternary whose branch is a lambda:** `x ? path => … : _ => null` reads to
+  the lexer as a nullable type, so harness counts one less. This is rare.
 
 ## On the board
 
@@ -62,59 +104,14 @@ rest folded. Chips for problems, warnings and notes, with their counts, filter
 the list; each viewer's choice is kept in the browser. A distribution section
 loads on its own from `/api/projects/{id}/complexity`. It draws one histogram
 per enabled language: bins of five, the thresholds as lines, and a table of
-every bin. It counts every function, reported or not, using exact .NET values
-where the worker measured HEAD.
+every bin. It counts every function, reported or not, using the exact C# values
+the last sync stored.
 
 ## Platforms
 
-`Metrics.exe` targets .NET Framework 4.7.2 (PE32, `supportedRuntime v4.0`), and
-the package's targets call the `.exe` directly. It runs on Windows only. On
-Linux and macOS, harness keeps its lexical counts. If exact values are needed
-there later, a small JIT-compiled .NET worker could call
-`CodeAnalysisMetricData.ComputeAsync` (`Microsoft.CodeAnalysis.AnalyzerUtilities`)
-through MSBuildWorkspace. It cannot be part of the Native AOT executables.
-
-## Report mapping
-
-Each `Method`, `Property` and `Field` element has `File` and `Line`. `Line` is
-the line of the member's name (after attributes; for a multi-line signature,
-the line where the name appears), the same as the line harness records for an
-extracted function. Findings join on path, line and name, which also tells
-overloads apart. Property accessors are nested under `Accessors`, and the
-property reports the highest accessor value. Lambdas, anonymous methods and
-local functions have no entries of their own: their branches count toward the
-containing member.
-
-## Counting rules
-
-A fixture compared with the tool's output gives these rules:
-
-- **Adds one:** `if`; each `case` label; `for`, `foreach`, `while` (a
-  `do … while` counts once); `?:`; `?.`; `??`; `&&`; `||`.
-- **Adds nothing:** switch-expression arms, `catch`, exception filters (`when`),
-  pattern `and`/`or`, `??=`.
-
-Branches inside interpolated-string holes count too: `$"{(a ? 1 : 0)}"` adds
-one.
-
-With these rules, a prototype lexical counter matched the tool exactly on 25 of
-30 sampled methods and gave the same band on 28. The mean difference was 0.2
-and the largest was 2. The two band mismatches were 20 against 21 and 20
-against 22. Counting the constructs that the tool ignores matched only 11 of
-30. The lexical reader therefore follows the tool, so the level does not change
-when exact values replace the lexical counts.
-
-The implemented reader (TASK-0037) matched the tool on 97.5% of the 1661 methods
-on this repository that both report, and gave the same band on 99.6%. It found
-all 179 methods above 10. The six band mismatches all count too low. Each comes
-from an interpolation hole that itself contains quotes
-(`$"{report["harness"]?["version"]}"`): the shared lexer ends the string token
-at the inner quote. Generic, tuple-returning, expression-bodied and constructor
-members are counted; properties are not, because none on this repository
-exceeds 10.
-
-On this repository's 2206 methods, the default thresholds give 140 notes
-(11–20), 45 warnings (21–50) and 6 problems (above 50).
+The server runs wherever `dnx` (the .NET 10 SDK or later) does, so exact values
+are available on Windows, Linux and macOS. CI runs the real server's test
+(`RealRoslynComplexityTests`) ten times in a row on each platform.
 
 ## Go and TypeScript
 

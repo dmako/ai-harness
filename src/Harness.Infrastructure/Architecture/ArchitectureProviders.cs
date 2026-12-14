@@ -33,15 +33,16 @@ public static class ArchitectureProviders
                         .Select(capability => new CapabilityInfo(capability, pair.Key))
                 )
                 .Concat(
-                    configuration.Architecture.Complexity.Metrics.Enabled
-                        ? [new CapabilityInfo(Capabilities.ArchComplexity, MetricsWorker)]
-                        : []
+                    configuration
+                        .Providers.Where(pair =>
+                            configuration.Architecture.Complexity.Metrics.Enabled
+                            && pair.Value.IsEnabled()
+                            && pair.Value.Complexity is not null
+                        )
+                        .Select(pair => new CapabilityInfo(Capabilities.ArchComplexity, pair.Key))
                 )
                 .ToArray()
         );
-
-    /// <summary>The name architecture coverage gives the background Microsoft.CodeAnalysis.Metrics run.</summary>
-    public const string MetricsWorker = "metrics-worker";
 
     private static ArchitectureCoverage[] CoverageOf(IReadOnlyList<CapabilityInfo> capabilities) =>
         Capabilities

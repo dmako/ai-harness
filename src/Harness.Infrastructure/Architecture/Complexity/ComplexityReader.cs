@@ -1,5 +1,6 @@
 using System.Globalization;
 using Harness.Core.Architecture;
+using Harness.Core.Projects;
 using Harness.Infrastructure.Architecture.Clones;
 
 namespace Harness.Infrastructure.Architecture.Complexity;
@@ -7,13 +8,13 @@ namespace Harness.Infrastructure.Architecture.Complexity;
 /// <summary>Cyclomatic complexity findings from the members the clone extractor already tokenized.</summary>
 public sealed class ComplexityReader(CloneExtractor extractor)
 {
-    /// <summary>The source tool of findings whose value Microsoft.CodeAnalysis.Metrics measured.</summary>
-    public const string Measured = "Microsoft.CodeAnalysis.Metrics";
+    /// <summary>The source tool of findings whose value Roslyn-Backed-MCP measured (TASK-0245).</summary>
+    public const string Measured = "roslyn-backed-mcp/get_complexity_metrics";
 
     /// <summary>
-    /// Findings for the enabled languages (csharp, go, typescript), each with its own thresholds. Exact .NET values,
-    /// when given (the background run for HEAD), replace the count of the C# member at the same path and line;
-    /// members only the run reports (properties, members the count missed) are added.
+    /// Findings for the enabled languages (csharp, go, typescript), each with its own thresholds. Exact C# values,
+    /// when given (measured by the complexity provider), replace the count of the same C# member; members only the
+    /// provider reports (properties, members the count missed) are added.
     /// </summary>
     public IReadOnlyList<ArchitectureFinding> Read(
         IReadOnlyDictionary<string, ComplexityThresholds> languages,
@@ -66,16 +67,29 @@ public sealed class ComplexityReader(CloneExtractor extractor)
         IReadOnlyList<MeasuredMember> exact
     )
     {
-        var byPlace = exact
-            .GroupBy(member => (member.Path, member.Line))
-            .ToDictionary(group => group.Key, group => group.MaxBy(member => member.Complexity)!);
-        HashSet<(string, int)> used = [];
+        // The provider gives the line a declaration starts on (its attributes included), the count the line of its
+        // name: a counted member is the measured one of its file and name that starts closest at or before it.
+        var byFile = exact
+            .GroupBy(member => member.Path, PathIdentity.Comparer)
+            .ToDictionary(group => group.Key, group => group.ToArray(), PathIdentity.Comparer);
+        HashSet<MeasuredMember> used = new(ReferenceEqualityComparer.Instance);
         List<(ComplexityMember, MeasuredMember?)> output = [];
         foreach (var member in counted)
         {
-            if (member.Language is "csharp" && byPlace.TryGetValue((member.Path, member.Line), out var measured))
+            var measured =
+                member.Language is "csharp" && byFile.TryGetValue(member.Path, out var candidates)
+                    ? candidates
+                        .Where(candidate =>
+                            !used.Contains(candidate)
+                            && candidate.Line <= member.Line
+                            && member.Line - candidate.Line <= Reach
+                            && Short(candidate.Name) == Short(member.Name)
+                        )
+                        .MaxBy(candidate => candidate.Line)
+                    : null;
+            if (measured is not null)
             {
-                used.Add((member.Path, member.Line));
+                used.Add(measured);
                 output.Add((member with { Complexity = measured.Complexity }, measured));
             }
             else
@@ -84,16 +98,19 @@ public sealed class ComplexityReader(CloneExtractor extractor)
             }
         }
         // Generated, test and vendored files stay out, as they do for the count from source.
-        foreach (
-            var (place, measured) in byPlace.Where(pair =>
-                !used.Contains(pair.Key) && CloneExtractor.Reads(pair.Key.Path)
-            )
-        )
+        foreach (var measured in exact.Where(member => !used.Contains(member) && CloneExtractor.Reads(member.Path)))
         {
-            output.Add((new(place.Path, measured.Name, place.Line, 0, measured.Complexity, 0, "csharp"), measured));
+            output.Add(
+                (new(measured.Path, measured.Name, measured.Line, 0, measured.Complexity, 0, "csharp"), measured)
+            );
         }
         return output.ToArray();
     }
+
+    /// <summary>How many lines of attributes and signature may lie between a declaration's start and its name.</summary>
+    private const int Reach = 60;
+
+    private static string Short(string name) => name[(name.LastIndexOf('.', StringComparison.Ordinal) + 1)..];
 
     private static ArchitectureFinding Finding(
         ComplexityMember member,
@@ -112,7 +129,7 @@ public sealed class ComplexityReader(CloneExtractor extractor)
         };
         var how = measured is null
             ? Counted(member.Language)
-            : "Measured by Microsoft.CodeAnalysis.Metrics (maintainability index "
+            : "Measured by Roslyn-Backed-MCP (maintainability index "
                 + measured.Maintainability.ToString(CultureInfo.InvariantCulture)
                 + ").";
         return new()
@@ -145,8 +162,8 @@ public sealed class ComplexityReader(CloneExtractor extractor)
                 + " closures).",
             "typescript" => "Counted from its source as ESLint's complexity rule counts it (branches, loops, case,"
                 + " catch, ?:, ?., ?? and &&/||, with the arrows and functions inside it).",
-            _ => "Counted from its source as Microsoft's code metrics count it (branches, loops, case labels, ?:,"
-                + " ?., ?? and &&/||, with its lambdas and local functions); the compiler's value can differ by one"
-                + " or two.",
+            _ => "Counted from its source as Roslyn-Backed-MCP counts it (branches, loops, case labels, switch"
+                + " arms, catch, ?:, ?? and &&/||, with its lambdas and local functions); the compiler's value can"
+                + " differ by one or two.",
         };
 }

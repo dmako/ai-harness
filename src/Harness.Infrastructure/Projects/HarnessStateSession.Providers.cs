@@ -238,10 +238,10 @@ public sealed partial class HarnessStateSession
         return snapshot.ProjectId.Length is 0
             ? new("idle", "the project is not registered yet; run 'harness init'")
             : Architecture
-                .Metrics.MetricsStore.For(
+                .Metrics.ComplexityStore.For(
                     globalConfigurationPath ?? Configuration.ConfigurationPaths.GlobalPath(),
                     snapshot.ProjectId
                 )
-                .Status(snapshot.Commit);
+                .Status();
     }
 }
