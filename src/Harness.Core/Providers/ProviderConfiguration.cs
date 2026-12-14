@@ -94,6 +94,15 @@ public sealed record OverloadMapping
 
     /// <summary>The argument that gets the handle, in place of every argument that uses <c>{query}</c>.</summary>
     public string Arg { get; set; } = "";
+
+    /// <summary>
+    /// Where in a paged answer the offset of the next page of symbols is (empty or null on the last page); empty when
+    /// the list is not paged.
+    /// </summary>
+    public string Next { get; set; } = "";
+
+    /// <summary>The argument that gets the offset of the page to list; set together with <see cref="Next"/>.</summary>
+    public string Page { get; set; } = "";
 }
 
 public sealed record LoadMapping

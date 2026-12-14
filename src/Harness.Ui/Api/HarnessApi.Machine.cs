@@ -67,6 +67,34 @@ public sealed partial class HarnessApi
             UiJsonContext.Default.ToolSetupAnswer
         );
 
+    /// <summary>The newest version of each pinned provider package (it reads the package sources: slower).</summary>
+    public Task<ToolVersions> ToolVersionsAsync(CancellationToken token) =>
+        GetAsync("api/tools/versions", UiJsonContext.Default.ToolVersions, token);
+
+    /// <summary>Pins a provider's package to <paramref name="version"/> in the global config.</summary>
+    public async Task<ToolSetupAnswer> UpdateToolAsync(string name, string version, CancellationToken token) =>
+        Read(
+            await PostAsync(
+                $"api/tools/{Uri.EscapeDataString(name)}/update",
+                new ToolUpdate { Version = version },
+                UiJsonContext.Default.ToolUpdate,
+                token
+            ),
+            UiJsonContext.Default.ToolSetupAnswer
+        );
+
+    /// <summary>Stops a provider's running shared servers, so the next question starts what is configured now.</summary>
+    public async Task<ToolSetupAnswer> RestartToolAsync(string name, CancellationToken token) =>
+        Read(
+            await PostAsync(
+                $"api/tools/{Uri.EscapeDataString(name)}/restart",
+                Nothing,
+                UiJsonContext.Default.DictionaryStringString,
+                token
+            ),
+            UiJsonContext.Default.ToolSetupAnswer
+        );
+
     public Task<SharedServers> SharedServersAsync(string? projectId, CancellationToken token) =>
         GetAsync(
             "api/shared-servers" + (projectId is null ? "" : "?project=" + Uri.EscapeDataString(projectId)),

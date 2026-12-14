@@ -88,6 +88,10 @@ internal sealed class UpdateCommand(
                 cancellationToken
             );
             await output.WriteLineAsync(Summary(status.Current, result), CancellationToken.None);
+            await output.WriteLineAsync(
+                string.Join(Environment.NewLine, await ProvidersAsync(result.Directory, cancellationToken)),
+                CancellationToken.None
+            );
             return 0;
         }
         catch (Exception exception)
@@ -124,6 +128,97 @@ internal sealed class UpdateCommand(
             "Restart harness ui and the desktop app if they are running, then run 'harness migrate' to bring projects up to date."
         );
         return string.Join(Environment.NewLine, lines);
+    }
+
+    /// <summary>
+    /// The provider step of migrate, run by the harness just installed (it knows the new provider versions): 'harness
+    /// migrate --providers --json' in <paramref name="directory"/>, answered as lines naming the providers moved and
+    /// kept, or saying to run 'harness migrate' when it could not run.
+    /// </summary>
+    internal static async Task<IReadOnlyList<string>> ProvidersAsync(string directory, CancellationToken token)
+    {
+        var executable = Path.Combine(directory, OperatingSystem.IsWindows() ? "harness.exe" : "harness");
+        var fallback = "Run 'harness migrate' to move the provider versions harness pinned to the new release's.";
+        if (!File.Exists(executable))
+        {
+            return [fallback];
+        }
+
+        try
+        {
+            var start = new System.Diagnostics.ProcessStartInfo(executable)
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            foreach (var argument in new[] { "migrate", "--providers", "--json" })
+            {
+                start.ArgumentList.Add(argument);
+            }
+
+            using var process = System.Diagnostics.Process.Start(start)!;
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromMinutes(2));
+            var read = process.StandardOutput.ReadToEndAsync(timeout.Token);
+            _ = process.StandardError.ReadToEndAsync(timeout.Token);
+            await process.WaitForExitAsync(timeout.Token);
+            return ProviderLines(await read) is { } lines ? lines : [fallback];
+        }
+        catch (Exception exception)
+            when (exception
+                    is System.ComponentModel.Win32Exception
+                        or IOException
+                        or InvalidOperationException
+                        or OperationCanceledException
+            )
+        {
+            token.ThrowIfCancellationRequested();
+            return [fallback];
+        }
+    }
+
+    /// <summary>The provider items of 'harness migrate --providers --json' as lines; null when it is not that.</summary>
+    internal static IReadOnlyList<string>? ProviderLines(string json)
+    {
+        System.Text.Json.Nodes.JsonNode? root;
+        try
+        {
+            root = System.Text.Json.Nodes.JsonNode.Parse(json);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
+
+        if (root?["machine"] is not System.Text.Json.Nodes.JsonObject machine)
+        {
+            return null;
+        }
+
+        var groups = new[] { machine }.Concat(
+            (root["projects"] as System.Text.Json.Nodes.JsonArray ?? []).OfType<System.Text.Json.Nodes.JsonObject>()
+        );
+        List<string> lines = [];
+        foreach (var group in groups)
+        {
+            foreach (var item in (group["items"] as System.Text.Json.Nodes.JsonArray ?? []).OfType<System.Text.Json.Nodes.JsonObject>())
+            {
+                var state = item["state"]?.GetValue<string>() ?? "";
+                var line = $"{item["target"]?.GetValue<string>()}: {item["detail"]?.GetValue<string>()}";
+                lines.Add(
+                    state switch
+                    {
+                        "updated" => "Provider moved: " + line,
+                        "kept" => "Provider kept: " + line,
+                        _ => $"Provider {state}: " + line,
+                    }
+                );
+            }
+        }
+
+        return lines.Count > 0 ? lines : ["Provider versions: up to date."];
     }
 
     /// <summary>Each step of the update as a line, written as it happens.</summary>

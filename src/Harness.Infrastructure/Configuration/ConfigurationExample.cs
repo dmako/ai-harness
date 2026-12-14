@@ -102,7 +102,7 @@ public static partial class ConfigurationExample
         new(
             "providers.roslyn-backed-mcp",
             "compiler-exact C# callers, references, impact",
-            [new("command", "\"dnx\""), new("args", "[\"Darylmcd.RoslynMcp@5.3.0\", \"--yes\"]")]
+            [new("command", "\"dnx\""), new("args", "[\"Darylmcd.RoslynMcp@5.4.1\", \"--yes\"]")]
         ),
         new(
             "providers.nuget",
@@ -111,7 +111,7 @@ public static partial class ConfigurationExample
                 new("command", "\"dnx\""),
                 new(
                     "args",
-                    "[\"DimonSmart.NugetMcpServer@1.1.10\", \"--yes\", \"--source\", \"https://api.nuget.org/v3/index.json\"]"
+                    $"[\"DimonSmart.NugetMcpServer@{ProviderPins.NugetMcpServerVersion}\", \"--yes\", \"--source\", \"https://api.nuget.org/v3/index.json\"]"
                 ),
             ]
         ),
@@ -169,6 +169,8 @@ public static partial class ConfigurationExample
                 new("items", "\"candidates\"", "where the list is; none means one symbol"),
                 new("value", "\"handle\"", "where a listed symbol's handle is"),
                 new("arg", "\"handle\"", "gets the handle instead of the arguments using {query}"),
+                new("next", "\"nextOffset\"", "a paged list: where the next page's offset is"),
+                new("page", "\"offset\"", "... and the argument that gets it"),
             ]
         ),
         new(
@@ -269,7 +271,7 @@ public static partial class ConfigurationExample
         ("providers.*.capabilities.*.chain.args", null),
         ("providers.*.capabilities.*.chain.fields", null),
         ("providers.*.capabilities.*.chain.where", null),
-        ("providers.*.capabilities.*.overloads", ["tool", "args", "items", "value", "arg"]),
+        ("providers.*.capabilities.*.overloads", ["tool", "args", "items", "value", "arg", "next", "page"]),
         ("providers.*.capabilities.*.overloads.args", null),
         ("providers.*.refresh", ["tool", "args", "skip"]),
         ("providers.*.refresh.args", null),

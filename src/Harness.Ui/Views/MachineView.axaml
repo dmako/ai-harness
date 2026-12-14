@@ -142,6 +142,16 @@
                               AutomationProperties.Name="{Binding Entry.Title, StringFormat='Set up {0}'}"
                               IsVisible="{Binding ShowsButton}" IsEnabled="{Binding CanSetUp}"
                               Command="{Binding $parent[views:MachineView].((vm:MachinePage)DataContext).Tools.SetUpCommand}" CommandParameter="{Binding}" />
+                      <Button Name="ToolRestart" DockPanel.Dock="Right" VerticalAlignment="Center" Classes="small" Margin="8,0,0,0"
+                              Content="Restart" ToolTip.Tip="Stop its running shared servers: the next question starts the version pinned now"
+                              AutomationProperties.Name="{Binding Entry.Title, StringFormat='Restart {0}'}"
+                              IsVisible="{Binding RestartOffered}" IsEnabled="{Binding CanRestart}"
+                              Command="{Binding $parent[views:MachineView].((vm:MachinePage)DataContext).Tools.RestartCommand}" CommandParameter="{Binding}" />
+                      <Button Name="ToolUpdate" DockPanel.Dock="Right" VerticalAlignment="Center" Classes="small" Margin="8,0,0,0"
+                              Content="{Binding UpdateLabel}" ToolTip.Tip="Pin this version in the global config"
+                              AutomationProperties.Name="{Binding Entry.Title, StringFormat='Update {0}'}"
+                              IsVisible="{Binding ShowsUpdate}" IsEnabled="{Binding CanUpdate}"
+                              Command="{Binding $parent[views:MachineView].((vm:MachinePage)DataContext).Tools.UpdateCommand}" CommandParameter="{Binding}" />
                       <ToggleSwitch DockPanel.Dock="Right" VerticalAlignment="Center" OnContent="" OffContent=""
                                     IsChecked="{Binding IsOn, Mode=OneWay}" ToolTip.Tip="{Binding SwitchTip}"
                                     AutomationProperties.Name="{Binding SwitchName}"
@@ -168,6 +178,7 @@
                                      Text="{Binding StateLabel}" VerticalAlignment="Center" />
                         </WrapPanel>
                         <TextBlock Classes="muted small" Text="{Binding Entry.Detail}" TextWrapping="Wrap" />
+                        <TextBlock Name="ToolPin" Classes="small" Text="{Binding PinLine}" IsVisible="{Binding HasPin}" TextWrapping="Wrap" />
                         <SelectableTextBlock Classes="mono small" Text="{Binding Entry.Hint}" IsVisible="{Binding HasHint}" TextWrapping="Wrap" />
                         <SelectableTextBlock Classes="muted small" Text="{Binding Entry.Homepage}" IsVisible="{Binding IsMissing}" TextWrapping="Wrap" />
                       </StackPanel>

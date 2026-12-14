@@ -773,6 +773,50 @@ public sealed class ProjectLifecycleTests
         (await fixture.CliAsync("__complete", "bash", "mi")).Output.Should().Contain("migrate");
     }
 
+    [Fact]
+    public async Task MigrateMovesTheProviderVersionsHarnessPinnedAndKeepsTheOnesTheUserChose()
+    {
+        using var fixture = new ProjectFixture { IsolatedHome = true };
+        var token = TestContext.Current.CancellationToken;
+        var root = await OldProjectAsync(fixture, "pins");
+        var global = fixture.Lifecycle.GlobalConfigurationPath;
+        Directory.CreateDirectory(Path.GetDirectoryName(global)!);
+        var globalText = (File.Exists(global) ? await File.ReadAllTextAsync(global, token) : "")
+            + "\n[providers.roslyn-backed-mcp]\ncommand = \"dnx\"\nargs = [\"Darylmcd.RoslynMcp@5.3.0\", \"--yes\"]\n";
+        await File.WriteAllTextAsync(global, globalText, token);
+        var project = Path.Combine(root, ".harness", "config.toml");
+        var projectText = (File.Exists(project) ? await File.ReadAllTextAsync(project, token) : "")
+            + "\n[providers.roslyn-backed-mcp]\ncommand = \"dnx\"\nargs = [\"Darylmcd.RoslynMcp@5.2.0\", \"--yes\"]\n";
+        await File.WriteAllTextAsync(project, projectText, token);
+        var current = ProviderPins.DefaultOf("Darylmcd.RoslynMcp");
+
+        // a dry run says what would move and writes nothing
+        var before = fixture.Snapshot();
+        var dry = await fixture.CliAsync("migrate", "--providers", "--dry-run", "--json");
+        dry.Code.Should().Be(0, dry.Output + dry.Error);
+        using (var planned = JsonDocument.Parse(dry.Output))
+        {
+            States(planned.RootElement.GetProperty("machine")).Should().Equal("provider:would_update");
+            States(planned.RootElement.GetProperty("projects")[0]).Should().Equal("provider:kept");
+        }
+        fixture.Snapshot().Should().Equal(before);
+
+        // the pin harness wrote moves; the one the user chose stays and is named; nothing else is migrated
+        var run = await fixture.CliAsync("migrate", "--providers");
+        run.Code.Should().Be(0, run.Output + run.Error);
+        run.Output.Should()
+            .Contain($"[providers.roslyn-backed-mcp] Darylmcd.RoslynMcp 5.3.0 to {current}")
+            .And.Contain("pins Darylmcd.RoslynMcp 5.2.0, chosen by you");
+        (await File.ReadAllTextAsync(global, token)).Should().Be(
+            globalText.Replace("Darylmcd.RoslynMcp@5.3.0", "Darylmcd.RoslynMcp@" + current, StringComparison.Ordinal)
+        );
+        (await File.ReadAllTextAsync(project, token)).Should().Be(projectText);
+        using (var opened = HarnessDatabase.OpenReadOnly(Path.Combine(root, ".harness", "harness.db")))
+        {
+            opened.SchemaVersion().Should().Be(23, "--providers changes nothing but provider versions");
+        }
+    }
+
     private static IEnumerable<string> States(JsonElement group) =>
         group
             .GetProperty("items")

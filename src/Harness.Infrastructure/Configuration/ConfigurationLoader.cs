@@ -195,7 +195,56 @@ public static class ConfigurationLoader
     }
 
     /// <summary>The tool runner a pack may start its server through, its args naming the package.</summary>
-    private const string LauncherCommand = "dnx";
+    internal const string LauncherCommand = "dnx";
+
+    /// <summary>
+    /// The provider tables one config.toml text sets args in, as written there: the table's name, its command (the
+    /// table's own, else its pack's) and the args. A text that is not valid TOML has none.
+    /// </summary>
+    internal static IReadOnlyList<(string Name, string Command, IReadOnlyList<string> Args)> ProviderArgs(string text)
+    {
+        JsonObject layer;
+        try
+        {
+            layer = Parse(text.StartsWith('﻿', StringComparison.Ordinal) ? text[1..] : text);
+        }
+        catch (TomlException)
+        {
+            return [];
+        }
+
+        if (layer["providers"] is not JsonObject providers)
+        {
+            return [];
+        }
+
+        List<(string, string, IReadOnlyList<string>)> found = [];
+        foreach (var (name, value) in providers)
+        {
+            if (value is not JsonObject table || table["args"] is not JsonArray args)
+            {
+                continue;
+            }
+
+            var pack = PackOf(name, table);
+            var command =
+                table["command"]?.GetValue<string>()
+                ?? (Packs.Contains(pack, StringComparer.Ordinal) ? PackDefaults(pack)?.Command : null)
+                ?? "";
+            found.Add(
+                (
+                    name,
+                    command,
+                    args.Select(arg =>
+                            arg is JsonValue scalar && scalar.TryGetValue<string>(out var argument) ? argument : ""
+                        )
+                        .ToArray()
+                )
+            );
+        }
+
+        return found;
+    }
 
     /// <summary>
     /// Replaces each provider table that names a pack (by pack, or by its own name without a type) with the pack's

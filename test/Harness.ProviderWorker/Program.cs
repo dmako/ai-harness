@@ -199,7 +199,7 @@ async Task HandleAsync(string line)
                 return;
             }
             var fullResult = Path.Combine(directory, tool + ".result.json");
-            // <tool>.keyed.json: {"key": argument name, or names (the first given counts),
+            // <tool>.keyed.json: {"key": argument name, or names (the first given counts; a number as its text),
             // "answers": {argument value: answer}, "default": answer}
             var keyed = Path.Combine(directory, tool + ".keyed.json");
             if (File.Exists(fullResult))
@@ -212,7 +212,7 @@ async Task HandleAsync(string line)
                 var keys = table["key"] is JsonArray names
                     ? names.Select(name => name!.GetValue<string>()).ToArray()
                     : [table["key"]!.GetValue<string>()];
-                var value = keys.Select(key => arguments[key]?.GetValue<string>()).FirstOrDefault(found => found is not null) ?? "";
+                var value = keys.Select(key => arguments[key]?.ToString()).FirstOrDefault(found => found is not null) ?? "";
                 var answer = table["answers"]?[value] ?? table["default"];
                 result = new JsonObject
                 {

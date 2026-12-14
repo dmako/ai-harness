@@ -1,5 +1,5 @@
 # Roslyn-Backed-MCP (https://github.com/sight-picture/Roslyn-Backed-MCP),
-# verified with 5.3.0, started with dnx (the .NET 10 SDK's tool runner, so
+# verified with 5.4.1, started with dnx (the .NET 10 SDK's tool runner, so
 # nothing is installed beforehand; the package is pinned): compiler-exact C#
 # references and callers from an MSBuild workspace the server holds and
 # reloads after a change. It replaced the graphify-csharp pack (TASK-0231,
@@ -7,7 +7,7 @@
 # (Namespace.Type.Member), a short name is not found.
 type = "mcp"
 command = "dnx"
-args = ["Darylmcd.RoslynMcp@5.3.0", "--yes"]
+args = ["Darylmcd.RoslynMcp@5.4.1", "--yes"]
 dir = "project"
 only = ["code.callers", "code.references", "code.impact"]
 context = false
@@ -43,12 +43,15 @@ evidence = "exact"
 
 # An overloaded name: find_references lists its overloads instead of
 # answering, and callers_callees answers the first only; ask each by handle.
+# The list comes in pages (5.4.0): nextCandidateOffset asks for the next.
 [capabilities."code.references".overloads]
 tool = "find_references"
 args = { workspaceId = "{load}", metadataName = "{query}", limit = 1 }
 items = "candidates"
 value = "symbolHandle"
 arg = "symbolHandle"
+next = "nextCandidateOffset"
+page = "candidateOffset"
 
 # One item per call site, named by the calling member; calls on an
 # implementing class count for an interface member.
@@ -63,12 +66,15 @@ evidence = "exact"
 
 # An overloaded name: find_references lists its overloads instead of
 # answering, and callers_callees answers the first only; ask each by handle.
+# The list comes in pages (5.4.0): nextCandidateOffset asks for the next.
 [capabilities."code.callers".overloads]
 tool = "find_references"
 args = { workspaceId = "{load}", metadataName = "{query}", limit = 1 }
 items = "candidates"
 value = "symbolHandle"
 arg = "symbolHandle"
+next = "nextCandidateOffset"
+page = "candidateOffset"
 
 # Its impact_analysis is one hop (and refused its arguments in 5.2.0):
 # harness walks the callers instead, four hops.

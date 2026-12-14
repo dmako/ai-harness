@@ -276,7 +276,11 @@ not chosen its own), Agents and providers (Claude Code, Codex, ripgrep, fd,
 ripwire and codebase-memory-mcp as found on PATH: one that is detected but not
 set up has a button that adds the harness MCP server to the agent's user
 configuration or the provider's `[providers.<name>]` table to the global
-config; one you do not use is not a warning), the SCM connections (add, edit,
+config; one you do not use is not a warning; a provider started with `dnx` at
+a pinned version, such as roslyn-backed-mcp, shows its package and version and,
+when a newer stable one is published, **Update** pins it in the global config,
+then **Restart** stops its running shared servers so the next question starts
+the new version), the SCM connections (add, edit,
 remove and test them),
 the C# sessions, and the switch for the opt-in developer telemetry. How harness itself performs (relevance per provider, latency)
 is for the harness developer: it is not shown here, only sent in that
@@ -628,8 +632,13 @@ way:
 # .harness/config.toml
 [providers.roslyn-backed-mcp]
 command = "dnx"
-args = ["Darylmcd.RoslynMcp@5.3.0", "--yes", "--source", "https://api.nuget.org/v3/index.json"]
+args = ["Darylmcd.RoslynMcp@5.4.1", "--yes", "--source", "https://api.nuget.org/v3/index.json"]
 ```
+
+When a harness release pins a newer version, `harness update` (and
+`harness migrate`) moves a pin like this one, which names the version an
+earlier harness pinned, to the new one; a version you chose yourself is kept
+and reported, and Machine â€ş Agents and providers offers its update.
 
 ## Package upgrades and vulnerabilities
 

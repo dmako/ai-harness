@@ -627,7 +627,13 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
             : failed with { Result = failed.Result with { Bytes = output.Bytes, TimedOut = output.TimedOut } };
     }
 
-    /// <summary>The handles of the symbols the overloads call lists; none when it does not list them or fails.</summary>
+    /// <summary>The most pages of symbols a paged overloads call is asked for.</summary>
+    private const int OverloadPages = 20;
+
+    /// <summary>
+    /// The handles of the symbols the overloads call lists, every page of a paged list (up to
+    /// <see cref="OverloadPages"/>); none when it does not list them or fails.
+    /// </summary>
     private async Task<IReadOnlyList<string>> OverloadsAsync(
         OverloadMapping mapping,
         IReadOnlyDictionary<string, string> values,
@@ -636,22 +642,47 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
     {
         try
         {
-            var result = await _supervisor
-                .CallToolAsync(mapping.Tool, McpMapping.Arguments(mapping.Args, values), cancellationToken)
-                .ConfigureAwait(false);
-            if (result.IsError is true)
+            List<string> handles = [];
+            var offset = "";
+            for (var page = 0; page < OverloadPages; page++)
             {
-                return [];
+                var args = McpMapping.Arguments(mapping.Args, values);
+                if (offset.Length > 0)
+                {
+                    args[mapping.Page] = long.Parse(offset, NumberStyles.Integer, CultureInfo.InvariantCulture);
+                }
+
+                var result = await _supervisor
+                    .CallToolAsync(mapping.Tool, args, cancellationToken)
+                    .ConfigureAwait(false);
+                if (result.IsError is true)
+                {
+                    // a later page that fails keeps the symbols listed before it
+                    return handles.Distinct(StringComparer.Ordinal).ToArray();
+                }
+
+                var body = McpMapping.Body(result);
+                var listed = McpMapping.Collect(body, mapping.Items);
+                if (!listed.Found)
+                {
+                    break;
+                }
+
+                handles.AddRange(
+                    listed
+                        .Entries.Select(entry => McpMapping.String(entry.Field(mapping.Value)))
+                        .Where(handle => handle.Length > 0)
+                );
+                var next = mapping.Next.Length > 0 ? McpMapping.String(McpMapping.Lookup(body, mapping.Next)) : "";
+                if (!long.TryParse(next, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) || next == offset)
+                {
+                    break;
+                }
+
+                offset = next;
             }
 
-            var listed = McpMapping.Collect(McpMapping.Body(result), mapping.Items);
-            return listed.Found
-                ? listed
-                    .Entries.Select(entry => McpMapping.String(entry.Field(mapping.Value)))
-                    .Where(handle => handle.Length > 0)
-                    .Distinct(StringComparer.Ordinal)
-                    .ToArray()
-                : [];
+            return handles.Distinct(StringComparer.Ordinal).ToArray();
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {

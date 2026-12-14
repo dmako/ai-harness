@@ -221,6 +221,50 @@ public sealed class McpLoadAndWalkTests
     }
 
     [Fact]
+    public async Task APagedListOfOverloadsIsReadToItsLastPage()
+    {
+        using var fixture = new ProviderFixture();
+        fixture.Write("App.slnx", "<Solution />");
+        fixture.Write("workspace_load.json", """{"workspaceId":"ws-1"}""");
+        var service = Path.Combine(fixture.Root, "src", "Service.cs");
+        JsonObject Found(JsonObject call) => new() { ["items"] = new JsonArray(call), ["callers"] = new JsonArray(call.DeepClone()) };
+        JsonObject Page(int offset, int? next, params string[] handles) =>
+            new()
+            {
+                ["ambiguous"] = true,
+                ["count"] = 3,
+                ["candidateOffset"] = offset,
+                ["candidates"] = new JsonArray([.. handles.Select(handle => (JsonNode)new JsonObject { ["symbolHandle"] = handle })]),
+                ["hasMore"] = next is not null,
+                ["nextCandidateOffset"] = next,
+            };
+        // as 5.4.1 answers: the candidates come in pages, the next asked for by candidateOffset
+        var answers = new JsonObject
+        {
+            ["key"] = new JsonArray("candidateOffset", "symbolHandle", "metadataName"),
+            ["answers"] = new JsonObject
+            {
+                ["App.Service.Save"] = Page(0, 2, "h1", "h2"),
+                ["2"] = Page(2, null, "h3"),
+                ["h1"] = Found(Call("App.Api.Put()", service, 3)),
+                ["h2"] = Found(Call("App.Api.Post()", service, 7)),
+                ["h3"] = Found(Call("App.Api.Patch()", service, 9)),
+            },
+            ["default"] = new JsonObject { ["error"] = true, ["category"] = "NotFound" },
+        };
+        fixture.Write("find_references.keyed.json", answers.ToJsonString());
+        fixture.Write("callers_callees.keyed.json", answers.ToJsonString());
+        await using var provider = Provider(fixture, ConfigurationLoader.PackDefaults("roslyn-backed-mcp")!);
+
+        foreach (var capability in new[] { Capabilities.References, Capabilities.Callers })
+        {
+            var overloaded = await provider.ExecuteAsync(new(capability, "App.Service.Save"), Token);
+            overloaded.Error.Should().BeNull();
+            overloaded.Items.Select(item => (item.Name, item.StartLine)).Should().Equal(("Put", 3), ("Post", 7), ("Patch", 9));
+        }
+    }
+
+    [Fact]
     public async Task TheLoadRunsOncePerServerProcessAgainAfterARestartAndItsFailuresAreTheAnswer()
     {
         using var fixture = new ProviderFixture();

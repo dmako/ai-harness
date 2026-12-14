@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Harness.Core.Memory;
 using Harness.Core.Tasks;
+using Harness.Infrastructure.Configuration;
 using Harness.Infrastructure.Findings;
 using Harness.Infrastructure.Memory;
 using Harness.Infrastructure.Storage;
@@ -797,6 +798,55 @@ public sealed class UiWriteTests
         using var again = Request(server.Client, root + "/fix", """{"check":"nuget-config"}""");
         using var refused = await server.Client.SendAsync(again, Token);
         refused.StatusCode.Should().Be(HttpStatusCode.BadRequest, "it passes now");
+    }
+
+    [Fact]
+    public async Task APinnedProviderIsListedWithItsVersionUpdatedInTheGlobalConfigAndRestarted()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        var global = Path.Combine(fixture.Global, "config.toml");
+        var globalText = File.Exists(global) ? await File.ReadAllTextAsync(global, Token) : "";
+        await File.WriteAllTextAsync(
+            global,
+            globalText
+                + """
+
+                [providers.roslyn-backed-mcp]      # compiler-exact C#
+                command = "dnx"
+                args = ["Darylmcd.RoslynMcp@5.3.0", "--yes"]
+
+                """,
+            Token
+        );
+        await using var server = await UiFixture.StartAsync(fixture);
+
+        var tools = (await UiTests.ReadAsync(server.Client, "/api/tools"))["tools"]!.AsArray();
+        var roslyn = tools.Single(t => t!["name"]!.GetValue<string>() == "roslyn-backed-mcp")!;
+        roslyn["package"]!.GetValue<string>().Should().Be("Darylmcd.RoslynMcp");
+        roslyn["version"]!.GetValue<string>().Should().Be("5.3.0");
+        roslyn["default_version"]!.GetValue<string>().Should().Be(ProviderPins.DefaultOf("Darylmcd.RoslynMcp"));
+        var versions = (await UiTests.ReadAsync(server.Client, "/api/tools/versions"))["versions"]!.AsArray();
+        versions.Select(v => (v!["name"]!.GetValue<string>(), v["version"]!.GetValue<string>()))
+            .Should()
+            .Equal(("roslyn-backed-mcp", "5.3.0"));
+
+        var updated = await PostAsync(server.Client, "/api/tools/roslyn-backed-mcp/update", """{"version":"5.4.1"}""");
+        updated["result"]!["changed"]!.GetValue<bool>().Should().BeTrue();
+        updated["result"]!["message"]!.GetValue<string>().Should().Contain("now starts Darylmcd.RoslynMcp 5.4.1 (was 5.3.0)");
+        updated["running"]!.GetValue<int>().Should().Be(0, "no shared server runs in the fixture");
+        var text = await File.ReadAllTextAsync(global, Token);
+        text.Should().Contain("[providers.roslyn-backed-mcp]      # compiler-exact C#").And.Contain("args = [\"Darylmcd.RoslynMcp@5.4.1\", \"--yes\"]");
+        updated["tools"]!.AsArray().Single(t => t!["name"]!.GetValue<string>() == "roslyn-backed-mcp")!["version"]!
+            .GetValue<string>()
+            .Should()
+            .Be("5.4.1");
+
+        var restarted = await PostAsync(server.Client, "/api/tools/roslyn-backed-mcp/restart", "{}");
+        restarted["result"]!["message"]!.GetValue<string>().Should().StartWith("No shared server of roslyn-backed-mcp is running: the next question starts Darylmcd.RoslynMcp 5.4.1");
+
+        using var refused = Request(server.Client, "/api/tools/ripwire/update", """{"version":"1.0.0"}""");
+        using var answer = await server.Client.SendAsync(refused, Token);
+        answer.StatusCode.Should().Be(HttpStatusCode.BadRequest, "ripwire does not pin a package");
     }
 
     [Fact]

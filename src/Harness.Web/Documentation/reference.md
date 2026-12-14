@@ -49,8 +49,8 @@ uninstall` alone lets you pick what to remove.
 | Command | What it does |
 |---|---|
 | `harness init` | Creates `.harness/` for the repository (safe to rerun), and the project and global `config.toml` with every option commented out; run again after an upgrade, it brings both up to date (see Configuration). |
-| `harness update` | Installs the newest release from GitHub over the running harness: the archive for this platform, verified against `SHA256SUMS` before anything changes; each replaced file is moved aside (`NAME.old`, deleted once it no longer runs) and put back if the update fails. Only harness's own files are touched. `--check` only prints this version and the newest one (GitHub is asked at most once a day; offline the newest is unknown). `--prerelease` counts prereleases. Restart `harness ui` afterwards and run `harness migrate`. |
-| `harness migrate` | After an upgrade: brings the machine (global config, knowledge databases, user-scope MCP entries and hooks) and then every registered project (what `init` does, plus the guidance, hooks and MCP entries it already has) up to date, and syncs every worktree that exists. Projects run in parallel (`--jobs N`, default the processor count up to 4). `--full` makes the syncs full ones, `--dry-run` changes nothing, and `--json` gives a per-project result. Exits 1 when a project failed or was skipped (its folder is missing; it stays registered). |
+| `harness update` | Installs the newest release from GitHub over the running harness: the archive for this platform, verified against `SHA256SUMS` before anything changes; each replaced file is moved aside (`NAME.old`, deleted once it no longer runs) and put back if the update fails. Only harness's own files are touched. `--check` only prints this version and the newest one (GitHub is asked at most once a day; offline the newest is unknown). `--prerelease` counts prereleases. After installing, the new harness runs `harness migrate --providers` and the update says which provider versions moved and which were kept. Restart `harness ui` afterwards and run `harness migrate`. |
+| `harness migrate` | After an upgrade: brings the machine (global config, knowledge databases, user-scope MCP entries and hooks) and then every registered project (what `init` does, plus the guidance, hooks and MCP entries it already has) up to date, and syncs every worktree that exists. Projects run in parallel (`--jobs N`, default the processor count up to 4). `--full` makes the syncs full ones, `--dry-run` changes nothing, and `--json` gives a per-project result. It also moves provider versions (Providers â€ş Provider versions); `--providers` does only that. Exits 1 when a project failed or was skipped (its folder is missing; it stays registered). |
 | `harness install` / `uninstall` | In a terminal: the setup wizard. With flags: adds or removes harness in Claude Code / Codex (`--client`, `--scope`, `--dry-run`). |
 | `harness doctor` | Checks the installation, database, clients, hooks, providers, NuGet package sources and SCM connections, with a fix for each problem (`--all`: every project on the machine; `--fix nuget-config`, with `--dry-run` to only show it: writes the nuget provider's project override). |
 | `harness status` | The project, its Git state, database and clients. |
@@ -154,7 +154,7 @@ command = "/path/to/ripwire"
 
 [providers.roslyn-backed-mcp]      # compiler-exact C# callers, references, impact
 command = "dnx"
-args = ["Darylmcd.RoslynMcp@5.3.0", "--yes"]
+args = ["Darylmcd.RoslynMcp@5.4.1", "--yes"]
 
 [providers.nuget]                  # package_api for C# packages
 command = "dnx"
@@ -176,7 +176,7 @@ says what is missing.
   until a repository is indexed in its index directory (`CBM_CACHE_DIR`, or
   `~/.cache/codebase-memory-mcp`), its configuration changes, or a day has
   passed.
-- **roslyn-backed-mcp** starts `dnx Darylmcd.RoslynMcp@5.3.0 --yes`
+- **roslyn-backed-mcp** starts `dnx Darylmcd.RoslynMcp@5.4.1 --yes`
   (the .NET 10 SDK is the only prerequisite; the first start downloads the
   package, from the feeds of the project's NuGet configuration, see nuget
   below). To use a globally installed tool instead
@@ -189,7 +189,9 @@ says what is missing.
   question waits for the load (seconds, or minutes for a hundred projects);
   the server then follows edits itself. It knows symbols by their qualified
   name (`Namespace.Type.Member`), not a short one. Callers and references
-  come from the server; impact walks the callers four hops. The pack shares
+  come from the server; an overloaded name is asked once per overload by
+  its handle, every page of the server's candidate list read
+  (`candidateOffset`, 5.4.0 and later); impact walks the callers four hops. The pack shares
   one server per solution (`shared = true`): every agent session on the
   solution talks to it, so it loads once. It outlives the sessions, stops
   after `idle_minutes` (120) without a question and is restarted when its
@@ -209,6 +211,28 @@ says what is missing.
   -p <token> --store-password-in-clear-text`); harness says plainly when the
   feed cannot be reached. A repository with its own `nuget.config` may need
   a project override: see below.
+
+### Provider versions
+
+A provider started with `dnx` names its package and version in `args`
+(`Darylmcd.RoslynMcp@5.4.1`). A table without `args` takes the pack's, so it
+moves with harness. A table that sets them keeps that version until it is
+changed:
+
+- **harness update and harness migrate** move a version that an earlier
+  harness pinned itself (roslyn-backed-mcp 5.3.0, as `harness init` and this
+  page once suggested) to the current one, in the global and every project's
+  `config.toml`, line by line. A version you chose is kept and reported
+  (*kept*: harness's version is newer). `harness migrate --providers` does only
+  this; `--dry-run` shows it.
+- **harness ui** (Machine â€ş Agents and providers) lists each such provider of
+  the global config with its package and version and asks its package
+  sources (your NuGet configuration, cached 24 h) for the newest stable
+  version. **Update** pins that version in the provider's table of the global
+  config (the pack's `args` with the new version when the table had none).
+  **Restart** then stops the provider's running shared servers, so the next
+  question starts the new version; an agent session started before the change
+  keeps the configuration it read until it is restarted.
 
 ### Projects with their own nuget.config
 

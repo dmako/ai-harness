@@ -215,12 +215,19 @@ internal static class CommandBindings
             Description = "Projects migrated at once (default: processor count, at most 4)",
         };
         command.Options.Add(jobsOption);
+        var providersOption = new Option<bool>("--providers")
+        {
+            DefaultValueFactory = _ => false,
+            Description = "Only move the provider versions harness pinned to its current ones (what harness update runs)",
+        };
+        command.Options.Add(providersOption);
         return result => new Harness.Cli.Migrate.MigrateSettings
         {
             DryRun = result.GetValue(dryRunOption),
             Json = result.GetValue(jsonOption),
             Full = result.GetValue(fullOption),
             Jobs = result.GetValue(jobsOption),
+            Providers = result.GetValue(providersOption),
         };
     }
 
