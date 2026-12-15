@@ -34,9 +34,10 @@ public static class ExactComplexity
             .FirstOrDefault(candidate => candidate.ComplexitySource.Length > 0);
         var previous = store.Load();
         var source = provider?.ComplexitySource ?? previous?.Source ?? "";
-        if (source.Length is 0)
+        if (source.Length is 0 || files.Count is 0)
         {
-            return new(null, "counted from source: no provider measures C# complexity (roslyn-backed-mcp)");
+            // No provider measures C# here, or there is no C#: nothing to say on every sync.
+            return new(null, "");
         }
 
         var hashes = Hashes(root, files);

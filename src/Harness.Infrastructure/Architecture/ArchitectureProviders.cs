@@ -19,6 +19,21 @@ public sealed record ProviderArchitectureRead(
 
 public static class ArchitectureProviders
 {
+    /// <summary>
+    /// Whether exact C# complexity is on (the default) and a provider measures it here (TASK-0245): one is configured,
+    /// or a sync stored what one measured. Only then do doctor and provider_status show its state.
+    /// </summary>
+    public static bool MeasuresComplexity(HarnessConfiguration configuration, Metrics.ComplexityStore store)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentNullException.ThrowIfNull(store);
+        return configuration.Architecture.Complexity.Metrics.Enabled
+            && (
+                configuration.Providers.Values.Any(provider => provider.IsEnabled() && provider.Complexity is not null)
+                || store.Exists
+            );
+    }
+
     public static IReadOnlyList<ArchitectureCoverage> Coverage(IProviderRegistry? registry) =>
         CoverageOf(registry?.Capabilities() ?? []);
 

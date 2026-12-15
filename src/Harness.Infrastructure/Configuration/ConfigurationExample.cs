@@ -59,7 +59,7 @@ public static partial class ConfigurationExample
             "architecture.complexity.metrics",
             "exact C# values from roslyn-backed-mcp's workspace",
             [
-                new("enabled", "false", "true: syncs measure changed C# files while a server holds the workspace"),
+                new("enabled", "true", "false: C# is only counted from source"),
                 new("timeout_ms", "120000", "how long one sync measures; the rest waits for the next sync"),
             ]
         ),

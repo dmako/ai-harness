@@ -99,12 +99,13 @@ public sealed record ComplexityConfiguration
 }
 
 /// <summary>
-/// Exact C# complexity from roslyn-backed-mcp's workspace (TASK-0245): Enabled lets syncs measure changed C# files while a
-/// running server holds it; TimeoutMs is how long one sync measures.
+/// Exact C# complexity from roslyn-backed-mcp's workspace (TASK-0245): Enabled (the default, since its real-server tests
+/// passed ten runs in a row on Windows, Linux and macOS) lets syncs measure changed C# files while a running server
+/// holds it; TimeoutMs is how long one sync measures.
 /// </summary>
 public sealed record MetricsConfiguration
 {
-    public bool Enabled { get; set; }
+    public bool Enabled { get; set; } = true;
     public int TimeoutMs { get; set; } = 120_000;
 }
 

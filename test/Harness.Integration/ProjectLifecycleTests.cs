@@ -559,12 +559,14 @@ public sealed class ProjectLifecycleTests
             File.SetLastWriteTimeUtc(written, DateTime.UtcNow.AddMinutes(-1));
         }
 
-        // a load the server cut off at its request timeout, as the provider recorded it
+        // a load the server cut off at its request timeout, as the provider recorded it: under the root harness
+        // locates through Git, which resolves links (macOS's /var is /private/var)
+        var located = (await fixture.Lifecycle.LocateAsync(root, cancellationToken: token)).Root;
         new Harness.Core.Providers.ProviderObservations(
             Harness.Core.Providers.ProviderObservations.DirectoryFor(fixture.GlobalConfig)
         ).Record(
             "roslyn-backed-mcp",
-            root,
+            located,
             new(
                 DateTimeOffset.UtcNow,
                 "workspace_load",

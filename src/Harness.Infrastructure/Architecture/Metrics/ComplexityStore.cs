@@ -18,6 +18,9 @@ public sealed class ComplexityStore(string directory)
 
     private string FilePath => Path.Combine(directory, "complexity.json");
 
+    /// <summary>Whether a sync has stored a measurement (a provider measured, or waits to measure, C# here).</summary>
+    public bool Exists => File.Exists(FilePath);
+
     public static ComplexityStore For(string globalConfigurationPath, string projectId) =>
         new(Path.Combine(MachineDirectory(globalConfigurationPath), "metrics", projectId));
 

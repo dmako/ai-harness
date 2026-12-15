@@ -145,7 +145,7 @@ three thresholds. A finding names its language. Its key names the member and
 not the level, so a changed threshold or value shows the same finding as
 changed.
 
-With `[architecture.complexity.metrics] enabled = true`, C# members get exact
+By default (`[architecture.complexity.metrics] enabled = true`), C# members get exact
 values from the `roslyn-backed-mcp` provider (TASK-0245). After the providers
 refresh, a sync measures the C# files whose content changed. It asks the pack's
 `[complexity]` call (`get_complexity_metrics`) in batches, only while a running

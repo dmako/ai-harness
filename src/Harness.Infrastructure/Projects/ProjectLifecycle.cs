@@ -434,11 +434,13 @@ public sealed class ProjectLifecycle(string? globalConfigurationPath = null, str
                     Project = ProjectStore.Load(database),
                     Worktrees = ProjectStore.Worktrees(database),
                 };
-                if (loaded.Value.Architecture.Complexity.Metrics.Enabled && inspection.Project is { } project)
+                if (
+                    inspection.Project is { } project
+                    && Architecture.Metrics.ComplexityStore.For(GlobalConfigurationPath, project.Id) is var store
+                    && Architecture.ArchitectureProviders.MeasuresComplexity(loaded.Value, store)
+                )
                 {
-                    var status = Architecture
-                        .Metrics.ComplexityStore.For(GlobalConfigurationPath, project.Id)
-                        .Status();
+                    var status = store.Status();
                     inspection = inspection with
                     {
                         Metrics = new(

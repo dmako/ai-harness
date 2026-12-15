@@ -74,17 +74,18 @@ public sealed partial class FindingSets
             Knowledge(text, token);
             if (projectId.Length > 0 && Complexity().Metrics.Enabled)
             {
-                // Files still waiting for a server are measured by a later sync, so the findings are computed again.
-                if (
-                    ComplexityStore.For(globalConfigurationPath, projectId).Load() is not { } measured
-                    || measured.Files.Count < measured.Total
-                )
+                // Files still waiting for a server are measured by a later sync, so the findings are computed again;
+                // with no measurement (no provider measures C# here) the counts from source are all there is.
+                if (ComplexityStore.For(globalConfigurationPath, projectId).Load() is { } measured)
                 {
-                    return null;
-                }
+                    if (measured.Files.Count < measured.Total)
+                    {
+                        return null;
+                    }
 
-                text.Append("complexity ").Append(measured.Source).Append(' ').Append(measured.MeasuredAt);
-                text.Append('\n');
+                    text.Append("complexity ").Append(measured.Source).Append(' ').Append(measured.MeasuredAt);
+                    text.Append('\n');
+                }
             }
 
             // the cached package metadata the vulnerable-package findings read (TASK-0141)

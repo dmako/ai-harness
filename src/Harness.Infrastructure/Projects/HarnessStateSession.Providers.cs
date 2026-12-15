@@ -235,13 +235,18 @@ public sealed partial class HarnessStateSession
         }
 
         var snapshot = await ReadProviderProjectAsync(cancellationToken).ConfigureAwait(false);
-        return snapshot.ProjectId.Length is 0
-            ? new("idle", "the project is not registered yet; run 'harness init'")
-            : Architecture
-                .Metrics.ComplexityStore.For(
-                    globalConfigurationPath ?? Configuration.ConfigurationPaths.GlobalPath(),
-                    snapshot.ProjectId
-                )
+        if (snapshot.ProjectId.Length is 0)
+        {
+            return new("idle", "the project is not registered yet; run 'harness init'");
+        }
+
+        var store = Architecture.Metrics.ComplexityStore.For(
+            globalConfigurationPath ?? Configuration.ConfigurationPaths.GlobalPath(),
+            snapshot.ProjectId
+        );
+        return !Architecture.ArchitectureProviders.MeasuresComplexity(location.Configuration.Value, store)
+            ? null
+            : store
                 .Status();
     }
 }

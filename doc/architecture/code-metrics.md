@@ -11,7 +11,7 @@ TASK-0041). TASK-0245 removed that worker.
 ## Exact values from Roslyn-Backed-MCP
 
 The pack's `[complexity]` table maps the server's `get_complexity_metrics` tool.
-With `[architecture.complexity.metrics] enabled = true`, the sync measures C#
+By default (`[architecture.complexity.metrics] enabled = true`), the sync measures C#
 files after the providers refresh:
 
 - **Which files:** the files the lexical counter reads, that is `.cs` files that
@@ -111,7 +111,12 @@ the last sync stored.
 
 The server runs wherever `dnx` (the .NET 10 SDK or later) does, so exact values
 are available on Windows, Linux and macOS. CI runs the real server's test
-(`RealRoslynComplexityTests`) ten times in a row on each platform.
+(`RealRoslynComplexityTests`) ten times in a row on each platform. Its first
+runs passed 10 of 10 on windows-2025, ubuntu-24.04 and macos-15 at 6 to 11 s
+each, so exact complexity is on by default; `enabled = false` keeps C# to the
+counts from source. On macOS the server names files under the resolved root
+(`/private/var` for `/var`), so a measured path is joined to the file harness
+asked for by its end.
 
 ## Go and TypeScript
 
