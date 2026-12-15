@@ -41,6 +41,12 @@
   <Style Selector="StackPanel.dragging Border.drop-blueprint">
     <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
   </Style>
+  <!-- while a task is dragged: the blueprint it would move to under the pointer, tinted (colours only, so nothing
+       moves; TASK-0253) -->
+  <Style Selector="Border.drop-blueprint.droptarget">
+    <Setter Property="Background" Value="{DynamicResource AccentWash}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+  </Style>
   <!-- while a blueprint is dragged: where it lands, a bar above or below the blueprint under the pointer -->
   <Style Selector="c|DropMarker">
     <Setter Property="Background" Value="{DynamicResource Accent}" />

@@ -14,7 +14,9 @@ namespace Harness.Ui.Views;
 /// bpDraggable): a task row (drag-task) dropped on another blueprint's group, or on a chip of the Move to strip,
 /// moves the task there; a blueprint's card or group header (drag-blueprint) dropped on another one
 /// (drop-blueprint) is placed before or after it, by which half it lands on, and while it is dragged a
-/// <see cref="DropMarker"/> shows that place. A press that does not move is a click.
+/// <see cref="DropMarker"/> shows that place. While a task is dragged, the target it would move to under the pointer
+/// (not its own blueprint) is highlighted (droptarget, TASK-0253). A press that does not move is a click; Escape
+/// cancels a drag.
 /// </summary>
 public sealed partial class WorkView : UserControl
 {
@@ -25,6 +27,11 @@ public sealed partial class WorkView : UserControl
     private object? _dragged;
     private bool _dragging;
     private Control? _marked;
+    private Control? _highlighted;
+    private TopLevel? _top;
+
+    /// <summary>The blueprint the dragged task is in now: no target for it.</summary>
+    private string? _from;
 
     public WorkView()
     {
@@ -34,6 +41,18 @@ public sealed partial class WorkView : UserControl
         AddHandler(PointerMovedEvent, Moved, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerReleasedEvent, Released, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerCaptureLostEvent, (_, _) => Cancel(), RoutingStrategies.Bubble, handledEventsToo: true);
+        // Escape goes to whatever has focus, often nothing inside Work during a drag: listen at the window
+        AttachedToVisualTree += (_, _) =>
+        {
+            _top = TopLevel.GetTopLevel(this);
+            _top?.AddHandler(KeyDownEvent, Escaped, RoutingStrategies.Tunnel);
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            _top?.RemoveHandler(KeyDownEvent, Escaped);
+            _top = null;
+        };
+        PointerExited += (_, _) => Highlight(null);
     }
 
     private WorkPlan? Plan => (DataContext as WorkViewModel)?.Plan;
@@ -67,6 +86,9 @@ public sealed partial class WorkView : UserControl
             TaskGroup group when group.Movable => group,
             _ => null,
         };
+        _from = _dragged is TaskRow
+            ? IdOf(handle.GetVisualAncestors().OfType<Control>().FirstOrDefault(c => c.Classes.Contains("drop-blueprint"))?.DataContext)
+            : null;
         _start = e.GetPosition(this);
         _dragging = false;
     }
@@ -99,6 +121,35 @@ public sealed partial class WorkView : UserControl
         {
             var place = Placement(at);
             Mark(place?.Target, place?.After ?? false);
+        }
+        else if (_dragged is TaskRow)
+        {
+            Highlight(TaskTargetAt(at));
+        }
+    }
+
+    /// <summary>Where the dragged task would move if released at the point: a blueprint other than its own.</summary>
+    private Control? TaskTargetAt(Point point) =>
+        TargetAt(point) is { } target && IdOf(target.DataContext) is { } id && id != _from ? target : null;
+
+    /// <summary>Highlights the target (or none) the dragged task would move to; one target at a time.</summary>
+    private void Highlight(Control? target)
+    {
+        if (target == _highlighted)
+        {
+            return;
+        }
+        _highlighted?.Classes.Remove("droptarget");
+        _highlighted = target;
+        target?.Classes.Add("droptarget");
+    }
+
+    private void Escaped(object? sender, KeyEventArgs e)
+    {
+        if (e.Key is Key.Escape && _dragging)
+        {
+            e.Handled = true;
+            Cancel();
         }
     }
 
@@ -151,7 +202,9 @@ public sealed partial class WorkView : UserControl
     {
         _dragged = null;
         _dragging = false;
+        _from = null;
         Mark(null, false);
+        Highlight(null);
         DropStrip.IsVisible = false;
         Classes.Remove("dragging");
         if (this.FindDescendantOfType<StackPanel>() is { } root)
@@ -166,7 +219,7 @@ public sealed partial class WorkView : UserControl
         var dragging = _dragging;
         // what it lands on, before the Move to strip goes away
         var point = e.GetPosition(this);
-        var target = dragging ? TargetAt(point) : null;
+        var target = dragging ? TaskTargetAt(point) : null;
         var place = dragging && dragged is BlueprintCard or TaskGroup ? Placement(point) : null;
         Cancel();
         if (!dragging || dragged is null || Plan is not { } plan)

@@ -927,6 +927,67 @@ public sealed class WorkViewTests
     });
 
     [Fact]
+    public Task DraggingATaskHighlightsTheBlueprintItWouldMoveTo() => Ui.RunAsync(async () =>
+    {
+        var (window, api, _) = await OpenAsync("tasks");
+        var view = window.GetVisualDescendants().OfType<WorkView>().Single();
+        var row = view.GetVisualDescendants().OfType<Border>().First(b => b.Classes.Contains("drag-task") && b.DataContext is TaskRow { Id: "TASK-0001" });
+        var own = row.GetVisualAncestors().OfType<Border>().First(b => b.Classes.Contains("drop-blueprint"));
+        Border[] Highlighted() => [.. view.GetVisualDescendants().OfType<Border>().Where(b => b.Classes.Contains("droptarget"))];
+        var from = Center(row, window);
+
+        window.MouseDown(from, MouseButton.Left);
+        window.MouseMove(from + new Point(0, 20));
+        Ui.Settle();
+        Highlighted().Should().BeEmpty("the task's own blueprint is no target");
+
+        var target = view.GetVisualDescendants().OfType<Border>().First(b => b.Classes.Contains("drop-blueprint") && b.DataContext is TaskGroup { Id: "BP-008" } && b.IsEffectivelyVisible);
+        target.Should().NotBeSameAs(own);
+        var bounds = target.Bounds;
+        window.MouseMove(Center(target, window));
+        Ui.Settle();
+        Highlighted().Should().ContainSingle().Which.Should().BeSameAs(target);
+        target.Background.Should().BeSameAs(
+            window.TryFindResource("AccentWash", window.ActualThemeVariant, out var wash) ? wash : null, "the target is tinted with the theme's AccentWash");
+        target.Bounds.Should().Be(bounds, "highlighting does not move the layout");
+
+        // a chip of the Move to strip is a target too
+        if (view.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => b.Classes.Contains("bpframe") && b.Classes.Contains("drop-blueprint") && b.IsEffectivelyVisible) is { } chip)
+        {
+            window.MouseMove(Center(chip, window));
+            Ui.Settle();
+            Highlighted().Should().ContainSingle().Which.Should().BeSameAs(chip, "the highlight follows the pointer");
+        }
+
+        window.MouseMove(new Point(1, 1));
+        Ui.Settle();
+        Highlighted().Should().BeEmpty("off every target nothing is highlighted");
+
+        // Escape cancels: nothing highlighted, and the release moves nothing
+        window.MouseMove(Center(target, window));
+        Ui.Settle();
+        Highlighted().Should().ContainSingle();
+        window.KeyPress(Avalonia.Input.Key.Escape, Avalonia.Input.RawInputModifiers.None, Avalonia.Input.PhysicalKey.Escape, null);
+        Ui.Settle();
+        Highlighted().Should().BeEmpty("Escape cancels the drag");
+        window.MouseUp(Center(target, window), MouseButton.Left);
+        Ui.Settle();
+        api.Posts.Should().BeEmpty("a cancelled drag moves nothing");
+
+        // dropped: moved, and the highlight is gone
+        window.MouseDown(from, MouseButton.Left);
+        window.MouseMove(from + new Point(0, 20));
+        window.MouseMove(Center(target, window));
+        Ui.Settle();
+        Highlighted().Should().ContainSingle();
+        window.MouseUp(Center(target, window), MouseButton.Left);
+        Ui.Settle();
+        Highlighted().Should().BeEmpty("the drop clears the highlight");
+        await Ui.UntilAsync(() => api.Posts.Count > 0);
+        api.Posts.Should().ContainSingle().Which.Body.Should().Be("""{"blueprint":"BP-008"}""");
+    });
+
+    [Fact]
     public Task DraggingABlueprintOntoAnotherReordersThem() => Ui.RunAsync(async () =>
     {
         var (window, api, model) = await OpenAsync("blueprints", height: 1800);
