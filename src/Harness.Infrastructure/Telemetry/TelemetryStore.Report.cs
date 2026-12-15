@@ -11,7 +11,8 @@ public sealed partial class TelemetryStore
         int days,
         DateTimeOffset now,
         IReadOnlyList<string> toolNames,
-        IReadOnlyDictionary<string, string>? servers = null
+        IReadOnlyDictionary<string, string>? servers = null,
+        IReadOnlySet<string>? serving = null
     )
     {
         var since = now.AddDays(-days);
@@ -23,6 +24,13 @@ public sealed partial class TelemetryStore
             Trends = Trends(since, now),
             Knowledge = Usage(since, now),
         };
+        if (serving is not null)
+        {
+            // only the providers the project serves with now: a removed pack's or deleted table's calls are history
+            report.Metrics.Providers = report.Metrics.Providers.Where(p => serving.Contains(p.Provider)).ToArray();
+            report.Trends = report.Trends.Where(t => serving.Contains(t.Provider)).ToArray();
+        }
+
         report.Metrics.Bypasses = Bypasses(since, servers ?? new Dictionary<string, string>());
         report.KnowledgeReads = report
             .Metrics.Tools.Where(t =>

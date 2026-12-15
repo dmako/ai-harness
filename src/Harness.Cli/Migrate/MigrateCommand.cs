@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Harness.Cli.Hooks;
 using Harness.Cli.Memory;
 using Harness.Cli.Setup;
+using Harness.Core.Providers;
 using Harness.Infrastructure.Clients;
 using Harness.Infrastructure.Configuration;
 using Harness.Infrastructure.Git;
@@ -376,6 +377,7 @@ internal sealed class MigrateCommand(
         }
 
         await PinsAsync(group, ConfigurationPaths.ProjectPath(entry.Root), settings.DryRun, token);
+        await ForgetRemovedProvidersAsync(group, entry.Root, settings.DryRun, token);
         await RefreshAsync(group, entry.Root, settings.DryRun, token);
         if (group.Status is "failed")
         {
@@ -389,6 +391,42 @@ internal sealed class MigrateCommand(
         }
 
         return group;
+    }
+
+    /// <summary>
+    /// The calls recorded for removed packs that no table of the project still names (TASK-0246): their statistics
+    /// would otherwise keep being reported for a provider that no longer serves.
+    /// </summary>
+    private async Task ForgetRemovedProvidersAsync(MigrateGroup group, string root, bool dryRun, CancellationToken token)
+    {
+        try
+        {
+            var location = await lifecycle.LocateAsync(root, cancellationToken: token);
+            if (!File.Exists(location.DatabasePath))
+            {
+                return;
+            }
+
+            var configured = location.Configuration.Value.Providers.Keys.ToHashSet(StringComparer.Ordinal);
+            var names = RemovedPacks.Names.Where(name => !configured.Contains(name)).ToArray();
+            using var database = dryRun
+                ? HarnessDatabase.OpenReadOnly(location.DatabasePath)
+                : HarnessDatabase.OpenExisting(location.DatabasePath);
+            var calls = new Infrastructure.Telemetry.TelemetryStore(database).ForgetProviders(names, dryRun, token);
+            if (calls > 0)
+            {
+                group.Add(
+                    "telemetry",
+                    location.DatabasePath,
+                    dryRun ? "would_update" : "updated",
+                    $"{calls} call(s) of removed provider packs ({string.Join(", ", names)}) {(dryRun ? "would be" : "were")} dropped"
+                );
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            group.Add("telemetry", root, "failed", Message(exception));
+        }
     }
 
     /// <summary>What 'harness init' would change; init runs only when something is out of date.</summary>

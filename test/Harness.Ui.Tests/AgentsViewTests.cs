@@ -141,6 +141,27 @@ public sealed class AgentsViewTests
     });
 
     [Fact]
+    public Task TheProvidersTileCountsEachProviderWithAProblemOnce() => Ui.RunAsync(async () =>
+    {
+        var api = new FixtureApi();
+        // the server sends one finding per provider; a resolved or informational one is not a problem
+        api.Answers[Root + "/report"] = """
+            {"id":"prj_1","days":30,"context":{"calls":0,"changed":0,"hits":0,"hit_rate":0},"findings":[
+             {"level":"problem","audience":"user","area":"providers","provider":"roslyn-backed-mcp","message":"roslyn-backed-mcp callers was slow: p95 30.4 s over 57 calls; also references was slow: p95 12.8 s over 42 calls","action":"lower its timeout"},
+             {"level":"warn","audience":"user","area":"providers","provider":"ripwire","message":"ripwire references was slow: p95 3.7 s over 7 calls","action":"check why"},
+             {"level":"info","audience":"user","area":"providers","provider":"codebase-memory","message":"codebase-memory symbol_search failed 44% of 182 calls, but not in the 102 calls since 2026-11-19: resolved"},
+             {"level":"warn","audience":"user","area":"context","message":"python files are rarely in get_context"}]}
+            """;
+        var (_, _, model) = await OpenAsync("agents", api);
+        var serving = Agents(model).Serving;
+
+        var tile = serving.Tiles.Single(t => t.Label == "Providers with problems");
+        tile.Value.Should().Be("2");
+        tile.Note.Should().Be("failing or slow: ripwire, roslyn-backed-mcp; see below");
+        serving.Findings.Count(f => f.Finding.Provider == "roslyn-backed-mcp").Should().Be(1);
+    });
+
+    [Fact]
     public Task WithoutCallsTheVerdictSaysSo() => Ui.RunAsync(async () =>
     {
         var (_, _, model) = await OpenAsync("agents");

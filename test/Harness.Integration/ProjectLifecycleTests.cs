@@ -996,6 +996,74 @@ public sealed class ProjectLifecycleTests
     }
 
     /// <summary>A registered project whose database an older harness (schema 23) wrote, without init's files.</summary>
+    [Fact]
+    public async Task MigrateDropsTheCallsOfRemovedProviderPacksAndKeepsTheOthers()
+    {
+        using var fixture = new ProjectFixture { IsolatedHome = true };
+        var token = TestContext.Current.CancellationToken;
+        var root = await OldProjectAsync(fixture, "removed-pack");
+        var repository = await GitRepository.DiscoverAsync(root, token);
+        var path = Path.Combine(repository.StateRoot, ".harness", "harness.db");
+        using (var database = HarnessDatabase.OpenExisting(path))
+        {
+            var telemetry = new Harness.Infrastructure.Telemetry.TelemetryStore(database);
+            foreach (var provider in new[] { "graphify-csharp", "graphify-csharp", "roslyn-backed-mcp" })
+            {
+                telemetry.RecordProvider(new(DateTimeOffset.UtcNow, provider, "code.callers", "Run", 1, 10, 50, false), token);
+            }
+        }
+
+        var dry = await fixture.CliAsync("migrate", "--json", "--dry-run");
+        using (var json = JsonDocument.Parse(dry.Output))
+        {
+            States(json.RootElement.GetProperty("projects")[0]).Should().Contain("telemetry:would_update");
+        }
+
+        Calls(path).Should().Equal(("graphify-csharp", 2), ("roslyn-backed-mcp", 1));
+
+        var run = await fixture.CliAsync("migrate", "--json");
+        using (var json = JsonDocument.Parse(run.Output))
+        {
+            var project = json.RootElement.GetProperty("projects")[0];
+            States(project).Should().Contain("telemetry:updated");
+            project
+                .GetProperty("items")
+                .EnumerateArray()
+                .Single(item => item.GetProperty("kind").GetString() == "telemetry")
+                .GetProperty("detail")
+                .GetString()
+                .Should()
+                .Contain("2 call(s)")
+                .And.Contain("graphify-csharp");
+        }
+
+        Calls(path).Should().Equal(("roslyn-backed-mcp", 1));
+        var again = await fixture.CliAsync("migrate", "--json");
+        using (var json = JsonDocument.Parse(again.Output))
+        {
+            States(json.RootElement.GetProperty("projects")[0]).Should().NotContain(s => s.StartsWith("telemetry", StringComparison.Ordinal));
+        }
+    }
+
+    private static List<(string, int)> Calls(string path)
+    {
+        using var database = HarnessDatabase.OpenReadOnly(path);
+        return database.ReadTransaction((connection, transaction) =>
+        {
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "SELECT provider, COUNT(*) FROM provider_calls GROUP BY provider ORDER BY provider";
+            using var reader = command.ExecuteReader();
+            List<(string, int)> rows = [];
+            while (reader.Read())
+            {
+                rows.Add((reader.GetString(0), reader.GetInt32(1)));
+            }
+
+            return rows;
+        });
+    }
+
     private static async Task<string> OldProjectAsync(ProjectFixture fixture, string name)
     {
         var token = TestContext.Current.CancellationToken;

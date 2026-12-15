@@ -19,6 +19,24 @@ public static class RemovedPacks
 
     public static bool Contains(string pack) => Replacements.ContainsKey(pack);
 
+    /// <summary>Every removed pack: calls recorded under these names are dropped by 'harness migrate'.</summary>
+    public static IReadOnlyCollection<string> Names => Replacements.Keys;
+
+    /// <summary>
+    /// The providers a project's reports speak of (TASK-0246): its enabled providers whose pack still ships, and the
+    /// built-in search. Calls recorded for any other name (a removed pack, a deleted or disabled table) are history.
+    /// </summary>
+    public static IReadOnlySet<string> Serving(IReadOnlyDictionary<string, ProviderConfiguration> providers)
+    {
+        ArgumentNullException.ThrowIfNull(providers);
+        var names = providers
+            .Where(pair => pair.Value.IsEnabled() && pair.Value.Type is not ProviderType && !Contains(pair.Value.Pack))
+            .Select(pair => pair.Key)
+            .ToHashSet(StringComparer.Ordinal);
+        names.Add(SearchTools.ProviderName);
+        return names;
+    }
+
     /// <summary>Why the provider does not serve: its pack was removed.</summary>
     public static string Detail(string pack) => $"the {pack} pack was removed";
 

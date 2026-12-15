@@ -139,7 +139,13 @@ internal sealed class ReportCommandRunner(ProjectLifecycle lifecycle, TextWriter
         var providers = ConfigurationLoader
             .LoadFiles(lifecycle.GlobalConfigurationPath, ConfigurationPaths.ProjectPath(root))
             .Value.Providers;
-        var report = new TelemetryStore(db).Report(days, now, Tools, ProviderServerMap.Read(root, providers));
+        var report = new TelemetryStore(db).Report(
+            days,
+            now,
+            Tools,
+            ProviderServerMap.Read(root, providers),
+            RemovedPacks.Serving(providers)
+        );
         report.Root = root;
         report.Findings = ReportAnalyzer.WithSearch(report.Findings, SearchTools.Status(providers));
         return report;

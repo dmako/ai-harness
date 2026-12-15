@@ -115,6 +115,41 @@ public sealed partial class TelemetryStore(HarnessDatabase database, TimeProvide
             token
         );
 
+    /// <summary>
+    /// The calls recorded under these provider names (packs harness no longer ships, TASK-0246): counted, and deleted
+    /// unless only counting.
+    /// </summary>
+    public int ForgetProviders(IReadOnlyCollection<string> names, bool countOnly, CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(names);
+        return countOnly ? database.ReadTransaction(Each, token) : database.WithTransaction(Each, token);
+
+        int Each(SqliteConnection c, SqliteTransaction t)
+        {
+            var total = 0;
+            foreach (var name in names)
+            {
+                using var command = c.CreateCommand();
+                command.Transaction = t;
+                if (countOnly)
+                {
+                    command.CommandText = "SELECT COUNT(*) FROM provider_calls WHERE provider=$provider";
+                }
+                else
+                {
+                    command.CommandText = "DELETE FROM provider_calls WHERE provider=$provider";
+                }
+
+                command.Parameters.AddWithValue("$provider", name);
+                total += countOnly
+                    ? Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture)
+                    : command.ExecuteNonQuery();
+            }
+
+            return total;
+        }
+    }
+
     public void RecordContext(ContextObservation e, CancellationToken token = default)
     {
         if (e.Head.Length is 0 || e.WorktreeId.Length is 0 || e.Units.Count is 0)
