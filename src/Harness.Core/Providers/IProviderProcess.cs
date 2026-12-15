@@ -50,4 +50,7 @@ public interface IProviderProcessFactory
 public interface ISharedServerProbe
 {
     bool IsRunning(string key);
+
+    /// <summary>Shared options connect to a broker; false when the factory starts every process itself.</summary>
+    bool Shares => true;
 }

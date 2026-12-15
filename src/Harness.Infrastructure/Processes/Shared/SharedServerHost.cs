@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
@@ -11,8 +12,10 @@ namespace Harness.Infrastructure.Processes.Shared;
 /// The broker of one shared MCP server (<c>harness providers serve &lt;spec&gt;</c>): it holds the server process and
 /// answers every harness process that connects to its pipe. The first initialize goes to the server and later ones are
 /// answered with its result; request ids are renumbered so answers find their connection; the load tool's successful
-/// answer is kept per argument set while the server process lives. Without a call for the idle time the broker stops;
-/// past the memory bound it restarts the server, closing the connections, whose providers connect and load again.
+/// answer is kept per argument set while the server process lives, and the last successful load is saved and replayed
+/// to every server process the broker starts, so a question after a restart finds it loaded. Without a call for the
+/// idle time the broker stops; past the memory bound it restarts the server, closing the connections, whose providers
+/// connect and load again.
 /// </summary>
 public sealed class SharedServerHost : IDisposable
 {
@@ -54,6 +57,7 @@ public sealed class SharedServerHost : IDisposable
     private long _peakMemory;
     private DateTimeOffset _lastCall = DateTimeOffset.UtcNow;
     private DateTimeOffset? _lastCallRecorded;
+    private DateTimeOffset? _loadedAt;
 
     public SharedServerHost(
         ProviderProcessOptions options,
@@ -533,8 +537,131 @@ public sealed class SharedServerHost : IDisposable
         await server.SendAsync(new JsonObject { ["jsonrpc"] = "2.0", ["method"] = "notifications/initialized" })
             .ConfigureAwait(false);
         server.StartedAt = DateTimeOffset.UtcNow;
+        Replay(server);
         Record("ready");
         return result;
+    }
+
+    /// <summary>
+    /// Sends the last successful load to a server that has just started, in the background: a load with the same
+    /// arguments waits for it instead of asking again. A failure is logged and dropped, so the next load asks itself.
+    /// </summary>
+    private void Replay(Server server)
+    {
+        if (_shared.LoadTool.Length is 0 || SavedLoad() is not { } arguments)
+        {
+            return;
+        }
+
+        var key = arguments.ToJsonString();
+        var message = new JsonObject
+        {
+            ["jsonrpc"] = "2.0",
+            ["id"] = 0,
+            ["method"] = "tools/call",
+            ["params"] = new JsonObject { ["name"] = _shared.LoadTool, ["arguments"] = arguments },
+        };
+        Task<JsonObject> loading;
+        lock (_gate)
+        {
+            if (!ReferenceEquals(_server, server) || _loads.ContainsKey(key))
+            {
+                return;
+            }
+
+            _loadCount++;
+            loading = CallAsync(server, null, message);
+            _loads[key] = loading;
+        }
+
+        _ = ReplayedAsync(server, key, loading);
+    }
+
+    private async Task ReplayedAsync(Server server, string key, Task<JsonObject> loading)
+    {
+        var started = Stopwatch.GetTimestamp();
+        await LogAsync($"{DateTimeOffset.UtcNow:O} replaying the last {_shared.LoadTool} {key}").ConfigureAwait(false);
+        var answer = await loading.ConfigureAwait(false);
+        var took = Stopwatch.GetElapsedTime(started).TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture);
+        if (Succeeded(answer))
+        {
+            Loaded(server);
+            await LogAsync($"{DateTimeOffset.UtcNow:O} replayed {_shared.LoadTool} in {took} s").ConfigureAwait(false);
+            return;
+        }
+
+        lock (_gate)
+        {
+            if (ReferenceEquals(_server, server) && _loads.TryGetValue(key, out var kept) && kept == loading)
+            {
+                _loads.Remove(key);
+            }
+        }
+
+        await LogAsync(
+                $"{DateTimeOffset.UtcNow:O} replaying {_shared.LoadTool} failed after {took} s: {Described(answer)}"
+            )
+            .ConfigureAwait(false);
+    }
+
+    private static bool Succeeded(JsonObject answer) =>
+        answer["result"] is JsonObject result && result["isError"]?.GetValue<bool>() is not true;
+
+    /// <summary>A failed answer in one line: its error, else the first text of its result.</summary>
+    private static string Described(JsonObject answer)
+    {
+        var text =
+            answer["error"]?["message"]?.GetValue<string>()
+            ?? (answer["result"]?["content"] as JsonArray)?.FirstOrDefault()?["text"]?.GetValue<string>()
+            ?? answer.ToJsonString();
+        var line = text.Split('\n', 2)[0].Trim();
+        return line.Length > 300 ? line[..300] + "…" : line;
+    }
+
+    /// <summary>The running server answered a load: recorded, so the workspace views know it holds one.</summary>
+    private void Loaded(Server server)
+    {
+        lock (_gate)
+        {
+            if (!ReferenceEquals(_server, server))
+            {
+                return;
+            }
+
+            _loadedAt = DateTimeOffset.UtcNow;
+        }
+
+        Record();
+    }
+
+    /// <summary>The saved arguments of the last successful load, or null when there are none or they are unreadable.</summary>
+    private JsonObject? SavedLoad()
+    {
+        try
+        {
+            var path = _files.Load(_shared.Key);
+            return File.Exists(path) ? JsonNode.Parse(File.ReadAllText(path)) as JsonObject : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    private void SaveLoad(string arguments)
+    {
+        try
+        {
+            var path = _files.Load(_shared.Key);
+            if (!File.Exists(path) || File.ReadAllText(path) != arguments)
+            {
+                SharedServerFiles.WriteAtomically(path, arguments);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            _log.WriteLine($"{DateTimeOffset.UtcNow:O} cannot save the load to replay: {error.Message}");
+        }
     }
 
     /// <summary>The load tool's answer for these arguments: asked once per server process while it succeeds.</summary>
@@ -543,6 +670,7 @@ public sealed class SharedServerHost : IDisposable
         var arguments = message["params"]?["arguments"]?.ToJsonString() ?? "{}";
         Task<JsonObject> loading;
         Server? server;
+        var asked = false;
         lock (_gate)
         {
             server = _server;
@@ -551,11 +679,25 @@ public sealed class SharedServerHost : IDisposable
                 _loadCount++;
                 loading = ForwardAsync(connection, message);
                 _loads[arguments] = loading;
+                asked = true;
             }
         }
 
         var answer = await loading.ConfigureAwait(false);
-        if (answer["result"] is not JsonObject result || result["isError"]?.GetValue<bool>() is true)
+        if (Succeeded(answer))
+        {
+            if (asked)
+            {
+                SaveLoad(arguments);
+            }
+
+            // also when answered from a replay still finishing: the record says the server holds a load at once
+            if (server is not null)
+            {
+                Loaded(server);
+            }
+        }
+        else
         {
             lock (_gate)
             {
@@ -666,6 +808,7 @@ public sealed class SharedServerHost : IDisposable
             _server = null;
             _initializing = null;
             _loads.Clear();
+            _loadedAt = null;
             _memory = 0;
             waiting = [.. _pending.Values];
             connections = [.. _connections];
@@ -740,6 +883,7 @@ public sealed class SharedServerHost : IDisposable
                 StartedAt = _startedAt,
                 ServerStartedAt = _server?.StartedAt,
                 LastCallAt = _lastCallRecorded,
+                LoadedAt = _server is null ? null : _loadedAt,
                 Clients = _connections.Count,
                 Calls = _calls,
                 Loads = _loadCount,

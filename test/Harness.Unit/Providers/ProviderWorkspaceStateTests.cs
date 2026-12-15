@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using Harness.Core.Providers;
+using Harness.Infrastructure.Processes.Shared;
 using Harness.Infrastructure.Projects;
 using Xunit;
 
@@ -108,5 +109,29 @@ public sealed class ProviderWorkspaceStateTests : IDisposable
         check.Name.Should().Be("workspace");
         check.Detail.Should().StartWith("roslyn-backed-mcp: loading App.slnx failed");
         check.Fix.Should().StartWith("harness doctor --fix workspace");
+    }
+
+    [Fact]
+    public void ASharedWorkspaceIsHeldOnlyByTheServerThatLoadedItOrHadItsLoadReplayed()
+    {
+        var started = DateTimeOffset.UtcNow;
+        var server = new SharedServerRecord { Key = "k", ServerStartedAt = started };
+        var recordedBefore = Loaded() with { At = started.AddMinutes(-5) };
+
+        server
+            .Holds(recordedBefore)
+            .Should()
+            .BeFalse("a server started after the load, without one of its own, is empty");
+        (server with { LoadedAt = started.AddSeconds(20) })
+            .Holds(recordedBefore)
+            .Should()
+            .BeTrue("the load was replayed");
+        server.Holds(Loaded() with { State = "loading", At = started.AddSeconds(1) }).Should().BeTrue();
+        (server with { LoadedAt = started }).Holds(Loaded() with { Key = "other" }).Should().BeFalse();
+        (server with { LoadedAt = started }).Holds(Loaded() with { Shared = false }).Should().BeFalse();
+        new SharedServerRecord { Key = "k" }
+            .Holds(Loaded())
+            .Should()
+            .BeFalse("no server process runs");
     }
 }

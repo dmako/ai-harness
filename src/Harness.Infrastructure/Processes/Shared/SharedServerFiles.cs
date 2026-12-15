@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Harness.Core.Providers;
 using Harness.Infrastructure.Configuration;
 
 namespace Harness.Infrastructure.Processes.Shared;
@@ -7,7 +8,8 @@ namespace Harness.Infrastructure.Processes.Shared;
 /// <summary>
 /// Where shared MCP servers keep their files, one set per key in &lt;global config dir&gt;/shared-servers: the spec a
 /// broker is started from (&lt;key&gt;.spec.json), the record harness lists (&lt;key&gt;.json), the lock only the running
-/// broker holds (&lt;key&gt;.lock) and its error log (&lt;key&gt;.log).
+/// broker holds (&lt;key&gt;.lock), its error log (&lt;key&gt;.log) and the last load it answered (&lt;key&gt;.load.json), which
+/// it replays to every server process it starts.
 /// </summary>
 public sealed class SharedServerFiles(string directory)
 {
@@ -24,6 +26,9 @@ public sealed class SharedServerFiles(string directory)
     public string Lock(string key) => Path.Combine(Directory, Checked(key) + ".lock");
 
     public string Log(string key) => Path.Combine(Directory, Checked(key) + ".log");
+
+    /// <summary>The arguments of the load tool's last successful call, replayed when a server process starts.</summary>
+    public string Load(string key) => Path.Combine(Directory, Checked(key) + ".load.json");
 
     /// <summary>
     /// The broker's pipe: harness-shared-&lt;key&gt; on Windows. Elsewhere .NET makes a pipe a Unix socket, by default
@@ -191,6 +196,9 @@ public sealed record SharedServerRecord
     public DateTimeOffset StartedAt { get; init; }
     public DateTimeOffset? ServerStartedAt { get; init; }
     public DateTimeOffset? LastCallAt { get; init; }
+
+    /// <summary>When the running server process last answered a load, replayed or asked; null while it holds none.</summary>
+    public DateTimeOffset? LoadedAt { get; init; }
     public int Clients { get; init; }
     public long Calls { get; init; }
     public int Loads { get; init; }
@@ -213,6 +221,7 @@ public sealed record SharedServerRecord
             ["started_at"] = StartedAt.ToString("O"),
             ["server_started_at"] = ServerStartedAt?.ToString("O"),
             ["last_call_at"] = LastCallAt?.ToString("O"),
+            ["loaded_at"] = LoadedAt?.ToString("O"),
             ["clients"] = Clients,
             ["calls"] = Calls,
             ["loads"] = Loads,
@@ -237,6 +246,7 @@ public sealed record SharedServerRecord
                 StartedAt = Time(json, "started_at") ?? default,
                 ServerStartedAt = Time(json, "server_started_at"),
                 LastCallAt = Time(json, "last_call_at"),
+                LoadedAt = Time(json, "loaded_at"),
                 Clients = (int)Number(json, "clients"),
                 Calls = Number(json, "calls"),
                 Loads = (int)Number(json, "loads"),
@@ -247,6 +257,19 @@ public sealed record SharedServerRecord
                 Idle = TimeSpan.FromMilliseconds(Number(json, "idle_ms")),
             }
             : null;
+
+    /// <summary>
+    /// Whether the running server holds what <paramref name="recorded"/> describes: it answered a load (asked, or
+    /// replayed when it started), or the record was written after it started (a load still running, or one that
+    /// failed). A workspace recorded for an earlier server process of this broker is not held.
+    /// </summary>
+    public bool Holds(ProviderWorkspace recorded)
+    {
+        ArgumentNullException.ThrowIfNull(recorded);
+        return recorded.Shared
+            && string.Equals(recorded.Key, Key, StringComparison.Ordinal)
+            && (LoadedAt is not null || (ServerStartedAt is { } started && recorded.At >= started));
+    }
 
     private static string Text(JsonObject json, string name) =>
         json[name] is JsonValue value && value.TryGetValue<string>(out var text) ? text : "";

@@ -15,6 +15,7 @@ public partial class GenericMcpProvider
 {
     private readonly CancellationTokenSource _lifetime = new();
     private int _readinessDue;
+    private int _warmed;
 
     /// <summary>Where the workspace's state is written; none when null.</summary>
     public ProviderWorkspaces? Workspaces { get; init; }
@@ -30,6 +31,7 @@ public partial class GenericMcpProvider
             return;
         }
 
+        Volatile.Write(ref _warmed, 1);
         try
         {
             _ = await LoadAsync(load, cancellationToken).ConfigureAwait(false);
@@ -40,6 +42,83 @@ public partial class GenericMcpProvider
             // Recorded as failed by the load; the question that needs it gets the error.
         }
     }
+
+    /// <summary>
+    /// A warmed provider (an agent session's) whose server process was replaced loads again in the background, as
+    /// when the session started, instead of leaving the load to the next question. A failure is recorded by the load.
+    /// </summary>
+    private void LoadOnRestart(McpProcessClient client)
+    {
+        if (Volatile.Read(ref _warmed) is 0 || _configuration.Load is not { } load)
+        {
+            return;
+        }
+
+        CancellationToken token;
+        try
+        {
+            token = _lifetime.Token;
+        }
+        catch (ObjectDisposedException)
+        {
+            return;
+        }
+
+        _ = Task.Run(
+            async () =>
+            {
+                try
+                {
+                    if (Volatile.Read(ref _loaded) is { } loaded && ReferenceEquals(loaded.Client, client))
+                    {
+                        return;
+                    }
+
+                    _ = await LoadAsync(load, token).ConfigureAwait(false);
+                    ReadinessInBackground();
+                }
+                catch (Exception)
+                {
+                    // Recorded as failed by the load, or the provider is gone; the next question asks again.
+                }
+            },
+            CancellationToken.None
+        );
+    }
+
+    /// <summary>
+    /// A probe's answer for a shared server whose broker does not run: idle, not started, since a probe only asks for
+    /// its tools and would leave a server without its workspace. Null when the server runs or is not shared.
+    /// </summary>
+    private ProviderHealth? StoppedSharedServer()
+    {
+        if (
+            _shared is null
+            || _factory is not ISharedServerProbe { Shares: true } probe
+            || probe.IsRunning(_shared.Key)
+        )
+        {
+            return null;
+        }
+
+        return new(
+            "idle",
+            "the shared server is not running (it stops after "
+                + Duration(_shared.Idle)
+                + " without a call); it starts, and loads the workspace, on the next question"
+        );
+    }
+
+    private static string Duration(TimeSpan span) =>
+        span switch
+        {
+            { TotalHours: >= 1 } => Number(span.TotalHours) + " h",
+            { TotalMinutes: >= 1 } => Number(span.TotalMinutes) + " min",
+            _ => Number(span.TotalSeconds) + " s",
+        };
+
+    private static string Number(double value) =>
+        value.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>After a question's load: the readiness, asked in the background when this load has none yet.</summary>
     private void ReadinessInBackground()

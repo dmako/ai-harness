@@ -135,13 +135,16 @@ public static class ProviderWorkspaceState
         };
     }
 
-    /// <summary>A shared server lives while its broker runs; an unshared one while the harness process that ran it.</summary>
+    /// <summary>
+    /// A shared workspace lives while its broker's running server holds it (a server started after it was recorded,
+    /// with no load of its own, does not); an unshared one while the harness process that ran it.
+    /// </summary>
     private static Func<ProviderWorkspace, bool> Alive(string globalConfigurationPath, string provider, string root) =>
         recorded =>
             recorded.Shared
                 ? RoslynProviderFix
                     .Running(globalConfigurationPath, provider, root)
-                    .Any(record => string.Equals(record.Key, recorded.Key, StringComparison.Ordinal))
+                    .Any(record => record.Holds(recorded))
                 : Running(recorded.Pid);
 
     private static bool Running(int pid)

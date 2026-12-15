@@ -46,6 +46,12 @@ public sealed class McpSupervisor(
         }
     }
 
+    /// <summary>
+    /// Called with each client started after the first (the server process exited or its shared broker went), once
+    /// it is current; it must not wait for anything, a load it starts runs in the background.
+    /// </summary>
+    public Action<McpProcessClient>? Restarted { get; set; }
+
     public async Task<McpProcessClient> ClientAsync(CancellationToken cancellationToken = default)
     {
         lock (_gate)
@@ -102,13 +108,20 @@ public sealed class McpSupervisor(
                 }
                 throw;
             }
+            bool restarted;
             lock (_gate)
             {
                 _current = started;
                 _consecutive = 0;
                 _starts++;
+                restarted = _starts > 1;
             }
             _ = WatchAsync(started);
+            if (restarted)
+            {
+                Restarted?.Invoke(started);
+            }
+
             return started;
         }
         finally

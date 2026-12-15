@@ -95,6 +95,7 @@ public partial class GenericMcpProvider : IVersionedProvider, IProviderWarmup, I
             policy,
             timeProvider
         );
+        _supervisor.Restarted = LoadOnRestart;
     }
 
     public string Name { get; }
@@ -232,6 +233,11 @@ public partial class GenericMcpProvider : IVersionedProvider, IProviderWarmup, I
         if (!probe)
         {
             return _supervisor.Health();
+        }
+
+        if (StoppedSharedServer() is { } stopped)
+        {
+            return stopped;
         }
 
         try

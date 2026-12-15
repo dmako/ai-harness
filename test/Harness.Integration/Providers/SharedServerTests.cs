@@ -179,6 +179,127 @@ public sealed class SharedServerTests
     }
 
     [Fact]
+    public async Task EveryServerTheBrokerStartsHasTheLastLoadReplayedAndALoadAskedMeanwhileWaitsForIt()
+    {
+        using var fixture = new ProviderFixture();
+        var (options, _, calls) = Shared(fixture, TimeSpan.FromMinutes(5), memoryLimit: 0);
+        var key = options.Shared!.Key;
+        var files = new SharedServerFiles(Path.Combine(fixture.Root, "shared"));
+        var brokers = new SharedServers(files, new("not-started", []));
+        var logPath = Path.Combine(fixture.Root, "broker.log");
+        await using var logFile = new StreamWriter(
+            new FileStream(logPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite)
+        )
+        {
+            AutoFlush = true,
+        };
+        var log = TextWriter.Synchronized(logFile);
+        string Log()
+        {
+            using var reader = new StreamReader(
+                new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)
+            );
+            return reader.ReadToEnd();
+        }
+
+        int Loads() => Lines(calls).Count(call => call is "workspace_load");
+
+        await RunBrokerAsync(
+            options,
+            files,
+            log,
+            async () =>
+            {
+                await using (var client = await ClientAsync(brokers, options))
+                {
+                    (await LoadAsync(client)).Should().Be("ws-1");
+                }
+
+                (await File.ReadAllTextAsync(files.Load(key), Token)).Should().Be("""{"path":"x"}""");
+                files.Read(key)!.LoadedAt.Should().NotBeNull();
+                Log().Should().NotContain("replaying", "the first server of a key has nothing to replay");
+
+                // a restarted server gets the load replayed; a load asked while it runs waits for it
+                fixture.Write("workspace_load.delay", "1500");
+                await SharedServers.ControlAsync(key, "restart", Token);
+                await ProviderFixture.EventuallyAsync(() =>
+                    files.Read(key) is { Restarts: 1, ServerPid: 0, LoadedAt: null }
+                );
+                await using (var client = await ClientAsync(brokers, options))
+                {
+                    (await LoadAsync(client)).Should().Be("ws-1");
+                }
+
+                Loads().Should().Be(2, "the replay answered the load asked meanwhile");
+                files.Read(key)!.LoadedAt.Should().NotBeNull();
+                Log()
+                    .Should()
+                    .Contain("""replaying the last workspace_load {"path":"x"}""")
+                    .And.Contain("replayed workspace_load in");
+            }
+        );
+
+        // a broker started after the last one stopped (idle) replays it too, with no load asked
+        File.Delete(Path.Combine(fixture.Root, "workspace_load.delay"));
+        await RunBrokerAsync(
+            options,
+            files,
+            log,
+            async () =>
+            {
+                await using var client = await ClientAsync(brokers, options);
+                await ProviderFixture.EventuallyAsync(() => files.Read(key)?.LoadedAt is not null);
+                Loads().Should().Be(3);
+                (await LoadAsync(client)).Should().Be("ws-1");
+                Loads().Should().Be(3);
+            }
+        );
+
+        // a failed replay is logged and dropped: the next load asks the server itself and reports its error
+        fixture.Write("workspace_load.json", """{"error":true,"message":"the solution is gone"}""");
+        fixture.Write("workspace_load.error", "");
+        await RunBrokerAsync(
+            options,
+            files,
+            log,
+            async () =>
+            {
+                await using var client = await ClientAsync(brokers, options);
+                await ProviderFixture.EventuallyAsync(() =>
+                    Log().Contains("replaying workspace_load failed", StringComparison.Ordinal)
+                );
+                Log().Should().Contain("the solution is gone");
+                files.Read(key)!.LoadedAt.Should().BeNull();
+                (await client.CallToolAsync("workspace_load", Arguments(), Token)).IsError.Should().BeTrue();
+                Loads().Should().Be(5, "the replay and then the load asked");
+            }
+        );
+    }
+
+    /// <summary>Runs a broker for <paramref name="options"/> while <paramref name="body"/> runs, then stops it.</summary>
+    private static async Task RunBrokerAsync(
+        ProviderProcessOptions options,
+        SharedServerFiles files,
+        TextWriter log,
+        Func<Task> body
+    )
+    {
+        using var host = new SharedServerHost(options, files, log, check: TimeSpan.FromMilliseconds(100));
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var running = host.RunAsync(stop.Token);
+        try
+        {
+            await ProviderFixture.EventuallyAsync(() => File.Exists(files.Record(options.Shared!.Key)));
+            await body();
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            await running;
+        }
+    }
+
+    [Fact]
     public async Task AnIdleBrokerStopsWithItsServerAndASecondBrokerForTheSameKeyLeavesAtOnce()
     {
         using var fixture = new ProviderFixture();

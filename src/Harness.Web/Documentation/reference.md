@@ -275,11 +275,27 @@ is:
 - **Session start.** When an agent session starts on a repository with C#
   and the provider is on, harness loads the workspace in the background,
   compiled ahead (`prewarm`). The session does not wait for it; the first C#
-  question finds it ready, or waits for the load still under way.
+  question finds it ready, or waits for the load still under way. When the
+  session's server is replaced later (it exited, or its shared server was
+  restarted), the session loads the workspace again in the background as soon
+  as it connects to the new one.
 - **One load per solution.** The shared server of the worktree keeps the
   workspace; every later session and question reuses it (the server answers a
-  second load of the same solution with the workspace it has). A restarted
-  server loads it again.
+  second load of the same solution with the workspace it has).
+- **Loaded again after a restart.** The shared server's broker saves the
+  arguments of the last load that succeeded (`<key>.load.json` beside its
+  spec in `shared-servers` under the global config directory) and replays
+  that load to every server process it starts: after it stopped for
+  `idle_minutes`, after a restart past `memory_mb` or on request, and after
+  the server exited. The replay runs in the background right after the server
+  starts; a question asking for the same load waits for it instead of loading
+  again. The broker's log (`<key>.log`) records each replay and its outcome;
+  a failed replay is dropped, so the next question loads the workspace itself
+  and reports the error.
+- **Probes do not start it.** A provider check (`provider_status`, harness
+  ui's Health with providers probed) does not start a shared server that is
+  not running: it reports the provider `idle`, saying the server starts, and
+  loads the workspace, on the next question.
 - **After Git changes.** The Git hooks (after a checkout, merge or rewrite,
   such as a pull with rebase) and `harness sync` reload the workspace when a
   solution, project or build file changed (`*.sln`, `*.slnx`, `*.slnf`,
@@ -300,7 +316,7 @@ project's Agents › Tools & providers) and in `provider_status` (its
 
 | State | Meaning |
 | --- | --- |
-| `not loaded` | No running server holds it; the next agent session or C# question loads it. |
+| `not loaded` | No running server holds it (a shared server started after the workspace was loaded holds it only once the load is replayed or asked again); the next agent session or C# question loads it. |
 | `loading`, `reloading` | A load, or a reload after a solution or project change, is under way; a question waits for it. |
 | `ready` | Loaded and ready: C# answers are compiler-exact. With the project count, errors and how long the load took. |
 | `restore-needed`, `build-needed`, `analyzer-limited` | Loaded, but the server says what keeps it from being complete (packages not restored, outputs not built, analyzers not loaded) and what to do. Shown, but not as a warning: answers may miss what that part holds, but the server can also say it of a repository that is restored. |

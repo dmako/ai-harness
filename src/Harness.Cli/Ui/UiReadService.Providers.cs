@@ -535,11 +535,7 @@ internal sealed partial class UiReadService
             return null;
         }
 
-        var view = ProviderWorkspaceState.Describe(
-            record.Provider,
-            recorded,
-            workspace => workspace.Shared && workspace.Key == record.Key
-        );
+        var view = ProviderWorkspaceState.Describe(record.Provider, recorded, record.Holds);
         return new JsonObject
         {
             ["state"] = view.State,

@@ -16,6 +16,8 @@ public sealed class ProviderProcessFactory(SharedServers? shared = null) : IProv
         (shared ?? SharedServers.Machine) is { } brokers
         && brokers.Files.Running().Any(record => string.Equals(record.Key, key, StringComparison.Ordinal));
 
+    public bool Shares => (shared ?? SharedServers.Machine) is not null;
+
     public IProviderProcess Start(ProviderProcessOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
