@@ -38,7 +38,8 @@ public sealed class UpdateCliTests : IDisposable
                     + "Version 0.13 is available (https://github.test/dmako/ai-harness/releases/tag/v0.13): 'harness update' installs it.\n"
             );
         (await RunAsync("0.13", "update", "--check")).Output.Should().EndWith("Up to date.\n");
-        _github.Requests.Should().ContainSingle("--check answers from the day's kept answer");
+        _github.Requests.Should().HaveCount(2, "--check asks GitHub every time: the user asked (TASK-0252)");
+        File.Exists(_global.Combine("update-check.json")).Should().BeTrue("the fresh answer is kept for the Machine page's daily check");
     }
 
     [Fact]

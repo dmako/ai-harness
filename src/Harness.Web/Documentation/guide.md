@@ -532,9 +532,11 @@ the new executables in beside the running `harness`, the old ones moved
 aside and restored if anything fails. The desktop app is updated with it
 when it is installed in the same folder. Your files there and your data are
 never touched. Restart `harness ui` and the desktop app to use the new
-version. GitHub is asked at most once a day for the check; with
-`[update] check = false` in the global config the Machine page does not ask
-at all, and `prerelease = true` counts prereleases.
+version. The Machine page asks GitHub by itself at most once a day; with
+`[update] check = false` in the global config it does not ask by itself.
+`harness update --check`, and **Check for updates** on the Machine page (the
+update state beside its heading, when pointed at or focused), ask GitHub
+every time. `prerelease = true` counts prereleases.
 
 After updating (or replacing the binaries by hand), run `harness migrate`
 once, from anywhere. It brings the machine up to date first: the global

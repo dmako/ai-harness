@@ -106,7 +106,7 @@ internal sealed partial class UiReadService(
             "/api/workspaces" => await WorkspacesAsync(token),
             "/api/workspaces/discover" => Discover(request),
             "/api/machine" => Machine(),
-            "/api/update" => await UpdateAsync(token),
+            "/api/update" => await UpdateAsync(request, token),
             "/api/tools" => Tools(),
             "/api/tools/versions" => await ToolVersionsAsync(token),
             "/api/board-defaults" => BoardDefaults(),

@@ -64,6 +64,31 @@ public sealed class UpdateUiApiTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task TheUsersOwnCheckAsksGithubEveryTimeAndTheDailyCheckKeepsItsAnswer()
+    {
+        Release();
+        var refresh = new UiReadRequest(
+            "/api/update",
+            new Dictionary<string, string>(),
+            new Dictionary<string, string> { ["refresh"] = "1" },
+            true
+        );
+
+        await Service().ReadAsync(Read("/api/update"), Token);
+        await Service().ReadAsync(Read("/api/update"), Token);
+        _github.Requests.Should().ContainSingle("the page's own check asks at most daily");
+
+        await Service().ReadAsync(refresh, Token);
+        await Service().ReadAsync(refresh, Token);
+        _github.Requests.Should().HaveCount(3, "Check for updates asks GitHub every time (TASK-0252)");
+
+        _global.Write("config.toml", "[update]\ncheck = false\n");
+        var asked = (await Service().ReadAsync(refresh, Token))!.AsObject();
+        _github.Requests.Should().HaveCount(4, "an explicit check asks even with [update] check = false");
+        ((string?)asked["latest"]).Should().Be("99.0");
+    }
+
+    [Fact]
     public async Task OfflineTheAnswerSaysUnknownWithoutFailing()
     {
         _github.Offline = true;

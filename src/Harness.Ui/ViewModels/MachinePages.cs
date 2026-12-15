@@ -282,10 +282,49 @@ public sealed partial class UpdateSection(UiServices services) : SectionViewMode
         nameof(ShowBanner),
         nameof(BannerTitle),
         nameof(BannerLine),
-        nameof(Highlights),
-        nameof(HasHighlights)
+        nameof(Notes),
+        nameof(HasNotes),
+        nameof(CanCheck),
+        nameof(ShowsCheck)
     )]
     public partial UpdateInfo? Info { get; private set; }
+
+    /// <summary>Check for updates is running: the state badge says so, and it cannot be started again.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Heading), nameof(StatusIcon), nameof(CanCheck))]
+    public partial bool Checking { get; private set; }
+
+    /// <summary>
+    /// No newer release known (up to date, unknown or not checked): the state badge, pointed at or focused, offers
+    /// Check for updates, which asks GitHub now (TASK-0252).
+    /// </summary>
+    public bool CanCheck => ShowsCheck && !Checking;
+
+    /// <summary>The state badge is the Check for updates button (also while its check runs, so focus stays on it).</summary>
+    public bool ShowsCheck => Info is not null && !Available && Applied is null && !Applying;
+
+    /// <summary>Asks GitHub now rather than taking the day's kept answer, then shows what it said.</summary>
+    [RelayCommand]
+    private async Task CheckAsync()
+    {
+        if (!CanCheck)
+        {
+            return;
+        }
+        Checking = true;
+        try
+        {
+            Info = await services.Api.UpdateAsync(CancellationToken.None, refresh: true);
+        }
+        catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
+        {
+            services.Toasts.Fail("Could not check for updates", exception.Message);
+        }
+        finally
+        {
+            Checking = false;
+        }
+    }
 
     /// <summary>Shown in the page header once the answer is there.</summary>
     public bool HasStatus => Info is not null;
@@ -295,6 +334,7 @@ public sealed partial class UpdateSection(UiServices services) : SectionViewMode
     public string StatusIcon =>
         (IsUpToDate, Available) switch
         {
+            _ when Checking => "refresh",
             (true, _) => "st-ok",
             (_, true) when Applied is null => "up",
             _ => "level-info",
@@ -337,36 +377,21 @@ public sealed partial class UpdateSection(UiServices services) : SectionViewMode
         }
     }
 
-    /// <summary>Up to three lines of the release's notes: its bullet points, without the author and link GitHub adds.</summary>
-    public IReadOnlyList<string> Highlights =>
-        Applied is not null || Info?.Notes is not { Length: > 0 } notes
-            ? []
-            : [
-                .. notes
-                    .ReplaceLineEndings()
-                    .Split(Environment.NewLine)
-                    .Select(line => line.Trim())
-                    .Where(line => line.StartsWith("* ", StringComparison.Ordinal) || line.StartsWith("- ", StringComparison.Ordinal))
-                    .Select(line => HighlightSuffix().Replace(line[2..], "").Trim())
-                    .Where(line => line.Length > 0)
-                    .Take(3),
-            ];
+    /// <summary>The newer release's notes as GitHub has them, Markdown, rendered in the banner; null once installed.</summary>
+    public string? Notes => Applied is null && Available && Info?.Notes is { Length: > 0 } notes ? notes : null;
 
-    public bool HasHighlights => Highlights.Count > 0;
-
-    [System.Text.RegularExpressions.GeneratedRegex(@"\s+by @\S+(\s+in\s+\S+)?\s*$", System.Text.RegularExpressions.RegexOptions.CultureInvariant, 1000)]
-    private static partial System.Text.RegularExpressions.Regex HighlightSuffix();
+    public bool HasNotes => Notes is not null;
 
     /// <summary>"harness 0.13.0": the running version, beside its update state.</summary>
     public string VersionLine => Info is { } info ? "harness " + info.Current : "";
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanApply), nameof(ApplyLabel))]
+    [NotifyPropertyChangedFor(nameof(CanApply), nameof(ApplyLabel), nameof(CanCheck), nameof(ShowsCheck))]
     public partial bool Applying { get; private set; }
 
     /// <summary>What the update did and that harness ui must be restarted; null until it ran.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanApply), nameof(Heading), nameof(IsUpToDate), nameof(StatusIcon), nameof(ShowBanner), nameof(BannerTitle), nameof(BannerLine))]
+    [NotifyPropertyChangedFor(nameof(CanApply), nameof(Heading), nameof(IsUpToDate), nameof(StatusIcon), nameof(ShowBanner), nameof(BannerTitle), nameof(BannerLine), nameof(Notes), nameof(HasNotes), nameof(CanCheck), nameof(ShowsCheck))]
     public partial string? Applied { get; private set; }
 
     public bool Available => Info?.Newer is true;
@@ -375,6 +400,7 @@ public sealed partial class UpdateSection(UiServices services) : SectionViewMode
         Info switch
         {
             null => "",
+            _ when Checking => "Checking…",
             _ when Applied is not null => "Restart to finish the update",
             { Check: false } => "Not checked",
             { Newer: true } => $"{Info.Latest} available",
