@@ -93,7 +93,13 @@ internal sealed partial class UiReadService
                     ["ok"] = true,
                     ["version"] = result.Version,
                     ["replaced"] = result.Replaced,
-                    ["message"] = UpdateCommand.Summary(current, result),
+                    ["message"] = string.Join(
+                        Environment.NewLine,
+                        [
+                            UpdateCommand.Summary(current, result),
+                            .. await UpdateCommand.ProvidersAsync(result.Directory, token),
+                        ]
+                    ),
                     ["restart"] = true,
                 }
             );

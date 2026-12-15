@@ -1,5 +1,5 @@
 # Roslyn-Backed-MCP (https://github.com/sight-picture/Roslyn-Backed-MCP),
-# verified with 5.3.0, started with dnx (the .NET 10 SDK's tool runner, so
+# verified with 5.4.1, started with dnx (the .NET 10 SDK's tool runner, so
 # nothing is installed beforehand; the package is pinned): compiler-exact C#
 # references and callers from an MSBuild workspace the server holds and
 # reloads after a change. It replaced the graphify-csharp pack (TASK-0231,
@@ -7,7 +7,7 @@
 # (Namespace.Type.Member), a short name is not found.
 type = "mcp"
 command = "dnx"
-args = ["Darylmcd.RoslynMcp@5.3.0", "--yes"]
+args = ["Darylmcd.RoslynMcp@5.4.1", "--yes"]
 dir = "project"
 only = ["code.callers", "code.references", "code.impact"]
 context = false
@@ -22,14 +22,57 @@ timeout_ms = 300000
 # server as its descendant).
 shared = true
 memory_mb = 3072
-# Every path-taking tool refuses a path outside these roots.
-env = { ROSLYNMCP_SANCTIONED_ROOTS = "{root}" }
+# The server's settings (ROSLYNMCP_*, 5.4.1; unset ones keep its default).
+# harness doctor's roslyn-config checks them against the repository and
+# what the provider was measured doing, and proposes values to set here:
+#   ROSLYNMCP_SANCTIONED_ROOTS (none: every path refused) the folders a
+#     path may name; {root} is the worktree the server starts in.
+#   ROSLYNMCP_MAX_WORKSPACES (16) solutions one server holds; harness has
+#     each server load one.
+#   ROSLYNMCP_REQUEST_TIMEOUT_SECONDS (120) any one call, the solution's
+#     load included: set to timeout_ms, as a large solution loads longer.
+#   ROSLYNMCP_BUILD_TIMEOUT_SECONDS (300) a build and a load's restore.
+#   ROSLYNMCP_RESTORE_TIMEOUT_SECONDS (90) a load's automatic restore.
+#   ROSLYNMCP_RATE_LIMIT_MAX_REQUESTS (120) calls per
+#     ROSLYNMCP_RATE_LIMIT_WINDOW_SECONDS (60), every session together: set
+#     above the 200 calls one impact search may make.
+#   ROSLYNMCP_TEST_TIMEOUT_SECONDS (600), ROSLYNMCP_VULN_SCAN_TIMEOUT_SECONDS
+#     (300), ROSLYNMCP_SCRIPT_TIMEOUT_SECONDS (10),
+#     ROSLYNMCP_PREVIEW_MAX_ENTRIES (20), ROSLYNMCP_PREVIEW_TTL_MINUTES (5):
+#     tools harness does not call.
+#   ROSLYNMCP_PATH_VALIDATION_FAIL_OPEN (false) true lets every path through
+#     without roots; ROSLYNMCP_REFERENCE_RESPONSE_MAX_BYTES caps a reference
+#     answer; ROSLYNMCP_TOOL_TIERS hides tool tiers (the tools harness maps
+#     must stay); ROSLYNMCP_OBSERVABILITY_SINK (file) its diagnostic log.
+env = { ROSLYNMCP_SANCTIONED_ROOTS = "{root}", ROSLYNMCP_REQUEST_TIMEOUT_SECONDS = "300", ROSLYNMCP_RATE_LIMIT_MAX_REQUESTS = "400" }
 
-# The workspace every later call names; loaded again by a restarted server.
+# The workspace every later call names: loaded in the background when an agent session starts, again by a restarted
+# server, and closed once the solution it holds is gone or another one is found. prewarm compiles it during the load,
+# so the first question does not (measured on this repository: load 14 s to 30 s, first question 17 s to 2 s).
 [load]
 tool = "workspace_load"
-args = { path = "{solution}" }
+args = { path = "{solution}", prewarm = true }
 value = "workspaceId"
+close = "workspace_close"
+close_args = { workspaceId = "{load}" }
+
+# A sync (the Git hooks after a checkout, merge or rewrite, or harness sync) reloads the workspace when a solution,
+# project or build file changed and a server already holds it; edits to sources the server follows by itself.
+[refresh]
+tool = "workspace_reload"
+args = { workspaceId = "{load}", verbose = false }
+paths = ["*.sln", "*.slnx", "*.slnf", "*.csproj", "*.props", "*.targets", "global.json", "nuget.config", "packages.lock.json"]
+
+# The workspace's state after each load and reload: the server's verdict (ready, restore-needed, build-needed or
+# analyzer-limited), project and error counts, what to do, and whether it lags behind the files.
+[readiness]
+tool = "workspace_readiness_report"
+args = { workspaceId = "{load}" }
+verdict = "workspace.verdict"
+projects = "workspace.projectCount"
+errors = "workspace.readinessSummary.workspaceErrorCount"
+hint = "workspace.readinessSummary.restoreHint"
+behind = "workspace.readinessSummary.isStale"
 
 # One item per reference, named by the member it is in.
 [capabilities."code.references"]
@@ -43,12 +86,15 @@ evidence = "exact"
 
 # An overloaded name: find_references lists its overloads instead of
 # answering, and callers_callees answers the first only; ask each by handle.
+# The list comes in pages (5.4.0): nextCandidateOffset asks for the next.
 [capabilities."code.references".overloads]
 tool = "find_references"
 args = { workspaceId = "{load}", metadataName = "{query}", limit = 1 }
 items = "candidates"
 value = "symbolHandle"
 arg = "symbolHandle"
+next = "nextCandidateOffset"
+page = "candidateOffset"
 
 # One item per call site, named by the calling member; calls on an
 # implementing class count for an interface member.
@@ -63,15 +109,36 @@ evidence = "exact"
 
 # An overloaded name: find_references lists its overloads instead of
 # answering, and callers_callees answers the first only; ask each by handle.
+# The list comes in pages (5.4.0): nextCandidateOffset asks for the next.
 [capabilities."code.callers".overloads]
 tool = "find_references"
 args = { workspaceId = "{load}", metadataName = "{query}", limit = 1 }
 items = "candidates"
 value = "symbolHandle"
 arg = "symbolHandle"
+next = "nextCandidateOffset"
+page = "candidateOffset"
 
 # Its impact_analysis is one hop (and refused its arguments in 5.2.0):
 # harness walks the callers instead, four hops.
 [capabilities."code.impact"]
 walk = "code.callers"
 depth = 4
+
+# Exact cyclomatic complexity of C# members (TASK-0245): a sync asks it for the C# files whose content changed, while a
+# running server holds the workspace and [architecture.complexity.metrics] is enabled. One answer holds at most 1000
+# items, so a batch answered with 1000 is split and asked again.
+[complexity]
+tool = "get_complexity_metrics"
+args = { workspaceId = "{load}", limit = 1000 }
+files = "filePaths"
+batch = 10
+limit = 1000
+items = "metrics"
+path = "filePath"
+line = "line"
+name = "symbolName"
+type = "containingType"
+kind = "symbolKind"
+value = "cyclomaticComplexity"
+maintainability = "maintainabilityIndex"

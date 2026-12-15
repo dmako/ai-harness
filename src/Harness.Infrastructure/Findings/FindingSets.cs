@@ -156,9 +156,10 @@ public sealed partial class FindingSets(
         // The providers (mostly their start) answer while harness detects its own repeated code (TASK-0102).
         var asked = Task.Run(() => ProviderFindingsAsync(stored, providers, refreshed, token), token);
         List<ArchitectureFinding> found = [];
+        AnalysisRepository repo;
         try
         {
-            var repo = await reader.RepositoryAsync(Current, token).ConfigureAwait(false);
+            repo = await reader.RepositoryAsync(Current, token).ConfigureAwait(false);
             if (own is not null)
             {
                 found.AddRange(
@@ -182,7 +183,7 @@ public sealed partial class FindingSets(
         var fresh = await asked.ConfigureAwait(false);
         found.AddRange(await reader.RepeatedAsync(Current, fresh, token).ConfigureAwait(false));
         var complexity = Complexity();
-        var exact = await ExactAsync(complexity, token).ConfigureAwait(false);
+        var exact = await ExactAsync(complexity, providers, repo, token).ConfigureAwait(false);
         found.AddRange(
             await reader.ComplexityAsync(Current, complexity.Thresholds(), exact, token).ConfigureAwait(false)
         );
@@ -272,9 +273,17 @@ public sealed partial class FindingSets(
             .ToArray();
     }
 
-    /// <summary>Exact .NET values measured for HEAD, if the worker is enabled and its run for HEAD is done.</summary>
+    /// <summary>What the sync did to exact C# complexity (TASK-0245); empty when it is off.</summary>
+    public string ComplexitySummary { get; private set; } = "";
+
+    /// <summary>
+    /// Exact C# values, if enabled: kept for unchanged files, measured by the complexity provider for the others
+    /// (TASK-0245). Null leaves every member counted from source.
+    /// </summary>
     private async Task<IReadOnlyList<MeasuredMember>?> ExactAsync(
         ComplexityConfiguration complexity,
+        IProviderRegistry? providers,
+        AnalysisRepository repository,
         CancellationToken token
     )
     {
@@ -288,12 +297,27 @@ public sealed partial class FindingSets(
             var head = await (await GitRepository.DiscoverAsync(root, token).ConfigureAwait(false))
                 .ReadHeadAsync(token)
                 .ConfigureAwait(false);
-            return MetricsStore.For(globalConfigurationPath, projectId).Load(head.Commit) is { State: "done" } run
-                ? run.Members
-                : null;
+            var outcome = await ExactComplexity
+                .MeasureAsync(
+                    ComplexityStore.For(globalConfigurationPath, projectId),
+                    providers,
+                    root,
+                    head.Commit,
+                    repository
+                        .Files.Where(file =>
+                            file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) && CloneExtractor.Reads(file)
+                        )
+                        .ToArray(),
+                    TimeSpan.FromMilliseconds(complexity.Metrics.TimeoutMs),
+                    token
+                )
+                .ConfigureAwait(false);
+            ComplexitySummary = outcome.Summary;
+            return outcome.Measurement?.AllMembers();
         }
-        catch (Exception error) when (error is IOException or InvalidDataException)
-        { /* Without HEAD the count from source stands. */
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+        { /* Without HEAD or the store the count from source stands. */
+            ComplexitySummary = "counted from source: " + error.Message.Split('\n')[0];
             return null;
         }
     }

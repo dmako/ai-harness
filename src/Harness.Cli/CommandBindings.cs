@@ -110,7 +110,7 @@ internal static class CommandBindings
         var fixOption = new Option<string>("--fix")
         {
             DefaultValueFactory = _ => "",
-            Description = "Apply the fix harness can make for this check (nuget-config) and show the change",
+            Description = "Apply the fix harness can make for this check (nuget-config, roslyn-config, workspace) and show the change",
         };
         command.Options.Add(fixOption);
         var dryRunOption = new Option<bool>("--dry-run")
@@ -215,12 +215,19 @@ internal static class CommandBindings
             Description = "Projects migrated at once (default: processor count, at most 4)",
         };
         command.Options.Add(jobsOption);
+        var providersOption = new Option<bool>("--providers")
+        {
+            DefaultValueFactory = _ => false,
+            Description = "Only move the provider versions harness pinned to its current ones (what harness update runs)",
+        };
+        command.Options.Add(providersOption);
         return result => new Harness.Cli.Migrate.MigrateSettings
         {
             DryRun = result.GetValue(dryRunOption),
             Json = result.GetValue(jsonOption),
             Full = result.GetValue(fullOption),
             Jobs = result.GetValue(jobsOption),
+            Providers = result.GetValue(providersOption),
         };
     }
 
@@ -358,21 +365,6 @@ internal static class CommandBindings
             Project = result.GetValue(projectOption) ?? "",
             Scope = result.GetValue(scopeOption) ?? "",
             Kind = result.GetValue(kindOption) ?? "",
-        };
-    }
-
-    internal static Func<ParseResult, Harness.Cli.ComplexityMeasureSettings> BindComplexityMeasureSettings(
-        Command command
-    )
-    {
-        var projectOption = new Option<string>("--project") { DefaultValueFactory = _ => ".", Description = null };
-        command.Options.Add(projectOption);
-        var commitOption = new Option<string>("--commit") { DefaultValueFactory = _ => "", Description = null };
-        command.Options.Add(commitOption);
-        return result => new Harness.Cli.ComplexityMeasureSettings
-        {
-            Project = result.GetValue(projectOption) ?? "",
-            Commit = result.GetValue(commitOption) ?? "",
         };
     }
 

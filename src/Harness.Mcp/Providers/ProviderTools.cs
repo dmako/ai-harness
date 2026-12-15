@@ -529,7 +529,7 @@ public sealed class ProviderTools(
         var output = new Dictionary<string, object?>
         {
             ["providers"] = entries,
-            ["architecture"] = ArchitectureCoverage(metrics is not null),
+            ["architecture"] = ArchitectureCoverage(metrics),
         };
         if (metrics is not null)
         {
@@ -568,22 +568,37 @@ public sealed class ProviderTools(
         return output;
     }
 
-    private object[] ArchitectureCoverage(bool metricsWorker)
+    /// <summary>
+    /// Which providers answer each architecture capability. Exact complexity (TASK-0245), when enabled, comes from the
+    /// providers that measure it, and its entry says when members are still counted from source.
+    /// </summary>
+    private object[] ArchitectureCoverage(Core.Architecture.ComplexityMetricsStatus? metrics)
     {
         var offered = CapabilitiesOf();
+        string[] measuring = metrics is null
+            ? []
+            : (registry?.Providers() ?? [])
+                .OfType<IComplexityProvider>()
+                .Where(provider => provider.ComplexitySource.Length > 0)
+                .Select(provider => provider.Name)
+                .ToArray();
         return Capabilities
             .Architecture.Select(capability =>
             {
                 var providers = offered
                     .Where(cap => cap.Capability == capability)
                     .Select(cap => cap.Provider)
-                    .Concat(metricsWorker && capability is Capabilities.ArchComplexity ? ["metrics-worker"] : [])
+                    .Concat(capability is Capabilities.ArchComplexity ? measuring : [])
                     .Order(StringComparer.Ordinal)
                     .ToArray();
                 var entry = new Dictionary<string, object?> { ["capability"] = capability, ["providers"] = providers };
                 if (providers.Length is 0)
                 {
                     entry["without"] = Capabilities.Without(capability);
+                }
+                else if (capability is Capabilities.ArchComplexity && metrics is { State: not "ready" })
+                {
+                    entry["note"] = metrics.Detail;
                 }
 
                 return (object)entry;

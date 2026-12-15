@@ -20,15 +20,21 @@ public static class ReportAnalyzer
         ContextFindings(result, report);
         CalleeFindings(result, report.Context);
         HookFindings(result, report);
-        foreach (var provider in report.Metrics.Providers.Where(p => p.Calls >= MinCalls))
+        foreach (var group in report.Metrics.Providers.Where(p => p.Calls >= MinCalls).GroupBy(p => p.Provider))
         {
-            ProviderFindings(
-                result,
-                provider,
-                report.Trends.FirstOrDefault(t =>
-                    t.Provider == provider.Provider && t.Capability == provider.Capability
-                )
-            );
+            List<ReportFinding> found = [];
+            foreach (var provider in group)
+            {
+                ProviderFindings(
+                    found,
+                    provider,
+                    report.Trends.FirstOrDefault(t =>
+                        t.Provider == provider.Provider && t.Capability == provider.Capability
+                    )
+                );
+            }
+
+            result.AddRange(OncePerProvider(group.Key, found).Select(f => f with { Provider = group.Key }));
         }
 
         var total = report.Metrics.Tools.Sum(t => t.Calls);
@@ -339,6 +345,36 @@ public static class ReportAnalyzer
                 )
             );
         }
+    }
+
+    /// <summary>
+    /// A provider's problems and warnings as one finding (TASK-0246): the most severe first with its action and history,
+    /// the others after it without the provider's name. Resolved and informational findings stay as they are.
+    /// </summary>
+    private static IEnumerable<ReportFinding> OncePerProvider(string provider, List<ReportFinding> found)
+    {
+        var open = found.Where(f => f.Level is "problem" or "warn").ToArray();
+        if (open.Length < 2)
+        {
+            return found;
+        }
+
+        var ordered = open.OrderBy(f => f.Level is "problem" ? 0 : 1).ToArray();
+        var first = ordered[0];
+        var prefix = provider + " ";
+        var others = ordered
+            .Skip(1)
+            .Select(f => f.Message.StartsWith(prefix, StringComparison.Ordinal) ? f.Message[prefix.Length..] : f.Message);
+        var actions = ordered
+            .Select(f => f.Action)
+            .Where(a => !string.IsNullOrEmpty(a))
+            .Distinct(StringComparer.Ordinal);
+        var merged = first with
+        {
+            Message = first.Message + "; also " + string.Join("; ", others),
+            Action = string.Join("; ", actions),
+        };
+        return found.Where(f => f.Level is not ("problem" or "warn")).Prepend(merged);
     }
 
     /// <summary>A problem from half the calls failing, a warning from a tenth.</summary>

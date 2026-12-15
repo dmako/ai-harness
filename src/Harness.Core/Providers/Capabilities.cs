@@ -39,7 +39,7 @@ public static class Capabilities
             ArchDuplicates =>
                 "harness still finds copied functions within a project and copies across a workspace; a provider adds pairs of its own (codebase-memory, on an indexed repository)",
             ArchComplexity =>
-                "harness counts cyclomatic complexity from source itself; exact .NET values need the Microsoft.CodeAnalysis.Metrics worker ([architecture.complexity.metrics] enabled = true, on Windows)",
+                "harness counts cyclomatic complexity from source itself; exact C# values come from roslyn-backed-mcp when it is enabled",
             _ => "only harness's own 'not used' findings for projects and packages; no provider maps dead code yet",
         };
 

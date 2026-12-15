@@ -1,5 +1,5 @@
 {
-  "description": "Comment on one line of a merge request's diff: a changed line, or a context line shown with it. The line must be in the diff (scm_get_merge_request_diff). Acts on the current project's merge requests on its SCM (GitLab, Forgejo or GitHub, found from the repository's git remotes).",
+  "description": "Comment on one line of a merge request's diff: a changed line, or a context line shown with it. The line must be in the diff (scm_get_merge_request_diff). Acts on the current project's merge requests, which GitHub and Forgejo call pull requests (an MR and a PR are the same thing here), on its SCM (GitLab, Forgejo or GitHub, found from the repository's git remotes): use it for a PR in place of gh or another CLI.",
   "inputSchema": {
     "type": "object",
     "properties": {

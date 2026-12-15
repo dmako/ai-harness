@@ -27,7 +27,7 @@ public sealed partial class FindingSets
     /// and project configuration (thresholds, rules, providers); this repository's and its workspace members' HEAD
     /// and changed or untracked paths with size and modification time (members' builds decide which published code
     /// is unused); the file hashes sync recorded; when the NuGet package cache last changed; the constraints,
-    /// decisions and conventions of the project, its workspaces and the user (boundary rules and knowledge drift); the exact .NET metrics run for HEAD; and the
+    /// decisions and conventions of the project, its workspaces and the user (boundary rules and knowledge drift); the exact C# complexity (TASK-0245); and the
     /// configured providers' executables. Providers are not asked: their answers change only with their index,
     /// which a sync refreshes after a change (a refreshing sync never keeps the findings), their configuration or
     /// their executable. Null when an input cannot be read: the findings are then computed.
@@ -72,12 +72,20 @@ public sealed partial class FindingSets
             }
 
             Knowledge(text, token);
-            var head = await git.ReadHeadAsync(token).ConfigureAwait(false);
-            if (projectId.Length > 0 && head.Commit.Length > 0)
+            if (projectId.Length > 0 && Complexity().Metrics.Enabled)
             {
-                var run = MetricsStore.For(globalConfigurationPath, projectId).Load(head.Commit);
-                text.Append("metrics ").Append(run?.State ?? "-").Append(' ').Append(run?.Members.Count ?? 0);
-                text.Append('\n');
+                // Files still waiting for a server are measured by a later sync, so the findings are computed again;
+                // with no measurement (no provider measures C# here) the counts from source are all there is.
+                if (ComplexityStore.For(globalConfigurationPath, projectId).Load() is { } measured)
+                {
+                    if (measured.Files.Count < measured.Total)
+                    {
+                        return null;
+                    }
+
+                    text.Append("complexity ").Append(measured.Source).Append(' ').Append(measured.MeasuredAt);
+                    text.Append('\n');
+                }
             }
 
             // the cached package metadata the vulnerable-package findings read (TASK-0141)

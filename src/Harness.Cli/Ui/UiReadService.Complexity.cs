@@ -4,7 +4,6 @@ using Harness.Core.Workspaces;
 using Harness.Infrastructure.Architecture;
 using Harness.Infrastructure.Architecture.Metrics;
 using Harness.Infrastructure.Configuration;
-using Harness.Infrastructure.Git;
 
 namespace Harness.Cli.Ui;
 
@@ -12,7 +11,7 @@ internal sealed partial class UiReadService
 {
     /// <summary>
     /// How every member's cyclomatic complexity is distributed, per enabled language, with that language's
-    /// thresholds: the data to choose thresholds from. Exact .NET values replace the count when measured for HEAD.
+    /// thresholds: the data to choose thresholds from. Exact C# values replace the count where a sync measured them.
     /// </summary>
     private async Task<JsonNode?> ComplexityAsync(JsonObject project, CancellationToken token)
     {
@@ -32,7 +31,7 @@ internal sealed partial class UiReadService
         }
 
         var languages = complexity.Thresholds();
-        var exact = complexity.Metrics.Enabled ? await ExactAsync(root, id, token) : null;
+        var exact = complexity.Metrics.Enabled && id.Length > 0 ? Exact(id) : null;
         var values = await new ArchitectureReader([member]).ComplexityValuesAsync(member, languages, exact, token);
         JsonArray output = [];
         foreach (var (language, thresholds) in languages.OrderBy(pair => pair.Key, StringComparer.Ordinal))
@@ -123,18 +122,7 @@ internal sealed partial class UiReadService
         };
     }
 
-    private async Task<IReadOnlyList<MeasuredMember>?> ExactAsync(string root, string id, CancellationToken token)
-    {
-        try
-        {
-            var head = await (await GitRepository.DiscoverAsync(root, token)).ReadHeadAsync(token);
-            return MetricsStore.For(lifecycle.GlobalConfigurationPath, id).Load(head.Commit) is { State: "done" } run
-                ? run.Members
-                : null;
-        }
-        catch (Exception error) when (error is IOException or InvalidDataException)
-        { /* Without HEAD the count from source stands. */
-            return null;
-        }
-    }
+    /// <summary>The exact C# values the last sync stored (TASK-0245); null when none are.</summary>
+    private IReadOnlyList<MeasuredMember>? Exact(string id) =>
+        ComplexityStore.For(lifecycle.GlobalConfigurationPath, id).Load()?.AllMembers();
 }

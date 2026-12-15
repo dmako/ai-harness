@@ -540,6 +540,105 @@ public sealed class ProjectLifecycleTests
     }
 
     [Fact]
+    public async Task DoctorChecksTheRoslynSettingsAndItsFixWritesTheProposedValuesOnce()
+    {
+        using var fixture = new ProjectFixture();
+        var token = TestContext.Current.CancellationToken;
+        var root = await fixture.CreateRepositoryAsync("roslyn");
+        Directory.CreateDirectory(fixture.GlobalDirectory);
+        await File.WriteAllTextAsync(fixture.GlobalConfig, "[providers.roslyn-backed-mcp]\n", token);
+        var config = ConfigurationPaths.ProjectPath(root);
+        Directory.CreateDirectory(Path.GetDirectoryName(config)!);
+        const string Before =
+            "# ours\n[providers.roslyn-backed-mcp]  # the project's own\nenv = { ROSLYNMCP_MAX_WORKSPACES = \"0\" }\n";
+        await File.WriteAllTextAsync(config, Before, token);
+        // The configuration was written well before the failure: a file system's timestamp can run ahead of the
+        // clock the failure is recorded by (macOS), and a failure from before the last change does not count.
+        foreach (var written in new[] { fixture.GlobalConfig, config })
+        {
+            File.SetLastWriteTimeUtc(written, DateTime.UtcNow.AddMinutes(-1));
+        }
+
+        // a load the server cut off at its request timeout, as the provider recorded it: under the root harness
+        // locates through Git, which resolves links (macOS's /var is /private/var)
+        var located = (await fixture.Lifecycle.LocateAsync(root, cancellationToken: token)).Root;
+        new Harness.Core.Providers.ProviderObservations(
+            Harness.Core.Providers.ProviderObservations.DirectoryFor(fixture.GlobalConfig)
+        ).Record(
+            "roslyn-backed-mcp",
+            located,
+            new(
+                DateTimeOffset.UtcNow,
+                "workspace_load",
+                300_100,
+                false,
+                false,
+                "The Request timer expired after 300,1s. Increase ROSLYNMCP_REQUEST_TIMEOUT_SECONDS if this operation needs more time."
+            )
+        );
+
+        var doctor = await fixture.CliAsync("doctor", "--project", root, "--json");
+        doctor.Code.Should().Be(0, doctor.Output + doctor.Error);
+        using (var json = JsonDocument.Parse(doctor.Output))
+        {
+            var check = json
+                .RootElement.GetProperty("checks")
+                .EnumerateArray()
+                .Single(c => c.GetProperty("name").GetString() == "roslyn-config");
+            check.GetProperty("level").GetString().Should().Be("warn");
+            check
+                .GetProperty("detail")
+                .GetString()
+                .Should()
+                .Contain("ROSLYNMCP_MAX_WORKSPACES is 0")
+                .And.Contain("1 call(s) failed at ROSLYNMCP_REQUEST_TIMEOUT_SECONDS (300 s)");
+            check.GetProperty("fix").GetString().Should().StartWith("harness doctor --fix roslyn-config");
+        }
+
+        var dry = await fixture.CliAsync("doctor", "--fix", "roslyn-config", "--project", root, "--dry-run");
+        dry.Code.Should().Be(0, dry.Output + dry.Error);
+        dry.Output.Should()
+            .Contain($"Would set in [providers.roslyn-backed-mcp] of {ConfigurationPaths.ProjectPath(located)}:")
+            .And.Contain("ROSLYNMCP_MAX_WORKSPACES: 0 to 16")
+            .And.Contain("ROSLYNMCP_REQUEST_TIMEOUT_SECONDS: 300 to 600")
+            .And.Contain("timeout_ms: 300000 to 600000")
+            .And.Contain("Dry run: nothing was changed.");
+        (await File.ReadAllTextAsync(config, token)).Should().Be(Before);
+
+        // the project's table is the one the provider came from; the global one is left alone
+        var fix = await fixture.CliAsync("doctor", "--fix", "roslyn-config", "--project", root, "--json");
+        fix.Code.Should().Be(0, fix.Output + fix.Error);
+        using (var json = JsonDocument.Parse(fix.Output))
+        {
+            json.RootElement.GetProperty("changes")
+                .EnumerateArray()
+                .Select(c => (c.GetProperty("key").GetString(), c.GetProperty("from").GetString(), c.GetProperty("to").GetString()))
+                .Should()
+                .Equal(
+                    ("ROSLYNMCP_MAX_WORKSPACES", "0", "16"),
+                    ("ROSLYNMCP_REQUEST_TIMEOUT_SECONDS", "300", "600"),
+                    ("timeout_ms", "300000", "600000")
+                );
+        }
+
+        (await File.ReadAllTextAsync(config, token))
+            .Should()
+            .Be(
+                "# ours\n[providers.roslyn-backed-mcp]  # the project's own\n"
+                    + "env = { ROSLYNMCP_MAX_WORKSPACES = \"16\", ROSLYNMCP_REQUEST_TIMEOUT_SECONDS = \"600\" }\n"
+                    + "timeout_ms = 600000\n"
+            );
+        (await File.ReadAllTextAsync(fixture.GlobalConfig, token)).Should().Be("[providers.roslyn-backed-mcp]\n");
+        var env = ConfigurationLoader.LoadFiles(fixture.GlobalConfig, config).Value.Providers["roslyn-backed-mcp"].Env;
+        env.Should().Contain("ROSLYNMCP_SANCTIONED_ROOTS", "{root}").And.Contain("ROSLYNMCP_REQUEST_TIMEOUT_SECONDS", "600");
+
+        // the recorded failure is past the new limit's reach now; nothing is left to propose
+        var again = await fixture.CliAsync("doctor", "--fix", "roslyn-config", "--project", root);
+        again.Code.Should().Be(0, again.Output + again.Error);
+        again.Output.Should().Contain("roslyn-config: nothing to fix");
+    }
+
+    [Fact]
     public async Task InspectionReadsCommittedLiveWalAndDoesNotChangeDatabaseRows()
     {
         using var fixture = new ProjectFixture();
@@ -773,6 +872,50 @@ public sealed class ProjectLifecycleTests
         (await fixture.CliAsync("__complete", "bash", "mi")).Output.Should().Contain("migrate");
     }
 
+    [Fact]
+    public async Task MigrateMovesTheProviderVersionsHarnessPinnedAndKeepsTheOnesTheUserChose()
+    {
+        using var fixture = new ProjectFixture { IsolatedHome = true };
+        var token = TestContext.Current.CancellationToken;
+        var root = await OldProjectAsync(fixture, "pins");
+        var global = fixture.Lifecycle.GlobalConfigurationPath;
+        Directory.CreateDirectory(Path.GetDirectoryName(global)!);
+        var globalText = (File.Exists(global) ? await File.ReadAllTextAsync(global, token) : "")
+            + "\n[providers.roslyn-backed-mcp]\ncommand = \"dnx\"\nargs = [\"Darylmcd.RoslynMcp@5.3.0\", \"--yes\"]\n";
+        await File.WriteAllTextAsync(global, globalText, token);
+        var project = Path.Combine(root, ".harness", "config.toml");
+        var projectText = (File.Exists(project) ? await File.ReadAllTextAsync(project, token) : "")
+            + "\n[providers.roslyn-backed-mcp]\ncommand = \"dnx\"\nargs = [\"Darylmcd.RoslynMcp@5.2.0\", \"--yes\"]\n";
+        await File.WriteAllTextAsync(project, projectText, token);
+        var current = ProviderPins.DefaultOf("Darylmcd.RoslynMcp");
+
+        // a dry run says what would move and writes nothing
+        var before = fixture.Snapshot();
+        var dry = await fixture.CliAsync("migrate", "--providers", "--dry-run", "--json");
+        dry.Code.Should().Be(0, dry.Output + dry.Error);
+        using (var planned = JsonDocument.Parse(dry.Output))
+        {
+            States(planned.RootElement.GetProperty("machine")).Should().Equal("provider:would_update");
+            States(planned.RootElement.GetProperty("projects")[0]).Should().Equal("provider:kept");
+        }
+        fixture.Snapshot().Should().Equal(before);
+
+        // the pin harness wrote moves; the one the user chose stays and is named; nothing else is migrated
+        var run = await fixture.CliAsync("migrate", "--providers");
+        run.Code.Should().Be(0, run.Output + run.Error);
+        run.Output.Should()
+            .Contain($"[providers.roslyn-backed-mcp] Darylmcd.RoslynMcp 5.3.0 to {current}")
+            .And.Contain("pins Darylmcd.RoslynMcp 5.2.0, chosen by you");
+        (await File.ReadAllTextAsync(global, token)).Should().Be(
+            globalText.Replace("Darylmcd.RoslynMcp@5.3.0", "Darylmcd.RoslynMcp@" + current, StringComparison.Ordinal)
+        );
+        (await File.ReadAllTextAsync(project, token)).Should().Be(projectText);
+        using (var opened = HarnessDatabase.OpenReadOnly(Path.Combine(root, ".harness", "harness.db")))
+        {
+            opened.SchemaVersion().Should().Be(23, "--providers changes nothing but provider versions");
+        }
+    }
+
     private static IEnumerable<string> States(JsonElement group) =>
         group
             .GetProperty("items")
@@ -853,6 +996,74 @@ public sealed class ProjectLifecycleTests
     }
 
     /// <summary>A registered project whose database an older harness (schema 23) wrote, without init's files.</summary>
+    [Fact]
+    public async Task MigrateDropsTheCallsOfRemovedProviderPacksAndKeepsTheOthers()
+    {
+        using var fixture = new ProjectFixture { IsolatedHome = true };
+        var token = TestContext.Current.CancellationToken;
+        var root = await OldProjectAsync(fixture, "removed-pack");
+        var repository = await GitRepository.DiscoverAsync(root, token);
+        var path = Path.Combine(repository.StateRoot, ".harness", "harness.db");
+        using (var database = HarnessDatabase.OpenExisting(path))
+        {
+            var telemetry = new Harness.Infrastructure.Telemetry.TelemetryStore(database);
+            foreach (var provider in new[] { "graphify-csharp", "graphify-csharp", "roslyn-backed-mcp" })
+            {
+                telemetry.RecordProvider(new(DateTimeOffset.UtcNow, provider, "code.callers", "Run", 1, 10, 50, false), token);
+            }
+        }
+
+        var dry = await fixture.CliAsync("migrate", "--json", "--dry-run");
+        using (var json = JsonDocument.Parse(dry.Output))
+        {
+            States(json.RootElement.GetProperty("projects")[0]).Should().Contain("telemetry:would_update");
+        }
+
+        Calls(path).Should().Equal(("graphify-csharp", 2), ("roslyn-backed-mcp", 1));
+
+        var run = await fixture.CliAsync("migrate", "--json");
+        using (var json = JsonDocument.Parse(run.Output))
+        {
+            var project = json.RootElement.GetProperty("projects")[0];
+            States(project).Should().Contain("telemetry:updated");
+            project
+                .GetProperty("items")
+                .EnumerateArray()
+                .Single(item => item.GetProperty("kind").GetString() == "telemetry")
+                .GetProperty("detail")
+                .GetString()
+                .Should()
+                .Contain("2 call(s)")
+                .And.Contain("graphify-csharp");
+        }
+
+        Calls(path).Should().Equal(("roslyn-backed-mcp", 1));
+        var again = await fixture.CliAsync("migrate", "--json");
+        using (var json = JsonDocument.Parse(again.Output))
+        {
+            States(json.RootElement.GetProperty("projects")[0]).Should().NotContain(s => s.StartsWith("telemetry", StringComparison.Ordinal));
+        }
+    }
+
+    private static List<(string, int)> Calls(string path)
+    {
+        using var database = HarnessDatabase.OpenReadOnly(path);
+        return database.ReadTransaction((connection, transaction) =>
+        {
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "SELECT provider, COUNT(*) FROM provider_calls GROUP BY provider ORDER BY provider";
+            using var reader = command.ExecuteReader();
+            List<(string, int)> rows = [];
+            while (reader.Read())
+            {
+                rows.Add((reader.GetString(0), reader.GetInt32(1)));
+            }
+
+            return rows;
+        });
+    }
+
     private static async Task<string> OldProjectAsync(ProjectFixture fixture, string name)
     {
         var token = TestContext.Current.CancellationToken;

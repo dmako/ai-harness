@@ -57,10 +57,10 @@ public static partial class ConfigurationExample
         ),
         new(
             "architecture.complexity.metrics",
-            "exact .NET values (Windows, .NET SDK)",
+            "exact C# values from roslyn-backed-mcp's workspace",
             [
-                new("enabled", "false", "true: sync starts a background run per HEAD"),
-                new("timeout_ms", "600000", "a longer run fails and keeps the counted values"),
+                new("enabled", "true", "false: C# is only counted from source"),
+                new("timeout_ms", "120000", "how long one sync measures; the rest waits for the next sync"),
             ]
         ),
         new(
@@ -102,7 +102,7 @@ public static partial class ConfigurationExample
         new(
             "providers.roslyn-backed-mcp",
             "compiler-exact C# callers, references, impact",
-            [new("command", "\"dnx\""), new("args", "[\"Darylmcd.RoslynMcp@5.3.0\", \"--yes\"]")]
+            [new("command", "\"dnx\""), new("args", "[\"Darylmcd.RoslynMcp@5.4.1\", \"--yes\"]")]
         ),
         new(
             "providers.nuget",
@@ -111,7 +111,7 @@ public static partial class ConfigurationExample
                 new("command", "\"dnx\""),
                 new(
                     "args",
-                    "[\"DimonSmart.NugetMcpServer@1.1.10\", \"--yes\", \"--source\", \"https://api.nuget.org/v3/index.json\"]"
+                    $"[\"DimonSmart.NugetMcpServer@{ProviderPins.NugetMcpServerVersion}\", \"--yes\", \"--source\", \"https://api.nuget.org/v3/index.json\"]"
                 ),
             ]
         ),
@@ -169,6 +169,8 @@ public static partial class ConfigurationExample
                 new("items", "\"candidates\"", "where the list is; none means one symbol"),
                 new("value", "\"handle\"", "where a listed symbol's handle is"),
                 new("arg", "\"handle\"", "gets the handle instead of the arguments using {query}"),
+                new("next", "\"nextOffset\"", "a paged list: where the next page's offset is"),
+                new("page", "\"offset\"", "... and the argument that gets it"),
             ]
         ),
         new(
@@ -178,12 +180,51 @@ public static partial class ConfigurationExample
                 new("tool", "\"workspace_load\""),
                 new("args", "{ path = \"{solution}\" }", "{root}, or {solution}: the .slnx, .sln or .csproj found"),
                 new("value", "\"workspaceId\"", "where the value is in the answer"),
+                new("close", "\"workspace_close\"", "frees it once its solution is gone or another is found"),
+                new("close_args", "{ workspaceId = \"{load}\" }"),
             ]
         ),
         new(
             "providers.<name>.refresh",
-            "brings its index up to date on sync",
-            [new("tool", "\"index\""), new("args", "{ path = \"{root}\" }"), new("skip", "''")]
+            "brings its index up to date on sync ({load} in args: reloads the load's workspace, only if a server holds it)",
+            [
+                new("tool", "\"index\""),
+                new("args", "{ path = \"{root}\" }"),
+                new("skip", "''"),
+                new("paths", "[]", "only when a changed file's name matches one (\"*.csproj\"); empty: every sync"),
+            ]
+        ),
+        new(
+            "providers.<name>.readiness",
+            "asked after each load and reload: the workspace state doctor, harness ui and provider_status show",
+            [
+                new("tool", "\"workspace_readiness_report\""),
+                new("args", "{ workspaceId = \"{load}\" }"),
+                new("verdict", "\"workspace.verdict\"", "ready, or what keeps it from being"),
+                new("projects", "\"workspace.projectCount\""),
+                new("errors", "\"workspace.readinessSummary.workspaceErrorCount\""),
+                new("hint", "\"workspace.readinessSummary.restoreHint\"", "what to do when it is not ready"),
+                new("behind", "\"workspace.readinessSummary.isStale\"", "true when it lags behind the files"),
+            ]
+        ),
+        new(
+            "providers.<name>.complexity",
+            "exact C# cyclomatic complexity of changed files, asked by syncs ([architecture.complexity.metrics])",
+            [
+                new("tool", "\"get_complexity_metrics\""),
+                new("args", "{ workspaceId = \"{load}\", limit = 1000 }"),
+                new("files", "\"filePaths\"", "the argument that takes the files' absolute paths"),
+                new("batch", "10", "files per call"),
+                new("limit", "1000", "an answer with this many items is split and asked again"),
+                new("items", "\"metrics\""),
+                new("path", "\"filePath\""),
+                new("line", "\"line\""),
+                new("name", "\"symbolName\""),
+                new("type", "\"containingType\""),
+                new("kind", "\"symbolKind\""),
+                new("value", "\"cyclomaticComplexity\""),
+                new("maintainability", "\"maintainabilityIndex\""),
+            ]
         ),
         new(
             "providers.<name>.resolve",
@@ -252,6 +293,8 @@ public static partial class ConfigurationExample
                 "index_worktrees",
                 "env",
                 "load",
+                "readiness",
+                "complexity",
                 "shared",
                 "idle_minutes",
                 "memory_mb",
@@ -269,14 +312,36 @@ public static partial class ConfigurationExample
         ("providers.*.capabilities.*.chain.args", null),
         ("providers.*.capabilities.*.chain.fields", null),
         ("providers.*.capabilities.*.chain.where", null),
-        ("providers.*.capabilities.*.overloads", ["tool", "args", "items", "value", "arg"]),
+        ("providers.*.capabilities.*.overloads", ["tool", "args", "items", "value", "arg", "next", "page"]),
         ("providers.*.capabilities.*.overloads.args", null),
-        ("providers.*.refresh", ["tool", "args", "skip"]),
+        ("providers.*.refresh", ["tool", "args", "skip", "paths"]),
         ("providers.*.refresh.args", null),
         ("providers.*.resolve", ["tool", "args", "items", "match", "value", "fix", "index"]),
         ("providers.*.resolve.args", null),
-        ("providers.*.load", ["tool", "args", "value"]),
+        ("providers.*.load", ["tool", "args", "value", "close", "close_args"]),
         ("providers.*.load.args", null),
+        ("providers.*.load.close_args", null),
+        ("providers.*.readiness", ["tool", "args", "verdict", "projects", "errors", "hint", "behind"]),
+        ("providers.*.readiness.args", null),
+        (
+            "providers.*.complexity",
+            [
+                "tool",
+                "args",
+                "files",
+                "batch",
+                "limit",
+                "items",
+                "path",
+                "line",
+                "name",
+                "type",
+                "kind",
+                "value",
+                "maintainability",
+            ]
+        ),
+        ("providers.*.complexity.args", null),
     ];
 
     private static string[] Levels => ["note", "warn", "problem"];

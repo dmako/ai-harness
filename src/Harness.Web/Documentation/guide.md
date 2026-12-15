@@ -242,7 +242,8 @@ flight or next; and what needs a person, most urgent first. Then:
   version or a known vulnerability is marked, see Package upgrades and
   vulnerabilities; graphs with more than 24 projects can switch to a dependency
   matrix, where rows reference numbered columns), Complexity (every function by cyclomatic complexity, the most
-  complex named) and Change coupling.
+  complex named; exact C# values from roslyn-backed-mcp where a sync measured
+  them, see Exact C# complexity) and Change coupling.
 - **Knowledge:** the memories by type (the team's marked PROJECT, with
   Share with project or Withdraw from project on each card), what applies
   to a path, and the Inbox: proposals to approve and memories a Git change
@@ -276,7 +277,11 @@ not chosen its own), Agents and providers (Claude Code, Codex, ripgrep, fd,
 ripwire and codebase-memory-mcp as found on PATH: one that is detected but not
 set up has a button that adds the harness MCP server to the agent's user
 configuration or the provider's `[providers.<name>]` table to the global
-config; one you do not use is not a warning), the SCM connections (add, edit,
+config; one you do not use is not a warning; a provider started with `dnx` at
+a pinned version, such as roslyn-backed-mcp, shows its package and version and,
+when a newer stable one is published, **Update** pins it in the global config,
+then **Restart** stops its running shared servers so the next question starts
+the new version), the SCM connections (add, edit,
 remove and test them),
 the C# sessions, and the switch for the opt-in developer telemetry. How harness itself performs (relevance per provider, latency)
 is for the harness developer: it is not shown here, only sent in that
@@ -294,11 +299,12 @@ telemetry if you turn it on.
   (`harness workspace`): workspace-level knowledge applies to all members,
   and searches can span them.
 
-## Merge requests on GitLab, Forgejo and GitHub
+## Merge requests and pull requests on GitLab, Forgejo and GitHub
 
 harness lets agents read and review the merge requests of a project hosted on
 GitLab (REST API v4), Forgejo (REST API v1, also Gitea) or GitHub (github.com
-or GitHub Enterprise Server; there they are pull requests): list them, read the
+or GitHub Enterprise Server; there they are pull requests, and agents treat a
+PR as an MR, through harness rather than `gh`): list them, read the
 details, diff and comments, comment on the whole request or on one changed
 line, change the title or description, approve, and open new ones.
 
@@ -369,7 +375,7 @@ the connection and whether the project is reachable with its token, and shows
 how often agents called the `scm_` tools and how many calls failed.
 
 **Agentic code review.** Ask your agent to review a merge request, for example
-"review merge request 42". It reads the request (`scm_get_merge_request_details`),
+"review merge request 42" or "review PR 42". It reads the request (`scm_get_merge_request_details`),
 its diff (`scm_get_merge_request_diff`) and the discussion so far
 (`scm_get_merge_request_comments`), reads the code around the changes in the
 working tree, then leaves one comment per finding on the line it is about
@@ -628,8 +634,30 @@ way:
 # .harness/config.toml
 [providers.roslyn-backed-mcp]
 command = "dnx"
-args = ["Darylmcd.RoslynMcp@5.3.0", "--yes", "--source", "https://api.nuget.org/v3/index.json"]
+args = ["Darylmcd.RoslynMcp@5.4.1", "--yes", "--source", "https://api.nuget.org/v3/index.json"]
 ```
+
+Its settings (the folders it may read, how long a load may take, how many
+calls it answers) are checked against the repository and what the provider
+was measured doing: `harness doctor` reports **roslyn-config** before a
+question fails, and its Fix (in Health, or `harness doctor --fix
+roslyn-config`) writes the values it proposes, then offers to restart the
+running server. The reference (Providers › Roslyn-Backed-MCP settings) lists
+them.
+
+Harness loads the repository's solution into it in the background when an
+agent session starts, so the first C# question does not wait for the load,
+and reloads it after a checkout, merge or pull that changed a solution or
+project file. Its state (loading, ready, what the server says is missing, or
+the error of a failed load) is the **workspace** check in Health and
+`harness doctor`, and is shown on each shared server in Machine › Tools; a
+failed load has a Fix that loads it again, and Restart. The reference
+(Providers › Roslyn-Backed-MCP workspace) explains each state.
+
+When a harness release pins a newer version, `harness update` (and
+`harness migrate`) moves a pin like this one, which names the version an
+earlier harness pinned, to the new one; a version you chose yourself is kept
+and reported, and Machine › Agents and providers offers its update.
 
 ## Package upgrades and vulnerabilities
 

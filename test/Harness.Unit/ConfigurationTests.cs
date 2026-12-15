@@ -221,7 +221,7 @@ public sealed class ConfigurationTests
         using var directory = new ConfigurationDirectory();
         File.WriteAllText(directory.Project, "[providers.roslyn-backed-mcp]\n");
         var pack = ConfigurationLoader.LoadFiles("", directory.Project).Value.Providers["roslyn-backed-mcp"];
-        (pack.Command, pack.Args).Should().BeEquivalentTo(("dnx", new[] { "Darylmcd.RoslynMcp@5.3.0", "--yes" }));
+        (pack.Command, pack.Args).Should().BeEquivalentTo(("dnx", new[] { "Darylmcd.RoslynMcp@5.4.1", "--yes" }));
 
         File.WriteAllText(directory.Project, "[providers.roslyn-backed-mcp]\ncommand = \"roslynmcp\"\n");
         var installed = ConfigurationLoader.LoadFiles("", directory.Project).Value.Providers["roslyn-backed-mcp"];
@@ -255,7 +255,13 @@ public sealed class ConfigurationTests
         );
         var provider = ConfigurationLoader.LoadFiles("", directory.Project).Value.Providers["roslyn-backed-mcp"];
         provider.Env.Should().Equal(
-            new Dictionary<string, string> { ["ROSLYNMCP_SANCTIONED_ROOTS"] = "{root}", ["EXTRA"] = "1" }
+            new Dictionary<string, string>
+            {
+                ["ROSLYNMCP_SANCTIONED_ROOTS"] = "{root}",
+                ["ROSLYNMCP_REQUEST_TIMEOUT_SECONDS"] = "300",
+                ["ROSLYNMCP_RATE_LIMIT_MAX_REQUESTS"] = "400",
+                ["EXTRA"] = "1",
+            }
         );
         provider.Load!.Tool.Should().Be("workspace_load");
         provider.Load.Args["path"].GetString().Should().Be("src/App.slnx");

@@ -49,10 +49,10 @@ uninstall` alone lets you pick what to remove.
 | Command | What it does |
 |---|---|
 | `harness init` | Creates `.harness/` for the repository (safe to rerun), and the project and global `config.toml` with every option commented out; run again after an upgrade, it brings both up to date (see Configuration). |
-| `harness update` | Installs the newest release from GitHub over the running harness: the archive for this platform, verified against `SHA256SUMS` before anything changes; each replaced file is moved aside (`NAME.old`, deleted once it no longer runs) and put back if the update fails. Only harness's own files are touched. `--check` only prints this version and the newest one (GitHub is asked at most once a day; offline the newest is unknown). `--prerelease` counts prereleases. Restart `harness ui` afterwards and run `harness migrate`. |
-| `harness migrate` | After an upgrade: brings the machine (global config, knowledge databases, user-scope MCP entries and hooks) and then every registered project (what `init` does, plus the guidance, hooks and MCP entries it already has) up to date, and syncs every worktree that exists. Projects run in parallel (`--jobs N`, default the processor count up to 4). `--full` makes the syncs full ones, `--dry-run` changes nothing, and `--json` gives a per-project result. Exits 1 when a project failed or was skipped (its folder is missing; it stays registered). |
+| `harness update` | Installs the newest release from GitHub over the running harness: the archive for this platform, verified against `SHA256SUMS` before anything changes; each replaced file is moved aside (`NAME.old`, deleted once it no longer runs) and put back if the update fails. Only harness's own files are touched. `--check` only prints this version and the newest one (GitHub is asked at most once a day; offline the newest is unknown). `--prerelease` counts prereleases. After installing, the new harness runs `harness migrate --providers` and the update says which provider versions moved and which were kept. Restart `harness ui` afterwards and run `harness migrate`. |
+| `harness migrate` | After an upgrade: brings the machine (global config, knowledge databases, user-scope MCP entries and hooks) and then every registered project (what `init` does, plus the guidance, hooks and MCP entries it already has) up to date, and syncs every worktree that exists. Projects run in parallel (`--jobs N`, default the processor count up to 4). `--full` makes the syncs full ones, `--dry-run` changes nothing, and `--json` gives a per-project result. It also moves provider versions (Providers › Provider versions); `--providers` does only that. A project's recorded calls of provider packs harness no longer ships (such as `graphify-csharp`) are dropped unless a table still names one; reports only ever count the providers a project serves with. Exits 1 when a project failed or was skipped (its folder is missing; it stays registered). |
 | `harness install` / `uninstall` | In a terminal: the setup wizard. With flags: adds or removes harness in Claude Code / Codex (`--client`, `--scope`, `--dry-run`). |
-| `harness doctor` | Checks the installation, database, clients, hooks, providers, NuGet package sources and SCM connections, with a fix for each problem (`--all`: every project on the machine; `--fix nuget-config`, with `--dry-run` to only show it: writes the nuget provider's project override). |
+| `harness doctor` | Checks the installation, database, clients, hooks, providers, NuGet package sources and SCM connections, with a fix for each problem (`--all`: every project on the machine; `--fix nuget-config`, with `--dry-run` to only show it: writes the nuget provider's project override; `--fix roslyn-config` writes the roslyn-backed-mcp settings it proposes, see Providers › Roslyn-Backed-MCP settings; `--fix workspace` loads a workspace that failed to load again, see Providers › Roslyn-Backed-MCP workspace). |
 | `harness status` | The project, its Git state, database and clients. |
 | `harness sync` | Refreshes the recorded state (branch, HEAD, files, findings). The Git hooks run it for you. |
 | `harness instructions` | Adds the harness guidance for agents to AGENTS.md / CLAUDE.md (`--remove`). |
@@ -154,7 +154,7 @@ command = "/path/to/ripwire"
 
 [providers.roslyn-backed-mcp]      # compiler-exact C# callers, references, impact
 command = "dnx"
-args = ["Darylmcd.RoslynMcp@5.3.0", "--yes"]
+args = ["Darylmcd.RoslynMcp@5.4.1", "--yes"]
 
 [providers.nuget]                  # package_api for C# packages
 command = "dnx"
@@ -176,7 +176,7 @@ says what is missing.
   until a repository is indexed in its index directory (`CBM_CACHE_DIR`, or
   `~/.cache/codebase-memory-mcp`), its configuration changes, or a day has
   passed.
-- **roslyn-backed-mcp** starts `dnx Darylmcd.RoslynMcp@5.3.0 --yes`
+- **roslyn-backed-mcp** starts `dnx Darylmcd.RoslynMcp@5.4.1 --yes`
   (the .NET 10 SDK is the only prerequisite; the first start downloads the
   package, from the feeds of the project's NuGet configuration, see nuget
   below). To use a globally installed tool instead
@@ -189,7 +189,9 @@ says what is missing.
   question waits for the load (seconds, or minutes for a hundred projects);
   the server then follows edits itself. It knows symbols by their qualified
   name (`Namespace.Type.Member`), not a short one. Callers and references
-  come from the server; impact walks the callers four hops. The pack shares
+  come from the server; an overloaded name is asked once per overload by
+  its handle, every page of the server's candidate list read
+  (`candidateOffset`, 5.4.0 and later); impact walks the callers four hops. The pack shares
   one server per solution (`shared = true`): every agent session on the
   solution talks to it, so it loads once. It outlives the sessions, stops
   after `idle_minutes` (120) without a question and is restarted when its
@@ -209,6 +211,154 @@ says what is missing.
   -p <token> --store-password-in-clear-text`); harness says plainly when the
   feed cannot be reached. A repository with its own `nuget.config` may need
   a project override: see below.
+
+### Roslyn-Backed-MCP settings
+
+The server (Darylmcd.RoslynMcp 5.4.1) reads these `ROSLYNMCP_*` variables from
+the provider's `env`; an unset one keeps the server's default. The pack sets
+the first, raises the request timeout to `timeout_ms` (a large solution loads
+longer than 120 s) and the rate limit above what one impact search asks.
+
+| Variable | Default | Effect on harness |
+|---|---|---|
+| `ROSLYNMCP_SANCTIONED_ROOTS` | none | the only folders a path may name; unset, every path is refused and nothing loads. The pack sets `{root}`, the worktree. |
+| `ROSLYNMCP_MAX_WORKSPACES` | 16 | solutions one server holds; a load past it is refused. harness has each server (one per worktree) load one. |
+| `ROSLYNMCP_REQUEST_TIMEOUT_SECONDS` | 120 | any one call, the solution's load included. The pack sets 300. |
+| `ROSLYNMCP_BUILD_TIMEOUT_SECONDS` | 300 | a build, and the budget of a load's restore |
+| `ROSLYNMCP_RESTORE_TIMEOUT_SECONDS` | 90 | a load's or reload's automatic restore |
+| `ROSLYNMCP_RATE_LIMIT_MAX_REQUESTS` | 120 | calls one server answers per window, every session together. The pack sets 400. |
+| `ROSLYNMCP_RATE_LIMIT_WINDOW_SECONDS` | 60 | the rate limit's window |
+| `ROSLYNMCP_TEST_TIMEOUT_SECONDS`, `_VULN_SCAN_TIMEOUT_SECONDS`, `_SCRIPT_TIMEOUT_SECONDS` | 600, 300, 10 | tools harness does not call |
+| `ROSLYNMCP_PREVIEW_MAX_ENTRIES`, `_PREVIEW_TTL_MINUTES` | 20, 5 | refactoring previews, which harness does not use |
+| `ROSLYNMCP_PATH_VALIDATION_FAIL_OPEN` | false | true lets every path through when no root is sanctioned |
+| `ROSLYNMCP_REFERENCE_RESPONSE_MAX_BYTES` | (not documented) | caps a reference answer; a small cap truncates callers and references |
+| `ROSLYNMCP_TOOL_TIERS` | (not documented) | hides tool tiers; the tools harness maps must stay |
+| `ROSLYNMCP_OBSERVABILITY_SINK` | file | the server's diagnostic log: file, stderr or disabled |
+
+harness records each load of the provider, each call of 5 s or more and each
+failure that names a limit (a timeout, a refused call, a full workspace table,
+a path outside the roots), the last 50 per repository, in
+`providers/observed` next to the global config. `harness doctor`'s
+**roslyn-config** check compares the settings with the repository (its
+worktrees, the solution's projects) and with what was recorded, before a
+question fails:
+
+- the sanctioned roots must hold the worktree (a failure: nothing loads);
+- `ROSLYNMCP_MAX_WORKSPACES` at least the solutions one server loads;
+- the request and build timeouts above the load or build measured (or, before
+  one is, about 1.2 s per project) and above any failure at them: it proposes
+  twice what was measured, or twice the limit a call failed at;
+- the rate limit at least the 200 calls one impact search may make;
+- `timeout_ms` above the load and the server's request timeout, so harness
+  does not give up on a call the server still answers;
+- `memory_mb` above what the solution needs (about 10 MB per project, or the
+  most a running shared server used).
+
+A failure recorded before the provider's configuration last changed no longer
+counts. The same findings are on the provider's card (Agents › Tools &
+providers), in Health and in `provider_status`. `harness doctor --fix
+roslyn-config` (Fix in harness ui, which shows the change first) writes the
+proposed values into the provider's table, in the project's config when it has
+one, else the global one: server settings into its `env` next to the ones it
+already sets, each line saying the old and the new value. Nothing is changed
+without that step. A running shared server keeps the old values until it is
+restarted: harness ui then offers Restart, and the command line names
+`harness providers sessions restart`.
+
+### Roslyn-Backed-MCP workspace
+
+Every C# answer of roslyn-backed-mcp comes from a workspace: the repository's
+solution (its `.slnx`, `.sln`, or the one `.csproj`) loaded into the server.
+Harness opens it, keeps it in step with the repository and says how ready it
+is:
+
+- **Session start.** When an agent session starts on a repository with C#
+  and the provider is on, harness loads the workspace in the background,
+  compiled ahead (`prewarm`). The session does not wait for it; the first C#
+  question finds it ready, or waits for the load still under way.
+- **One load per solution.** The shared server of the worktree keeps the
+  workspace; every later session and question reuses it (the server answers a
+  second load of the same solution with the workspace it has). A restarted
+  server loads it again.
+- **After Git changes.** The Git hooks (after a checkout, merge or rewrite,
+  such as a pull with rebase) and `harness sync` reload the workspace when a
+  solution, project or build file changed (`*.sln`, `*.slnx`, `*.slnf`,
+  `*.csproj`, `*.props`, `*.targets`, `global.json`, `nuget.config`,
+  `packages.lock.json`). Edits to source files the server follows by itself.
+  A sync reloads only a workspace a running server holds; it never starts a
+  server to do it. A question asked during the reload waits for it and is
+  answered from the reloaded workspace.
+- **Closed when no longer needed.** When the solution it holds is gone or
+  another one is found, harness closes the old workspace and loads the new
+  one.
+
+After each load and reload harness asks the server's readiness report and
+shows the workspace's state in `harness doctor` (the **workspace** check), in
+harness ui (Health, and each shared server on Machine › Tools and on the
+project's Agents › Tools & providers) and in `provider_status` (its
+`workspace`):
+
+| State | Meaning |
+| --- | --- |
+| `not loaded` | No running server holds it; the next agent session or C# question loads it. |
+| `loading`, `reloading` | A load, or a reload after a solution or project change, is under way; a question waits for it. |
+| `ready` | Loaded and ready: C# answers are compiler-exact. With the project count, errors and how long the load took. |
+| `restore-needed`, `build-needed`, `analyzer-limited` | Loaded, but the server says what keeps it from being complete (packages not restored, outputs not built, analyzers not loaded) and what to do. Shown, but not as a warning: answers may miss what that part holds, but the server can also say it of a repository that is restored. |
+| `stale` | Files changed on disk and the server has not caught up yet; it reloads at the next question. |
+| `failed` | The load or reload failed; the server's error is shown. |
+
+A failed workspace's Fix (in Health, or `harness doctor --fix workspace`)
+loads it again now, waiting up to 100 s; when it still fails while a shared
+server runs, harness ui offers Restart, which stops that server so the next
+question or session loads the workspace in a new one.
+
+### Exact C# complexity
+
+Harness counts every function's cyclomatic complexity from its source. While
+roslyn-backed-mcp is enabled, C# members get exact values from it instead
+(`[architecture.complexity.metrics] enabled = false` turns this off), measured from the workspace it holds (its
+`get_complexity_metrics`), on Windows, Linux and macOS:
+
+- **When:** a sync (the Git hooks, or `harness sync`) measures the C# files
+  whose content changed since they were last measured, ten per call, for at
+  most `timeout_ms` (120 s by default); the next sync goes on with the rest.
+  Tests, generated and vendored files are left out, as they are for the count.
+- **Only with a running server:** a sync measures only while a running server
+  holds the workspace (an agent session's, or one `harness doctor --fix
+  workspace` started); it never starts one for this. Until then those files
+  keep the count from source, and later syncs measure them.
+- **Same rules:** harness counts as the server does (each `case`, switch
+  arm and `catch` adds one; `?.` adds nothing), so a member keeps its level
+  when exact values arrive or drop out. A finding with an exact value says
+  *Measured by Roslyn-Backed-MCP* with the maintainability index.
+
+`harness doctor` (the **metrics** check) and `provider_status`
+(`complexity_metrics`) show the state: `ready`, `partial` (how many files are
+exact, and why the others wait), `waiting` (nothing measured yet) or `failed`
+(the server's error, a warning). The values are kept in
+`metrics/<project id>/complexity.json` next to the global configuration.
+
+### Provider versions
+
+A provider started with `dnx` names its package and version in `args`
+(`Darylmcd.RoslynMcp@5.4.1`). A table without `args` takes the pack's, so it
+moves with harness. A table that sets them keeps that version until it is
+changed:
+
+- **harness update and harness migrate** move a version that an earlier
+  harness pinned itself (roslyn-backed-mcp 5.3.0, as `harness init` and this
+  page once suggested) to the current one, in the global and every project's
+  `config.toml`, line by line. A version you chose is kept and reported
+  (*kept*: harness's version is newer). `harness migrate --providers` does only
+  this; `--dry-run` shows it.
+- **harness ui** (Machine › Agents and providers) lists each such provider of
+  the global config with its package and version and asks its package
+  sources (your NuGet configuration, cached 24 h) for the newest stable
+  version. **Update** pins that version in the provider's table of the global
+  config (the pack's `args` with the new version when the table had none).
+  **Restart** then stops the provider's running shared servers, so the next
+  question starts the new version; an agent session started before the change
+  keeps the configuration it read until it is restarted.
 
 ### Projects with their own nuget.config
 
@@ -429,9 +579,9 @@ problem = 51                      # ... as a problem
 [architecture.complexity.typescript]  # optional: one language's own thresholds
 warn = 31
 
-[architecture.complexity.metrics]     # exact .NET values (Windows, .NET SDK)
-enabled = false                       # true: sync starts a background run per HEAD
-timeout_ms = 600000                   # a longer run fails and keeps the counted values
+[architecture.complexity.metrics]     # exact C# values from roslyn-backed-mcp's workspace
+enabled = true                        # false: C# is only counted from source
+timeout_ms = 120000                   # how long one sync measures; the rest waits for the next sync
 
 [architecture.packages]           # NuGet upgrades and vulnerabilities (see Providers)
 enabled = true                    # false: no package source is read
@@ -696,7 +846,9 @@ you, that each SCM has its token and answers its connection test (all tested
 at once, 15 s at most each), and which SCM and project this repository is on
 and whether the token reaches that project. No SCM configured is only noted.
 
-Agents work with the project's merge requests through these MCP tools. Each
+Agents work with the project's merge requests, which GitHub and Forgejo call
+pull requests, through these MCP tools: the agent guidance tells agents to use
+them for a PR as for an MR, rather than `gh` or another CLI. Each
 acts on the current project's SCM and project; `merge_request_id` is the number
 the SCM shows (GitLab `!7` is 7, Forgejo or GitHub pull request `#7` is 7).
 

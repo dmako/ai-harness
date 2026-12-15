@@ -1,0 +1,112 @@
+using AwesomeAssertions;
+using Harness.Core.Providers;
+using Harness.Infrastructure.Projects;
+using Xunit;
+
+namespace Harness.Unit.Providers;
+
+/// <summary>The workspace a provider recorded and how doctor, harness ui and provider_status show it (TASK-0244).</summary>
+public sealed class ProviderWorkspaceStateTests : IDisposable
+{
+    private readonly string _directory = Directory.CreateTempSubdirectory("harness-workspaces-").FullName;
+
+    public void Dispose() => Directory.Delete(_directory, recursive: true);
+
+    private static ProviderWorkspace Loaded(string verdict = "ready") =>
+        new()
+        {
+            State = "loaded",
+            At = DateTimeOffset.UtcNow,
+            Ms = 8300,
+            Verdict = verdict,
+            Projects = 21,
+            Solution = Path.Combine("repo", "App.slnx"),
+            Workspace = "ws-1",
+            Shared = true,
+            Key = "k",
+        };
+
+    private static ProviderWorkspaceView Show(ProviderWorkspace? recorded, bool alive = true) =>
+        ProviderWorkspaceState.Describe("roslyn-backed-mcp", recorded, _ => alive);
+
+    [Fact]
+    public void WhatTheProviderRecordedIsReadBackForTheSameRepositoryWhicheverWayItsRootIsSpelled()
+    {
+        var store = new ProviderWorkspaces(_directory);
+        var root = Path.Combine(_directory, "repo");
+        store.Write("roslyn-backed-mcp", root, Loaded() with { Stale = true, Errors = 2, Detail = "run dotnet restore" });
+
+        var read = store.Read("roslyn-backed-mcp", OperatingSystem.IsWindows() ? root.ToUpperInvariant() : root);
+
+        read.Should().BeEquivalentTo(
+            Loaded() with { Stale = true, Errors = 2, Detail = "run dotnet restore" },
+            options => options.Excluding(workspace => workspace.At)
+        );
+        store.Read("other", root).Should().BeNull();
+        store.Read("roslyn-backed-mcp", Path.Combine(_directory, "elsewhere")).Should().BeNull();
+    }
+
+    [Fact]
+    public void NothingRecordedOrAServerThatStoppedIsNotLoaded()
+    {
+        Show(null).State.Should().Be("not loaded");
+        var stopped = Show(Loaded(), alive: false);
+        stopped.State.Should().Be("not loaded");
+        stopped.Level.Should().Be("ok");
+        stopped.Recorded.Should().BeNull();
+        stopped.Detail.Should().Contain("agent session loads it in the background");
+    }
+
+    [Fact]
+    public void AReadyWorkspaceSaysWhatItHoldsAndHowLongItTook()
+    {
+        var ready = Show(Loaded());
+        ready.State.Should().Be("ready");
+        ready.Level.Should().Be("ok");
+        ready.Detail.Should().Be("App.slnx loaded in 8.3 s, 21 projects");
+        ready.Health().Fix.Should().BeNull();
+
+        Show(Loaded(verdict: "")).Detail.Should().EndWith("readiness not reported yet");
+    }
+
+    [Theory]
+    [InlineData("loading", "loading App.slnx since")]
+    [InlineData("reloading", "reloading App.slnx after a solution or project change since")]
+    public void ALoadOrReloadUnderWayIsShownAsSuchAndAQuestionWaitsForIt(string state, string start)
+    {
+        var view = Show(Loaded() with { State = state, Verdict = "" });
+        view.State.Should().Be(state);
+        view.Level.Should().Be("ok");
+        view.Detail.Should().StartWith(start).And.EndWith("a question waits for it");
+    }
+
+    [Fact]
+    public void AVerdictOtherThanReadyIsShownWithWhatTheServerSaysToDoButIsNoWarning()
+    {
+        var view = Show(Loaded("restore-needed") with { Errors = 3, Detail = "Run `dotnet restore`" });
+        view.State.Should().Be("restore-needed");
+        view.Level.Should().Be("ok");
+        view.Detail.Should().Be("App.slnx loaded in 8.3 s but restore-needed, 21 projects, 3 workspace errors: Run `dotnet restore`");
+    }
+
+    [Fact]
+    public void AWorkspaceBehindTheFilesIsStale()
+    {
+        var view = Show(Loaded() with { Stale = true });
+        view.State.Should().Be("stale");
+        view.Level.Should().Be("warn");
+    }
+
+    [Fact]
+    public void AFailedLoadSaysTheServersErrorAndOffersToLoadItAgain()
+    {
+        var view = Show(Loaded() with { State = "failed", Ms = 2100, Detail = "The Request timer expired after 2,1s" });
+        view.State.Should().Be("failed");
+        view.Level.Should().Be("warn");
+        view.Detail.Should().Be("loading App.slnx failed in 2.1 s: The Request timer expired after 2,1s");
+        var check = view.Health();
+        check.Name.Should().Be("workspace");
+        check.Detail.Should().StartWith("roslyn-backed-mcp: loading App.slnx failed");
+        check.Fix.Should().StartWith("harness doctor --fix workspace");
+    }
+}

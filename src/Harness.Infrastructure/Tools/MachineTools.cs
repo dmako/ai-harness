@@ -11,7 +11,8 @@ namespace Harness.Infrastructure.Tools;
 /// search uses. State is configured (harness uses it), available (found, harness is not set up with it: an option,
 /// not a problem), off (configured and switched off), missing (not found; Hint says how to get it) or broken (still
 /// configured, but it cannot run: a removed pack; Hint says what replaced it, and setting it up turns it off). Table
-/// is a provider's [providers.&lt;table&gt;] in the global config, when it has one.
+/// is a provider's [providers.&lt;table&gt;] in the global config, when it has one; Pin its package and version when
+/// it is started through dnx with a pinned package.
 /// </summary>
 public sealed record MachineTool(
     string Name,
@@ -24,7 +25,8 @@ public sealed record MachineTool(
     bool CanSetUp,
     string? Hint = null,
     string? Homepage = null,
-    string? Table = null
+    string? Table = null,
+    ProviderPin? Pin = null
 )
 {
     /// <summary>
@@ -131,9 +133,46 @@ public static class MachineTools
                     _ => DetectProvider(definition, providers, locator),
                 }
             )
+            .Concat(DetectPinned(providers, locator))
             .Concat(DetectRemoved(providers))
             .ToArray();
     }
+
+    /// <summary>
+    /// Each other provider of the global config started through dnx with a pinned package (Roslyn-Backed-MCP,
+    /// NugetMcpServer): listed by its table, with its package and version, set up or off.
+    /// </summary>
+    private static IEnumerable<MachineTool> DetectPinned(
+        IReadOnlyDictionary<string, ProviderConfiguration> providers,
+        ToolLocator locator
+    ) =>
+        providers
+            .Where(pair => !Definitions.Any(definition => definition.Name == pair.Key || definition.Name == pair.Value.Pack))
+            .Select(pair => (pair.Key, pair.Value, Pin: ProviderPins.Of(pair.Key, pair.Value)))
+            .Where(entry => entry.Pin is not null)
+            .OrderBy(entry => entry.Key, StringComparer.Ordinal)
+            .Select(entry =>
+            {
+                var (name, configured, pin) = entry;
+                var path = locator.Find(configured.Command, ConfigurationLoader.LauncherCommand);
+                var on = configured.IsEnabled();
+                var detail =
+                    $"[providers.{name}] starts {pin!.Package} {pin.Version} through "
+                    + (path.Length > 0 ? path : configured.Command + ", which is not found")
+                    + (on ? "" : "; enabled = false");
+                return new MachineTool(
+                    name,
+                    name,
+                    Provider,
+                    ConfigurationLoader.LauncherCommand,
+                    path,
+                    on ? Configured : Off,
+                    detail,
+                    !on,
+                    Table: name,
+                    Pin: pin
+                );
+            });
 
     /// <summary>
     /// Each provider the global config still names with a removed pack: it is there, but it cannot run, so it is
@@ -224,7 +263,11 @@ public static class MachineTools
                 path.Length > 0
                     ? $"[providers.{name}] runs {path}"
                     : $"[providers.{name}] runs {Command(configured, definition)}, which is not found";
-            return Tool(definition, path, Configured, detail, false) with { Table = name };
+            return Tool(definition, path, Configured, detail, false) with
+            {
+                Table = name,
+                Pin = ProviderPins.Of(name, configured),
+            };
         }
         var found = locator.Find("", definition.Executables);
         return found.Length > 0

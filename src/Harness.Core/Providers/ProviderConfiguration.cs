@@ -38,6 +38,18 @@ public sealed record ProviderConfiguration
     /// <summary>A call made once per server process before any capability call (type mcp); its value is <c>{load}</c>.</summary>
     public LoadMapping? Load { get; set; }
 
+    /// <summary>
+    /// A call that reports the loaded workspace's readiness (type mcp, with a load step): asked in the background after
+    /// each load and reload, its answer is the workspace state harness shows.
+    /// </summary>
+    public ReadinessMapping? Readiness { get; set; }
+
+    /// <summary>
+    /// A call that measures members' exact cyclomatic complexity in the loaded workspace (type mcp, with a load step):
+    /// syncs ask it for C# files whose content changed, when [architecture.complexity.metrics] is enabled.
+    /// </summary>
+    public ComplexityMapping? Complexity { get; set; }
+
     /// <summary>The built-in search's ripgrep (type builtin): a path or a name on PATH; empty finds rg.</summary>
     public string Rg { get; set; } = "";
 
@@ -94,6 +106,15 @@ public sealed record OverloadMapping
 
     /// <summary>The argument that gets the handle, in place of every argument that uses <c>{query}</c>.</summary>
     public string Arg { get; set; } = "";
+
+    /// <summary>
+    /// Where in a paged answer the offset of the next page of symbols is (empty or null on the last page); empty when
+    /// the list is not paged.
+    /// </summary>
+    public string Next { get; set; } = "";
+
+    /// <summary>The argument that gets the offset of the page to list; set together with <see cref="Next"/>.</summary>
+    public string Page { get; set; } = "";
 }
 
 public sealed record LoadMapping
@@ -105,6 +126,14 @@ public sealed record LoadMapping
 
     /// <summary>Where in the answer the value later calls use as <c>{load}</c> is, such as a workspace id.</summary>
     public string Value { get; set; } = "";
+
+    /// <summary>
+    /// The call that frees what the load holds once harness no longer needs it (the solution it loaded is gone or
+    /// another one is found); its arguments may use <c>{load}</c>.
+    /// </summary>
+    public string Close { get; set; } = "";
+
+    public Dictionary<string, JsonElement> CloseArgs { get; set; } = new(StringComparer.Ordinal);
 }
 
 public sealed record RefreshMapping
@@ -112,6 +141,56 @@ public sealed record RefreshMapping
     public string Tool { get; set; } = "";
     public Dictionary<string, JsonElement> Args { get; set; } = new(StringComparer.Ordinal);
     public string Skip { get; set; } = "";
+
+    /// <summary>
+    /// File names (globs such as <c>*.csproj</c>) a sync's changes must touch for the refresh to run; none runs it
+    /// on every sync. A full sync always runs it.
+    /// </summary>
+    public string[] Paths { get; set; } = [];
+}
+
+/// <summary>Where the readiness call's answer says the workspace's state (paths into the answer, as items fields).</summary>
+public sealed record ReadinessMapping
+{
+    public string Tool { get; set; } = "";
+    public Dictionary<string, JsonElement> Args { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>The verdict: ready, or what keeps it from being (restore-needed, build-needed, ...).</summary>
+    public string Verdict { get; set; } = "";
+    public string Projects { get; set; } = "";
+    public string Errors { get; set; } = "";
+    public string Hint { get; set; } = "";
+
+    /// <summary>True when files changed on disk since the load and the server has not caught up.</summary>
+    public string Behind { get; set; } = "";
+}
+
+/// <summary>
+/// How the complexity call is asked (its argument <c>Files</c> takes absolute paths) and where its answer's items say
+/// each member's file, line, name, type, kind, complexity and maintainability index.
+/// </summary>
+public sealed record ComplexityMapping
+{
+    public string Tool { get; set; } = "";
+    public Dictionary<string, JsonElement> Args { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>The argument that takes the files' absolute paths, as an array.</summary>
+    public string Files { get; set; } = "";
+
+    /// <summary>Files per call.</summary>
+    public int Batch { get; set; } = 10;
+
+    /// <summary>The most items one answer holds: a call answered with that many is split and asked again.</summary>
+    public int Limit { get; set; }
+
+    public string Items { get; set; } = "";
+    public string Path { get; set; } = "";
+    public string Line { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Type { get; set; } = "";
+    public string Kind { get; set; } = "";
+    public string Value { get; set; } = "";
+    public string Maintainability { get; set; } = "";
 }
 
 public sealed record ResolveMapping

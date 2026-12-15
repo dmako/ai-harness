@@ -153,6 +153,23 @@ public sealed partial class ServingSection(UiServices services, string projectId
     public bool HasResolved => Resolved.Count > 0;
     public string ResolvedHead => $"Resolved: {Shell.Plural(Resolved.Count, "problem")} that stopped";
 
+    private static Tile Providers(IEnumerable<ReportFinding> current)
+    {
+        var names = current
+            .Where(f => f.Level is not "info" && f.Provider is { Length: > 0 })
+            .Select(f => f.Provider)
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        return names.Length is 0
+            ? new Tile("Providers with problems", "✓ none", "no provider failed or was slow")
+            : new Tile(
+                "Providers with problems",
+                names.Length.ToString(CultureInfo.InvariantCulture),
+                $"failing or slow: {string.Join(", ", names)}; see below"
+            );
+    }
+
     protected override async Task LoadCoreAsync(CancellationToken token)
     {
         var days = services.Host.Days;
@@ -191,8 +208,8 @@ public sealed partial class ServingSection(UiServices services, string projectId
                     $"{r.KnowledgeReads} read",
                     $"{r.KnowledgeWrites} written by agents; {r.Knowledge?.CurrentMemories ?? 0} current memories"
                 ),
-                // the C# server's findings name no provider: none is grouped as a provider's problem
-                new Tile("Providers with problems", "✓ none", "no provider failed or was slow"),
+                // each provider once, however many of its capabilities fail or are slow (TASK-0246)
+                Providers(current),
             ]
         );
         FindingsHint = $"What harness finds over the last {r.Days} days that you can act on, most severe first, each with what to do.";

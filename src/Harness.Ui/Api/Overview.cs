@@ -108,6 +108,9 @@ public sealed class ReportFinding
     public CallTrend? Trend { get; init; }
 
     public string? History { get; init; }
+
+    /// <summary>The provider a providers finding is about.</summary>
+    public string? Provider { get; init; }
 }
 
 /// <summary>GET /api/projects/{id}/trends: the window's days, oldest first.</summary>

@@ -23,7 +23,9 @@ public static class ConfiguredProviders
         IReadOnlyDictionary<string, string?>? environment = null,
         IReadOnlyList<string>? detectedLanguages = null,
         NotIndexedMemo? notIndexed = null,
+        ProviderObservations? observations = null,
         bool builtInSearch = false,
+        ProviderWorkspaces? workspaces = null,
         SearchToolset? searchTools = null
     )
     {
@@ -61,7 +63,9 @@ public static class ConfiguredProviders
                             root,
                             factory,
                             environment,
-                            notIndexed: notIndexed
+                            notIndexed: notIndexed,
+                            observations: observations,
+                            workspaces: workspaces
                         ),
                         SearchTools.ProviderType => new RgFdProvider(
                             pair.Key,

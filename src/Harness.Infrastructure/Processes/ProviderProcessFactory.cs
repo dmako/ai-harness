@@ -9,8 +9,13 @@ namespace Harness.Infrastructure.Processes;
 /// Starts provider processes; a shared server's options connect to its broker instead, through the given brokers or the
 /// machine's (set when harness itself runs), else the process is started as an ordinary one.
 /// </summary>
-public sealed class ProviderProcessFactory(SharedServers? shared = null) : IProviderProcessFactory
+public sealed class ProviderProcessFactory(SharedServers? shared = null) : IProviderProcessFactory, ISharedServerProbe
 {
+    /// <summary>A broker for the key runs; false without brokers (no shared server can run then).</summary>
+    public bool IsRunning(string key) =>
+        (shared ?? SharedServers.Machine) is { } brokers
+        && brokers.Files.Running().Any(record => string.Equals(record.Key, key, StringComparison.Ordinal));
+
     public IProviderProcess Start(ProviderProcessOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);

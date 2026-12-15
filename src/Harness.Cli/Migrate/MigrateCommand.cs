@@ -4,7 +4,9 @@ using System.Text.Json.Nodes;
 using Harness.Cli.Hooks;
 using Harness.Cli.Memory;
 using Harness.Cli.Setup;
+using Harness.Core.Providers;
 using Harness.Infrastructure.Clients;
+using Harness.Infrastructure.Configuration;
 using Harness.Infrastructure.Git;
 using Harness.Infrastructure.Hooks;
 using Harness.Infrastructure.Projects;
@@ -20,12 +22,15 @@ internal sealed class MigrateSettings
 
     /// <summary>Projects handled at once; 0 picks the default.</summary>
     public int Jobs { get; init; }
+
+    /// <summary>Only the provider pins of the global and the projects' config.toml (what harness update runs).</summary>
+    public bool Providers { get; init; }
 }
 
 /// <summary>
-/// One thing migrate looked at: its kind (config, database, knowledge, guidance, hook, mcp, sync, project), where it
-/// is, and what became of it: up_to_date, created, updated, migrated, refreshed, synced (would_... in a dry run),
-/// skipped or failed.
+/// One thing migrate looked at: its kind (config, database, knowledge, guidance, hook, mcp, sync, project, provider),
+/// where it is, and what became of it: up_to_date, created, updated, migrated, refreshed, synced (would_... in a dry
+/// run), kept (a provider version the user chose, left as it is though harness pins a newer one), skipped or failed.
 /// </summary>
 internal sealed record MigrateItem(string Kind, string Target, string State, string Detail = "");
 
@@ -82,7 +87,9 @@ internal sealed class MigrateCommand(
             return 2;
         }
 
-        var machine = await MachineAsync(settings.DryRun, token);
+        var machine = settings.Providers
+            ? await ProvidersOnlyAsync(settings.DryRun, token)
+            : await MachineAsync(settings.DryRun, token);
         if (!settings.Json)
         {
             await PrintAsync(machine, "Machine", token);
@@ -99,7 +106,9 @@ internal sealed class MigrateCommand(
                 InterlockedMax(ref _peak, running);
                 try
                 {
-                    projects[index] = await ProjectAsync(entries[index], settings, cancellation);
+                    projects[index] = settings.Providers
+                        ? await ProjectProvidersAsync(entries[index], settings.DryRun, cancellation)
+                        : await ProjectAsync(entries[index], settings, cancellation);
                 }
                 finally
                 {
@@ -194,6 +203,7 @@ internal sealed class MigrateCommand(
             machine.Add("config", lifecycle.GlobalConfigurationPath, "failed", Message(exception));
         }
 
+        await PinsAsync(machine, lifecycle.GlobalConfigurationPath, dryRun, token);
         var knowledge = Path.Combine(machine.Root, "knowledge");
         if (Directory.Exists(knowledge))
         {
@@ -228,6 +238,68 @@ internal sealed class MigrateCommand(
         }
 
         return machine;
+    }
+
+    /// <summary>The machine with --providers: the global config's provider pins only.</summary>
+    private async Task<MigrateGroup> ProvidersOnlyAsync(bool dryRun, CancellationToken token)
+    {
+        var machine = new MigrateGroup(
+            "machine",
+            Path.GetDirectoryName(Path.GetFullPath(lifecycle.GlobalConfigurationPath))!
+        );
+        await PinsAsync(machine, lifecycle.GlobalConfigurationPath, dryRun, token);
+        return machine;
+    }
+
+    /// <summary>A project with --providers: its config's provider pins only.</summary>
+    private static async Task<MigrateGroup> ProjectProvidersAsync(
+        (string Id, string Root, string[] Worktrees) entry,
+        bool dryRun,
+        CancellationToken token
+    )
+    {
+        var group = new MigrateGroup(entry.Id, entry.Root);
+        if (Directory.Exists(entry.Root))
+        {
+            await PinsAsync(group, ConfigurationPaths.ProjectPath(entry.Root), dryRun, token);
+        }
+
+        return group;
+    }
+
+    /// <summary>
+    /// The provider versions a config.toml pins: one harness pinned before moved to harness's current version, one
+    /// the user chose behind it kept and said so; nothing for a file without such pins.
+    /// </summary>
+    private static async Task PinsAsync(MigrateGroup group, string path, bool dryRun, CancellationToken token)
+    {
+        try
+        {
+            var update = await ProviderPins.UpdateFileAsync(path, dryRun, token);
+            foreach (var (pin, to) in update.Moved)
+            {
+                group.Add(
+                    "provider",
+                    path,
+                    dryRun ? "would_update" : "updated",
+                    $"[providers.{pin.Provider}] {pin.Package} {pin.Version} to {to}"
+                );
+            }
+
+            foreach (var pin in update.Kept)
+            {
+                group.Add(
+                    "provider",
+                    path,
+                    "kept",
+                    $"[providers.{pin.Provider}] pins {pin.Package} {pin.Version}, chosen by you; harness's version is {pin.Default} (Machine › Tools updates it)"
+                );
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            group.Add("provider", path, "failed", Message(exception));
+        }
     }
 
     /// <summary>A database brought to the current schema (with the usual backup), or what that would do.</summary>
@@ -304,6 +376,8 @@ internal sealed class MigrateCommand(
             return group;
         }
 
+        await PinsAsync(group, ConfigurationPaths.ProjectPath(entry.Root), settings.DryRun, token);
+        await ForgetRemovedProvidersAsync(group, entry.Root, settings.DryRun, token);
         await RefreshAsync(group, entry.Root, settings.DryRun, token);
         if (group.Status is "failed")
         {
@@ -317,6 +391,42 @@ internal sealed class MigrateCommand(
         }
 
         return group;
+    }
+
+    /// <summary>
+    /// The calls recorded for removed packs that no table of the project still names (TASK-0246): their statistics
+    /// would otherwise keep being reported for a provider that no longer serves.
+    /// </summary>
+    private async Task ForgetRemovedProvidersAsync(MigrateGroup group, string root, bool dryRun, CancellationToken token)
+    {
+        try
+        {
+            var location = await lifecycle.LocateAsync(root, cancellationToken: token);
+            if (!File.Exists(location.DatabasePath))
+            {
+                return;
+            }
+
+            var configured = location.Configuration.Value.Providers.Keys.ToHashSet(StringComparer.Ordinal);
+            var names = RemovedPacks.Names.Where(name => !configured.Contains(name)).ToArray();
+            using var database = dryRun
+                ? HarnessDatabase.OpenReadOnly(location.DatabasePath)
+                : HarnessDatabase.OpenExisting(location.DatabasePath);
+            var calls = new Infrastructure.Telemetry.TelemetryStore(database).ForgetProviders(names, dryRun, token);
+            if (calls > 0)
+            {
+                group.Add(
+                    "telemetry",
+                    location.DatabasePath,
+                    dryRun ? "would_update" : "updated",
+                    $"{calls} call(s) of removed provider packs ({string.Join(", ", names)}) {(dryRun ? "would be" : "were")} dropped"
+                );
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            group.Add("telemetry", root, "failed", Message(exception));
+        }
     }
 
     /// <summary>What 'harness init' would change; init runs only when something is out of date.</summary>
@@ -618,7 +728,7 @@ internal sealed class MigrateCommand(
         );
         foreach (var group in new[] { machine }.Concat(projects))
         {
-            foreach (var item in group.Items.Where(item => item.State is "failed" or "skipped"))
+            foreach (var item in group.Items.Where(item => item.State is "failed" or "skipped" or "kept"))
             {
                 await output.WriteLineAsync($"  {item.State} {group.Id}: {item.Target} — {item.Detail}");
             }

@@ -198,6 +198,19 @@ public sealed class SharedServer
 
     public string? ProjectId { get; init; }
     public string? ProjectName { get; init; }
+
+    /// <summary>The workspace the server holds for its repository (TASK-0244); null for a server without one.</summary>
+    public ServerWorkspace? Workspace { get; init; }
+}
+
+/// <summary>A shared server's workspace: not loaded, loading, reloading, ready, stale, failed or the server's verdict.</summary>
+public sealed class ServerWorkspace
+{
+    public required string State { get; init; }
+
+    /// <summary>ok, or warn when C# answers cannot be trusted yet.</summary>
+    public string Level { get; init; } = "ok";
+    public string Detail { get; init; } = "";
 }
 
 /// <summary>POST /api/shared-servers/{restart|stop}: one server by its key, or a project's servers.</summary>
@@ -281,6 +294,40 @@ public sealed class ToolEntry
     public string? Hint { get; init; }
 
     public string? Homepage { get; init; }
+
+    /// <summary>The package a provider started through dnx pins (Darylmcd.RoslynMcp); null for any other tool.</summary>
+    public string? Package { get; init; }
+
+    /// <summary>The version of <see cref="Package"/> its configuration pins.</summary>
+    public string? Version { get; init; }
+
+    /// <summary>The version of <see cref="Package"/> this harness pins itself; null when it has none.</summary>
+    public string? DefaultVersion { get; init; }
+}
+
+/// <summary>GET /api/tools/versions: the newest version of each pinned provider package on its sources.</summary>
+public sealed class ToolVersions
+{
+    public IReadOnlyList<ToolVersion> Versions { get; init; } = [];
+
+    /// <summary>The package sources that could not be read.</summary>
+    public IReadOnlyList<string> Problems { get; init; } = [];
+}
+
+public sealed class ToolVersion
+{
+    public required string Name { get; init; }
+    public required string Package { get; init; }
+    public required string Version { get; init; }
+
+    /// <summary>The newest stable version above <see cref="Version"/>; null when there is none.</summary>
+    public string? Latest { get; init; }
+}
+
+/// <summary>POST /api/tools/{name}/update: pins the provider's package to this version.</summary>
+public sealed class ToolUpdate
+{
+    public required string Version { get; init; }
 }
 
 /// <summary>POST /api/tools/{name}/enabled: switches a provider on or off.</summary>
@@ -294,6 +341,9 @@ public sealed class ToolSetupAnswer
 {
     public required ToolSetupResult Result { get; init; }
     public required IReadOnlyList<ToolEntry> Tools { get; init; }
+
+    /// <summary>After an update: the provider's shared servers still running the old version.</summary>
+    public int Running { get; init; }
 }
 
 public sealed class ToolSetupResult

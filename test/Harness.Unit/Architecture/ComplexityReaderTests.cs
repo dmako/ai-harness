@@ -10,7 +10,7 @@ namespace Harness.Unit.Architecture;
 
 public sealed class ComplexityReaderTests
 {
-    // Expected values are what Microsoft.CodeAnalysis.Metrics 5.6.0 reports for the same members (TASK-0040).
+    // Expected values are what Roslyn-Backed-MCP 5.4.1's get_complexity_metrics reports for them (TASK-0245).
     private const string Samples = """
         using System;
         using System.Linq;
@@ -90,6 +90,10 @@ public sealed class ComplexityReaderTests
                 return copy ?? Name(a)?.Length ?? 0;
             }
 
+            public string[] Collection(bool a, string[] b) => a ? ["x"] : b;
+
+            public string Nested(bool a, int?[] xs) => $"{(a ? "x" : "y")} {xs?[0]}";
+
             public Samples(bool a) : this(a ? 1 : 2) { }
 
             private Samples(int x) { }
@@ -103,18 +107,20 @@ public sealed class ComplexityReaderTests
     [InlineData("Samples.Eight", 8)]
     [InlineData("Samples.Lambda", 2)]
     [InlineData("Samples.Local", 3)]
-    [InlineData("Samples.SwitchExpr", 1)]
-    [InlineData("Samples.Nulls", 3)]
+    [InlineData("Samples.SwitchExpr", 4)]
+    [InlineData("Samples.Nulls", 2)]
     [InlineData("Samples.Loops", 5)]
-    [InlineData("Samples.Catch", 1)]
+    [InlineData("Samples.Catch", 3)]
     [InlineData("Samples.Pattern", 1)]
     [InlineData("Samples.Ternary", 2)]
     [InlineData("Samples.Coalesce", 1)]
     [InlineData("Samples.Generic", 2)]
-    [InlineData("Samples.Tuple", 5)]
-    [InlineData("Samples.Interpolated", 4)]
-    [InlineData("Samples.Nullable", 5)]
-    public void MembersCountBranchesAsCodeMetricsDo(string name, int complexity)
+    [InlineData("Samples.Tuple", 3)]
+    [InlineData("Samples.Interpolated", 3)]
+    [InlineData("Samples.Nullable", 4)]
+    [InlineData("Samples.Collection", 2)]
+    [InlineData("Samples.Nested", 2)]
+    public void MembersCountBranchesAsRoslynBackedMcpDoes(string name, int complexity)
     {
         using var tree = new ReaderTree(new() { ["src/Samples.cs"] = Samples });
         var members = new CloneExtractor(tree.Repository()).Complexity();
@@ -174,7 +180,7 @@ public sealed class ComplexityReaderTests
         large.Source.Should().Be(new FindingSource("harness", "internal/complexity"));
         large.Evidence.Should().Equal($"src/Router.cs:{LineOf(code, "Large")} (Router.Large)");
         large.Fix.Should().Contain("guard clauses");
-        large.Why.Should().Contain("Microsoft's code metrics");
+        large.Why.Should().Contain("as Roslyn-Backed-MCP counts it");
         large.Language.Should().Be("csharp");
         findings
             .Single(finding => finding.Title.StartsWith("Router.Map", StringComparison.Ordinal))

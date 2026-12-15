@@ -174,7 +174,7 @@ public sealed class ViewCache(ProjectLifecycle lifecycle) : IDisposable
             parts.Add(_trees.GetOrAdd(member.Root, root => new TreeWatch(root)).Generation);
             parts.Add(DatabaseFingerprint.Of(member.Database));
             parts.Add(
-                member.Id.Length is 0 ? "" : Latest(MetricsStore.For(lifecycle.GlobalConfigurationPath, member.Id))
+                member.Id.Length is 0 ? "" : Latest(ComplexityStore.For(lifecycle.GlobalConfigurationPath, member.Id))
             );
         }
 
@@ -217,10 +217,10 @@ public sealed class ViewCache(ProjectLifecycle lifecycle) : IDisposable
         }
     }
 
-    /// <summary>The newest write in a project's exact-metrics directory, as its runs complete.</summary>
-    private static string Latest(MetricsStore store)
+    /// <summary>The newest write in a project's exact-complexity directory, as syncs measure.</summary>
+    private static string Latest(ComplexityStore store)
     {
-        var directory = Path.GetDirectoryName(store.Report) ?? "";
+        var directory = store.Directory;
         try
         {
             return Directory.Exists(directory)

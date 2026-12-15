@@ -76,8 +76,7 @@ names, never by a directory walk; relative item paths resolve against the
 project's directory. A ProjectReference with `ReferenceOutputAssembly=false`
 (metadata as an element or attribute, inherited through an item list) is
 build-order only: `BuildUnit.build_order` instead of `references`, drawn dashed
-in Layers, counted for the `unused` finding and the Metrics worker's build
-order, and left out of layers, cycles, layering, test-reference and boundary
+in Layers, counted for the `unused` finding, and left out of layers, cycles, layering, test-reference and boundary
 rules. A reference still holding `@(` or `$(` after evaluation is reported once
 per project as an `unresolved-reference` info finding instead of
 `missing-project`.
@@ -117,7 +116,7 @@ fingerprints what they depend on (harness's build, the global and project
 configuration, this repository's and its workspace members' HEAD and changed
 paths with size and modification time, the file hashes sync recorded, the
 constraints, decisions and conventions of the project, its workspaces and the
-user, the exact .NET metrics run for HEAD, and the configured providers'
+user, the exact C# complexity, and the configured providers'
 executables) and keeps the stored findings when the fingerprint in
 `<project db>.findings-inputs` matches and is less than a day old. Providers are
 not asked to find out: their answers change only with their index, and a sync
@@ -132,7 +131,7 @@ the one around it. Each language follows its usual tool:
 
 | Language | Follows | One plus each |
 | --- | --- | --- |
-| C# methods and constructors | Microsoft.CodeAnalysis.Metrics | `if`, `case` label, `for`/`foreach`/`while` (do-while once), `?:`, `?.`/`?[]`, `??`, `&&`, `\|\|`; not switch-expression arms, `catch`, `when`, patterns or `??=` |
+| C# methods and constructors | Roslyn-Backed-MCP (`get_complexity_metrics`) | `if`, `case` label, switch-expression arm, `catch`, `for`/`foreach`/`while` (do-while once), `?:`, `??`, `&&`, `\|\|`; not `?.`/`?[`, `when`, patterns or `??=` |
 | Go functions and methods | gocyclo | `if`, `for`, `case` clause of a `switch` or `select` (not `default`), `&&`, `\|\|` |
 | TypeScript/JavaScript functions, methods and named arrows | ESLint `complexity` | `if`, `for`/`for-in`/`for-of`, `while` (do-while once), `case`, `catch`, `?:`, `&&`, `\|\|`, `??`, `?.`, `&&=`/`\|\|=`/`??=` |
 
@@ -146,30 +145,23 @@ three thresholds. A finding names its language. Its key names the member and
 not the level, so a changed threshold or value shows the same finding as
 changed.
 
-With `[architecture.complexity.metrics] enabled = true`, .NET members can get
-exact values. When a sync (run by the git hooks) finds no finished run for HEAD,
-it starts `harness complexity measure` detached and does not wait for it. On
-other platforms it reports the worker as unsupported. The worker:
-
-1. holds a per-project lock, so one run per project at a time (a newer sync
-   stops a worker that is still measuring an older commit);
-2. runs Microsoft.CodeAnalysis.Metrics from a cache next to the global
-   configuration, on the non-test C# and Visual Basic projects that changed
-   since the last finished run, lowest dependency first, and keeps the other
-   projects' members;
-3. stores the members (complexity and maintainability index) in one file per
-   commit in that machine directory, never in the repository or the database;
-4. refreshes the findings snapshot if HEAD is still that commit.
-
-A run whose commit is no longer HEAD is dropped. Findings for HEAD use the
-measured values for the C# members at the same path and line (source tool
-`Microsoft.CodeAnalysis.Metrics`) and add members only the run reports, such as
-properties. Any other commit keeps harness's own count. A failed run (no SDK,
-NuGet unreachable, projects that do not load, timeout) keeps the counted
-findings. `doctor` and `provider_status` report the worker's state and its fix,
-and architecture coverage names it under `arch.complexity`.
-[Code metrics](code-metrics.md) records the counting rules, their accuracy
-against `Microsoft.CodeAnalysis.Metrics`, and the planned exact-value worker.
+By default (`[architecture.complexity.metrics] enabled = true`), C# members get exact
+values from the `roslyn-backed-mcp` provider (TASK-0245). After the providers
+refresh, a sync measures the C# files whose content changed. It asks the pack's
+`[complexity]` call (`get_complexity_metrics`) in batches, only while a running
+server holds the workspace, and within `timeout_ms`; it never starts a server
+for this. A file keeps its stored values while its content hash stays the same.
+The values are stored in one file per project next to the global configuration
+(`metrics/<project id>/complexity.json`), never in the repository or the
+database. Findings use the measured value of the same member (joined by file,
+name and the nearest declaration start at or before its name, with source tool
+`roslyn-backed-mcp/get_complexity_metrics`) and add members only the server
+reports, such as properties. Files not measured yet keep harness's own count,
+and the findings are computed again on each sync until they are measured.
+`doctor` and `provider_status` report the state (ready, partial, waiting or
+failed) and its fix, and architecture coverage names `roslyn-backed-mcp` under
+`arch.complexity`. [Code metrics](code-metrics.md) records the counting rules
+and how they compare with the server and the former `Metrics.exe` worker.
 
 Findings retain snapshots, evidence, drift and marks. Agent proposals remain
 pending; approval can create tasks or deliberate-design marks. Task generation

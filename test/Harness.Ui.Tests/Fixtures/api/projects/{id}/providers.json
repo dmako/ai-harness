@@ -30,7 +30,7 @@
     {
       "capability": "arch.complexity",
       "providers": [],
-      "without": "harness counts cyclomatic complexity from source itself; exact .NET values need the Microsoft.CodeAnalysis.Metrics worker ([architecture.complexity.metrics] enabled = true, on Windows)"
+      "without": "harness counts cyclomatic complexity from source itself; exact C# values come from roslyn-backed-mcp when it is enabled"
     }
   ]
 }

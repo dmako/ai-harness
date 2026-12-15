@@ -28,7 +28,14 @@ internal static class McpMapping
         try
         {
             using var body = JsonDocument.Parse(text);
-            var message = String(Lookup(body.RootElement, "error"));
+            // "error" is the message itself, or (Roslyn-Backed-MCP: {"error": true, "message": ...}) only a flag.
+            var error = Lookup(body.RootElement, "error");
+            var message = error.ValueKind switch
+            {
+                JsonValueKind.String => String(error),
+                JsonValueKind.Object => String(Lookup(error, "message")),
+                _ => "",
+            };
             if (message.Length is 0)
             {
                 message = String(Lookup(body.RootElement, "message"));

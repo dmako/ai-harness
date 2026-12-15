@@ -128,6 +128,13 @@ public sealed record SharedServerRow(SharedServer Server)
     /// <summary>"roslyn-backed-mcp · 2 sessions · 1.2 GB": the provider, then the summary after the state.</summary>
     public string Detail => string.Join(" · ", (Server.Summary ?? "").Split(", ").Skip(1).Prepend(Server.Provider));
     public string Line => Server.Provider + ": " + (Server.Summary ?? Server.State ?? "");
+
+    /// <summary>"workspace ready: Harness.slnx loaded in 8.3 s, 21 projects", or nothing for a server without one.</summary>
+    public string WorkspaceLine =>
+        Server.Workspace is { } workspace ? "workspace " + workspace.State + ": " + workspace.Detail : "";
+
+    public bool HasWorkspace => Server.Workspace is not null;
+    public bool WorkspaceWarns => Server.Workspace is { Level: not "ok" };
     public bool Ready => StateWord is "ready";
     public bool Loading => !Ready && StateWord is not "stopping";
     public bool Bad => !Ready && !Loading;
@@ -1210,10 +1217,51 @@ public sealed partial class MachineToolRow(ToolEntry entry) : ObservableObject
     public bool CanSetUp => Entry.CanSetUp && !Busy;
     public bool CanSwitch => IsProvider && !IsMissing && !Busy;
 
+    /// <summary>A provider started through dnx with its package pinned: it shows the version and can be updated.</summary>
+    public bool HasPin => Entry.Package is { Length: > 0 } && Entry.Version is { Length: > 0 };
+
+    /// <summary>The newest stable version of the pinned package above the configured one; null when there is none.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PinLine), nameof(CanUpdate), nameof(ShowsUpdate), nameof(UpdateLabel))]
+    public partial string? Latest { get; set; }
+
+    /// <summary>"Darylmcd.RoslynMcp 5.3.0 · 5.4.1 available": the pinned package and version, and a newer one.</summary>
+    public string PinLine
+    {
+        get
+        {
+            if (!HasPin)
+            {
+                return "";
+            }
+            var pinned = $"{Entry.Package} {Entry.Version}";
+            if (Latest is { Length: > 0 } latest)
+            {
+                return $"{pinned} · {latest} available";
+            }
+            return Entry.DefaultVersion is { Length: > 0 } harness && harness != Entry.Version
+                ? $"{pinned} · harness uses {harness}"
+                : pinned;
+        }
+    }
+
+    public bool ShowsUpdate => HasPin && Latest is { Length: > 0 };
+    public bool CanUpdate => ShowsUpdate && !Busy;
+    public string UpdateLabel => Latest is { Length: > 0 } latest ? "Update to " + latest : "Update";
+
+    /// <summary>After an update: shared servers still run the old version, and Restart stops them.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanRestart))]
+    public partial bool RestartOffered { get; set; }
+
+    public bool CanRestart => RestartOffered && !Busy;
+
     partial void OnBusyChanged(bool value)
     {
         OnPropertyChanged(nameof(CanSetUp));
         OnPropertyChanged(nameof(CanSwitch));
+        OnPropertyChanged(nameof(CanUpdate));
+        OnPropertyChanged(nameof(CanRestart));
     }
 }
 
@@ -1241,22 +1289,129 @@ public sealed partial class MachineToolsSection(UiServices services) : SectionVi
 
     public bool HasOffer => Offer is not null;
 
+    /// <summary>The newest version of each pinned package, kept across reloads: it is asked for once a load.</summary>
+    private Dictionary<string, string?> _latest = new(StringComparer.Ordinal);
+
+    /// <summary>The versions request of the last load, while it runs (tests wait for it).</summary>
+    public Task Versions { get; private set; } = Task.CompletedTask;
+
     protected override async Task LoadCoreAsync(CancellationToken token)
     {
         var list = await services.Api.ToolsAsync(token);
         Show(list.Tools, list.Config);
+        // the package sources are slow: the list is shown first and the versions arrive after it
+        if (Rows.Any(row => row.HasPin))
+        {
+            Versions = LoadVersionsAsync(token);
+        }
     }
 
-    private void Show(IReadOnlyList<ToolEntry> tools, string? config)
+    private async Task LoadVersionsAsync(CancellationToken token)
+    {
+        try
+        {
+            var versions = await services.Api.ToolVersionsAsync(token);
+            _latest = versions.Versions.ToDictionary(v => v.Name, v => v.Latest, StringComparer.Ordinal);
+            foreach (var row in Rows)
+            {
+                row.Latest = Latest(row.Entry);
+            }
+        }
+        catch (Exception exception) when (exception is HarnessApiException or HttpRequestException or OperationCanceledException)
+        {
+            // no newer version is offered when the sources cannot be read; the rows stay as they are
+        }
+    }
+
+    /// <summary>The newest version known for a tool, when it is above the version it pins now.</summary>
+    private string? Latest(ToolEntry tool) =>
+        _latest.GetValueOrDefault(tool.Name) is { } latest
+        && tool.Version is { } version
+        && Compare(latest, version) > 0
+            ? latest
+            : null;
+
+    /// <summary>Compares the numbers of two versions ("5.4.1" above "5.3.0"); labels are not compared.</summary>
+    private static int Compare(string left, string right)
+    {
+        static long[] Numbers(string text) =>
+            [.. text.Split('-', 2)[0].Split('+', 2)[0].Split('.').Select(part => long.TryParse(part, out var n) ? n : 0)];
+        var (a, b) = (Numbers(left), Numbers(right));
+        for (var i = 0; i < Math.Max(a.Length, b.Length); i++)
+        {
+            var x = i < a.Length ? a[i] : 0;
+            var y = i < b.Length ? b[i] : 0;
+            if (x != y)
+            {
+                return x.CompareTo(y);
+            }
+        }
+        return 0;
+    }
+
+    private void Show(IReadOnlyList<ToolEntry> tools, string? config, string? restart = null)
     {
         Rows.Clear();
         foreach (var tool in tools)
         {
-            Rows.Add(new MachineToolRow(tool));
+            Rows.Add(new MachineToolRow(tool) { Latest = Latest(tool), RestartOffered = tool.Name == restart });
         }
         Config = config ?? Config;
         OnPropertyChanged(nameof(Offer));
         OnPropertyChanged(nameof(HasOffer));
+    }
+
+    /// <summary>
+    /// Pins a provider's package to the newest version in the global config; when shared servers of it still run
+    /// the old version, its row then offers Restart.
+    /// </summary>
+    [RelayCommand]
+    private async Task UpdateAsync(MachineToolRow row)
+    {
+        if (!row.CanUpdate || row.Latest is not { } version)
+        {
+            return;
+        }
+        row.Busy = true;
+        try
+        {
+            var answer = await services.Api.UpdateToolAsync(row.Entry.Name, version, CancellationToken.None);
+            services.Toasts.Show(answer.Result.Message);
+            Show(answer.Tools, null, answer.Running > 0 ? row.Entry.Name : null);
+        }
+        catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
+        {
+            services.Toasts.Fail($"Could not update {row.Entry.Title}", exception.Message);
+        }
+        finally
+        {
+            row.Busy = false;
+        }
+    }
+
+    /// <summary>Stops the provider's running shared servers, so the next question starts the version pinned now.</summary>
+    [RelayCommand]
+    private async Task RestartAsync(MachineToolRow row)
+    {
+        if (!row.CanRestart)
+        {
+            return;
+        }
+        row.Busy = true;
+        try
+        {
+            var answer = await services.Api.RestartToolAsync(row.Entry.Name, CancellationToken.None);
+            services.Toasts.Show(answer.Result.Message);
+            Show(answer.Tools, null);
+        }
+        catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
+        {
+            services.Toasts.Fail($"Could not restart {row.Entry.Title}", exception.Message);
+        }
+        finally
+        {
+            row.Busy = false;
+        }
     }
 
     [RelayCommand]

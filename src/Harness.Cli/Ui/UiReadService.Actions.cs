@@ -1,7 +1,9 @@
 using System.Text.Json.Nodes;
 using Harness.Core.Memory;
 using Harness.Core.Web;
+using Harness.Infrastructure.Configuration;
 using Harness.Infrastructure.Memory;
+using Harness.Infrastructure.Projects;
 using Harness.Infrastructure.Telemetry;
 
 namespace Harness.Cli.Ui;
@@ -88,6 +90,54 @@ internal sealed partial class UiReadService
     /// commands a fix may run; {"sync": true} syncs a stale index. {"preview": true} runs a fix that changes a file
     /// with --dry-run, so the page shows the change before it is written. Answers {ok, message, output}.
     /// </summary>
+    /// <summary>
+    /// A written roslyn-config fix names the provider to restart when it has a shared server running: the servers keep
+    /// the old settings until they are restarted (POST /api/tools/{name}/restart).
+    /// </summary>
+    private JsonObject WithRestart(JsonObject result, string root)
+    {
+        if (result["ok"]?.GetValue<bool>() is not true)
+        {
+            return result;
+        }
+
+        var loaded = ConfigurationLoader.LoadFiles(lifecycle.GlobalConfigurationPath, ConfigurationPaths.ProjectPath(root));
+        if (
+            RoslynProviderCheck.Find(loaded.Value.Providers) is { } found
+            && RoslynProviderFix.Running(lifecycle.GlobalConfigurationPath, found.Name, "").Count > 0
+        )
+        {
+            result["restart"] = found.Name;
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// A workspace that still failed to load after the retry names its provider to restart when its shared server
+    /// runs: a new server loads it from scratch at the next question or session.
+    /// </summary>
+    private JsonObject WithWorkspaceRestart(JsonObject result, string root)
+    {
+        if (result["ok"]?.GetValue<bool>() is true)
+        {
+            return result;
+        }
+
+        var loaded = ConfigurationLoader.LoadFiles(lifecycle.GlobalConfigurationPath, ConfigurationPaths.ProjectPath(root));
+        if (
+            ProviderWorkspaceState
+                .For(loaded, root, lifecycle.GlobalConfigurationPath)
+                .FirstOrDefault(view => view.State is "failed") is { } failed
+            && RoslynProviderFix.Running(lifecycle.GlobalConfigurationPath, failed.Provider, root).Count > 0
+        )
+        {
+            result["restart"] = failed.Provider;
+        }
+
+        return result;
+    }
+
     private async Task<JsonNode?> FixAsync(JsonObject project, JsonObject body, CancellationToken token)
     {
         RequirePresent(project);
@@ -108,7 +158,13 @@ internal sealed partial class UiReadService
         var command = HarnessFix.Command(fix)!;
         if (!fields.Flag("preview"))
         {
-            return await HarnessFix.RunAsync(root, command, token);
+            var result = await HarnessFix.RunAsync(root, command, token);
+            return name switch
+            {
+                RoslynProviderCheck.Name => WithRestart(result, root),
+                _ when name == ProviderWorkspaceView.Check => WithWorkspaceRestart(result, root),
+                _ => result,
+            };
         }
 
         return HarnessFix.Previewed(check)

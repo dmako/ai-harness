@@ -167,13 +167,19 @@ internal static partial class ComplexityCounter
             var token = tokens[index];
             switch (token.Kind, token.Text)
             {
-                case ('i', "if" or "while" or "for" or "foreach"):
-                case ('p', "&&" or "||" or "?."):
+                // Roslyn-Backed-MCP's rules (TASK-0245): ?. and ?[ add nothing, each catch and switch arm adds one.
+                case ('i', "if" or "while" or "for" or "foreach" or "catch"):
+                case ('p', "&&" or "||"):
                     complexity++;
                     break;
                 case ('i', "case") when Previous(tokens, index) is not "goto":
                     complexity++;
                     cases++;
+                    break;
+                case ('i', "switch") when Next(tokens, index) is "{":
+                    var arms = Arms(tokens, index + 1);
+                    complexity += arms;
+                    cases += arms;
                     break;
                 case ('s', _):
                     complexity += Interpolated(token.Text, "csharp");
@@ -192,7 +198,31 @@ internal static partial class ComplexityCounter
         return (complexity, cases);
     }
 
-    /// <summary>Whether ? at index marks a nullable type rather than a conditional or a conditional index.</summary>
+    /// <summary>The arms of the switch expression whose '{' is at open: its top-level '=>' tokens.</summary>
+    private static int Arms(List<CodeToken> tokens, int open)
+    {
+        var close = CloneLexer.Match(tokens, open);
+        var arms = 0;
+        var depth = 0;
+        for (var index = open + 1; index < close; index++)
+        {
+            switch (tokens[index].Text)
+            {
+                case "(" or "[" or "{":
+                    depth++;
+                    break;
+                case ")" or "]" or "}":
+                    depth--;
+                    break;
+                case "=>" when depth is 0:
+                    arms++;
+                    break;
+            }
+        }
+        return arms;
+    }
+
+    /// <summary>Whether ? at index marks a nullable type rather than a conditional.</summary>
     private static bool Nullable(List<CodeToken> tokens, int index)
     {
         var next = Next(tokens, index);

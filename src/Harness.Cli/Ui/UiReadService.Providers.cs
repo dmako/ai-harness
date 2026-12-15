@@ -313,6 +313,8 @@ internal sealed partial class UiReadService
         var languages = ProviderRouting.DetectLanguages(root);
         // the nuget provider against the repository's nuget.config, with Fix where harness can write the override
         var nuget = NuGetProviderFix.Check(location.Configuration, location.Root, lifecycle.NuGetUserFile);
+        // the roslyn-backed-mcp provider's settings against the repository, with Fix where harness proposes a value
+        var roslyn = RoslynProviderFix.Check(location.Configuration, location.Root, lifecycle.GlobalConfigurationPath);
         List<JsonObject> providers = [];
         foreach (var (name, configured) in configuration.Providers.OrderBy(p => p.Key, StringComparer.Ordinal))
         {
@@ -388,9 +390,18 @@ internal sealed partial class UiReadService
                 })
                 .ToArray();
             view["capabilities"] = capabilities.Length is 0 ? null : UiJson.Node(capabilities);
+            HealthCheck? health = null;
             if (nuget is not null && nuget.Provider == name)
             {
-                var check = NuGetProviderFix.Health(nuget);
+                health = NuGetProviderFix.Health(nuget);
+            }
+            else if (roslyn is not null && roslyn.Provider == name)
+            {
+                health = RoslynProviderFix.Health(roslyn);
+            }
+
+            if (health is { } check)
+            {
                 view["check"] = new JsonObject
                 {
                     ["name"] = check.Name,
@@ -487,6 +498,33 @@ internal sealed partial class UiReadService
         return result;
     }
 
+    /// <summary>
+    /// The workspace the shared server holds, as its provider last recorded it for the server's repository (TASK-0244);
+    /// null for a provider that records none.
+    /// </summary>
+    private JsonObject? Workspace(Harness.Infrastructure.Processes.Shared.SharedServerRecord record)
+    {
+        var recorded = new Core.Providers.ProviderWorkspaces(
+            Core.Providers.ProviderWorkspaces.DirectoryFor(lifecycle.GlobalConfigurationPath)
+        ).Read(record.Provider, record.Root);
+        if (recorded is null)
+        {
+            return null;
+        }
+
+        var view = ProviderWorkspaceState.Describe(
+            record.Provider,
+            recorded,
+            workspace => workspace.Shared && workspace.Key == record.Key
+        );
+        return new JsonObject
+        {
+            ["state"] = view.State,
+            ["level"] = view.Level,
+            ["detail"] = view.Detail,
+        };
+    }
+
     /// <summary>The machine's or one project's shared provider servers (TASK-0232).</summary>
     private JsonNode? SharedServers(UiReadRequest request, IReadOnlyList<JsonObject> projects)
     {
@@ -509,6 +547,11 @@ internal sealed partial class UiReadService
                 ["ready"] = state is "ready",
                 ["summary"] = SharedServerListing.Summary(record),
             };
+            if (Workspace(record) is { } workspace)
+            {
+                view["workspace"] = workspace;
+            }
+
             result.Add(WithProject(view, project));
         }
         return UiJson.Node(new JsonObjectMap { ["servers"] = result });

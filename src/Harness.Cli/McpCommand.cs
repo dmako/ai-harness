@@ -37,13 +37,21 @@ internal sealed class McpCommand(
 
         var location = await lifecycle.LocateAsync(settings.Project, allowNonGit: true, cancellationToken);
         var languages = ProviderRouting.DetectLanguages(location.Root);
+        var observations = new Core.Providers.ProviderObservations(
+            Core.Providers.ProviderObservations.DirectoryFor(lifecycle.GlobalConfigurationPath)
+        );
         await using var providers = ConfiguredProviders.Build(
             location.Configuration.Value.Providers,
             location.Root,
             new ProviderProcessFactory(),
             detectedLanguages: languages,
-            builtInSearch: true
+            builtInSearch: true,
+            observations: observations,
+            workspaces: new Core.Providers.ProviderWorkspaces(
+                Core.Providers.ProviderWorkspaces.DirectoryFor(lifecycle.GlobalConfigurationPath)
+            )
         );
+        providers.Warm(cancellationToken);
         await using var calls = new TelemetryRecorder(
             location.DatabasePath,
             location.Configuration.Value.Storage.BusyTimeoutMs,
@@ -88,7 +96,8 @@ internal sealed class McpCommand(
                         new ProviderProcessFactory(),
                         light: !deep,
                         detectedLanguages: deep ? ProviderRouting.DetectLanguages(member.Root) : null,
-                        builtInSearch: true
+                        builtInSearch: true,
+                        observations: observations
                     );
                 }
             ),

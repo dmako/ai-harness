@@ -35,7 +35,9 @@ public sealed record ReportFinding(
     string Message,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Action = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? History = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ProviderTrend? Trend = null
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ProviderTrend? Trend = null,
+    // the provider a providers finding is about, so a page can count and group them (TASK-0246)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Provider = null
 );
 
 public static class ReportAudience

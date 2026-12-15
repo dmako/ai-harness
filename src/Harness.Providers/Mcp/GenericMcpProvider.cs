@@ -10,9 +10,11 @@ using ModelContextProtocol.Protocol;
 
 namespace Harness.Providers.Mcp;
 
-public class GenericMcpProvider : IProvider, IVersionedProvider
+public partial class GenericMcpProvider : IVersionedProvider, IProviderWarmup, IComplexityProvider
 {
     private readonly ProviderConfiguration _configuration;
+    private readonly IProviderProcessFactory _factory;
+    private readonly SharedServerOptions? _shared;
     private readonly string _root;
     private readonly string _canonicalRoot;
     private readonly bool _linked;
@@ -29,7 +31,7 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
     private const int WalkLimit = 200;
 
     /// <summary>The most calls one walk makes, so a wide fan-out cannot keep a search busy.</summary>
-    private const int WalkCalls = 200;
+    private const int WalkCalls = ProviderLimits.WalkCalls;
 
     public GenericMcpProvider(
         string name,
@@ -45,11 +47,13 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
     {
         Name = name;
         _configuration = configuration;
+        _factory = factory;
         _notIndexed = notIndexed;
         _root = Path.GetFullPath(root);
         _canonicalRoot = Canonical(_root);
         _linked = linkedWorktree ?? IsLinked(_root);
         _environment = ProcessEnvironment(environment, configuration.Env, _root);
+        _shared = configuration.Shared ? SharedOptions(name, configuration, _root, _environment) : null;
         _walks = configuration
             .Capabilities.Where(pair => pair.Value.Walk.Length > 0)
             .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
@@ -79,7 +83,7 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
                 {
                     WorkingDirectory = configuration.Dir is "project" ? _root : "",
                     Environment = _environment,
-                    Shared = configuration.Shared ? SharedOptions(name, configuration, _root, _environment) : null,
+                    Shared = _shared,
                 }
             )
             {
@@ -96,6 +100,47 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
     public string Name { get; }
     public string ServerVersion => _supervisor.ServerVersion;
 
+    /// <summary>Where loads, slow calls and failures about a limit are recorded (TASK-0243); none when null.</summary>
+    public ProviderObservations? Observations { get; init; }
+
+    /// <summary>A tool call, its duration and failure recorded when <see cref="ProviderObservations.Worth"/>.</summary>
+    private async Task<CallToolResult> ObservedAsync(string tool, Task<CallToolResult> call)
+    {
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        try
+        {
+            var result = await call.ConfigureAwait(false);
+            Observe(tool, started, result.IsError is true ? McpMapping.Text(result) : "", false);
+            return result;
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            Observe(tool, started, error.Message, error is TimeoutException);
+            throw;
+        }
+    }
+
+    private void Observe(string tool, long started, string error, bool timedOut)
+    {
+        if (Observations is null)
+        {
+            return;
+        }
+
+        var observed = new ProviderObservedCall(
+            DateTimeOffset.UtcNow,
+            tool,
+            (long)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+            error.Length is 0 && !timedOut,
+            timedOut,
+            error
+        );
+        if (ProviderObservations.Worth(observed, tool == _configuration.Load?.Tool))
+        {
+            Observations.Record(Name, _root, observed);
+        }
+    }
+
     public static IProvider Build(
         string name,
         ProviderConfiguration configuration,
@@ -105,7 +150,9 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
         McpRestartPolicy? policy = null,
         TimeProvider? timeProvider = null,
         bool? linkedWorktree = null,
-        NotIndexedMemo? notIndexed = null
+        NotIndexedMemo? notIndexed = null,
+        ProviderObservations? observations = null,
+        ProviderWorkspaces? workspaces = null
     ) =>
         configuration.Refresh is null
             ? new GenericMcpProvider(
@@ -119,6 +166,10 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
                 linkedWorktree,
                 notIndexed
             )
+            {
+                Observations = observations,
+                Workspaces = workspaces,
+            }
             : new Refreshing(
                 name,
                 configuration,
@@ -129,7 +180,11 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
                 timeProvider,
                 linkedWorktree,
                 notIndexed
-            );
+            )
+            {
+                Observations = observations,
+                Workspaces = workspaces,
+            };
 
     public IReadOnlyList<CapabilityInfo> Capabilities() =>
         _plans
@@ -259,6 +314,7 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
             try
             {
                 values["load"] = await LoadAsync(load, cancellationToken).ConfigureAwait(false);
+                ReadinessInBackground();
             }
             catch (Exception error) when (error is not OperationCanceledException)
             {
@@ -368,8 +424,10 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
 
     public async ValueTask DisposeAsync()
     {
+        await _lifetime.CancelAsync().ConfigureAwait(false);
         await _supervisor.DisposeAsync().ConfigureAwait(false);
         _loadGate.Dispose();
+        _lifetime.Dispose();
         GC.SuppressFinalize(this);
     }
 
@@ -379,8 +437,13 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
     /// </summary>
     private async Task<string> LoadAsync(LoadMapping mapping, CancellationToken cancellationToken)
     {
+        var solution = SolutionOf(mapping);
         var client = await _supervisor.ClientAsync(cancellationToken).ConfigureAwait(false);
-        if (Volatile.Read(ref _loaded) is { } loaded && ReferenceEquals(loaded.Client, client))
+        if (
+            Volatile.Read(ref _loaded) is { } loaded
+            && ReferenceEquals(loaded.Client, client)
+            && loaded.Solution == solution
+        )
         {
             return loaded.Value;
         }
@@ -389,51 +452,86 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
         try
         {
             client = await _supervisor.ClientAsync(cancellationToken).ConfigureAwait(false);
-            if (Volatile.Read(ref _loaded) is { } current && ReferenceEquals(current.Client, client))
+            if (
+                Volatile.Read(ref _loaded) is { } current
+                && ReferenceEquals(current.Client, client)
+                && current.Solution == solution
+            )
             {
                 return current.Value;
             }
 
-            var values = new Dictionary<string, string>(StringComparer.Ordinal) { ["root"] = _root };
-            if (
-                mapping.Args.Values.Any(value =>
-                    value.ValueKind is JsonValueKind.String
-                    && value.GetString()!.Contains("{solution}", StringComparison.Ordinal)
-                )
-            )
+            var previous = Workspaces?.Read(Name, _root);
+            await CloseUnneededAsync(mapping, client, previous, solution, cancellationToken).ConfigureAwait(false);
+            if (solution is null)
             {
-                var solution = SolutionDiscovery.Find(_root);
-                if (solution.Length is 0)
-                {
-                    throw Failure(
-                        mapping.Tool,
-                        "no single .slnx, .sln or .csproj to load in " + _root,
-                        $"name it in providers.{Name}.load.args"
-                    );
-                }
+                var failure = Failure(
+                    mapping.Tool,
+                    "no single .slnx, .sln or .csproj to load in " + _root,
+                    $"name it in providers.{Name}.load.args"
+                );
+                RecordWorkspace(new() { State = "failed", Detail = failure.Detail });
+                throw failure;
+            }
 
+            var values = new Dictionary<string, string>(StringComparer.Ordinal) { ["root"] = _root };
+            if (solution.Length > 0)
+            {
                 values["solution"] = solution;
             }
 
-            var result = await client
-                .CallToolAsync(mapping.Tool, McpMapping.Arguments(mapping.Args, values), cancellationToken)
-                .ConfigureAwait(false);
-            if (result.IsError is true)
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
+            RecordWorkspace(
+                new()
+                {
+                    State = "loading",
+                    Solution = solution,
+                    Projects = previous?.Projects ?? 0,
+                }
+            );
+            string value;
+            try
             {
-                throw McpMapping.ToolError(Name, mapping.Tool, result);
-            }
+                var result = await ObservedAsync(
+                        mapping.Tool,
+                        client.CallToolAsync(
+                            mapping.Tool,
+                            McpMapping.Arguments(mapping.Args, values),
+                            cancellationToken
+                        )
+                    )
+                    .ConfigureAwait(false);
+                if (result.IsError is true)
+                {
+                    throw McpMapping.ToolError(Name, mapping.Tool, result);
+                }
 
-            var value = McpMapping.String(McpMapping.Lookup(McpMapping.Body(result), mapping.Value));
-            if (value.Length is 0)
+                value = McpMapping.String(McpMapping.Lookup(McpMapping.Body(result), mapping.Value));
+                if (value.Length is 0)
+                {
+                    throw Failure(
+                        mapping.Tool,
+                        $"its answer has no \"{mapping.Value}\"",
+                        $"check providers.{Name}.load.value"
+                    );
+                }
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
             {
-                throw Failure(
-                    mapping.Tool,
-                    $"its answer has no \"{mapping.Value}\"",
-                    $"check providers.{Name}.load.value"
+                RecordWorkspace(
+                    new()
+                    {
+                        State = "failed",
+                        Solution = solution,
+                        Ms = Elapsed(started),
+                        Detail = error is ProviderException provider ? provider.Detail : error.Message,
+                    }
                 );
+                throw;
             }
 
-            Volatile.Write(ref _loaded, new(client, value));
+            RecordLoaded(previous, solution, value, Elapsed(started));
+            Volatile.Write(ref _loaded, new(client, value, solution));
             return value;
         }
         finally
@@ -627,7 +725,13 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
             : failed with { Result = failed.Result with { Bytes = output.Bytes, TimedOut = output.TimedOut } };
     }
 
-    /// <summary>The handles of the symbols the overloads call lists; none when it does not list them or fails.</summary>
+    /// <summary>The most pages of symbols a paged overloads call is asked for.</summary>
+    private const int OverloadPages = 20;
+
+    /// <summary>
+    /// The handles of the symbols the overloads call lists, every page of a paged list (up to
+    /// <see cref="OverloadPages"/>); none when it does not list them or fails.
+    /// </summary>
     private async Task<IReadOnlyList<string>> OverloadsAsync(
         OverloadMapping mapping,
         IReadOnlyDictionary<string, string> values,
@@ -636,22 +740,49 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
     {
         try
         {
-            var result = await _supervisor
-                .CallToolAsync(mapping.Tool, McpMapping.Arguments(mapping.Args, values), cancellationToken)
-                .ConfigureAwait(false);
-            if (result.IsError is true)
+            List<string> handles = [];
+            var offset = "";
+            for (var page = 0; page < OverloadPages; page++)
             {
-                return [];
+                var args = McpMapping.Arguments(mapping.Args, values);
+                if (offset.Length > 0)
+                {
+                    args[mapping.Page] = long.Parse(offset, NumberStyles.Integer, CultureInfo.InvariantCulture);
+                }
+
+                var result = await ObservedAsync(
+                        mapping.Tool,
+                        _supervisor.CallToolAsync(mapping.Tool, args, cancellationToken)
+                    )
+                    .ConfigureAwait(false);
+                if (result.IsError is true)
+                {
+                    // a later page that fails keeps the symbols listed before it
+                    return handles.Distinct(StringComparer.Ordinal).ToArray();
+                }
+
+                var body = McpMapping.Body(result);
+                var listed = McpMapping.Collect(body, mapping.Items);
+                if (!listed.Found)
+                {
+                    break;
+                }
+
+                handles.AddRange(
+                    listed
+                        .Entries.Select(entry => McpMapping.String(entry.Field(mapping.Value)))
+                        .Where(handle => handle.Length > 0)
+                );
+                var next = mapping.Next.Length > 0 ? McpMapping.String(McpMapping.Lookup(body, mapping.Next)) : "";
+                if (!long.TryParse(next, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) || next == offset)
+                {
+                    break;
+                }
+
+                offset = next;
             }
 
-            var listed = McpMapping.Collect(McpMapping.Body(result), mapping.Items);
-            return listed.Found
-                ? listed
-                    .Entries.Select(entry => McpMapping.String(entry.Field(mapping.Value)))
-                    .Where(handle => handle.Length > 0)
-                    .Distinct(StringComparer.Ordinal)
-                    .ToArray()
-                : [];
+            return handles.Distinct(StringComparer.Ordinal).ToArray();
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
@@ -672,8 +803,10 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
         CallToolResult result;
         try
         {
-            result = await _supervisor
-                .CallToolAsync(mapping.Tool, McpMapping.Arguments(mapping.Args, values), cancellationToken)
+            result = await ObservedAsync(
+                    mapping.Tool,
+                    _supervisor.CallToolAsync(mapping.Tool, McpMapping.Arguments(mapping.Args, values), cancellationToken)
+                )
                 .ConfigureAwait(false);
         }
         catch (Exception error) when (error is not OperationCanceledException)
@@ -1018,6 +1151,11 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
             }
         }
         var mapping = _configuration.Refresh!;
+        if (await WorkspaceRefreshAsync(mapping, request, cancellationToken).ConfigureAwait(false) is { } reloaded)
+        {
+            return reloaded;
+        }
+
         var arguments = mapping.Args.ToDictionary(
             pair => pair.Key,
             pair =>
@@ -1032,7 +1170,8 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
                     : pair.Value.Clone(),
             StringComparer.Ordinal
         );
-        var result = await _supervisor.CallToolAsync(mapping.Tool, arguments, cancellationToken).ConfigureAwait(false);
+        var result = await ObservedAsync(mapping.Tool, _supervisor.CallToolAsync(mapping.Tool, arguments, cancellationToken))
+            .ConfigureAwait(false);
         var text = McpMapping.Text(result);
         if (Pattern(mapping.Skip)?.IsMatch(text) is true)
         {
@@ -1098,7 +1237,7 @@ public class GenericMcpProvider : IProvider, IVersionedProvider
 
     internal sealed record Part(ProviderResult Result, bool Miss = false, bool Matched = false);
 
-    private sealed record Loaded(McpProcessClient Client, string Value);
+    private sealed record Loaded(McpProcessClient Client, string Value, string Solution);
 
     private sealed class Refreshing(
         string name,

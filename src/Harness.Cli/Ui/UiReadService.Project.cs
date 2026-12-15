@@ -302,7 +302,8 @@ internal sealed partial class UiReadService
             Days(request),
             DateTimeOffset.UtcNow,
             tools,
-            ProviderServerMap.Read(root, location.Configuration.Value.Providers)
+            ProviderServerMap.Read(root, location.Configuration.Value.Providers),
+            RemovedPacks.Serving(location.Configuration.Value.Providers)
         );
         report.Id = UiProjectCatalog.Text(project, "id");
         report.Root = root;

@@ -45,3 +45,9 @@ public interface IProviderProcessFactory
 {
     IProviderProcess Start(ProviderProcessOptions options);
 }
+
+/// <summary>A process factory that can tell whether a shared server already runs, without starting one.</summary>
+public interface ISharedServerProbe
+{
+    bool IsRunning(string key);
+}

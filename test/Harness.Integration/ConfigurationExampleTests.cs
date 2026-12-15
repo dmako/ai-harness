@@ -27,6 +27,8 @@ public sealed class ConfigurationExampleTests
             { typeof(RefreshMapping), "providers.<name>.refresh" },
             { typeof(ResolveMapping), "providers.<name>.resolve" },
             { typeof(LoadMapping), "providers.<name>.load" },
+            { typeof(ReadinessMapping), "providers.<name>.readiness" },
+            { typeof(ComplexityMapping), "providers.<name>.complexity" },
             { typeof(OverloadMapping), "providers.<name>.capabilities.\"code.symbol_search\".overloads" },
         };
 
@@ -35,7 +37,7 @@ public sealed class ConfigurationExampleTests
     public void EveryOptionHasACommentedExample(Type options, string table)
     {
         // options that are tables of their own have their own example
-        string[] tables = ["capabilities", "refresh", "resolve", "load", "overloads", "csharp", "go", "typescript", "metrics"];
+        string[] tables = ["capabilities", "refresh", "resolve", "load", "readiness", "complexity", "overloads", "csharp", "go", "typescript", "metrics"];
         var names = options
             .GetProperties(BindingFlags.Public | BindingFlags.Instance)
             .Select(property => JsonNamingPolicy.SnakeCaseLower.ConvertName(property.Name))

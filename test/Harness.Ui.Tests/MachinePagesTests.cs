@@ -246,6 +246,52 @@ public sealed class MachinePagesTests
     });
 
     [Fact]
+    public Task APinnedProviderShowsANewerVersionIsUpdatedAndRestartedSoItsServerStartsIt() => Ui.RunAsync(async () =>
+    {
+        const string Roslyn = """{"name":"roslyn-backed-mcp","title":"roslyn-backed-mcp","kind":"provider","executable":"dnx","state":"configured","detail":"[providers.roslyn-backed-mcp] starts Darylmcd.RoslynMcp {0} through dnx","can_set_up":false,"on":true,"package":"Darylmcd.RoslynMcp","version":"{0}","default_version":"5.4.1"}""";
+        var api = new FixtureApi();
+        api.Answers["/api/tools"] = $$"""{"config":"config.toml","tools":[{{Roslyn.Replace("{0}", "5.3.0", StringComparison.Ordinal)}}]}""";
+        api.Answers["/api/tools/versions"] = """{"versions":[{"name":"roslyn-backed-mcp","package":"Darylmcd.RoslynMcp","version":"5.3.0","latest":"5.4.1"}],"problems":[]}""";
+        var (window, _, model) = await Ui.OpenMainAsync(1280, 800, api: api, address: "#/machine");
+        var page = model.Page.Should().BeOfType<MachinePage>().Subject;
+        await Ui.UntilAsync(() => page.Tools.HasContent);
+        await page.Tools.Versions;
+        var row = page.Tools.Rows.Single();
+
+        row.HasPin.Should().BeTrue();
+        row.PinLine.Should().Be("Darylmcd.RoslynMcp 5.3.0 · 5.4.1 available");
+        row.ShowsUpdate.Should().BeTrue();
+        row.UpdateLabel.Should().Be("Update to 5.4.1");
+        row.RestartOffered.Should().BeFalse();
+        api.Reply = (path, _) =>
+            path switch
+            {
+                "/api/tools/roslyn-backed-mcp/update" => $$"""{"result":{"name":"roslyn-backed-mcp","changed":true,"path":"config.toml","message":"[providers.roslyn-backed-mcp] now starts Darylmcd.RoslynMcp 5.4.1 (was 5.3.0)"},"tools":[{{Roslyn.Replace("{0}", "5.4.1", StringComparison.Ordinal)}}],"running":1}""",
+                "/api/tools/roslyn-backed-mcp/restart" => $$"""{"result":{"name":"roslyn-backed-mcp","changed":true,"path":"config.toml","message":"Stopped the shared server of roslyn-backed-mcp"},"tools":[{{Roslyn.Replace("{0}", "5.4.1", StringComparison.Ordinal)}}],"running":0}""",
+                _ => null,
+            };
+
+        await page.Tools.UpdateCommand.ExecuteAsync(row);
+
+        api.Posts[^1].Path.Should().Be("/api/tools/roslyn-backed-mcp/update");
+        api.Posts[^1].Body.Should().Be("""{"version":"5.4.1"}""");
+        row = page.Tools.Rows.Single();
+        row.PinLine.Should().Be("Darylmcd.RoslynMcp 5.4.1");
+        row.ShowsUpdate.Should().BeFalse("5.4.1 is the newest");
+        row.RestartOffered.Should().BeTrue("a shared server still runs 5.3.0");
+        model.Services.Toasts.Items.Should().Contain(t => t.Text.Contains("now starts Darylmcd.RoslynMcp 5.4.1", StringComparison.Ordinal));
+        Ui.Settle();
+        var view = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ToolRestart");
+        view.IsVisible.Should().BeTrue();
+
+        await page.Tools.RestartCommand.ExecuteAsync(row);
+
+        api.Posts[^1].Path.Should().Be("/api/tools/roslyn-backed-mcp/restart");
+        page.Tools.Rows.Single().RestartOffered.Should().BeFalse();
+        model.Services.Toasts.Items.Should().Contain(t => t.Text == "Stopped the shared server of roslyn-backed-mcp");
+    });
+
+    [Fact]
     public Task EverySettingShowsItsChoicesAtOnceAndKeepsOneChosen() => Ui.RunAsync(async () =>
     {
         var preferences = new InMemoryPreferences();
@@ -429,6 +475,41 @@ public sealed class MachinePagesTests
                 ("/api/shared-servers/restart", """{"server":"0123456789abcdef0123456789abcdef"}"""),
                 ("/api/shared-servers/stop", """{"server":"fedcba9876543210fedcba9876543210"}""")
             );
+    });
+
+    [Fact]
+    public Task ASharedServerRowSaysWhetherItsWorkspaceIsReadyLoadingOrFailed() => Ui.RunAsync(async () =>
+    {
+        var api = new FixtureApi();
+        api.Answers["/api/shared-servers"] = """
+            {"servers":[{"id":"0123456789abcdef0123456789abcdef","root":"C:\\repos\\fixture","provider":"roslyn-backed-mcp","state":"ready","ready":true,"summary":"ready, 1 session","workspace":{"state":"ready","level":"ok","detail":"Harness.slnx loaded in 8.3 s, 21 projects"}},
+                        {"id":"1123456789abcdef0123456789abcdef","root":"C:\\repos\\loading","provider":"roslyn-backed-mcp","state":"ready","ready":true,"summary":"ready, 1 session","workspace":{"state":"loading","level":"ok","detail":"loading App.slnx since 21:30:00; a question waits for it"}},
+                        {"id":"2123456789abcdef0123456789abcdef","root":"C:\\repos\\broken","provider":"roslyn-backed-mcp","state":"ready","ready":true,"summary":"ready, 1 session","workspace":{"state":"failed","level":"warn","detail":"loading App.slnx failed in 2.1 s: The Request timer expired"}},
+                        {"id":"3123456789abcdef0123456789abcdef","root":"C:\\repos\\other","provider":"other-mcp","state":"ready","ready":true,"summary":"ready, 1 session"}]}
+            """;
+        var (window, _, model) = await Ui.OpenMainAsync(1280, 800, api: api, address: "#/machine");
+        var page = model.Page.Should().BeOfType<MachinePage>().Subject;
+        await Ui.UntilAsync(() => page.Servers.HasContent);
+        Ui.Settle();
+        var rows = page.Servers.Rows;
+
+        rows.Select(r => (r.HasWorkspace, r.WorkspaceWarns, r.WorkspaceLine))
+            .Should()
+            .Equal(
+                (true, false, "workspace ready: Harness.slnx loaded in 8.3 s, 21 projects"),
+                (true, false, "workspace loading: loading App.slnx since 21:30:00; a question waits for it"),
+                (true, true, "workspace failed: loading App.slnx failed in 2.1 s: The Request timer expired"),
+                (false, false, "")
+            );
+        var shown = window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text).ToArray();
+        shown.Should().Contain("workspace failed: loading App.slnx failed in 2.1 s: The Request timer expired");
+        shown.Should().Contain("workspace ready: Harness.slnx loaded in 8.3 s, 21 projects");
+        window
+            .GetVisualDescendants()
+            .OfType<TextBlock>()
+            .Single(t => t.Text == "workspace failed: loading App.slnx failed in 2.1 s: The Request timer expired")
+            .Classes.Should()
+            .Contain("error");
     });
 
     [Fact]

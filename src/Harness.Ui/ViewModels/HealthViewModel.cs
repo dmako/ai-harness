@@ -242,11 +242,49 @@ public sealed partial class HealthViewModel : SectionViewModel
             {
                 _services.Toasts.Show(result.Message ?? "Done");
                 _services.Live.RefreshAll();
+                if (result.Restart is { Length: > 0 } provider)
+                {
+                    await RestartAsync(provider);
+                }
             }
             else
             {
                 _services.Toasts.Fail(result.Message ?? "Failed", result.Output);
+                if (result.Restart is { Length: > 0 } provider)
+                {
+                    await RestartAsync(provider, failedLoad: true);
+                }
             }
+        }
+        catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
+        {
+            _services.Toasts.Fail(exception.Message);
+        }
+    }
+
+    /// <summary>
+    /// After a fix that changed a provider's settings: its running shared servers keep the old ones, so offer to
+    /// restart them; the next question then starts the server with the new settings.
+    /// </summary>
+    private async Task RestartAsync(string provider, bool failedLoad = false)
+    {
+        var confirm = new ConfirmDialog
+        {
+            Title = $"Restart {provider}?",
+            Message = failedLoad
+                ? "Its workspace still fails to load in the running shared server. Restarting stops that server; the next question or agent session loads the workspace in a new one."
+                : "Its running shared server keeps the old settings until it is restarted. The next question starts it with the new ones; agent sessions started before keep theirs until they are restarted.",
+            AcceptLabel = "Restart",
+        };
+        if (!await _services.Dialogs.ConfirmAsync(confirm))
+        {
+            return;
+        }
+
+        try
+        {
+            var restarted = await _services.Api.RestartToolAsync(provider, CancellationToken.None);
+            _services.Toasts.Show(restarted.Result.Message ?? $"Restarted {provider}");
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {

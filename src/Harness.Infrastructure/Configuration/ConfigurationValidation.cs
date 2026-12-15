@@ -273,6 +273,10 @@ internal static class ConfigurationValidation
                     && overloads.Arg.Length > 0,
                 $"{key}.overloads needs tool, items, value and arg"
             );
+            Require(
+                overloads.Next.Length > 0 == overloads.Page.Length > 0,
+                $"{key}.overloads.next and page go together"
+            );
             CheckArguments(overloads.Args, $"{key}.overloads.args");
         }
 

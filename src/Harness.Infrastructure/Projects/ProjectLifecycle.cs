@@ -397,6 +397,16 @@ public sealed class ProjectLifecycle(string? globalConfigurationPath = null, str
             {
                 inspection = inspection with { NuGet = NuGetProviderFix.Health(nuget) };
             }
+
+            if (RoslynProviderFix.Check(loaded, root, GlobalConfigurationPath) is { } roslyn)
+            {
+                inspection = inspection with { Roslyn = RoslynProviderFix.Health(roslyn) };
+            }
+
+            inspection = inspection with
+            {
+                Workspaces = [.. ProviderWorkspaceState.For(loaded, root, GlobalConfigurationPath).Select(view => view.Health())],
+            };
         }
 
         if (!location.Initialized)
@@ -425,19 +435,17 @@ public sealed class ProjectLifecycle(string? globalConfigurationPath = null, str
                     Worktrees = ProjectStore.Worktrees(database),
                 };
                 if (
-                    loaded.Value.Architecture.Complexity.Metrics.Enabled
-                    && inspection.Project is { } project
-                    && head is not null
+                    inspection.Project is { } project
+                    && Architecture.Metrics.ComplexityStore.For(GlobalConfigurationPath, project.Id) is var store
+                    && Architecture.ArchitectureProviders.MeasuresComplexity(loaded.Value, store)
                 )
                 {
-                    var status = Architecture
-                        .Metrics.MetricsStore.For(GlobalConfigurationPath, project.Id)
-                        .Status(head.Commit);
+                    var status = store.Status();
                     inspection = inspection with
                     {
                         Metrics = new(
                             "metrics",
-                            status.State is "failed" or "unsupported" ? "warn" : "ok",
+                            status.State is "failed" ? "warn" : "ok",
                             status.State + ": " + status.Detail,
                             status.Fix
                         ),

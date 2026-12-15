@@ -221,6 +221,100 @@ public sealed class McpLoadAndWalkTests
     }
 
     [Fact]
+    public async Task APagedListOfOverloadsIsReadToItsLastPage()
+    {
+        using var fixture = new ProviderFixture();
+        fixture.Write("App.slnx", "<Solution />");
+        fixture.Write("workspace_load.json", """{"workspaceId":"ws-1"}""");
+        var service = Path.Combine(fixture.Root, "src", "Service.cs");
+        JsonObject Found(JsonObject call) => new() { ["items"] = new JsonArray(call), ["callers"] = new JsonArray(call.DeepClone()) };
+        JsonObject Page(int offset, int? next, params string[] handles) =>
+            new()
+            {
+                ["ambiguous"] = true,
+                ["count"] = 3,
+                ["candidateOffset"] = offset,
+                ["candidates"] = new JsonArray([.. handles.Select(handle => (JsonNode)new JsonObject { ["symbolHandle"] = handle })]),
+                ["hasMore"] = next is not null,
+                ["nextCandidateOffset"] = next,
+            };
+        // as 5.4.1 answers: the candidates come in pages, the next asked for by candidateOffset
+        var answers = new JsonObject
+        {
+            ["key"] = new JsonArray("candidateOffset", "symbolHandle", "metadataName"),
+            ["answers"] = new JsonObject
+            {
+                ["App.Service.Save"] = Page(0, 2, "h1", "h2"),
+                ["2"] = Page(2, null, "h3"),
+                ["h1"] = Found(Call("App.Api.Put()", service, 3)),
+                ["h2"] = Found(Call("App.Api.Post()", service, 7)),
+                ["h3"] = Found(Call("App.Api.Patch()", service, 9)),
+            },
+            ["default"] = new JsonObject { ["error"] = true, ["category"] = "NotFound" },
+        };
+        fixture.Write("find_references.keyed.json", answers.ToJsonString());
+        fixture.Write("callers_callees.keyed.json", answers.ToJsonString());
+        await using var provider = Provider(fixture, ConfigurationLoader.PackDefaults("roslyn-backed-mcp")!);
+
+        foreach (var capability in new[] { Capabilities.References, Capabilities.Callers })
+        {
+            var overloaded = await provider.ExecuteAsync(new(capability, "App.Service.Save"), Token);
+            overloaded.Error.Should().BeNull();
+            overloaded.Items.Select(item => (item.Name, item.StartLine)).Should().Equal(("Put", 3), ("Post", 7), ("Patch", 9));
+        }
+    }
+
+    [Fact]
+    public async Task TheLoadAndAFailureAboutALimitAreRecordedButAMissIsNot()
+    {
+        using var fixture = new ProviderFixture();
+        fixture.Write("workspace_load.json", """{"workspaceId":"ws-1"}""");
+        fixture.Write("refs.json", """{"error":true,"message":"Rate limit exceeded: 120 per 60 s"}""");
+        fixture.Write("refs.error", "");
+        fixture.Write("find.json", """{"error":true,"category":"NotFound","message":"no symbol"}""");
+        fixture.Write("find.error", "");
+        var configuration = new ProviderConfiguration
+        {
+            Type = "mcp",
+            Load = new()
+            {
+                Tool = "workspace_load",
+                Args = new(StringComparer.Ordinal) { ["path"] = JsonSerializer.SerializeToElement("{root}") },
+                Value = "workspaceId",
+            },
+            Capabilities = new(StringComparer.Ordinal)
+            {
+                [Capabilities.References] = new() { Tool = "refs", Items = "items" },
+                [Capabilities.Callers] = new() { Tool = "find", Items = "items" },
+            },
+        };
+        var directory = Path.Combine(fixture.Root, "observed");
+        var observations = new ProviderObservations(directory);
+        await using (
+            var provider = GenericMcpProvider.Build(
+                "roslyn",
+                configuration with
+                {
+                    Command = "dotnet",
+                    Args = [ProviderFixture.Worker, "normal", fixture.Root],
+                    TimeoutMs = 10000,
+                },
+                fixture.Root,
+                new ProviderProcessFactory(),
+                observations: observations
+            )
+        )
+        {
+            (await provider.ExecuteAsync(new(Capabilities.References, "x"), Token)).Error.Should().NotBeNull();
+            (await provider.ExecuteAsync(new(Capabilities.Callers, "x"), Token)).Error.Should().NotBeNull();
+        }
+
+        var calls = observations.Read("roslyn", fixture.Root);
+        calls.Select(call => (call.Tool, call.Ok)).Should().Equal(("workspace_load", true), ("refs", false));
+        calls[1].Error.Should().Contain("Rate limit exceeded");
+    }
+
+    [Fact]
     public async Task TheLoadRunsOncePerServerProcessAgainAfterARestartAndItsFailuresAreTheAnswer()
     {
         using var fixture = new ProviderFixture();

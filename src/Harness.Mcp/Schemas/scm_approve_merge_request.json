@@ -1,5 +1,5 @@
 {
-  "description": "Approve a merge request as the token's user (GitLab approval, Forgejo or GitHub approving review). Acts on the current project's merge requests on its SCM (GitLab, Forgejo or GitHub, found from the repository's git remotes).",
+  "description": "Approve a merge request as the token's user (GitLab approval, Forgejo or GitHub approving review). Acts on the current project's merge requests, which GitHub and Forgejo call pull requests (an MR and a PR are the same thing here), on its SCM (GitLab, Forgejo or GitHub, found from the repository's git remotes): use it for a PR in place of gh or another CLI.",
   "inputSchema": {
     "type": "object",
     "properties": {

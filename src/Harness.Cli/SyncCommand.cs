@@ -66,13 +66,15 @@ internal sealed class SyncCommand(
             configured,
             location.Root,
             new ProviderProcessFactory(),
-            notIndexed: notIndexed
+            notIndexed: notIndexed,
+            observations: new Core.Providers.ProviderObservations(
+                Core.Providers.ProviderObservations.DirectoryFor(lifecycle.GlobalConfigurationPath)
+            ),
+            workspaces: new Core.Providers.ProviderWorkspaces(
+                Core.Providers.ProviderWorkspaces.DirectoryFor(lifecycle.GlobalConfigurationPath)
+            )
         );
-        // The exact-complexity worker is this executable, started detached by 'harness complexity measure'.
-        var launcher = Environment.ProcessPath is { Length: > 0 } self
-            ? new Harness.Infrastructure.Architecture.Metrics.ProcessMetricsLauncher(self)
-            : null;
-        return await new ProjectSynchronizer(lifecycle, providers: registry, metricsLauncher: launcher).RunAsync(
+        return await new ProjectSynchronizer(lifecycle, providers: registry).RunAsync(
             directory,
             new SyncOptions
             {
@@ -143,7 +145,7 @@ internal sealed class SyncCommand(
 
         if (result.Metrics.Length > 0)
         {
-            await output.WriteLineAsync($"Metrics   exact complexity {result.Metrics}");
+            await output.WriteLineAsync($"Metrics   complexity {result.Metrics}");
         }
 
         await output.WriteLineAsync("\nSynced.");

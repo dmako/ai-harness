@@ -449,6 +449,7 @@ The `scm_` tools (see [mcp](mcp.md)) reach SCMs through `IScmSession` (Harness.S
 the project's resolution, the machine's `IScmConfiguration` for tokens and the
 `ScmProviderRegistry`. `HarnessStateSession` implements it; `harness mcp` gives it
 the GitLab, Forgejo and GitHub providers, so Mcp needs neither Infrastructure nor the
-providers. The generated agent instructions (`AgentGuidance`) tell agents how to
-review a merge request with them, and to change, approve or open one
+providers. The generated agent instructions (`AgentGuidance`) tell agents that a
+pull request is a merge request, to use these tools for either rather than `gh`, how to
+review one with them, and to change, approve or open one
 (`scm_create_merge_request`) only when the user asks.

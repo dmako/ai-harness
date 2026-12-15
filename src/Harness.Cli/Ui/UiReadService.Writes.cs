@@ -52,6 +52,14 @@ internal sealed partial class UiReadService : IUiWriteApi
             {
                 return await SwitchToolAsync(request, token);
             }
+            if (endpoint is "/api/tools/{name}/update")
+            {
+                return await UpdateToolAsync(request, token);
+            }
+            if (endpoint is "/api/tools/{name}/restart")
+            {
+                return await RestartToolAsync(request, token);
+            }
             if (endpoint is "/api/shared-servers/{action}")
             {
                 return await WriteSharedServerAsync(request, token);

@@ -147,4 +147,7 @@ public sealed class FixResult
     public required bool Ok { get; init; }
     public string? Message { get; init; }
     public string? Output { get; init; }
+
+    /// <summary>The provider whose running shared servers keep the old settings until restarted (roslyn-config).</summary>
+    public string? Restart { get; init; }
 }

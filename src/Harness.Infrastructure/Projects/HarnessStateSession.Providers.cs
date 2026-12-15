@@ -55,12 +55,105 @@ public sealed partial class HarnessStateSession
         return snapshot;
     }
 
+    /// <summary>
+    /// The provider's settings against the repository, when harness checks them (roslyn-backed-mcp, TASK-0243) and
+    /// something is off: what an agent sees before a question fails, with the fix the user can run.
+    /// </summary>
+    /// <summary>
+    /// The provider's workspace for this repository (TASK-0244): its state, the server's readiness verdict, project
+    /// and error counts and how long it took, so an agent knows whether its C# answers can be trusted yet.
+    /// </summary>
+    private JsonElement? WorkspaceOf(string provider)
+    {
+        if (globalConfigurationPath is null)
+        {
+            return null;
+        }
+
+        if (
+            ProviderWorkspaceState
+                .For(location.Configuration, location.Root, globalConfigurationPath)
+                .FirstOrDefault(view => view.Provider == provider) is not { } view
+        )
+        {
+            return null;
+        }
+
+        return HarnessJson.SerializeToElement(
+            new JsonObjectMap
+            {
+                ["state"] = view.State,
+                ["level"] = view.Level,
+                ["detail"] = view.Detail,
+                ["verdict"] = view.Recorded?.Verdict ?? "",
+                ["projects"] = view.Recorded?.Projects ?? 0,
+                ["errors"] = view.Recorded?.Errors ?? 0,
+                ["load_ms"] = view.Recorded?.Ms ?? 0,
+                ["fix"] = view.State is "failed" ? ProviderWorkspaceView.Retry : null,
+            }
+        );
+    }
+
+    private JsonElement? SettingsCheck(string provider)
+    {
+        if (globalConfigurationPath is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            if (
+                RoslynProviderFix.Check(location.Configuration, location.Root, globalConfigurationPath) is not { } check
+                || check.Provider != provider
+                || check.Findings.Count is 0
+            )
+            {
+                return null;
+            }
+
+            return HarnessJson.SerializeToElement(
+                new JsonObjectMap
+                {
+                    ["level"] = check.Level,
+                    ["detail"] = check.Detail,
+                    ["fix"] = check.Fix,
+                    ["findings"] = check
+                        .Findings.Select(finding => new JsonObjectMap
+                        {
+                            ["id"] = finding.Id,
+                            ["level"] = finding.Level,
+                            ["setting"] = finding.Key,
+                            ["value"] = finding.Current,
+                            ["proposed"] = finding.Proposed,
+                            ["message"] = finding.Message,
+                        })
+                        .ToArray(),
+                }
+            );
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     public async Task<IReadOnlyDictionary<string, JsonElement>> ReadProviderStatisticsAsync(
         string provider,
         CancellationToken cancellationToken
     )
     {
         var result = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        if (SettingsCheck(provider) is { } configuration)
+        {
+            result["configuration"] = configuration;
+        }
+
+        if (WorkspaceOf(provider) is { } workspace)
+        {
+            result["workspace"] = workspace;
+        }
+
         if (!File.Exists(location.DatabasePath))
         {
             return result;
@@ -142,13 +235,18 @@ public sealed partial class HarnessStateSession
         }
 
         var snapshot = await ReadProviderProjectAsync(cancellationToken).ConfigureAwait(false);
-        return snapshot.ProjectId.Length is 0
-            ? new("idle", "the project is not registered yet; run 'harness init'")
-            : Architecture
-                .Metrics.MetricsStore.For(
-                    globalConfigurationPath ?? Configuration.ConfigurationPaths.GlobalPath(),
-                    snapshot.ProjectId
-                )
-                .Status(snapshot.Commit);
+        if (snapshot.ProjectId.Length is 0)
+        {
+            return new("idle", "the project is not registered yet; run 'harness init'");
+        }
+
+        var store = Architecture.Metrics.ComplexityStore.For(
+            globalConfigurationPath ?? Configuration.ConfigurationPaths.GlobalPath(),
+            snapshot.ProjectId
+        );
+        return !Architecture.ArchitectureProviders.MeasuresComplexity(location.Configuration.Value, store)
+            ? null
+            : store
+                .Status();
     }
 }
