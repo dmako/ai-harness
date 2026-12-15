@@ -598,7 +598,7 @@ public sealed class ProjectLifecycleTests
         var dry = await fixture.CliAsync("doctor", "--fix", "roslyn-config", "--project", root, "--dry-run");
         dry.Code.Should().Be(0, dry.Output + dry.Error);
         dry.Output.Should()
-            .Contain($"Would set in [providers.roslyn-backed-mcp] of {config}:")
+            .Contain($"Would set in [providers.roslyn-backed-mcp] of {ConfigurationPaths.ProjectPath(located)}:")
             .And.Contain("ROSLYNMCP_MAX_WORKSPACES: 0 to 16")
             .And.Contain("ROSLYNMCP_REQUEST_TIMEOUT_SECONDS: 300 to 600")
             .And.Contain("timeout_ms: 300000 to 600000")
