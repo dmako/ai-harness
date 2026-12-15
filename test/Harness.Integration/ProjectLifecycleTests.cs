@@ -552,6 +552,13 @@ public sealed class ProjectLifecycleTests
         const string Before =
             "# ours\n[providers.roslyn-backed-mcp]  # the project's own\nenv = { ROSLYNMCP_MAX_WORKSPACES = \"0\" }\n";
         await File.WriteAllTextAsync(config, Before, token);
+        // The configuration was written well before the failure: a file system's timestamp can run ahead of the
+        // clock the failure is recorded by (macOS), and a failure from before the last change does not count.
+        foreach (var written in new[] { fixture.GlobalConfig, config })
+        {
+            File.SetLastWriteTimeUtc(written, DateTime.UtcNow.AddMinutes(-1));
+        }
+
         // a load the server cut off at its request timeout, as the provider recorded it
         new Harness.Core.Providers.ProviderObservations(
             Harness.Core.Providers.ProviderObservations.DirectoryFor(fixture.GlobalConfig)

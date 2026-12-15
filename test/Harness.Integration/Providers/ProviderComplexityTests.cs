@@ -62,7 +62,8 @@ public sealed class ProviderComplexityTests
     public async Task ALoadedWorkspaceIsAskedInBatchesAndAFullAnswerIsSplit()
     {
         using var repository = new ProviderFixture();
-        using var fixture = Worker(repository.Root);
+        // The server names the files under the root with its links resolved, as on macOS (/var is /private/var).
+        using var fixture = Worker(Path.Combine(Path.GetTempPath(), "private", Path.GetFileName(repository.Root)));
         repository.Write("App.slnx", "<Solution />");
         await using var provider = GenericMcpProvider.Build(
             Name,

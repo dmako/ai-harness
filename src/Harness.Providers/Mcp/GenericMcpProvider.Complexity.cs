@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Harness.Core.Architecture;
+using Harness.Core.Projects;
 using Harness.Core.Providers;
 using Harness.Providers.Serialization;
 
@@ -89,7 +90,7 @@ public partial class GenericMcpProvider
 
         foreach (var item in items.EnumerateArray())
         {
-            if (Member(mapping, item) is { } member)
+            if (Member(mapping, item, files) is { } member)
             {
                 members.Add(member);
             }
@@ -97,7 +98,7 @@ public partial class GenericMcpProvider
     }
 
     /// <summary>One answer item as a member: its path relative to the root, its name as Type.Member.</summary>
-    private MeasuredMember? Member(ComplexityMapping mapping, JsonElement item)
+    private MeasuredMember? Member(ComplexityMapping mapping, JsonElement item, IReadOnlyList<string> files)
     {
         string Field(string path) => path.Length is 0 ? "" : McpMapping.String(McpMapping.Lookup(item, path));
         var path = Field(mapping.Path);
@@ -106,7 +107,7 @@ public partial class GenericMcpProvider
             return null;
         }
 
-        var relative = Path.IsPathRooted(path) ? Path.GetRelativePath(_root, path) : path;
+        var relative = Relative(path, files);
         var type = Field(mapping.Type);
         var name = Field(mapping.Name) is ".ctor" or ".cctor" ? type : Field(mapping.Name);
         _ = double.TryParse(
@@ -123,6 +124,20 @@ public partial class GenericMcpProvider
             complexity,
             (int)Math.Round(maintainability, MidpointRounding.AwayFromZero)
         );
+    }
+
+    /// <summary>
+    /// The asked file the server's path names. Matched by its end, as the server may resolve links in the root
+    /// (macOS's /var is /private/var); any other path is made relative to the root.
+    /// </summary>
+    private string Relative(string path, IReadOnlyList<string> files)
+    {
+        var slashed = path.Replace('\\', '/');
+        return files.FirstOrDefault(file =>
+                slashed.Equals(file, PathIdentity.Comparison)
+                || slashed.EndsWith("/" + file, PathIdentity.Comparison)
+            )
+            ?? (Path.IsPathRooted(path) ? Path.GetRelativePath(_root, path) : path);
     }
 
     /// <summary>The version the command pins (Package@1.2.3), else the version the server reported.</summary>
