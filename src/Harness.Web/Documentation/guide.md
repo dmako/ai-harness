@@ -299,11 +299,12 @@ telemetry if you turn it on.
   (`harness workspace`): workspace-level knowledge applies to all members,
   and searches can span them.
 
-## Merge requests on GitLab, Forgejo and GitHub
+## Merge requests and pull requests on GitLab, Forgejo and GitHub
 
 harness lets agents read and review the merge requests of a project hosted on
 GitLab (REST API v4), Forgejo (REST API v1, also Gitea) or GitHub (github.com
-or GitHub Enterprise Server; there they are pull requests): list them, read the
+or GitHub Enterprise Server; there they are pull requests, and agents treat a
+PR as an MR, through harness rather than `gh`): list them, read the
 details, diff and comments, comment on the whole request or on one changed
 line, change the title or description, approve, and open new ones.
 
@@ -374,7 +375,7 @@ the connection and whether the project is reachable with its token, and shows
 how often agents called the `scm_` tools and how many calls failed.
 
 **Agentic code review.** Ask your agent to review a merge request, for example
-"review merge request 42". It reads the request (`scm_get_merge_request_details`),
+"review merge request 42" or "review PR 42". It reads the request (`scm_get_merge_request_details`),
 its diff (`scm_get_merge_request_diff`) and the discussion so far
 (`scm_get_merge_request_comments`), reads the code around the changes in the
 working tree, then leaves one comment per finding on the line it is about

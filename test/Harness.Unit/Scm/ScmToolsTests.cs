@@ -394,6 +394,26 @@ public sealed class ScmToolsTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task APullRequestIsRoutedToTheScmToolsLikeAMergeRequest()
+    {
+        // agents asked about a PR (on GitHub above all) use the scm_ tools, not gh
+        Harness.Core.Instructions.AgentGuidance.Body.Should()
+            .Contain("Merge requests and pull requests (MR and PR are the same thing)")
+            .And.Contain("than `gh` or another CLI whenever an SCM matches the project");
+        var schemas = typeof(HarnessMcpServer)
+            .Assembly.GetManifestResourceNames()
+            .Where(name => name.StartsWith("Harness.Mcp.Schemas.scm_", StringComparison.Ordinal) && name.Contains("merge_request", StringComparison.Ordinal))
+            .ToList();
+        schemas.Should().HaveCount(10);
+        foreach (var resource in schemas)
+        {
+            using var stream = typeof(HarnessMcpServer).Assembly.GetManifestResourceStream(resource)!;
+            using var schema = await JsonDocument.ParseAsync(stream, cancellationToken: Token);
+            schema.RootElement.GetProperty("description").GetString().Should().Contain("pull request", resource).And.Contain("in place of gh", resource);
+        }
+    }
+
     private sealed class FakeSession(IScmConfiguration store, ScmResolution resolution)
         : IHarnessStateSession,
             IScmSession

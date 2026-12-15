@@ -37,7 +37,8 @@ suggested work and knowledge are represented as pending proposals.
 `Scm/ScmTools` serves the eleven `scm_` tools over the session's `IScmSession`
 (Harness.Scm: the project's SCM resolution, the machine's SCM connections and
 the providers the CLI composes). Each acts on the current project's SCM and
-project as its git remotes (or `[scm]`) name them; a merge request is its
+project as its git remotes (or `[scm]`) name them; a merge request (a pull request on
+GitHub and Forgejo, which the descriptions and agent guidance say) is its
 project-scoped number (GitLab iid, Forgejo index, GitHub pull request number).
 
 | Tool | Does |

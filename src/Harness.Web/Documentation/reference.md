@@ -846,7 +846,9 @@ you, that each SCM has its token and answers its connection test (all tested
 at once, 15 s at most each), and which SCM and project this repository is on
 and whether the token reaches that project. No SCM configured is only noted.
 
-Agents work with the project's merge requests through these MCP tools. Each
+Agents work with the project's merge requests, which GitHub and Forgejo call
+pull requests, through these MCP tools: the agent guidance tells agents to use
+them for a PR as for an MR, rather than `gh` or another CLI. Each
 acts on the current project's SCM and project; `merge_request_id` is the number
 the SCM shows (GitLab `!7` is 7, Forgejo or GitHub pull request `#7` is 7).
 
