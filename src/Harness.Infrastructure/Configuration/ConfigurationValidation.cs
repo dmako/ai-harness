@@ -53,6 +53,10 @@ internal static class ConfigurationValidation
         Require(!string.IsNullOrWhiteSpace(configuration.Storage.DbPath), "storage.db_path must not be empty");
         Require(configuration.Storage.BusyTimeoutMs >= 0, "storage.busy_timeout_ms must be >= 0");
         Require(
+            configuration.Mcp.ResponseBytes >= McpConfiguration.MinimumResponseBytes,
+            $"mcp.response_bytes must be >= {McpConfiguration.MinimumResponseBytes}"
+        );
+        Require(
             configuration.Log.Level is "debug" or "info" or "warn" or "error",
             "log.level must be debug, info, warn or error"
         );

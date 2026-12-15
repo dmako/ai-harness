@@ -37,6 +37,17 @@ public static partial class ConfigurationExample
             ]
         ),
         new(
+            "mcp",
+            "the MCP server's tool results",
+            [
+                new(
+                    "response_bytes",
+                    "20000",
+                    "a list result (memory_search) pages with next_cursor beyond this many bytes; at least 2000"
+                ),
+            ]
+        ),
+        new(
             "architecture.complexity",
             "cyclomatic complexity of functions",
             [
@@ -257,7 +268,7 @@ public static partial class ConfigurationExample
     /// </summary>
     internal static IReadOnlyList<(string Pattern, IReadOnlyList<string>? Keys)> Schema { get; } =
     [
-        ("", ["storage", "log", "sync", "update", "architecture", "providers", "pricing", "scm"]),
+        ("", ["storage", "log", "sync", "update", "mcp", "architecture", "providers", "pricing", "scm"]),
         ("scm", ["name", "project", "remote"]),
         ("pricing", null),
         ("pricing.*", ["input", "cached_input", "cache_write", "output"]),
@@ -265,6 +276,7 @@ public static partial class ConfigurationExample
         ("log", ["level"]),
         ("sync", ["ignore"]),
         ("update", ["check", "prerelease"]),
+        ("mcp", ["response_bytes"]),
         ("architecture", ["complexity", "packages"]),
         ("architecture.complexity", ["languages", "note", "warn", "problem", "csharp", "go", "typescript", "metrics"]),
         ("architecture.complexity.csharp", Levels),

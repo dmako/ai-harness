@@ -1,5 +1,5 @@
 {
-  "description": "The architecture findings of this project (scope project, default) or between the services of its workspaces (scope workspace), read from the files now: kind, level, basis (fact, or heuristic: read from names or thresholds), title, why, what could help, evidence (file:line), status since the last change (new, changed, unchanged, gone) and the author's mark (by design with the reason, back for review, or a task); a boundary finding names the recorded rule it breaks. Boundary rules are knowledge: lines such as 'group Domain = *.Domain', 'layers: Api > BL > DAL', 'forbid: Domain -> *.DAL', 'only: Application -> Domain' in a constraint, decision or convention (propose new ones with memory_propose). Drift (a broken rule, or knowledge naming code that is gone: stale-knowledge) can be resolved either way: propose a corrected statement with memory_propose (supersedes = the rule's memory) or a task fixing the code with architecture_propose. Without a filter the answer is a summary by kind and one line per finding; filter by kind or area (a path prefix; for workspace findings also a member's name), or give a key, for findings in full (why, what could help, every place). Explain and suggest; never act on a finding until it is a task. Architectural tasks and by-design marks are the author's: propose them to the user, never create them. A finding marked by design is intended (its reason says why): do not raise it again; one back for review grew since it was marked.",
+  "description": "The architecture findings of this project (scope project, default) or between the services of its workspaces (scope workspace), read from the files now: kind, level, basis (fact, or heuristic: read from names or thresholds), title, why, what could help, evidence (file:line), status since the last change (new, changed, unchanged, gone) and the author's mark (by design with the reason, back for review, or a task); a boundary finding names the recorded rule it breaks. Boundary rules are knowledge: lines such as 'group Domain = *.Domain', 'layers: Api > BL > DAL', 'forbid: Domain -> *.DAL', 'only: Application -> Domain' in a constraint, decision or convention (propose new ones with memory_propose). Drift (a broken rule, or knowledge naming code that is gone: stale-knowledge) can be resolved either way: propose a corrected statement with memory_propose (supersedes = the rule's memory) or a task fixing the code with architecture_propose. Without a filter the answer is a summary by kind and one line per finding; filter by kind or area (a path prefix; for workspace findings also a member's name), or give a key, for findings in full (why, what could help, every place). Explain and suggest; never act on a finding until it is a task. Architectural tasks and by-design marks are the author's: propose them to the user, never create them. A finding marked by design is intended (its reason says why): do not raise it again; one back for review grew since it was marked. Large results come in pages: pass next_cursor back as cursor for the rest of groups.",
   "inputSchema": {
     "type": "object",
     "properties": {
@@ -34,6 +34,10 @@
       "snippets": {
         "type": "boolean",
         "description": "also the code at each listed finding's evidence (the function it names, a repeated run, lines around a line), within a size budget: to judge whether a finding is real"
+      },
+      "cursor": {
+        "type": "string",
+        "description": "next_cursor from the previous page of this same call; omit for the first page"
       }
     },
     "additionalProperties": false
@@ -378,6 +382,18 @@
       },
       "note": {
         "type": "string"
+      },
+      "total": {
+        "type": "integer",
+        "description": "how many groups there are in all pages"
+      },
+      "next_cursor": {
+        "type": "string",
+        "description": "present while more remain: pass it as cursor, with the same other arguments, for the next page"
+      },
+      "truncated": {
+        "type": "boolean",
+        "description": "the response size ([mcp] response_bytes) cut this page short, or shortened an item"
       }
     },
     "required": [

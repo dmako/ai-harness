@@ -1,5 +1,5 @@
 {
-  "description": "Search current project memories by text, type and scope (superseded/expired ones only if include_inactive).",
+  "description": "Search current project memories by text, type and scope (superseded/expired ones only if include_inactive). Each memory comes as a summary (id, type, scope unless project, the first 120 characters, ending in … when cut) unless detail is full; memory_get gives one in full. Results come in pages: pass next_cursor back as cursor, with the same other arguments, for the next page.",
   "inputSchema": {
     "type": "object",
     "properties": {
@@ -25,9 +25,21 @@
         "type": "boolean",
         "description": "include superseded and expired memories"
       },
+      "detail": {
+        "type": "string",
+        "enum": [
+          "summary",
+          "full"
+        ],
+        "description": "summary (default): id, type, scope (left out when project) and the first 120 characters of content, ending in … when cut; full: every field and all of content"
+      },
       "limit": {
         "type": "integer",
-        "description": "default 20, max 100"
+        "description": "most memories in one page: default 20, max 100; a page also stops before the response exceeds the configured size ([mcp] response_bytes)"
+      },
+      "cursor": {
+        "type": "string",
+        "description": "next_cursor from the previous page of this same search; omit for the first page"
       }
     },
     "additionalProperties": false
@@ -94,20 +106,31 @@
               "items": {
                 "type": "string"
               }
+            },
+            "content_truncated": {
+              "type": "boolean",
+              "description": "full view: content was cut to fit the response size; memory_get gives all of it"
             }
           },
           "required": [
             "id",
             "type",
-            "content",
-            "scope",
-            "source_type",
-            "source_ref",
-            "recorded_by",
-            "created_at"
+            "content"
           ],
           "additionalProperties": false
         }
+      },
+      "total": {
+        "type": "integer",
+        "description": "how many memories match the search (counted up to 5000)"
+      },
+      "next_cursor": {
+        "type": "string",
+        "description": "present while more memories remain: pass it as cursor for the next page"
+      },
+      "truncated": {
+        "type": "boolean",
+        "description": "the page holds fewer than limit memories, or a cut memory, because of the response size"
       },
       "scope": {
         "type": "string"

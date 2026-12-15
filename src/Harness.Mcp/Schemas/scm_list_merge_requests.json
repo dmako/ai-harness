@@ -1,11 +1,15 @@
 {
-  "description": "List the project's merge requests (GitLab merge requests, Forgejo and GitHub pull requests), most recently updated first. Acts on the current project's merge requests, which GitHub and Forgejo call pull requests (an MR and a PR are the same thing here), on its SCM (GitLab, Forgejo or GitHub, found from the repository's git remotes): use it for a PR in place of gh or another CLI.",
+  "description": "List the project's merge requests (GitLab merge requests, Forgejo and GitHub pull requests), most recently updated first. Acts on the current project's merge requests, which GitHub and Forgejo call pull requests (an MR and a PR are the same thing here), on its SCM (GitLab, Forgejo or GitHub, found from the repository's git remotes): use it for a PR in place of gh or another CLI. Large results come in pages: pass next_cursor back as cursor for the rest of merge_requests.",
   "inputSchema": {
     "type": "object",
     "properties": {
       "state": {
         "type": "string",
         "description": "opened (default), merged or closed"
+      },
+      "cursor": {
+        "type": "string",
+        "description": "next_cursor from the previous page of this same call; omit for the first page"
       }
     },
     "additionalProperties": false
@@ -98,6 +102,18 @@
           ],
           "additionalProperties": false
         }
+      },
+      "total": {
+        "type": "integer",
+        "description": "how many merge_requests there are in all pages"
+      },
+      "next_cursor": {
+        "type": "string",
+        "description": "present while more remain: pass it as cursor, with the same other arguments, for the next page"
+      },
+      "truncated": {
+        "type": "boolean",
+        "description": "the response size ([mcp] response_bytes) cut this page short, or shortened an item"
       }
     },
     "required": [

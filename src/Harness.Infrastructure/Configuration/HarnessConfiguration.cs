@@ -11,6 +11,9 @@ public sealed record HarnessConfiguration
 
     /// <summary>The release check of harness update and the Machine page ([update], read from the global file).</summary>
     public UpdateConfiguration Update { get; set; } = new();
+
+    /// <summary>How the MCP server shapes tool results ([mcp]).</summary>
+    public McpConfiguration Mcp { get; set; } = new();
     public ArchitectureConfiguration Architecture { get; set; } = new();
     public Dictionary<string, ProviderConfiguration> Providers { get; set; } = new(StringComparer.Ordinal);
 
@@ -47,6 +50,18 @@ public sealed record UpdateConfiguration
 {
     public bool Check { get; set; } = true;
     public bool Prerelease { get; set; }
+}
+
+/// <summary>
+/// The MCP server's tool results: a list result (memory_search) stops adding items before its JSON exceeds
+/// ResponseBytes and returns a next_cursor for the rest, so it stays under MCP clients' tool-output limits.
+/// </summary>
+public sealed record McpConfiguration
+{
+    public const int DefaultResponseBytes = Harness.Core.Projects.HarnessRuntime.DefaultResponseBytes;
+    public const int MinimumResponseBytes = 2_000;
+
+    public int ResponseBytes { get; set; } = DefaultResponseBytes;
 }
 
 public sealed record ArchitectureConfiguration

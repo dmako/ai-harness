@@ -1,8 +1,13 @@
 {
-  "description": "List the blueprints: what each group of tasks is for (goal), when it is done (exit criteria), notes, and its tasks' progress by status. task_next takes one blueprint's tasks; propose new or changed blueprints with task_blueprint_propose.",
+  "description": "List the blueprints: what each group of tasks is for (goal), when it is done (exit criteria), notes, and its tasks' progress by status. task_next takes one blueprint's tasks; propose new or changed blueprints with task_blueprint_propose. Large results come in pages: pass next_cursor back as cursor for the rest of blueprints.",
   "inputSchema": {
     "type": "object",
-    "properties": {},
+    "properties": {
+      "cursor": {
+        "type": "string",
+        "description": "next_cursor from the previous page of this same call; omit for the first page"
+      }
+    },
     "additionalProperties": false
   },
   "name": "task_blueprints",
@@ -67,6 +72,18 @@
           ],
           "additionalProperties": false
         }
+      },
+      "total": {
+        "type": "integer",
+        "description": "how many blueprints there are in all pages"
+      },
+      "next_cursor": {
+        "type": "string",
+        "description": "present while more remain: pass it as cursor, with the same other arguments, for the next page"
+      },
+      "truncated": {
+        "type": "boolean",
+        "description": "the response size ([mcp] response_bytes) cut this page short, or shortened an item"
       }
     },
     "required": [

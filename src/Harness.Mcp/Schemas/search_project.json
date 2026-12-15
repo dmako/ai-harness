@@ -1,5 +1,5 @@
 {
-  "description": "Search this project's code through harness providers. kind: 'symbol' (definitions by name/concept), 'text' (occurrences), 'file' (file names), 'callers' (who calls the symbol named by query), 'references' (every use of that symbol), 'impact' (what a change to that symbol affects, transitively, with depth = hops; check before editing), or 'all' (symbol+text, default). Plain-text query. Each result names the provider that produced it.",
+  "description": "Search this project's code through harness providers. kind: 'symbol' (definitions by name/concept), 'text' (occurrences), 'file' (file names), 'callers' (who calls the symbol named by query), 'references' (every use of that symbol), 'impact' (what a change to that symbol affects, transitively, with depth = hops; check before editing), or 'all' (symbol+text, default). Plain-text query. Each result names the provider that produced it. Large results come in pages: pass next_cursor back as cursor for the rest of results.",
   "inputSchema": {
     "type": "object",
     "properties": {
@@ -30,6 +30,10 @@
       "depth": {
         "type": "string",
         "description": "light (default; always start here) or deep. Use deep only when the user explicitly asks for deeper or compiler-exact cross-project answers: it starts heavy providers (the C# compiler server) in every member and can take up to 60 s"
+      },
+      "cursor": {
+        "type": "string",
+        "description": "next_cursor from the previous page of this same call; omit for the first page"
       }
     },
     "required": [
@@ -115,7 +119,8 @@
         }
       },
       "truncated": {
-        "type": "boolean"
+        "type": "boolean",
+        "description": "also true when the response size ([mcp] response_bytes) cut this page short"
       },
       "calls": {
         "type": [
@@ -162,6 +167,14 @@
       },
       "stale": {
         "type": "string"
+      },
+      "total": {
+        "type": "integer",
+        "description": "how many results there are in all pages"
+      },
+      "next_cursor": {
+        "type": "string",
+        "description": "present while more remain: pass it as cursor, with the same other arguments, for the next page"
       }
     },
     "required": [

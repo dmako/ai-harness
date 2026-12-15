@@ -570,6 +570,9 @@ ignore = ["vendor/", "*.min.js"]  # on top of .gitignore
 check = true                      # false: the Machine page does not ask GitHub
 prerelease = false                # true: prereleases count as updates
 
+[mcp]                             # the MCP server's tool results
+response_bytes = 20000            # a list result pages beyond this many bytes; at least 2000
+
 [architecture.complexity]         # cyclomatic complexity of functions
 languages = ["csharp", "go", "typescript"] # list only "csharp", "go" to leave TypeScript/JavaScript out
 note = 11                         # lowest value reported as a note
@@ -603,6 +606,29 @@ output = 10.0
 
 Providers belong in the global file (executable paths are machine
 specific). `harness doctor` prints which files were read.
+
+MCP clients cap how much of a tool result they hand to the model (Claude
+Code saves a larger one to a file instead). The list results of the harness
+MCP server therefore come in pages that stop before their JSON exceeds
+`[mcp] response_bytes`: `memory_search`, `goals_current`,
+`constraints_current`, `decisions_for`, `memory_proposals`,
+`task_blueprints`, `architecture_findings`, `search_project`, `package_api`,
+`scm_list_merge_requests`, `scm_get_projects`,
+`scm_get_merge_request_comments` and `scm_get_merge_request_diff`. A page
+carries `total`, `next_cursor` while more remain (passed back as `cursor`,
+with the same other arguments, for the next page) and `truncated: true` when
+the size cut it short. `memory_search` also stops at `limit` items and counts
+`total` up to 5000. An item larger than the whole budget is shortened to fit:
+its longest text cut (ending in `…`) and its longest lists trimmed; a
+shortened memory has `content_truncated: true` (`memory_get` gives all of
+it), a shortened diff file `truncated: true`. A cursor of another query, or
+one that was changed, is rejected. `get_context` keeps its own `budget`.
+
+`memory_search` lists each memory as a summary unless `detail` is
+`full`: its id, type, scope (left out when `project`) and the first 120
+characters of its content, ending in `…` when cut, about a third of the
+full view's size. `memory_get` gives one memory in full. `goals_current`,
+`constraints_current` and `decisions_for` always give the full memories.
 
 `harness init` writes both files with every option commented out, as an
 example to uncomment. Run again after upgrading harness, it brings them up
