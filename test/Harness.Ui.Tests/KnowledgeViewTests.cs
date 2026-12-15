@@ -396,6 +396,49 @@ public sealed class KnowledgeViewTests
         back.Should().Contain(Enumerable.Range(1, 39).Select(i => $"mem_{i:D4}"), "Shift+Tab goes back through every memory before the last");
     });
 
+    [Fact]
+    public Task PageDownAndPageUpScrollTheMemoriesWhereverFocusIs() => Ui.RunAsync(async () =>
+    {
+        var api = new FixtureApi();
+        var memories = Enumerable.Range(1, 40).Select(i =>
+            $$"""{"id":"mem_{{i:D4}}","type":"decision","content":"Decision number {{i}}","scope":"project","source_type":"agent","source_ref":"TASK-0251","recorded_by":"test","created_at":"2026-11-13T09:00:00Z","shared":""}""");
+        api.Answers["/api/projects/prj_fixture/memories"] = $$"""{"memories":[{{string.Join(",", memories)}}]}""";
+        var (window, _, _) = await OpenAsync("knowledge", api);
+        var scroller = window.GetVisualDescendants().OfType<ScrollViewer>().Single(s => s.Name == "PageScroller");
+        void Press(Avalonia.Input.Key key, Avalonia.Input.PhysicalKey physical)
+        {
+            window.KeyPress(key, Avalonia.Input.RawInputModifiers.None, physical, null);
+            Ui.Settle();
+        }
+
+        // focus on a memory card's action
+        var card = window.GetVisualDescendants().OfType<Harness.Ui.Views.MemoryCardView>().First(c => c.IsEffectivelyVisible);
+        card.GetVisualDescendants().OfType<Button>().First(b => b.IsEffectivelyVisible).Focus(Avalonia.Input.NavigationMethod.Tab).Should().BeTrue();
+        scroller.Offset.Y.Should().Be(0);
+        Press(Avalonia.Input.Key.PageDown, Avalonia.Input.PhysicalKey.PageDown);
+        var page = scroller.Offset.Y;
+        page.Should().BeGreaterThan(scroller.Viewport.Height / 2, "Page Down scrolls by about one viewport");
+        Press(Avalonia.Input.Key.PageDown, Avalonia.Input.PhysicalKey.PageDown);
+        scroller.Offset.Y.Should().BeGreaterThan(page, "focus left with the card the list recycled, and Page Down still scrolls");
+        Press(Avalonia.Input.Key.PageUp, Avalonia.Input.PhysicalKey.PageUp);
+        Press(Avalonia.Input.Key.PageUp, Avalonia.Input.PhysicalKey.PageUp);
+        scroller.Offset.Y.Should().Be(0);
+
+        // focus elsewhere, outside the page's scroll viewer: on the window itself
+        window.Focus();
+        Press(Avalonia.Input.Key.PageDown, Avalonia.Input.PhysicalKey.PageDown);
+        scroller.Offset.Y.Should().BeGreaterThan(scroller.Viewport.Height / 2, "Page Down scrolls with nothing focused");
+        Press(Avalonia.Input.Key.PageUp, Avalonia.Input.PhysicalKey.PageUp);
+        scroller.Offset.Y.Should().Be(0);
+
+        // End and Home
+        Press(Avalonia.Input.Key.End, Avalonia.Input.PhysicalKey.End);
+        scroller.Offset.Y.Should().BeGreaterThan(page);
+        Press(Avalonia.Input.Key.Home, Avalonia.Input.PhysicalKey.Home);
+        scroller.Offset.Y.Should().Be(0);
+        window.Close();
+    });
+
     private static bool Scrolled(ScrollViewer scroller)
     {
         scroller.ScrollToEnd();
