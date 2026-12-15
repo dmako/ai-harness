@@ -333,32 +333,11 @@ public sealed class ProviderTools(
     private async Task<object> PackageAsync(IDictionary<string, JsonElement>? arguments, CancellationToken token)
     {
         var action = String(arguments, "action");
-        var capability = action switch
-        {
-            "search" => Capabilities.PackageSearch,
-            "info" => Capabilities.PackageInfo,
-            "types" => Capabilities.PackageTypes,
-            "definition" => Capabilities.PackageTypeDefinition,
-            _ => throw new ArgumentException("action must be one of: search, info, types, definition"),
-        };
+        var capability = PackageCapability(action);
         var query = String(arguments, "query").Trim();
         var package = String(arguments, "package").Trim();
         var type = String(arguments, "type").Trim();
-        if (action is "search" && query.Length is 0)
-        {
-            throw new ArgumentException("search needs query");
-        }
-
-        if (action is not "search" && package.Length is 0)
-        {
-            throw new ArgumentException(action + " needs package");
-        }
-
-        if (action is "definition" && type.Length is 0)
-        {
-            throw new ArgumentException("definition needs type");
-        }
-
+        ValidatePackageArguments(action, query, package, type);
         var results = await CallAsync(
                 new(
                     capability,
@@ -380,6 +359,40 @@ public sealed class ProviderTools(
                 + "; configure a package provider such as NugetMcpServer (see: harness docs providers)";
             return output;
         }
+        AddPackageResults(output, results);
+        return output;
+    }
+
+    private static string PackageCapability(string action) =>
+        action switch
+        {
+            "search" => Capabilities.PackageSearch,
+            "info" => Capabilities.PackageInfo,
+            "types" => Capabilities.PackageTypes,
+            "definition" => Capabilities.PackageTypeDefinition,
+            _ => throw new ArgumentException("action must be one of: search, info, types, definition"),
+        };
+
+    private static void ValidatePackageArguments(string action, string query, string package, string type)
+    {
+        if (action is "search" && query.Length is 0)
+        {
+            throw new ArgumentException("search needs query");
+        }
+
+        if (action is not "search" && package.Length is 0)
+        {
+            throw new ArgumentException(action + " needs package");
+        }
+
+        if (action is "definition" && type.Length is 0)
+        {
+            throw new ArgumentException("definition needs type");
+        }
+    }
+
+    private static void AddPackageResults(Dictionary<string, object?> output, IReadOnlyList<ProviderResult> results)
+    {
         List<object> items = [],
             answers = [];
         List<string> errors = [];
@@ -395,42 +408,38 @@ public sealed class ProviderTools(
                 output["truncated"] = true;
             }
 
-            foreach (var item in result.Items)
-            {
-                var mapped = new Dictionary<string, object?> { ["kind"] = item.Kind, ["provider"] = item.Provider };
-                Add(mapped, "name", item.Name);
-                Add(mapped, "qualified_name", item.QualifiedName);
-                Add(mapped, "label", item.Label);
-                Add(mapped, "snippet", item.Snippet);
-                items.Add(mapped);
-            }
+            items.AddRange(result.Items.Select(PackageItem));
             if (result.Text.Length > 0)
             {
                 answers.Add(new JsonObjectMap { ["provider"] = result.Provider, ["text"] = result.Text });
             }
         }
-        if (items.Count > 0)
-        {
-            output["results"] = items;
-        }
-
-        if (answers.Count > 0)
-        {
-            output["answers"] = answers;
-        }
-
-        if (errors.Count > 0)
-        {
-            output["errors"] = errors;
-        }
-
+        AddNonEmpty(output, "results", items);
+        AddNonEmpty(output, "answers", answers);
+        AddNonEmpty(output, "errors", errors);
         if (items.Count is 0 && answers.Count is 0 && errors.Count > 0)
         {
             output["note"] =
                 "no package provider could answer (errors above): a package from a private feed may not be reachable by the provider. Read its restored copy instead (NuGet: ~/.nuget/packages/<id>/<version>/, with its XML docs), or search_project kind symbol for how this repository uses it";
         }
+    }
 
-        return output;
+    private static void AddNonEmpty<T>(Dictionary<string, object?> output, string key, List<T> values)
+    {
+        if (values.Count > 0)
+        {
+            output[key] = values;
+        }
+    }
+
+    private static Dictionary<string, object?> PackageItem(ProviderItem item)
+    {
+        var mapped = new Dictionary<string, object?> { ["kind"] = item.Kind, ["provider"] = item.Provider };
+        Add(mapped, "name", item.Name);
+        Add(mapped, "qualified_name", item.QualifiedName);
+        Add(mapped, "label", item.Label);
+        Add(mapped, "snippet", item.Snippet);
+        return mapped;
     }
 
     private async Task<object> OverviewAsync(CancellationToken token)

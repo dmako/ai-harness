@@ -196,116 +196,120 @@ public static class CliApplication
         args.Length == index
         || args[index].StartsWith('-', StringComparison.Ordinal) && args[index] is not ("--help" or "-h");
 
+    /// <summary>Single-dash flags of the former CLI, each accepted as its double-dash form.</summary>
+    private static readonly string[] LegacyFlagNames =
+    [
+        "help",
+        "endpoint",
+        "token",
+        "auto",
+        "addr",
+        "no-open",
+        "project",
+        "dry-run",
+        "json",
+        "syncs",
+        "full",
+        "since",
+        "all",
+        "days",
+        "client",
+        "command",
+        "remove",
+        "delete-data",
+        "reason",
+        "to",
+        "force",
+        "status",
+        "content",
+        "note",
+        "supersede",
+        "keep-both",
+        "blueprint",
+        "events",
+        "id",
+        "prefix",
+        "title",
+        "discover",
+        "clear-title",
+        "reset-name",
+        "goal",
+        "type",
+        "priority",
+        "depends",
+        "accept",
+        "scope",
+        "kind",
+        "shell",
+        "lease",
+        "summary",
+        "commit",
+        "acc",
+        "acc-all",
+        "check",
+    ];
+
+    private static readonly Dictionary<string, string> LegacyFlags = CreateLegacyFlags();
+
+    /// <summary>Options whose next argument is their value.</summary>
+    private static readonly HashSet<string> ValueOptions =
+    [
+        "--endpoint",
+        "--token",
+        "--addr",
+        "--kind",
+        "--shell",
+        "--client",
+        "--command",
+        "--discover",
+        "--project",
+        "--syncs",
+        "--reason",
+        "--to",
+        "--status",
+        "--content",
+        "--note",
+        "--supersede",
+        "--blueprint",
+        "--id",
+        "--prefix",
+        "--title",
+        "--goal",
+        "--type",
+        "--priority",
+        "--depends",
+        "--accept",
+        "--scope",
+        "--lease",
+        "--summary",
+        "--commit",
+        "--acc",
+        "--acc-all",
+        "--check",
+    ];
+
+    private static Dictionary<string, string> CreateLegacyFlags()
+    {
+        var flags = LegacyFlagNames.ToDictionary(name => "-" + name, name => "--" + name, StringComparer.Ordinal);
+        // Blueprints were called milestones (TASK-0047).
+        flags["-milestone"] = "--blueprint";
+        flags["--milestone"] = "--blueprint";
+        return flags;
+    }
+
     private static string[] NormalizeLegacyFlags(string[] args)
     {
         var normalized = (string[])args.Clone();
         var index = 0;
-        while (index < normalized.Length)
+        while (index < normalized.Length && normalized[index] != "--")
         {
             var argument = normalized[index];
-            if (argument == "--")
-            {
-                break;
-            }
-
             var equals = argument.IndexOf('=', StringComparison.Ordinal);
             var name = equals < 0 ? argument : argument[..equals];
-            var replacement = name switch
-            {
-                "-help" => "--help",
-                "-endpoint" => "--endpoint",
-                "-token" => "--token",
-                "-auto" => "--auto",
-                "-addr" => "--addr",
-                "-no-open" => "--no-open",
-                "-project" => "--project",
-                "-dry-run" => "--dry-run",
-                "-json" => "--json",
-                "-syncs" => "--syncs",
-                "-full" => "--full",
-                "-since" => "--since",
-                "-all" => "--all",
-                "-days" => "--days",
-                "-client" => "--client",
-                "-command" => "--command",
-                "-remove" => "--remove",
-                "-delete-data" => "--delete-data",
-                "-reason" => "--reason",
-                "-to" => "--to",
-                "-force" => "--force",
-                "-status" => "--status",
-                "-content" => "--content",
-                "-note" => "--note",
-                "-supersede" => "--supersede",
-                "-keep-both" => "--keep-both",
-                "-blueprint" => "--blueprint",
-                // Blueprints were called milestones (TASK-0047).
-                "-milestone" or "--milestone" => "--blueprint",
-                "-events" => "--events",
-                "-id" => "--id",
-                "-prefix" => "--prefix",
-                "-title" => "--title",
-                "-discover" => "--discover",
-                "-clear-title" => "--clear-title",
-                "-reset-name" => "--reset-name",
-                "-goal" => "--goal",
-                "-type" => "--type",
-                "-priority" => "--priority",
-                "-depends" => "--depends",
-                "-accept" => "--accept",
-                "-scope" => "--scope",
-                "-kind" => "--kind",
-                "-shell" => "--shell",
-                "-lease" => "--lease",
-                "-summary" => "--summary",
-                "-commit" => "--commit",
-                "-acc" => "--acc",
-                "-acc-all" => "--acc-all",
-                "-check" => "--check",
-                _ => name,
-            };
+            var replacement = LegacyFlags.GetValueOrDefault(name, name);
             normalized[index] = replacement + (equals < 0 ? "" : argument[equals..]);
-            if (
-                equals < 0
-                && replacement
-                    is "--endpoint"
-                        or "--token"
-                        or "--addr"
-                        or "--kind"
-                        or "--shell"
-                        or "--client"
-                        or "--command"
-                        or "--discover"
-                        or "--project"
-                        or "--syncs"
-                        or "--reason"
-                        or "--to"
-                        or "--status"
-                        or "--content"
-                        or "--note"
-                        or "--supersede"
-                        or "--blueprint"
-                        or "--id"
-                        or "--prefix"
-                        or "--title"
-                        or "--goal"
-                        or "--type"
-                        or "--priority"
-                        or "--depends"
-                        or "--accept"
-                        or "--scope"
-                        or "--lease"
-                        or "--summary"
-                        or "--commit"
-                        or "--acc"
-                        or "--acc-all"
-                        or "--check"
-            )
-            {
-                index++; // A value is data, even when it resembles another option.
-            }
-
-            index++;
+            // A value is data, even when it resembles another option.
+            index += equals < 0 && ValueOptions.Contains(replacement) ? 2 : 1;
         }
 
         return normalized;

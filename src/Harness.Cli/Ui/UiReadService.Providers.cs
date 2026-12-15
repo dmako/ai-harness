@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Harness.Core.Projects;
 using Harness.Core.Providers;
 using Harness.Core.Serialization;
+using Harness.Core.Telemetry;
 using Harness.Core.Web;
 using Harness.Infrastructure.Architecture;
 using Harness.Infrastructure.Clients;
@@ -315,104 +316,26 @@ internal sealed partial class UiReadService
         var nuget = NuGetProviderFix.Check(location.Configuration, location.Root, lifecycle.NuGetUserFile);
         // the roslyn-backed-mcp provider's settings against the repository, with Fix where harness proposes a value
         var roslyn = RoslynProviderFix.Check(location.Configuration, location.Root, lifecycle.GlobalConfigurationPath);
-        List<JsonObject> providers = [];
-        foreach (var (name, configured) in configuration.Providers.OrderBy(p => p.Key, StringComparer.Ordinal))
-        {
-            JsonObject view = new()
+        var providers = configuration
+            .Providers.OrderBy(p => p.Key, StringComparer.Ordinal)
+            .Select(p =>
             {
-                ["name"] = name,
-                ["type"] = configured.Type,
-                ["command"] = configured.Command,
-                ["enabled"] = configured.IsEnabled(),
-            };
-            void Optional(string key, string value)
-            {
-                if (value.Length > 0)
+                var view = ProviderView(p.Key, p.Value, languages);
+                view["capabilities"] = ProviderCapabilities(p.Key, p.Value, metrics, trends);
+                if (ProviderHealth(p.Key, nuget, roslyn) is { } check)
                 {
-                    view[key] = value;
-                }
-            }
-            Optional("pack", configured.Pack);
-            if (configured.Shared)
-            {
-                view["shared"] = true;
-            }
-            Optional(
-                "inactive",
-                configured switch
-                {
-                    _ when !configured.IsEnabled() => "disabled",
-                    { Type: RemovedPacks.ProviderType } => RemovedPacks.Message(name, configured.Pack),
-                    _ => ProviderRouting.Inactive(configured.Languages, languages),
-                }
-            );
-            if (configured.Languages.Length > 0)
-            {
-                view["languages"] = UiJson.Node(configured.Languages);
-            }
-            if (configured.Only.Length > 0)
-            {
-                view["only"] = UiJson.Node(configured.Only);
-            }
-            var declared = configured.Capabilities.ToDictionary(p => p.Key, p => p.Value.Tool, StringComparer.Ordinal);
-            foreach (var capability in configured.Only.Where(_ => configured.Type is not "mcp"))
-            {
-                declared.TryAdd(capability, "");
-            }
-            var observed = metrics
-                .Providers.Where(p => p.Provider == name)
-                .ToDictionary(p => p.Capability, StringComparer.Ordinal);
-            var capabilities = declared
-                .Keys.Where(c => configured.Only.Length is 0 || configured.Only.Contains(c, StringComparer.Ordinal))
-                .Concat(observed.Keys)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)
-                .Select(capability =>
-                {
-                    JsonObject item = new()
+                    view["check"] = new JsonObject
                     {
-                        ["capability"] = capability,
-                        ["declared"] = declared.ContainsKey(capability),
+                        ["name"] = check.Name,
+                        ["level"] = check.Level,
+                        ["detail"] = check.Detail,
+                        ["fix"] = check.Fix,
+                        ["fixable"] = HarnessFix.Previewed(check),
                     };
-                    if (declared.GetValueOrDefault(capability) is { Length: > 0 } tool)
-                    {
-                        item["tool"] = tool;
-                    }
-                    if (observed.TryGetValue(capability, out var row))
-                    {
-                        item["metrics"] = UiJson.Node(row);
-                    }
-                    if (trends.FirstOrDefault(t => t.Provider == name && t.Capability == capability) is { } trend)
-                    {
-                        item["trend"] = UiJson.Node(trend);
-                    }
-                    return item;
-                })
-                .ToArray();
-            view["capabilities"] = capabilities.Length is 0 ? null : UiJson.Node(capabilities);
-            HealthCheck? health = null;
-            if (nuget is not null && nuget.Provider == name)
-            {
-                health = NuGetProviderFix.Health(nuget);
-            }
-            else if (roslyn is not null && roslyn.Provider == name)
-            {
-                health = RoslynProviderFix.Health(roslyn);
-            }
-
-            if (health is { } check)
-            {
-                view["check"] = new JsonObject
-                {
-                    ["name"] = check.Name,
-                    ["level"] = check.Level,
-                    ["detail"] = check.Detail,
-                    ["fix"] = check.Fix,
-                    ["fixable"] = HarnessFix.Previewed(check),
-                };
-            }
-            providers.Add(view);
-        }
+                }
+                return view;
+            })
+            .ToList();
         return UiJson.Node(
             new JsonObjectMap
             {
@@ -421,6 +344,106 @@ internal sealed partial class UiReadService
                 ["architecture"] = ArchitectureProviders.Coverage(configuration),
             }
         );
+    }
+
+    private static JsonObject ProviderView(
+        string name,
+        ProviderConfiguration configured,
+        IReadOnlyList<string> languages
+    )
+    {
+        JsonObject view = new()
+        {
+            ["name"] = name,
+            ["type"] = configured.Type,
+            ["command"] = configured.Command,
+            ["enabled"] = configured.IsEnabled(),
+        };
+        void Optional(string key, string value)
+        {
+            if (value.Length > 0)
+            {
+                view[key] = value;
+            }
+        }
+        Optional("pack", configured.Pack);
+        if (configured.Shared)
+        {
+            view["shared"] = true;
+        }
+        Optional(
+            "inactive",
+            configured switch
+            {
+                _ when !configured.IsEnabled() => "disabled",
+                { Type: RemovedPacks.ProviderType } => RemovedPacks.Message(name, configured.Pack),
+                _ => ProviderRouting.Inactive(configured.Languages, languages),
+            }
+        );
+        if (configured.Languages.Length > 0)
+        {
+            view["languages"] = UiJson.Node(configured.Languages);
+        }
+        if (configured.Only.Length > 0)
+        {
+            view["only"] = UiJson.Node(configured.Only);
+        }
+        return view;
+    }
+
+    // The capabilities a provider declares (within its only list) or was seen answering, with their metrics and trend.
+    private static JsonNode? ProviderCapabilities(
+        string name,
+        ProviderConfiguration configured,
+        MetricsReport metrics,
+        IReadOnlyList<ProviderTrend> trends
+    )
+    {
+        var declared = configured.Capabilities.ToDictionary(p => p.Key, p => p.Value.Tool, StringComparer.Ordinal);
+        foreach (var capability in configured.Only.Where(_ => configured.Type is not "mcp"))
+        {
+            declared.TryAdd(capability, "");
+        }
+        var observed = metrics
+            .Providers.Where(p => p.Provider == name)
+            .ToDictionary(p => p.Capability, StringComparer.Ordinal);
+        var capabilities = declared
+            .Keys.Where(c => configured.Only.Length is 0 || configured.Only.Contains(c, StringComparer.Ordinal))
+            .Concat(observed.Keys)
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .Select(capability =>
+            {
+                JsonObject item = new()
+                {
+                    ["capability"] = capability,
+                    ["declared"] = declared.ContainsKey(capability),
+                };
+                if (declared.GetValueOrDefault(capability) is { Length: > 0 } tool)
+                {
+                    item["tool"] = tool;
+                }
+                if (observed.TryGetValue(capability, out var row))
+                {
+                    item["metrics"] = UiJson.Node(row);
+                }
+                if (trends.FirstOrDefault(t => t.Provider == name && t.Capability == capability) is { } trend)
+                {
+                    item["trend"] = UiJson.Node(trend);
+                }
+                return item;
+            })
+            .ToArray();
+        return capabilities.Length is 0 ? null : UiJson.Node(capabilities);
+    }
+
+    private static HealthCheck? ProviderHealth(string name, NuGetProviderCheck? nuget, RoslynCheck? roslyn)
+    {
+        if (nuget is not null && nuget.Provider == name)
+        {
+            return NuGetProviderFix.Health(nuget);
+        }
+        return roslyn is not null && roslyn.Provider == name ? RoslynProviderFix.Health(roslyn) : null;
     }
 
     private static async Task<JsonNode?> HooksAsync(
@@ -565,8 +588,7 @@ internal sealed partial class UiReadService
             )
         );
 
-    private static string ProjectId(JsonObject? project) =>
-        project is null ? "" : UiProjectCatalog.Text(project, "id");
+    private static string ProjectId(JsonObject? project) => project is null ? "" : UiProjectCatalog.Text(project, "id");
 
     private static JsonObject WithProject(JsonObject view, JsonObject? project)
     {

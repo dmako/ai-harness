@@ -96,52 +96,98 @@ internal sealed partial class UiReadService : IUiWriteApi
         var endpoint = route.Endpoint["/api/projects/{id}/".Length..];
         if (endpoint is "rename")
         {
-            var fields = new UiWriteBody(request.Body, "name", "title");
-            if (fields.Optional("name") is null && fields.Optional("title") is null)
-            {
-                throw new UiRequestException(400, "give a name or a title");
-            }
-            var renamed = await lifecycle.Registry.RenameAsync(
-                route.Value("id"),
-                fields.Optional("name"),
-                fields.Optional("title"),
-                token
-            );
-            return UiJson.Node(
-                new JsonObjectMap
-                {
-                    ["project_id"] = route.Value("id"),
-                    ["name"] = WorkspaceStore.ShortName(renamed),
-                    ["title"] = UiProjectCatalog.Text(renamed, "title"),
-                }
-            );
+            return await RenameProjectAsync(request, token);
         }
         var project = await catalog.FindAsync(route.Value("id"), token);
-        if (endpoint is "board")
+        return endpoint switch
         {
-            return await SetBoardAsync(route.Value("id"), request.Body, token);
-        }
-        if (endpoint is "fix")
+            "board" => await SetBoardAsync(route.Value("id"), request.Body, token),
+            "fix" => await FixAsync(project, request.Body, token),
+            "tasks/{tid}/agents" => await StartAgentAsync(project, request, token),
+            "agents/{key}/{action}" => await AgentCommandAsync(project, request, token),
+            "scm/choice" or "scm/test" => await WriteProjectScmAsync(project, request, token),
+            _ => await WriteProjectDatabaseAsync(project, endpoint, request, token),
+        };
+    }
+
+    private async Task<JsonNode?> RenameProjectAsync(UiWriteRequest request, CancellationToken token)
+    {
+        var fields = new UiWriteBody(request.Body, "name", "title");
+        if (fields.Optional("name") is null && fields.Optional("title") is null)
         {
-            return await FixAsync(project, request.Body, token);
+            throw new UiRequestException(400, "give a name or a title");
         }
-        if (endpoint is "tasks/{tid}/agents")
-        {
-            return await StartAgentAsync(project, request, token);
-        }
-        if (endpoint is "agents/{key}/{action}")
-        {
-            return await AgentCommandAsync(project, request, token);
-        }
-        if (endpoint is "scm/choice" or "scm/test")
-        {
-            return await WriteProjectScmAsync(project, request, token);
-        }
+        var renamed = await lifecycle.Registry.RenameAsync(
+            request.Route.Value("id"),
+            fields.Optional("name"),
+            fields.Optional("title"),
+            token
+        );
+        return UiJson.Node(
+            new JsonObjectMap
+            {
+                ["project_id"] = request.Route.Value("id"),
+                ["name"] = WorkspaceStore.ShortName(renamed),
+                ["title"] = UiProjectCatalog.Text(renamed, "title"),
+            }
+        );
+    }
+
+    // The writes to the project's database: knowledge, tasks, blueprints and findings.
+    private async Task<JsonNode?> WriteProjectDatabaseAsync(
+        JsonObject project,
+        string endpoint,
+        UiWriteRequest request,
+        CancellationToken token
+    )
+    {
         using var database = Open(project, tasks: true);
-        var store = new MemoryStore(database);
         var root = UiProjectCatalog.Text(project, "root");
         var human = await HumanActor.ForProjectAsync(root, token);
-        var written = endpoint switch
+        var memoryWrite =
+            endpoint.StartsWith("memories", StringComparison.Ordinal)
+            || endpoint.StartsWith("proposals/", StringComparison.Ordinal);
+        var written = memoryWrite
+            ? await WriteProjectMemoryAsync(project, database, root, endpoint, request, human, token)
+            : await WriteProjectPlanAsync(project, database, endpoint, request, human, token);
+        if (
+            endpoint
+            is "memories/{mid}/supersede"
+                or "memories/{mid}/retire"
+                or "memories/{mid}/promote"
+                or "proposals/{pid}/approve"
+        )
+        {
+            PublishSharedKnowledge(database, root, token);
+        }
+
+        return written;
+    }
+
+    // a correction or retirement of a PROJECT memory rewrites or removes its shared entry
+    private static void PublishSharedKnowledge(HarnessDatabase database, string root, CancellationToken token)
+    {
+        try
+        {
+            SharedKnowledgeSync.Publish(database, root, token);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        { /* The next knowledge write or sync tries again. */
+        }
+    }
+
+    private async Task<JsonNode?> WriteProjectMemoryAsync(
+        JsonObject project,
+        HarnessDatabase database,
+        string root,
+        string endpoint,
+        UiWriteRequest request,
+        string human,
+        CancellationToken token
+    )
+    {
+        var store = new MemoryStore(database);
+        return endpoint switch
         {
             "memories" => AddMemory(store, request.Body, human, token),
             "memories/{mid}/share" or "memories/{mid}/withdraw" => await ShareMemoryAsync(
@@ -152,6 +198,41 @@ internal sealed partial class UiReadService : IUiWriteApi
                 token
             ),
             "memories/{mid}/keep" => KeepMemory(store, request, human, token),
+            "memories/{mid}/supersede" => CorrectMemory(
+                store,
+                request.Route.Value("mid"),
+                request.Body,
+                null,
+                human,
+                token
+            ),
+            "memories/{mid}/retire" => RetireMemory(
+                store,
+                request.Route.Value("mid"),
+                request.Body,
+                null,
+                human,
+                token
+            ),
+            "memories/{mid}/promote" => await PromoteAsync(project, database, request, human, token),
+            "proposals/{pid}/approve" => ApproveMemory(store, request.Route.Value("pid"), request.Body, human, token),
+            "proposals/{pid}/reject" => RejectMemory(store, request.Route.Value("pid"), request.Body, human, token),
+            _ => throw new UiRequestException(404, "unknown endpoint"),
+        };
+    }
+
+    private async Task<JsonNode?> WriteProjectPlanAsync(
+        JsonObject project,
+        HarnessDatabase database,
+        string endpoint,
+        UiWriteRequest request,
+        string human,
+        CancellationToken token
+    )
+    {
+        var route = request.Route;
+        return endpoint switch
+        {
             "tasks/{tid}/delete" => DeleteTask(database, request, token),
             "tasks/{tid}/blueprint" => UiJson.Node(
                 new JsonObjectMap
@@ -166,11 +247,6 @@ internal sealed partial class UiReadService : IUiWriteApi
                     ),
                 }
             ),
-            "memories/{mid}/supersede" => CorrectMemory(store, route.Value("mid"), request.Body, null, human, token),
-            "memories/{mid}/retire" => RetireMemory(store, route.Value("mid"), request.Body, null, human, token),
-            "memories/{mid}/promote" => await PromoteAsync(project, database, request, human, token),
-            "proposals/{pid}/approve" => ApproveMemory(store, route.Value("pid"), request.Body, human, token),
-            "proposals/{pid}/reject" => RejectMemory(store, route.Value("pid"), request.Body, human, token),
             "tasks" => CreateTask(database, request.Body, human, token),
             "tasks/{tid}/edit" => EditTask(database, request, human, token),
             "blueprints" => SaveBlueprint(database, null, request.Body, token),
@@ -216,25 +292,6 @@ internal sealed partial class UiReadService : IUiWriteApi
             ),
             _ => throw new UiRequestException(404, "unknown endpoint"),
         };
-        if (
-            endpoint
-            is "memories/{mid}/supersede"
-                or "memories/{mid}/retire"
-                or "memories/{mid}/promote"
-                or "proposals/{pid}/approve"
-        )
-        {
-            try
-            {
-                // a correction or retirement of a PROJECT memory rewrites or removes its shared entry
-                SharedKnowledgeSync.Publish(database, root, token);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            { /* The next knowledge write or sync tries again. */
-            }
-        }
-
-        return written;
     }
 
     // A memory a Git change removed from project knowledge stays as a local one; the body is empty.
