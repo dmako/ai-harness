@@ -22,10 +22,16 @@ public sealed partial class HarnessApi
             token
         );
 
-    /// <summary>The last <paramref name="days"/> days' activity, one project's or the machine's (null).</summary>
+    /// <summary>
+    /// The last <paramref name="days"/> days' activity, one project's or the machine's (null), its days counted in this
+    /// time zone.
+    /// </summary>
     public Task<ActivityFeed> ActivityAsync(string? projectId, int days, int limit, CancellationToken token) =>
         GetAsync(
-            string.Create(CultureInfo.InvariantCulture, $"api/activity?days={days}&limit={limit}")
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"api/activity?days={days}&limit={limit}&utc_offset={(int)TimeZoneInfo.Local.GetUtcOffset(DateTimeOffset.UtcNow).TotalMinutes}"
+            )
                 + (projectId is null ? "" : "&project=" + Uri.EscapeDataString(projectId)),
             UiJsonContext.Default.ActivityFeed,
             token

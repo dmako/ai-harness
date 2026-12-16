@@ -84,6 +84,15 @@ public sealed class UiContractTests
         var activity = await api.ActivityAsync(id, 7, 50, Token);
         activity.Items.Should().ContainSingle(i => i.Kind == "task" && i.Ref == "TASK-0003" && i.ProjectId == id);
         (await api.ActivityAsync(null, 7, 50, Token)).Items.Should().HaveCount(activity.Items.Count);
+        // every day's totals, counted from all lines: a limit of one line changes the lines, not the days
+        activity.Truncated.Should().BeFalse();
+        activity.Totals.Should().HaveCount(7);
+        activity.Totals[^1].Changes.Should().BeGreaterThan(0, "the seeded claim is today's");
+        var one = await api.ActivityAsync(id, 7, 1, Token);
+        one.Items.Should().ContainSingle();
+        one.Truncated.Should().Be(activity.Items.Count > 1);
+        one.Totals.Should().BeEquivalentTo(activity.Totals, o => o.WithStrictOrdering());
+        (await api.ActivityAsync(null, 7, 1, Token)).Totals.Should().BeEquivalentTo(activity.Totals, o => o.WithStrictOrdering());
 
         // Health: the checks, a probe from harness ui's own page, a fix, and a sync that then shows as a run
         var health = await api.HealthAsync(id, probe: false, Token);

@@ -2,8 +2,8 @@ namespace Harness.Ui.Api;
 
 // The overview area: GET /api/projects/{id}/tasks (every task, without details), GET /api/projects/{id}/report?days=N
 // (how harness serves the project's agents), GET /api/projects/{id}/trends?days=N (a row per day) and
-// GET /api/activity?days=7&limit=N[&project=id] (what happened, newest first). Required members are always in the
-// server's answer.
+// GET /api/activity?days=7&limit=N[&project=id][&utc_offset=minutes] (what happened, newest first, and each day's
+// totals). Required members are always in the server's answer.
 
 /// <summary>GET /api/projects/{id}/tasks.</summary>
 public sealed class TaskList
@@ -137,6 +137,22 @@ public sealed class ActivityFeed
 {
     public required int Days { get; init; }
     public required IReadOnlyList<ActivityItem> Items { get; init; }
+
+    /// <summary>Whether there were more lines than the limit (absent from an older server).</summary>
+    public bool? Truncated { get; init; }
+
+    /// <summary>Every day of the window, oldest first, counted from all lines (absent from an older server).</summary>
+    public IReadOnlyList<ActivityDayTotal>? Totals { get; init; }
+}
+
+/// <summary>A day (yyyy-MM-dd in the reader's time zone): agents' calls, the failed, sessions and task and knowledge changes.</summary>
+public sealed class ActivityDayTotal
+{
+    public required string Day { get; init; }
+    public int Calls { get; init; }
+    public int Failed { get; init; }
+    public int Sessions { get; init; }
+    public int Changes { get; init; }
 }
 
 public sealed class ActivityItem
@@ -157,6 +173,16 @@ public sealed class ActivityItem
 
     /// <summary>warn or problem, when something went wrong.</summary>
     public string? Level { get; init; }
+
+    /// <summary>A session's calls, or the changes a burst line stands for (absent: one).</summary>
+    public int? Count { get; init; }
+
+    /// <summary>A session's failed calls.</summary>
+    public int? Failed { get; init; }
+
+    /// <summary>The changes this line stands for: one, or a burst's.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int Changes => Count ?? 1;
 
     public required string ProjectId { get; init; }
     public required string Project { get; init; }
