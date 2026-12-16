@@ -101,12 +101,23 @@ public sealed class ConfigurationTests
         loaded.Value.Providers["other"].Command.Should().Be("kept");
     }
 
+    [Fact]
+    public void McpResponseBytesDefaultsToTwentyThousandAndTheProjectFileSetsIt()
+    {
+        using var directory = new ConfigurationDirectory();
+        ConfigurationLoader.LoadFiles(directory.Global, directory.Project).Value.Mcp.ResponseBytes.Should().Be(20_000);
+        File.WriteAllText(directory.Project, "[mcp]\nresponse_bytes = 8000\n");
+        ConfigurationLoader.LoadFiles(directory.Global, directory.Project).Value.Mcp.ResponseBytes.Should().Be(8000);
+    }
+
     [Theory]
     [InlineData("typo = 1")]
     [InlineData("[storage]\nbusy_timeout_ms = -1")]
     [InlineData("[storage]\nbusy_timeout_ms = '500'")]
     [InlineData("[storage]\ndb_path = ''")]
     [InlineData("[log]\nlevel = 'verbose'")]
+    [InlineData("[mcp]\nresponse_bytes = 1999")]
+    [InlineData("[mcp]\nresponse_limit = 5000")]
     [InlineData("[providers.x]\ntype = 'harness'\ncommand = 'x'\ntypo = true")]
     [InlineData("[providers.x]\ntype = 'harness'\ncommand = 'x'\nis_enabled = true")]
     [InlineData("[providers.x]\npack = '../unknown'")]

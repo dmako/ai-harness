@@ -82,24 +82,7 @@ internal sealed partial class UiReadService(
             {
                 return await WorkspaceAsync(request, token);
             }
-            return request.Endpoint switch
-            {
-                "/api/projects" => UiJson.Node(new JsonObjectMap { ["projects"] = await catalog.ListAsync(token) }),
-                "/api/workspaces" => await WorkspacesAsync(token),
-                "/api/workspaces/discover" => Discover(request),
-                "/api/machine" => Machine(),
-                "/api/update" => await UpdateAsync(token),
-                "/api/tools" => Tools(),
-                "/api/tools/versions" => await ToolVersionsAsync(token),
-                "/api/board-defaults" => BoardDefaults(),
-                "/api/search" => await SearchAsync(request, token),
-                "/api/activity" => await ActivityAsync(request, token),
-                "/api/stacks" => await StacksAsync(token),
-                "/api/scm" => Scm(),
-                "/api/shared-servers" => SharedServers(request, await catalog.ListAsync(token)),
-                "/api/knowledge" or "/api/knowledge/memories/{mid}" => Knowledge(request, token),
-                _ => throw new UiRequestException(404, "unknown endpoint"),
-            };
+            return await ReadGlobalAsync(request, token);
         }
         catch (UiRequestException)
         {
@@ -114,6 +97,27 @@ internal sealed partial class UiReadService(
             throw new UiRequestException(500, exception.Message);
         }
     }
+
+    // The reads not about one project or workspace: the machine, its tools and everything across projects.
+    private async Task<JsonNode?> ReadGlobalAsync(UiReadRequest request, CancellationToken token) =>
+        request.Endpoint switch
+        {
+            "/api/projects" => UiJson.Node(new JsonObjectMap { ["projects"] = await catalog.ListAsync(token) }),
+            "/api/workspaces" => await WorkspacesAsync(token),
+            "/api/workspaces/discover" => Discover(request),
+            "/api/machine" => Machine(),
+            "/api/update" => await UpdateAsync(request, token),
+            "/api/tools" => Tools(),
+            "/api/tools/versions" => await ToolVersionsAsync(token),
+            "/api/board-defaults" => BoardDefaults(),
+            "/api/search" => await SearchAsync(request, token),
+            "/api/activity" => await ActivityAsync(request, token),
+            "/api/stacks" => await StacksAsync(token),
+            "/api/scm" => Scm(),
+            "/api/shared-servers" => SharedServers(request, await catalog.ListAsync(token)),
+            "/api/knowledge" or "/api/knowledge/memories/{mid}" => Knowledge(request, token),
+            _ => throw new UiRequestException(404, "unknown endpoint"),
+        };
 
     private static int Days(UiReadRequest request)
     {

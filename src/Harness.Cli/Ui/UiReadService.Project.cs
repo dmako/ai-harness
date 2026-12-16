@@ -73,17 +73,8 @@ internal sealed partial class UiReadService
         CancellationToken token
     )
     {
-        using var database = Open(
-            project,
-            endpoint
-                is "tasks"
-                    or "tasks-next-id"
-                    or "board"
-                    or "tasks/{tid}/sessions"
-                    or "tasks/{tid}/sessions/{client}/{sid}/tail"
-        );
+        using var database = Open(project, ReadsTaskTables(endpoint));
         var telemetry = new TelemetryStore(database);
-        var tasks = new TaskStore(database);
         return endpoint switch
         {
             "trends" => UiJson.Node(
@@ -93,10 +84,55 @@ internal sealed partial class UiReadService
             "providers" => await ProvidersAsync(project, database, request, token),
             "scm" => await ProjectScmAsync(project, database, request, token),
             "hooks" => await HooksAsync(project, database, token),
+            _ => ProjectKnowledge(project, database, endpoint, request, token),
+        };
+    }
+
+    // Knowledge and proposals; anything else is a task read.
+    private JsonNode? ProjectKnowledge(
+        JsonObject project,
+        HarnessDatabase database,
+        string endpoint,
+        UiReadRequest request,
+        CancellationToken token
+    ) =>
+        endpoint switch
+        {
             "memories" => Memories(project, database, request, token),
             "memories/{mid}" => MemoryDetail(database, request.Value("mid"), token),
             "applies" => Applying(project, database, request, token),
             "proposals" => Proposals(database, request, token),
+            "arch-proposals" => UiJson.Node(
+                new JsonObjectMap
+                {
+                    ["proposals"] = new FindingStore(database).Proposals(
+                        request.Parameter("status") is { Length: > 0 } status ? status : "pending",
+                        token
+                    ),
+                }
+            ),
+            _ => ProjectTasks(project, database, endpoint, request, token),
+        };
+
+    private static bool ReadsTaskTables(string endpoint) =>
+        endpoint
+            is "tasks"
+                or "tasks-next-id"
+                or "board"
+                or "tasks/{tid}/sessions"
+                or "tasks/{tid}/sessions/{client}/{sid}/tail";
+
+    private JsonNode? ProjectTasks(
+        JsonObject project,
+        HarnessDatabase database,
+        string endpoint,
+        UiReadRequest request,
+        CancellationToken token
+    )
+    {
+        var tasks = new TaskStore(database);
+        return endpoint switch
+        {
             "tasks" => Tasks(tasks, request, token),
             "board" => Board(UiProjectCatalog.Text(project, "id"), tasks, token),
             "blueprints" => UiJson.Node(
@@ -123,15 +159,6 @@ internal sealed partial class UiReadService
                 new JsonObjectMap
                 {
                     ["proposals"] = tasks.Proposals(request.Parameter("status"), token).Select(TaskViews.Proposal),
-                }
-            ),
-            "arch-proposals" => UiJson.Node(
-                new JsonObjectMap
-                {
-                    ["proposals"] = new FindingStore(database).Proposals(
-                        request.Parameter("status") is { Length: > 0 } status ? status : "pending",
-                        token
-                    ),
                 }
             ),
             _ => throw new UiRequestException(404, "unknown endpoint"),

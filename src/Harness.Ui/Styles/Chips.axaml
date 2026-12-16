@@ -38,6 +38,57 @@
   <Style Selector="Border.pill.fresh c|Icon">
     <Setter Property="Foreground" Value="{DynamicResource Accent}" />
   </Style>
+  <!-- the update state as a button (Machine's Check for updates, TASK-0252): a pill like the one above; pointed at or
+       focused it shows its action in place of the state, and while the check runs the state (Checking…) again -->
+  <Style Selector="Button.pill">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Border}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{StaticResource RadiusPill}" />
+    <Setter Property="Padding" Value="10,2" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.pill.good">
+    <Setter Property="Background" Value="{DynamicResource GoodWash}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Good}" />
+  </Style>
+  <Style Selector="Button.pill:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.pill:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AccentWash}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+  </Style>
+  <Style Selector="Button.pill TextBlock">
+    <Setter Property="FontSize" Value="{StaticResource TextSm}" />
+    <Setter Property="Foreground" Value="{DynamicResource Ink2}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.pill c|Icon">
+    <Setter Property="Size" Value="14" />
+    <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+    <Setter Property="Margin" Value="0,0,4,0" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.pill.good c|Icon">
+    <Setter Property="Foreground" Value="{DynamicResource GoodInk}" />
+  </Style>
+  <Style Selector="Button.pill :is(Control).action">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="Button.pill:pointerover :is(Control).action, Button.pill:focus-visible :is(Control).action">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+  <Style Selector="Button.pill:pointerover :is(Control).state, Button.pill:focus-visible :is(Control).state">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="Button.pill:pointerover c|Icon, Button.pill:focus-visible c|Icon">
+    <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+  </Style>
+  <Style Selector="Button.pill.checking :is(Control).action">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="Button.pill.checking :is(Control).state">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
   <Style Selector="Border.pill.version TextBlock, Border.pill.version SelectableTextBlock">
     <Setter Property="FontFamily" Value="{StaticResource Mono}" />
     <Setter Property="FontSize" Value="{StaticResource TextSm}" />

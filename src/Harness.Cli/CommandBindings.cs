@@ -22,7 +22,7 @@ internal static class CommandBindings
         var checkOption = new Option<bool>("--check")
         {
             DefaultValueFactory = _ => false,
-            Description = "Only say whether a newer release exists (asks GitHub at most once a day)",
+            Description = "Only say whether a newer release exists (asks GitHub now)",
         };
         command.Options.Add(checkOption);
         var prereleaseOption = new Option<bool>("--prerelease")

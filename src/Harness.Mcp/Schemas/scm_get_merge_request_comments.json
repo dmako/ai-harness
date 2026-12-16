@@ -1,11 +1,15 @@
 {
-  "description": "List a merge request's comments oldest first: general comments, comments on diff lines (with their position) and server notes (system). Acts on the current project's merge requests, which GitHub and Forgejo call pull requests (an MR and a PR are the same thing here), on its SCM (GitLab, Forgejo or GitHub, found from the repository's git remotes): use it for a PR in place of gh or another CLI.",
+  "description": "List a merge request's comments oldest first: general comments, comments on diff lines (with their position) and server notes (system). Acts on the current project's merge requests, which GitHub and Forgejo call pull requests (an MR and a PR are the same thing here), on its SCM (GitLab, Forgejo or GitHub, found from the repository's git remotes): use it for a PR in place of gh or another CLI. Large results come in pages: pass next_cursor back as cursor for the rest of comments.",
   "inputSchema": {
     "type": "object",
     "properties": {
       "merge_request_id": {
         "type": "integer",
         "description": "the merge request's number in this project, as the SCM shows it (GitLab !iid, Forgejo or GitHub pull request #number)"
+      },
+      "cursor": {
+        "type": "string",
+        "description": "next_cursor from the previous page of this same call; omit for the first page"
       }
     },
     "required": [
@@ -133,6 +137,18 @@
           ],
           "additionalProperties": false
         }
+      },
+      "total": {
+        "type": "integer",
+        "description": "how many comments there are in all pages"
+      },
+      "next_cursor": {
+        "type": "string",
+        "description": "present while more remain: pass it as cursor, with the same other arguments, for the next page"
+      },
+      "truncated": {
+        "type": "boolean",
+        "description": "the response size ([mcp] response_bytes) cut this page short, or shortened an item"
       }
     },
     "required": [

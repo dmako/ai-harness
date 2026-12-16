@@ -1,11 +1,15 @@
 {
-  "description": "Current constraints, decisions, conventions and warnings that apply to a scope (a file or directory path, subsystem or branch), including project-wide ones and the current branch's. Check before changing that area.",
+  "description": "Current constraints, decisions, conventions and warnings that apply to a scope (a file or directory path, subsystem or branch), including project-wide ones and the current branch's. Check before changing that area. Large results come in pages: pass next_cursor back as cursor for the rest of memories.",
   "inputSchema": {
     "type": "object",
     "properties": {
       "scope": {
         "type": "string",
         "description": "path:<dir or file>, subsystem:<name>, branch:<name> or project"
+      },
+      "cursor": {
+        "type": "string",
+        "description": "next_cursor from the previous page of this same call; omit for the first page"
       }
     },
     "required": [
@@ -187,6 +191,18 @@
           ],
           "additionalProperties": false
         }
+      },
+      "total": {
+        "type": "integer",
+        "description": "how many memories there are in all pages"
+      },
+      "next_cursor": {
+        "type": "string",
+        "description": "present while more remain: pass it as cursor, with the same other arguments, for the next page"
+      },
+      "truncated": {
+        "type": "boolean",
+        "description": "the response size ([mcp] response_bytes) cut this page short, or shortened an item"
       }
     },
     "required": [

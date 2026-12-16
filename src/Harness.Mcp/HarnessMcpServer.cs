@@ -195,7 +195,7 @@ public static class HarnessMcpServer
             "diagnostics" => Success(await session.DiagnosticsAsync(cancellationToken)),
             "state_put_test" or "state_get_test" => await StateTestAsync(parameters, session, cancellationToken),
             _ => await ToolAsync(
-                new(parameters, session, caller, cancellationToken),
+                new(parameters, session, caller, cancellationToken) { ResponseBytes = runtime.ResponseBytes },
                 new(providerTools, contextTools, workspaceTools, couplingTools)
             ),
         };
@@ -209,6 +209,9 @@ public static class HarnessMcpServer
         CancellationToken Token
     )
     {
+        /// <summary>The response budget of a paged list result ([mcp] response_bytes).</summary>
+        public int ResponseBytes { get; init; } = HarnessRuntime.DefaultResponseBytes;
+
         public string Name => Parameters.Name;
         public IDictionary<string, JsonElement>? Arguments => Parameters.Arguments;
     }
@@ -226,7 +229,7 @@ public static class HarnessMcpServer
     {
         try
         {
-            return await DispatchAsync(call, tools);
+            return Paged(call, await DispatchAsync(call, tools));
         }
         catch (System.Text.RegularExpressions.RegexMatchTimeoutException)
         {
@@ -247,6 +250,27 @@ public static class HarnessMcpServer
         {
             return Error(exception.Message);
         }
+    }
+
+    /// <summary>A paged tool's result cut to one page of its list (<see cref="ListPaging"/>); others as they are.</summary>
+    private static CallToolResult Paged(ToolCall call, CallToolResult result)
+    {
+        if (
+            result.IsError is true
+            || result.StructuredContent is not { } content
+            || ListPaging.Page(call.Name, call.Arguments, content, call.ResponseBytes) is not { } page
+        )
+        {
+            return result;
+        }
+
+        // the page in canonical key order, as Success writes every result
+        var json = HarnessJson.SerializeToElement(Order(JsonElement.Parse(ResultPages.Text(page))), JsonOptions);
+        return new CallToolResult
+        {
+            Content = [new TextContentBlock { Text = json.GetRawText() }],
+            StructuredContent = json,
+        };
     }
 
     private static string TimeoutMessage(string name) =>
@@ -335,7 +359,16 @@ public static class HarnessMcpServer
 
     private static async Task<CallToolResult> MemoryAsync(ToolCall call) =>
         call.Session is IMemorySession memory
-            ? Success(await MemoryTools.CallAsync(call.Name, call.Arguments, memory, call.Caller, call.Token))
+            ? Success(
+                await MemoryTools.CallAsync(
+                    call.Name,
+                    call.Arguments,
+                    memory,
+                    call.Caller,
+                    call.Token,
+                    call.ResponseBytes
+                )
+            )
             : Error("memory session unavailable");
 
     /// <summary>The state_put_test and state_get_test tools: bounded keys and values in the state store.</summary>

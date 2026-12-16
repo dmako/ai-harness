@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Harness.Core.Memory;
+using Harness.Core.Projects;
 using Harness.Core.Serialization;
 
 namespace Harness.Mcp.Memory;
@@ -12,7 +13,8 @@ internal static class MemoryTools
         IDictionary<string, JsonElement>? arguments,
         IMemorySession session,
         string caller,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        int responseBytes = HarnessRuntime.DefaultResponseBytes
     )
     {
         var args = new Arguments(arguments, name);
@@ -23,7 +25,8 @@ internal static class MemoryTools
             "memory_get" => MemoryViews.Detail(
                 await session.ReadMemoryAsync(args.String("id"), args.Boolean("history"), cancellationToken)
             ),
-            "memory_search" or "goals_current" or "constraints_current" or "decisions_for" => await SearchAsync(
+            "memory_search" => await SearchPageAsync(arguments, args, session, responseBytes, cancellationToken),
+            "goals_current" or "constraints_current" or "decisions_for" => await SearchAsync(
                 name,
                 args,
                 session,
@@ -101,10 +104,140 @@ internal static class MemoryTools
         }
 
         var list = await session.SearchMemoryAsync(SearchQuery(name, args), cancellationToken);
-        Dictionary<string, object?> output = new(StringComparer.Ordinal)
+        return SearchOutput(list, list.Memories.Select(MemoryViews.Memory).ToArray());
+    }
+
+    /// <summary>
+    /// memory_search, one page at a time (TASK-0248): up to limit memories from the cursor's offset that fit the
+    /// response budget, with total, next_cursor while more remain, and truncated when the budget cut the page short.
+    /// </summary>
+    private static async Task<Dictionary<string, object?>> SearchPageAsync(
+        IDictionary<string, JsonElement>? arguments,
+        Arguments args,
+        IMemorySession session,
+        int responseBytes,
+        CancellationToken cancellationToken
+    )
+    {
+        var key = ResultPages.QueryKey("memory_search", arguments);
+        var position = ResultPages.Start(args.String("cursor"), key, DateTimeOffset.UtcNow);
+        var limit = args.Integer("limit") is var given and > 0 ? Math.Min(given, 100) : 20;
+        var full = Detail(args.String("detail"));
+        var list = await session.SearchMemoryAsync(
+            SearchQuery("memory_search", args) with
+            {
+                Limit = ResultPages.Scan,
+            },
+            cancellationToken
+        );
+        var output = SearchOutput(list, []);
+        var total = list.Memories.Count;
+        output["total"] = total;
+        var snapshot = new MemoryTimestamp(position.Snapshot);
+        if (position.Offset > 0 && list.Memories.Any(memory => memory.UpdatedAt.CompareTo(snapshot) > 0))
         {
-            ["memories"] = list.Memories.Select(MemoryViews.Memory).ToArray(),
+            output["note"] = Joined(
+                output.GetValueOrDefault("note") as string,
+                "knowledge changed since the first page: this page may skip or repeat memories; search again without cursor for a consistent list"
+            );
+        }
+
+        // set before the page is measured, so the budget counts it
+        if (
+            !full
+            && list.Memories.Skip(position.Offset).Take(limit).Any(memory => memory.Content.Length > SummaryLength)
+        )
+        {
+            output["hint"] = Joined(
+                output.GetValueOrDefault("hint") as string,
+                $"a summary shows a memory's first {SummaryLength} characters, cut ones ending in …: memory_get gives one in full, detail \"full\" all of them"
+            );
+        }
+
+        var page = ResultPages.Take(
+            list.Memories,
+            position.Offset,
+            limit,
+            responseBytes,
+            ResultPages.Bytes(output),
+            full ? MemoryViews.Memory : Summary,
+            Fitted
+        );
+        output["memories"] = page.Items.ToArray();
+        if (page.More(total))
+        {
+            output["next_cursor"] = ResultPages.Cursor(key, page.Next, position.Snapshot);
+        }
+
+        if (page.Truncated)
+        {
+            output["truncated"] = true;
+        }
+
+        return output;
+    }
+
+    /// <summary>How many characters of a memory's content the summary view shows.</summary>
+    internal const int SummaryLength = 120;
+
+    /// <summary>Whether detail asks for the full view; summary (the default) is the compact one.</summary>
+    private static bool Detail(string detail) =>
+        detail.Trim() switch
+        {
+            "" or "summary" => false,
+            "full" => true,
+            _ => throw new ArgumentException($"detail must be summary or full, got {HarnessJson.Serialize(detail)}"),
         };
+
+    /// <summary>
+    /// The compact view of memory_search (TASK-0249): id, type, scope (left out when it is project, the default) and
+    /// the content's first characters; memory_get or detail "full" gives the rest.
+    /// </summary>
+    private static Dictionary<string, object?> Summary(MemoryRecord memory)
+    {
+        var content = memory.Content.ReplaceLineEndings(" ").Trim();
+        Dictionary<string, object?> view = new(StringComparer.Ordinal)
+        {
+            ["id"] = memory.Id,
+            ["type"] = memory.Type,
+            ["content"] = content.Length <= SummaryLength ? content : Shortened(content),
+        };
+        if (memory.Scope != MemoryScope.Project)
+        {
+            view["scope"] = memory.Scope.ToString();
+        }
+
+        return view;
+    }
+
+    /// <summary>The first SummaryLength characters, back to the last word end when one is near, and an ellipsis.</summary>
+    private static string Shortened(string content)
+    {
+        var length = SummaryLength;
+        if (char.IsHighSurrogate(content[length - 1]))
+        {
+            length--;
+        }
+
+        var space = content.AsSpan(0, length).LastIndexOf(' ');
+        return (space >= SummaryLength * 3 / 4 ? content[..space] : content[..length]).TrimEnd() + "…";
+    }
+
+    /// <summary>A memory too long for a page on its own: its content cut to fit, the rest left to memory_get.</summary>
+    private static Dictionary<string, object?> Fitted(MemoryRecord memory, int bytes)
+    {
+        var view = MemoryViews.Memory(memory with { Content = "" });
+        view["content_truncated"] = true;
+        view["content"] = ResultPages.Cut(memory.Content, Math.Max(bytes - ResultPages.Bytes(view), 0));
+        return view;
+    }
+
+    private static string Joined(string? first, string second) =>
+        string.IsNullOrEmpty(first) ? second : first + "\n" + second;
+
+    private static Dictionary<string, object?> SearchOutput(MemorySearchResult list, object[] memories)
+    {
+        Dictionary<string, object?> output = new(StringComparer.Ordinal) { ["memories"] = memories };
         MemoryViews.Add(output, "scope", list.Scope);
         MemoryViews.Add(output, "branch", list.Branch);
         MemoryViews.Add(output, "note", list.Note);

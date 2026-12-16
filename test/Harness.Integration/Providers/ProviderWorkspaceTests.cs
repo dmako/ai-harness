@@ -5,6 +5,7 @@ using Harness.Core.Providers;
 using Harness.Core.Sync;
 using Harness.Infrastructure.Configuration;
 using Harness.Infrastructure.Processes;
+using Harness.Infrastructure.Processes.Shared;
 using Harness.Integration.Sync;
 using Harness.Providers.Mcp;
 using Harness.Providers.Packs;
@@ -230,6 +231,90 @@ public sealed class ProviderWorkspaceTests
         var recorded = store.Read(Name, fixture.Root)!;
         recorded.Workspace.Should().Be("ws-2");
         recorded.Solution.Should().Be(other);
+    }
+
+    [Fact]
+    public async Task AProbeOfASharedProviderWhoseBrokerDoesNotRunReportsItIdleAndStartsNothing()
+    {
+        using var fixture = Worker();
+        fixture.Write("App.slnx", "<Solution />");
+        var files = new SharedServerFiles(Path.Combine(fixture.Root, "shared"));
+        await using var provider = GenericMcpProvider.Build(
+            Name,
+            Pack(fixture.Root) with
+            {
+                Shared = true,
+            },
+            fixture.Root,
+            // a broker would start with a command that does not exist: the probe must not try
+            new ProviderProcessFactory(new SharedServers(files, new("not-started", []))),
+            workspaces: new ProviderWorkspaces(Path.Combine(fixture.Root, "workspaces"))
+        );
+
+        var health = await provider.HealthAsync(true, Token);
+
+        health.State.Should().Be("idle");
+        health.Detail.Should().Contain("not running").And.Contain("on the next question");
+        Directory.Exists(files.Directory).Should().BeFalse("no spec was written and no broker started");
+        Called(fixture.Root).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AWarmedProviderWhoseServerWasReplacedLoadsAgainInTheBackgroundWithoutAQuestion()
+    {
+        using var fixture = Worker();
+        fixture.Write("App.slnx", "<Solution />");
+        var store = new ProviderWorkspaces(Path.Combine(fixture.Root, "workspaces"));
+        await using var provider = GenericMcpProvider.Build(
+            Name,
+            Pack(fixture.Root),
+            fixture.Root,
+            new ProviderProcessFactory(),
+            workspaces: store
+        );
+        await ((IProviderWarmup)provider).WarmAsync(Token);
+        int Loads() => Called(fixture.Root).Count(call => call is "workspace_load");
+        Loads().Should().Be(1);
+
+        var detail = (await provider.HealthAsync(false, Token)).Detail!;
+        var pid = int.Parse(
+            new string([
+                .. detail[(detail.IndexOf("pid ", StringComparison.Ordinal) + 4)..].TakeWhile(char.IsAsciiDigit),
+            ]),
+            System.Globalization.CultureInfo.InvariantCulture
+        );
+        using (var server = Process.GetProcessById(pid))
+        {
+            server.Kill(entireProcessTree: true);
+        }
+
+        await ProviderFixture.EventuallyAsync(() =>
+            provider.HealthAsync(false, Token).AsTask().Result.State is not "ready"
+        );
+
+        // something connects to a new server process, here a probe (retried past the restart backoff): the load
+        // follows in the background without a question
+        var deadline = Stopwatch.StartNew();
+        while (Loads() < 2)
+        {
+            deadline
+                .Elapsed.Should()
+                .BeLessThan(TimeSpan.FromSeconds(30), "the workspace should have loaded again by now");
+            _ = await provider.HealthAsync(true, Token);
+            await Task.Delay(100, Token);
+        }
+
+        Loads().Should().Be(2);
+        (
+            await RecordedAsync(
+                store,
+                fixture.Root,
+                recorded => recorded.State is "loaded" && recorded.Verdict.Length > 0
+            )
+        )
+            .Workspace.Should()
+            .Be("ws-1");
+        Called(fixture.Root).Should().NotContain("find_references");
     }
 
     [Fact]

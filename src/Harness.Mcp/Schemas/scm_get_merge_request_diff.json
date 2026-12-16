@@ -1,11 +1,15 @@
 {
-  "description": "Get a merge request's changes as unified diff hunks per file, within a size budget: files that do not fit are kept, marked truncated. Acts on the current project's merge requests, which GitHub and Forgejo call pull requests (an MR and a PR are the same thing here), on its SCM (GitLab, Forgejo or GitHub, found from the repository's git remotes): use it for a PR in place of gh or another CLI.",
+  "description": "Get a merge request's changes as unified diff hunks per file, within a size budget: files that do not fit are kept, marked truncated. Acts on the current project's merge requests, which GitHub and Forgejo call pull requests (an MR and a PR are the same thing here), on its SCM (GitLab, Forgejo or GitHub, found from the repository's git remotes): use it for a PR in place of gh or another CLI. Large results come in pages: pass next_cursor back as cursor for the rest of files.",
   "inputSchema": {
     "type": "object",
     "properties": {
       "merge_request_id": {
         "type": "integer",
         "description": "the merge request's number in this project, as the SCM shows it (GitLab !iid, Forgejo or GitHub pull request #number)"
+      },
+      "cursor": {
+        "type": "string",
+        "description": "next_cursor from the previous page of this same call; omit for the first page"
       }
     },
     "required": [
@@ -89,7 +93,8 @@
         }
       },
       "truncated": {
-        "type": "boolean"
+        "type": "boolean",
+        "description": "also true when the response size ([mcp] response_bytes) cut this page short"
       },
       "omitted_files": {
         "type": "integer",
@@ -100,6 +105,14 @@
       },
       "hint": {
         "type": "string"
+      },
+      "total": {
+        "type": "integer",
+        "description": "how many files there are in all pages"
+      },
+      "next_cursor": {
+        "type": "string",
+        "description": "present while more remain: pass it as cursor, with the same other arguments, for the next page"
       }
     },
     "required": [

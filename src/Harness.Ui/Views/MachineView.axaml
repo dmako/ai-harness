@@ -21,12 +21,25 @@
           <Border Classes="pill version" ToolTip.Tip="This harness installation">
             <SelectableTextBlock Name="UpdateVersion" Text="{Binding VersionLine}" />
           </Border>
-          <Border Classes="pill" Classes.good="{Binding IsUpToDate}" Classes.fresh="{Binding Available}" ToolTip.Tip="{Binding Note}">
+          <Border Classes="pill" Classes.good="{Binding IsUpToDate}" Classes.fresh="{Binding Available}" ToolTip.Tip="{Binding Note}"
+                  IsVisible="{Binding !ShowsCheck}">
             <StackPanel Orientation="Horizontal">
               <c:Icon Kind="{Binding StatusIcon}" />
               <TextBlock Name="UpdateHeading" Text="{Binding Heading}" />
             </StackPanel>
           </Border>
+          <!-- no newer release known: the same state, which pointed at or focused offers Check for updates (asks GitHub
+               now); while it runs it says Checking… and the button is off -->
+          <Button Name="CheckUpdates" Classes="pill" Classes.good="{Binding IsUpToDate}" Classes.checking="{Binding Checking}"
+                  ToolTip.Tip="{Binding Note}" Command="{Binding CheckCommand}" IsVisible="{Binding ShowsCheck}"
+                  AutomationProperties.Name="Check for updates">
+            <StackPanel Orientation="Horizontal">
+              <c:Icon Classes="state" Kind="{Binding StatusIcon}" />
+              <c:Icon Classes="action" Kind="refresh" />
+              <TextBlock Name="CheckState" Classes="state" Text="{Binding Heading}" />
+              <TextBlock Name="CheckAction" Classes="action" Text="Check for updates" />
+            </StackPanel>
+          </Button>
         </WrapPanel>
       </WrapPanel>
       <TextBlock Classes="path" Text="This harness installation, where its state lives, and this page's settings." TextWrapping="Wrap" />
@@ -48,13 +61,8 @@
             <TextBlock Classes="small" Foreground="{DynamicResource Ink2}" Text="{Binding BannerLine}" TextWrapping="Wrap" />
           </StackPanel>
         </DockPanel>
-        <ItemsControl Name="UpdateHighlights" ItemsSource="{Binding Highlights}" IsVisible="{Binding HasHighlights}" Margin="30,0,0,0">
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="x:String">
-              <TextBlock Classes="small" Text="{Binding StringFormat='• {0}'}" TextWrapping="Wrap" Margin="0,1" />
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
+        <!-- the release's notes as GitHub has them: Markdown (TASK-0252) -->
+        <c:HarnessMarkdown Name="UpdateNotes" Markdown="{Binding Notes}" IsVisible="{Binding HasNotes}" Margin="30,0,0,0" />
       </StackPanel>
     </Border>
 

@@ -86,7 +86,41 @@ internal sealed partial class UiReadService
         var names = graph.Nodes.ToDictionary(n => n.ProjectId, n => n.Project, StringComparer.Ordinal);
         var edges = graph.Edges.ToDictionary(e => (e.From, e.To));
         var ids = members.ToDictionary(m => m.Name, m => m.Id, StringComparer.Ordinal);
-        List<JsonObject> issues = [];
+        List<JsonObject> issues = [.. CycleIssues(graph, names, edges)];
+        var duplicates = await new WorkspaceDuplicateReader(members, reader).ReadAsync(token);
+        issues.AddRange(
+            duplicates
+                .Groups.Where(g => g.Verdict is not ("extends" or "same name only"))
+                .SelectMany(group => DuplicateIssues(group, edges, ids))
+        );
+        issues.AddRange(await VersionDriftAsync(members, reader, token));
+        issues.AddRange(HubIssues(graph, members.Count, names));
+        return UiJson.Node(
+            new JsonObjectMap
+            {
+                ["issues"] = issues.OrderBy(i => IssueRank(i["level"]!.GetValue<string>())).ToArray(),
+                ["notes"] = new[]
+                {
+                    "read from the members' files: manifests, declarations and code; evidence for you to judge",
+                },
+            }
+        );
+    }
+
+    private static int IssueRank(string level) =>
+        level switch
+        {
+            "problem" => 0,
+            "warn" => 1,
+            _ => 2,
+        };
+
+    private static IEnumerable<JsonObject> CycleIssues(
+        WorkspaceDependencyGraph graph,
+        Dictionary<string, string> names,
+        Dictionary<(string From, string To), WorkspaceDependencyEdge> edges
+    )
+    {
         foreach (var cycle in Cycles(graph))
         {
             var projects = cycle.Select(id => names[id]).Order(StringComparer.Ordinal).ToArray();
@@ -101,120 +135,121 @@ internal sealed partial class UiReadService
                     )
             );
             var subject = string.Join(" ⇄ ", projects);
+            yield return Issue(
+                "cycle",
+                "problem",
+                subject,
+                "use each other's packages",
+                "Cycle: " + subject,
+                "These projects use each other's packages, so none of them can be changed, versioned or released on its own; one of the dependencies usually belongs in a shared library or should become an event or API call.",
+                projects,
+                evidence
+            );
+        }
+    }
+
+    // A copy kept by a project that uses the one it copies; otherwise a plain duplicate, when it is close enough.
+    private static List<JsonObject> DuplicateIssues(
+        WorkspaceDuplicateGroup group,
+        Dictionary<(string From, string To), WorkspaceDependencyEdge> edges,
+        Dictionary<string, string> ids
+    )
+    {
+        var holders = group.Copies.Where(c => !c.Extends).ToDictionary(c => c.Project, StringComparer.Ordinal);
+        var issues = LocalCopyIssues(group, holders, edges, ids);
+        if (issues.Count > 0 || group.Verdict is not ("identical" or "near copy"))
+        {
+            return issues;
+        }
+        var what = group.Names?.Count > 0 ? group.Name + " (" + string.Join(", ", group.Names) + ")" : group.Name;
+        var action = group.Verdict is "identical" ? "copied" : "nearly copied";
+        issues.Add(
+            Issue(
+                "duplicate",
+                "warn",
+                what,
+                $"{action} in {holders.Count} projects",
+                $"{what} is {action} in {holders.Count} projects",
+                "The same code in several services has to be fixed and changed in each; if it is a shared concern it belongs in a library, if not the copies will drift apart.",
+                holders.Keys,
+                holders.Values.Select(c => Evidence(c.Project, c.Path, c.Line))
+            )
+        );
+        return issues;
+    }
+
+    private static List<JsonObject> LocalCopyIssues(
+        WorkspaceDuplicateGroup group,
+        Dictionary<string, WorkspaceCopy> holders,
+        Dictionary<(string From, string To), WorkspaceDependencyEdge> edges,
+        Dictionary<string, string> ids
+    )
+    {
+        List<JsonObject> issues = [];
+        var sources = holders
+            .Keys.Where(p => !holders.Keys.Any(q => q != p && edges.ContainsKey((ids[p], ids[q]))))
+            .Order(StringComparer.Ordinal);
+        foreach (var source in sources)
+        {
+            var copies = holders
+                .Keys.Where(p => p != source && edges.ContainsKey((ids[p], ids[source])))
+                .Order(StringComparer.Ordinal)
+                .ToArray();
+            if (copies.Length is 0)
+            {
+                continue;
+            }
+            var evidence = new[]
+            {
+                Evidence(source, holders[source].Path, holders[source].Line, "the one it provides"),
+            }.Concat(copies.Select(p => Evidence(p, holders[p].Path, holders[p].Line, "own copy")));
+            var many = copies.Length > 1;
+            var who = many ? copies.Length + " projects" : copies[0];
             issues.Add(
                 Issue(
-                    "cycle",
-                    "problem",
-                    subject,
-                    "use each other's packages",
-                    "Cycle: " + subject,
-                    "These projects use each other's packages, so none of them can be changed, versioned or released on its own; one of the dependencies usually belongs in a shared library or should become an event or API call.",
-                    projects,
+                    "local-copy",
+                    "warn",
+                    group.Name,
+                    $"{who} keep{(many ? "" : "s")} a copy of {source}'s · {group.Verdict}",
+                    $"{group.Name}: {who} {(many ? "each keep" : "keeps")} its own although {(many ? "each" : "it")} uses {source}, which has one ({group.Verdict})",
+                    "A project carrying a copy of what a project it already depends on provides drifts from it: fixes land in one place and not the other. Use the provided one, or extend it.",
+                    new[] { source }.Concat(copies),
                     evidence
                 )
             );
         }
-        var duplicates = await new WorkspaceDuplicateReader(members, reader).ReadAsync(token);
-        foreach (var group in duplicates.Groups.Where(g => g.Verdict is not ("extends" or "same name only")))
+        return issues;
+    }
+
+    // A member used by 30–60 % of at least four projects (three or more): a shared library in disguise.
+    private static IEnumerable<JsonObject> HubIssues(
+        WorkspaceDependencyGraph graph,
+        int memberCount,
+        Dictionary<string, string> names
+    )
+    {
+        if (memberCount < 4)
         {
-            var holders = group.Copies.Where(c => !c.Extends).ToDictionary(c => c.Project, StringComparer.Ordinal);
-            var sources = holders
-                .Keys.Where(p => !holders.Keys.Any(q => q != p && edges.ContainsKey((ids[p], ids[q]))))
-                .Order(StringComparer.Ordinal);
-            var reported = false;
-            foreach (var source in sources)
-            {
-                var copies = holders
-                    .Keys.Where(p => p != source && edges.ContainsKey((ids[p], ids[source])))
-                    .Order(StringComparer.Ordinal)
-                    .ToArray();
-                if (copies.Length is 0)
-                {
-                    continue;
-                }
-                var evidence = new[]
-                {
-                    Evidence(source, holders[source].Path, holders[source].Line, "the one it provides"),
-                }.Concat(copies.Select(p => Evidence(p, holders[p].Path, holders[p].Line, "own copy")));
-                var who = copies.Length > 1 ? copies.Length + " projects" : copies[0];
-                issues.Add(
-                    Issue(
-                        "local-copy",
-                        "warn",
-                        group.Name,
-                        $"{who} keep{(copies.Length > 1 ? "" : "s")} a copy of {source}'s · {group.Verdict}",
-                        $"{group.Name}: {who} {(copies.Length > 1 ? "each keep" : "keeps")} its own although {(copies.Length > 1 ? "each" : "it")} uses {source}, which has one ({group.Verdict})",
-                        "A project carrying a copy of what a project it already depends on provides drifts from it: fixes land in one place and not the other. Use the provided one, or extend it.",
-                        new[] { source }.Concat(copies),
-                        evidence
-                    )
-                );
-                reported = true;
-            }
-            if (reported || group.Verdict is not ("identical" or "near copy"))
-            {
-                continue;
-            }
-            var what = group.Names?.Count > 0 ? group.Name + " (" + string.Join(", ", group.Names) + ")" : group.Name;
-            var action = group.Verdict is "identical" ? "copied" : "nearly copied";
-            issues.Add(
-                Issue(
-                    "duplicate",
-                    "warn",
-                    what,
-                    $"{action} in {holders.Count} projects",
-                    $"{what} is {action} in {holders.Count} projects",
-                    "The same code in several services has to be fixed and changed in each; if it is a shared concern it belongs in a library, if not the copies will drift apart.",
-                    holders.Keys,
-                    holders.Values.Select(c => Evidence(c.Project, c.Path, c.Line))
-                )
-            );
+            yield break;
         }
-        issues.AddRange(await VersionDriftAsync(members, reader, token));
         foreach (var node in graph.Nodes)
         {
             var used = graph.Edges.Where(e => e.To == node.ProjectId).ToArray();
-            if (
-                members.Count < 4
-                || used.Length >= 0.6 * members.Count
-                || used.Length < 0.3 * members.Count
-                || used.Length < 3
-            )
+            if (used.Length >= 0.6 * memberCount || used.Length < 0.3 * memberCount || used.Length < 3)
             {
                 continue;
             }
-            issues.Add(
-                Issue(
-                    "hub",
-                    "info",
-                    node.Project,
-                    $"used by {used.Length} of {members.Count} projects",
-                    $"{node.Project} is used by {used.Length} of {members.Count} projects",
-                    "A service many others depend on directly is a shared library in disguise: its changes ripple into each of them, and it can no longer evolve on its own. Worth a deliberate decision.",
-                    [node.Project],
-                    used.Select(e => Evidence(names[e.From], note: "uses " + string.Join(", ", e.Packages)))
-                )
+            yield return Issue(
+                "hub",
+                "info",
+                node.Project,
+                $"used by {used.Length} of {memberCount} projects",
+                $"{node.Project} is used by {used.Length} of {memberCount} projects",
+                "A service many others depend on directly is a shared library in disguise: its changes ripple into each of them, and it can no longer evolve on its own. Worth a deliberate decision.",
+                [node.Project],
+                used.Select(e => Evidence(names[e.From], note: "uses " + string.Join(", ", e.Packages)))
             );
         }
-        return UiJson.Node(
-            new JsonObjectMap
-            {
-                ["issues"] = issues
-                    .OrderBy(i =>
-                        i["level"]!.GetValue<string>() switch
-                        {
-                            "problem" => 0,
-                            "warn" => 1,
-                            _ => 2,
-                        }
-                    )
-                    .ToArray(),
-                ["notes"] = new[]
-                {
-                    "read from the members' files: manifests, declarations and code; evidence for you to judge",
-                },
-            }
-        );
     }
 
     internal sealed record PackageUse(string Package, string Version, string Project, string Path, int Line, bool Test);

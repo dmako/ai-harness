@@ -7,8 +7,8 @@ namespace Harness.Cli.Ui;
 
 /// <summary>
 /// GET /api/update: this version and the newest GitHub release (asked at most daily; unknown offline or with
-/// [update] check = false), whether it is newer and whether this harness ui can install it. POST
-/// /api/update/apply installs it over the running harness (a write: it needs the X-Harness-UI header); the
+/// [update] check = false; ?refresh=1, the user's own Check for updates, asks GitHub now), whether it is newer and
+/// whether this harness ui can install it. POST /api/update/apply installs it over the running harness (a write: it needs the X-Harness-UI header); the
 /// running processes keep the old version until restarted.
 /// </summary>
 internal sealed partial class UiReadService
@@ -17,18 +17,20 @@ internal sealed partial class UiReadService
 
     private UpdateOptions Updates => updates ?? DefaultUpdates;
 
-    private async Task<JsonNode?> UpdateAsync(CancellationToken token)
+    private async Task<JsonNode?> UpdateAsync(UiReadRequest request, CancellationToken token)
     {
         var configured = UpdateChecker.Configured(lifecycle.GlobalConfigurationPath);
         var current = BuildInformation.Current().Version;
-        var status = configured.Check
-            ? await new UpdateChecker(GlobalDirectory, Updates).CheckAsync(
-                current,
-                configured.Prerelease,
-                refresh: false,
-                token
-            )
-            : new UpdateStatus(current, null, null, null, configured.Prerelease);
+        var refresh = request.Parameter("refresh") is "1" or "true";
+        var status =
+            configured.Check || refresh
+                ? await new UpdateChecker(GlobalDirectory, Updates).CheckAsync(
+                    current,
+                    configured.Prerelease,
+                    refresh,
+                    token
+                )
+                : new UpdateStatus(current, null, null, null, configured.Prerelease);
         var (canApply, applyNote) = Applicable(status);
         return UiJson.Node(
             new JsonObjectMap

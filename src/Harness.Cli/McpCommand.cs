@@ -69,7 +69,10 @@ internal sealed class McpCommand(
             information.Commit,
             information.Runtime,
             information.Platform
-        );
+        )
+        {
+            ResponseBytes = location.Configuration.Value.Mcp.ResponseBytes,
+        };
         using var input = Console.OpenStandardInput();
         using var output = Console.OpenStandardOutput();
         var session = new HarnessStateSession(location, lifecycle.Registry, runtime, lifecycle.GlobalConfigurationPath)

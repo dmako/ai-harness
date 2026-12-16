@@ -49,7 +49,7 @@ uninstall` alone lets you pick what to remove.
 | Command | What it does |
 |---|---|
 | `harness init` | Creates `.harness/` for the repository (safe to rerun), and the project and global `config.toml` with every option commented out; run again after an upgrade, it brings both up to date (see Configuration). |
-| `harness update` | Installs the newest release from GitHub over the running harness: the archive for this platform, verified against `SHA256SUMS` before anything changes; each replaced file is moved aside (`NAME.old`, deleted once it no longer runs) and put back if the update fails. Only harness's own files are touched. `--check` only prints this version and the newest one (GitHub is asked at most once a day; offline the newest is unknown). `--prerelease` counts prereleases. After installing, the new harness runs `harness migrate --providers` and the update says which provider versions moved and which were kept. Restart `harness ui` afterwards and run `harness migrate`. |
+| `harness update` | Installs the newest release from GitHub over the running harness: the archive for this platform, verified against `SHA256SUMS` before anything changes; each replaced file is moved aside (`NAME.old`, deleted once it no longer runs) and put back if the update fails. Only harness's own files are touched. `--check` only prints this version and the newest one (GitHub is asked every time; offline the newest is unknown). `--prerelease` counts prereleases. After installing, the new harness runs `harness migrate --providers` and the update says which provider versions moved and which were kept. Restart `harness ui` afterwards and run `harness migrate`. |
 | `harness migrate` | After an upgrade: brings the machine (global config, knowledge databases, user-scope MCP entries and hooks) and then every registered project (what `init` does, plus the guidance, hooks and MCP entries it already has) up to date, and syncs every worktree that exists. Projects run in parallel (`--jobs N`, default the processor count up to 4). `--full` makes the syncs full ones, `--dry-run` changes nothing, and `--json` gives a per-project result. It also moves provider versions (Providers › Provider versions); `--providers` does only that. A project's recorded calls of provider packs harness no longer ships (such as `graphify-csharp`) are dropped unless a table still names one; reports only ever count the providers a project serves with. Exits 1 when a project failed or was skipped (its folder is missing; it stays registered). |
 | `harness install` / `uninstall` | In a terminal: the setup wizard. With flags: adds or removes harness in Claude Code / Codex (`--client`, `--scope`, `--dry-run`). |
 | `harness doctor` | Checks the installation, database, clients, hooks, providers, NuGet package sources and SCM connections, with a fix for each problem (`--all`: every project on the machine; `--fix nuget-config`, with `--dry-run` to only show it: writes the nuget provider's project override; `--fix roslyn-config` writes the roslyn-backed-mcp settings it proposes, see Providers › Roslyn-Backed-MCP settings; `--fix workspace` loads a workspace that failed to load again, see Providers › Roslyn-Backed-MCP workspace). |
@@ -275,11 +275,27 @@ is:
 - **Session start.** When an agent session starts on a repository with C#
   and the provider is on, harness loads the workspace in the background,
   compiled ahead (`prewarm`). The session does not wait for it; the first C#
-  question finds it ready, or waits for the load still under way.
+  question finds it ready, or waits for the load still under way. When the
+  session's server is replaced later (it exited, or its shared server was
+  restarted), the session loads the workspace again in the background as soon
+  as it connects to the new one.
 - **One load per solution.** The shared server of the worktree keeps the
   workspace; every later session and question reuses it (the server answers a
-  second load of the same solution with the workspace it has). A restarted
-  server loads it again.
+  second load of the same solution with the workspace it has).
+- **Loaded again after a restart.** The shared server's broker saves the
+  arguments of the last load that succeeded (`<key>.load.json` beside its
+  spec in `shared-servers` under the global config directory) and replays
+  that load to every server process it starts: after it stopped for
+  `idle_minutes`, after a restart past `memory_mb` or on request, and after
+  the server exited. The replay runs in the background right after the server
+  starts; a question asking for the same load waits for it instead of loading
+  again. The broker's log (`<key>.log`) records each replay and its outcome;
+  a failed replay is dropped, so the next question loads the workspace itself
+  and reports the error.
+- **Probes do not start it.** A provider check (`provider_status`, harness
+  ui's Health with providers probed) does not start a shared server that is
+  not running: it reports the provider `idle`, saying the server starts, and
+  loads the workspace, on the next question.
 - **After Git changes.** The Git hooks (after a checkout, merge or rewrite,
   such as a pull with rebase) and `harness sync` reload the workspace when a
   solution, project or build file changed (`*.sln`, `*.slnx`, `*.slnf`,
@@ -300,7 +316,7 @@ project's Agents › Tools & providers) and in `provider_status` (its
 
 | State | Meaning |
 | --- | --- |
-| `not loaded` | No running server holds it; the next agent session or C# question loads it. |
+| `not loaded` | No running server holds it (a shared server started after the workspace was loaded holds it only once the load is replayed or asked again); the next agent session or C# question loads it. |
 | `loading`, `reloading` | A load, or a reload after a solution or project change, is under way; a question waits for it. |
 | `ready` | Loaded and ready: C# answers are compiler-exact. With the project count, errors and how long the load took. |
 | `restore-needed`, `build-needed`, `analyzer-limited` | Loaded, but the server says what keeps it from being complete (packages not restored, outputs not built, analyzers not loaded) and what to do. Shown, but not as a warning: answers may miss what that part holds, but the server can also say it of a repository that is restored. |
@@ -567,8 +583,11 @@ level = "info"                    # debug | info | warn | error
 ignore = ["vendor/", "*.min.js"]  # on top of .gitignore
 
 [update]                          # newer releases on GitHub (global file only)
-check = true                      # false: the Machine page does not ask GitHub
+check = true                      # false: the Machine page does not ask GitHub by itself
 prerelease = false                # true: prereleases count as updates
+
+[mcp]                             # the MCP server's tool results
+response_bytes = 20000            # a list result pages beyond this many bytes; at least 2000
 
 [architecture.complexity]         # cyclomatic complexity of functions
 languages = ["csharp", "go", "typescript"] # list only "csharp", "go" to leave TypeScript/JavaScript out
@@ -603,6 +622,29 @@ output = 10.0
 
 Providers belong in the global file (executable paths are machine
 specific). `harness doctor` prints which files were read.
+
+MCP clients cap how much of a tool result they hand to the model (Claude
+Code saves a larger one to a file instead). The list results of the harness
+MCP server therefore come in pages that stop before their JSON exceeds
+`[mcp] response_bytes`: `memory_search`, `goals_current`,
+`constraints_current`, `decisions_for`, `memory_proposals`,
+`task_blueprints`, `architecture_findings`, `search_project`, `package_api`,
+`scm_list_merge_requests`, `scm_get_projects`,
+`scm_get_merge_request_comments` and `scm_get_merge_request_diff`. A page
+carries `total`, `next_cursor` while more remain (passed back as `cursor`,
+with the same other arguments, for the next page) and `truncated: true` when
+the size cut it short. `memory_search` also stops at `limit` items and counts
+`total` up to 5000. An item larger than the whole budget is shortened to fit:
+its longest text cut (ending in `…`) and its longest lists trimmed; a
+shortened memory has `content_truncated: true` (`memory_get` gives all of
+it), a shortened diff file `truncated: true`. A cursor of another query, or
+one that was changed, is rejected. `get_context` keeps its own `budget`.
+
+`memory_search` lists each memory as a summary unless `detail` is
+`full`: its id, type, scope (left out when `project`) and the first 120
+characters of its content, ending in `…` when cut, about a third of the
+full view's size. `memory_get` gives one memory in full. `goals_current`,
+`constraints_current` and `decisions_for` always give the full memories.
 
 `harness init` writes both files with every option commented out, as an
 example to uncomment. Run again after upgrading harness, it brings them up

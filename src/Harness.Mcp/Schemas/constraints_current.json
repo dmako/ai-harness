@@ -1,11 +1,15 @@
 {
-  "description": "Current constraints (rules the work must respect), optionally only those applicable to a scope.",
+  "description": "Current constraints (rules the work must respect), optionally only those applicable to a scope. Large results come in pages: pass next_cursor back as cursor for the rest of memories.",
   "inputSchema": {
     "type": "object",
     "properties": {
       "scope": {
         "type": "string",
         "description": "project (default: all scopes), path:<dir or file>, subsystem:<name> or branch:<name>"
+      },
+      "cursor": {
+        "type": "string",
+        "description": "next_cursor from the previous page of this same call; omit for the first page"
       }
     },
     "additionalProperties": false
@@ -184,6 +188,18 @@
           ],
           "additionalProperties": false
         }
+      },
+      "total": {
+        "type": "integer",
+        "description": "how many memories there are in all pages"
+      },
+      "next_cursor": {
+        "type": "string",
+        "description": "present while more remain: pass it as cursor, with the same other arguments, for the next page"
+      },
+      "truncated": {
+        "type": "boolean",
+        "description": "the response size ([mcp] response_bytes) cut this page short, or shortened an item"
       }
     },
     "required": [

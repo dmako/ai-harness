@@ -41,92 +41,122 @@ internal sealed partial class TaskCommandRunner(ProjectLifecycle lifecycle, Text
             );
             var store = new TaskStore(database);
             // reads record no one: git is asked only for a write
-            var reads = verb is "proposals" or "import" or "export" or "list" or "blueprints" or "next" or "show";
+            if (IsRead(verb))
+            {
+                await ReadAsync(verb, settings, store, location, cancellationToken);
+                return 0;
+            }
             var actor = new TaskActor(
-                reads ? "" : await HumanActor.ForProjectAsync(location.Root, cancellationToken),
+                await HumanActor.ForProjectAsync(location.Root, cancellationToken),
                 Privileged: true
             );
-            await (
-                verb switch
-                {
-                    "claim" => ClaimAsync((TaskClaimSettings)settings, store, actor, requestedLease, cancellationToken),
-                    "release" => ReleaseAsync((TaskReasonSettings)settings, store, actor, cancellationToken),
-                    "complete" => CompleteAsync(
-                        (TaskCompleteSettings)settings,
-                        store,
-                        actor,
-                        database,
-                        location,
-                        cancellationToken
-                    ),
-                    "proposals" => ListProposalsAsync((TaskProposalListSettings)settings, store, cancellationToken),
-                    "approve" when IsBlueprintProposal(settings) => ApproveBlueprintAsync(
-                        (TaskIdSettings)settings,
-                        store,
-                        actor,
-                        cancellationToken
-                    ),
-                    "reject" when IsBlueprintProposal(settings) => RejectBlueprintAsync(
-                        (TaskReadySettings)settings,
-                        store,
-                        actor,
-                        cancellationToken
-                    ),
-                    "approve" => ApproveAsync((TaskApproveSettings)settings, store, actor, cancellationToken),
-                    "reject" => RejectAsync((TaskReadySettings)settings, store, actor, cancellationToken),
-                    "import" or "export" => FileAsync(
-                        verb,
-                        (TaskFileSettings)settings,
-                        location.Root,
-                        store,
-                        cancellationToken
-                    ),
-                    "list" => ListAsync((TaskListSettings)settings, store, cancellationToken),
-                    "blueprints" => BlueprintsAsync(settings, store, cancellationToken),
-                    "blueprints add" or "blueprints edit" => SaveBlueprintAsync(
-                        (BlueprintSaveSettings)settings,
-                        store,
-                        verb is "blueprints add",
-                        cancellationToken
-                    ),
-                    "blueprints remove" => RemoveBlueprintAsync(
-                        (BlueprintRemoveSettings)settings,
-                        store,
-                        actor,
-                        cancellationToken
-                    ),
-                    "next" => NextAsync((TaskNextSettings)settings, store, cancellationToken),
-                    "show" => ShowAsync((TaskShowSettings)settings, store, cancellationToken),
-                    "add" => AddAsync((TaskAddSettings)settings, store, actor, cancellationToken),
-                    "block" or "defer" or "ready" => ChangeStateAsync(
-                        (TaskIdSettings)settings,
-                        store,
-                        actor,
-                        verb,
-                        cancellationToken
-                    ),
-                    _ => Task.CompletedTask,
-                }
-            );
+            await WriteAsync(verb, settings, store, actor, database, location, requestedLease, cancellationToken);
             return 0;
         }
-        catch (Exception exception)
-            when (exception
-                    is IOException
-                        or InvalidDataException
-                        or UnauthorizedAccessException
-                        or ArgumentException
-                        or InvalidOperationException
-                        or KeyNotFoundException
-                        or JsonException
-                        or Microsoft.Data.Sqlite.SqliteException
-                        or TaskUsageException
-            )
+        catch (Exception exception) when (IsCommandError(exception))
         {
             await error.Writer.WriteLineAsync($"harness tasks {verb}: {exception.Message}", CancellationToken.None);
             return exception is TaskUsageException ? 2 : 1;
         }
     }
+
+    private static bool IsRead(string verb) =>
+        verb is "proposals" or "import" or "export" or "list" or "blueprints" or "next" or "show";
+
+    private static bool IsCommandError(Exception exception) =>
+        exception
+            is IOException
+                or InvalidDataException
+                or UnauthorizedAccessException
+                or ArgumentException
+                or InvalidOperationException
+                or KeyNotFoundException
+                or JsonException
+                or Microsoft.Data.Sqlite.SqliteException
+                or TaskUsageException;
+
+    private Task ReadAsync(
+        string verb,
+        InspectSettings settings,
+        TaskStore store,
+        ProjectLocation location,
+        CancellationToken cancellationToken
+    ) =>
+        verb switch
+        {
+            "proposals" => ListProposalsAsync((TaskProposalListSettings)settings, store, cancellationToken),
+            "import" or "export" => FileAsync(
+                verb,
+                (TaskFileSettings)settings,
+                location.Root,
+                store,
+                cancellationToken
+            ),
+            "list" => ListAsync((TaskListSettings)settings, store, cancellationToken),
+            "blueprints" => BlueprintsAsync(settings, store, cancellationToken),
+            "next" => NextAsync((TaskNextSettings)settings, store, cancellationToken),
+            "show" => ShowAsync((TaskShowSettings)settings, store, cancellationToken),
+            _ => Task.CompletedTask,
+        };
+
+    private Task WriteAsync(
+        string verb,
+        InspectSettings settings,
+        TaskStore store,
+        TaskActor actor,
+        HarnessDatabase database,
+        ProjectLocation location,
+        TimeSpan requestedLease,
+        CancellationToken cancellationToken
+    ) =>
+        verb switch
+        {
+            "claim" => ClaimAsync((TaskClaimSettings)settings, store, actor, requestedLease, cancellationToken),
+            "release" => ReleaseAsync((TaskReasonSettings)settings, store, actor, cancellationToken),
+            "complete" => CompleteAsync(
+                (TaskCompleteSettings)settings,
+                store,
+                actor,
+                database,
+                location,
+                cancellationToken
+            ),
+            "approve" when IsBlueprintProposal(settings) => ApproveBlueprintAsync(
+                (TaskIdSettings)settings,
+                store,
+                actor,
+                cancellationToken
+            ),
+            "reject" when IsBlueprintProposal(settings) => RejectBlueprintAsync(
+                (TaskReadySettings)settings,
+                store,
+                actor,
+                cancellationToken
+            ),
+            "approve" => ApproveAsync((TaskApproveSettings)settings, store, actor, cancellationToken),
+            "reject" => RejectAsync((TaskReadySettings)settings, store, actor, cancellationToken),
+            "blueprints add" or "blueprints edit" => SaveBlueprintAsync(
+                (BlueprintSaveSettings)settings,
+                store,
+                verb is "blueprints add",
+                cancellationToken
+            ),
+            "blueprints remove" => RemoveBlueprintAsync(
+                (BlueprintRemoveSettings)settings,
+                store,
+                actor,
+                cancellationToken
+            ),
+            "add" => AddAsync((TaskAddSettings)settings, store, actor, cancellationToken),
+            "block" or "defer" or "ready" => ChangeStateAsync(
+                (TaskIdSettings)settings,
+                store,
+                actor,
+                verb,
+                cancellationToken
+            ),
+            _ => Task.CompletedTask,
+        };
 
     private async Task ClaimAsync(
         TaskClaimSettings settings,

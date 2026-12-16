@@ -495,61 +495,7 @@ public sealed partial class BuildReader
             )
         )
         {
-            try
-            {
-                using var document = JsonDocument.Parse(
-                    repository.Read(file),
-                    new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip }
-                );
-                if (
-                    !document.RootElement.TryGetProperty("compilerOptions", out var options)
-                    || options.ValueKind is not JsonValueKind.Object
-                )
-                {
-                    continue;
-                }
-
-                var baseUrl =
-                    options.TryGetProperty("baseUrl", out var value) && value.ValueKind is JsonValueKind.String
-                        ? value.GetString()!
-                        : "";
-                var directory = Join(Directory(file), baseUrl.Length is 0 ? "." : baseUrl);
-                if (options.TryGetProperty("paths", out var paths) && paths.ValueKind is JsonValueKind.Object)
-                {
-                    foreach (
-                        var property in paths
-                            .EnumerateObject()
-                            .Where(property =>
-                                property.Value.ValueKind is JsonValueKind.Array
-                                && property.Value.GetArrayLength() > 0
-                                && property.Value[0].ValueKind is JsonValueKind.String
-                            )
-                    )
-                    {
-                        var path = property.Value[0].GetString()!;
-                        aliases.Add(
-                            (
-                                property.Name.TrimEnd('*'),
-                                Join(directory, path.TrimEnd('*')).TrimEnd('/')
-                                    + (
-                                        path.EndsWith('*', StringComparison.Ordinal)
-                                        || path.EndsWith('/', StringComparison.Ordinal)
-                                            ? "/"
-                                            : ""
-                                    )
-                            )
-                        );
-                    }
-                }
-
-                if (baseUrl.Length > 0)
-                {
-                    aliases.Add(("", directory.TrimEnd('/') + "/"));
-                }
-            }
-            catch (JsonException)
-            { /* Unreadable alias configuration supplies no resolution evidence. */
-            }
+            aliases.AddRange(TsConfigAliases(file));
         }
         foreach (
             var file in repository.Files.Where(file =>
@@ -557,14 +503,78 @@ public sealed partial class BuildReader
             )
         )
         {
-            foreach (var groups in ViteAlias.Matches(repository.Read(file)).Select(match => match.Groups))
-            {
-                aliases.Add((groups[1].Value.TrimEnd('/') + "/", Join(Directory(file), groups[2].Value) + "/"));
-            }
+            aliases.AddRange(
+                ViteAlias
+                    .Matches(repository.Read(file))
+                    .Select(match => match.Groups)
+                    .Select(groups =>
+                        (groups[1].Value.TrimEnd('/') + "/", Join(Directory(file), groups[2].Value) + "/")
+                    )
+            );
         }
 
         return aliases.OrderByDescending(alias => alias.Prefix.Length).ToList();
     }
+
+    /// <summary>A tsconfig's compilerOptions paths, and its baseUrl as the alias with no prefix.</summary>
+    private List<(string Prefix, string Directory)> TsConfigAliases(string file)
+    {
+        List<(string Prefix, string Directory)> aliases = [];
+        try
+        {
+            using var document = JsonDocument.Parse(
+                repository.Read(file),
+                new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip }
+            );
+            if (
+                !document.RootElement.TryGetProperty("compilerOptions", out var options)
+                || options.ValueKind is not JsonValueKind.Object
+            )
+            {
+                return aliases;
+            }
+
+            var baseUrl =
+                options.TryGetProperty("baseUrl", out var value) && value.ValueKind is JsonValueKind.String
+                    ? value.GetString()!
+                    : "";
+            var directory = Join(Directory(file), baseUrl.Length is 0 ? "." : baseUrl);
+            if (options.TryGetProperty("paths", out var paths) && paths.ValueKind is JsonValueKind.Object)
+            {
+                aliases.AddRange(
+                    paths
+                        .EnumerateObject()
+                        .Where(property =>
+                            property.Value.ValueKind is JsonValueKind.Array
+                            && property.Value.GetArrayLength() > 0
+                            && property.Value[0].ValueKind is JsonValueKind.String
+                        )
+                        .Select(property => PathAlias(directory, property.Name, property.Value[0].GetString()!))
+                );
+            }
+
+            if (baseUrl.Length > 0)
+            {
+                aliases.Add(("", directory.TrimEnd('/') + "/"));
+            }
+        }
+        catch (JsonException)
+        { /* Unreadable alias configuration supplies no resolution evidence. */
+        }
+        return aliases;
+    }
+
+    // "@app/*": ["src/app/*"] maps the prefix @app/ to the folder src/app/.
+    private (string Prefix, string Directory) PathAlias(string directory, string name, string path) =>
+        (
+            name.TrimEnd('*'),
+            Join(directory, path.TrimEnd('*')).TrimEnd('/')
+                + (
+                    path.EndsWith('*', StringComparison.Ordinal) || path.EndsWith('/', StringComparison.Ordinal)
+                        ? "/"
+                        : ""
+                )
+        );
 
     private (string Target, string Bare) Resolve(
         string spec,

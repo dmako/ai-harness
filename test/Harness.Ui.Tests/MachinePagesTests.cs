@@ -78,6 +78,68 @@ public sealed class MachinePagesTests
         });
 
     [Fact]
+    public Task TheReleaseNotesAreRenderedAsMarkdown() =>
+        Ui.RunAsync(async () =>
+        {
+            var (window, _, model) = await Ui.OpenMainAsync(1280, 800, address: "#/machine");
+            var page = (MachinePage)model.Page!;
+            await Ui.UntilAsync(() => page.Update.HasContent);
+            Ui.Settle();
+            page.Update.Notes.Should().Be("## What's Changed\n* Self-update");
+            var notes = window.GetVisualDescendants().OfType<HarnessMarkdown>().Single(m => m.Name == "UpdateNotes");
+            notes.IsEffectivelyVisible.Should().BeTrue();
+            notes.Markdown.Should().Be(page.Update.Notes);
+            var words = notes.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text ?? string.Concat(t.Inlines?.OfType<Run>().Select(r => r.Text) ?? [])).ToArray();
+            words.Should().Contain(w => w.Contains("What's Changed")).And.NotContain(w => w.Contains("##"), "the heading is rendered, not shown as Markdown source");
+        });
+
+    [Fact]
+    public Task CheckForUpdatesAsksGithubNowAndShowsItIsChecking() =>
+        Ui.RunAsync(async () =>
+        {
+            var api = new FixtureApi();
+            api.Answers["/api/update"] = """{"current":"0.13","latest":"0.13","newer":false,"check":true,"can_apply":false}""";
+            api.Answers["/api/update?refresh=1"] = """{"current":"0.13","latest":"0.14","newer":true,"check":true,"can_apply":true,"notes":"* Faster"}""";
+            var (window, _, model) = await Ui.OpenMainAsync(1280, 800, api: api, address: "#/machine");
+            var page = (MachinePage)model.Page!;
+            await Ui.UntilAsync(() => page.Update.HasContent);
+            Ui.Settle();
+            var update = page.Update;
+            update.Heading.Should().Be("Up to date");
+            update.ShowsCheck.Should().BeTrue();
+
+            // the state badge is a button named for its action; focused by keyboard it shows the action
+            var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "CheckUpdates");
+            Avalonia.Automation.AutomationProperties.GetName(button).Should().Be("Check for updates");
+            var action = button.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "CheckAction");
+            var state = button.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "CheckState");
+            action.IsVisible.Should().BeFalse();
+            state.IsVisible.Should().BeTrue();
+            button.Focus(Avalonia.Input.NavigationMethod.Tab).Should().BeTrue();
+            Ui.Settle();
+            action.IsVisible.Should().BeTrue("focused, the badge offers Check for updates");
+            state.IsVisible.Should().BeFalse();
+
+            // running: Checking…, and a second start sends nothing more
+            api.Delays["/api/update"] = TimeSpan.FromMilliseconds(400);
+            var checking = update.CheckCommand.ExecuteAsync(null);
+            update.Checking.Should().BeTrue();
+            update.Heading.Should().Be("Checking…");
+            Ui.Settle();
+            state.IsVisible.Should().BeTrue("while it runs the badge says Checking…");
+            await update.CheckCommand.ExecuteAsync(null);
+            await checking;
+            Ui.Settle();
+
+            api.GetsWithQuery.Count(g => g == "/api/update?refresh=1").Should().Be(1);
+            update.Checking.Should().BeFalse();
+            update.Heading.Should().Be("0.14 available");
+            update.ShowBanner.Should().BeTrue();
+            update.Notes.Should().Be("* Faster");
+            update.ShowsCheck.Should().BeFalse("a newer release is offered by Update instead");
+        });
+
+    [Fact]
     public Task TheSidebarMarksMachineWhileANewerReleaseIsOut() =>
         Ui.RunAsync(async () =>
         {

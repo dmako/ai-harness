@@ -36,8 +36,18 @@ public sealed partial class MainView : UserControl
         FindPrevious.Click += (_, _) => StepFind(-1);
         FindInput.TextChanged += (_, _) => Search();
         AddHandler(KeyDownEvent, FindKeys, RoutingStrategies.Tunnel);
-        AttachedToVisualTree += (_, _) => FindRequested += ShowFind;
-        DetachedFromVisualTree += (_, _) => FindRequested -= ShowFind;
+        AttachedToVisualTree += (_, _) =>
+        {
+            FindRequested += ShowFind;
+            _top = TopLevel.GetTopLevel(this);
+            _top?.AddHandler(KeyDownEvent, PageKeys, RoutingStrategies.Bubble);
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            FindRequested -= ShowFind;
+            _top?.RemoveHandler(KeyDownEvent, PageKeys);
+            _top = null;
+        };
     }
 
     /// <summary>Opens find from a browser host that intercepts the browser's own Ctrl+F.</summary>
@@ -131,6 +141,39 @@ public sealed partial class MainView : UserControl
             previous.Focus();
         }
         _findReturn = null;
+    }
+
+    private TopLevel? _top;
+
+    /// <summary>
+    /// Page Up, Page Down, Home and End that nothing else used (TASK-0251) scroll the page. Focus outside the page's
+    /// scroll viewer (the sidebar, the window), or none at all (a virtualized list such as Knowledge's memories drops a
+    /// focused card once it scrolls out of view), would otherwise leave the keys unanswered.
+    /// </summary>
+    private void PageKeys(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || e.KeyModifiers is not KeyModifiers.None || _model?.Services.Dialogs.IsOpen is true)
+        {
+            return;
+        }
+        switch (e.Key)
+        {
+            case Key.PageDown:
+                PageScroller.PageDown();
+                break;
+            case Key.PageUp:
+                PageScroller.PageUp();
+                break;
+            case Key.Home:
+                PageScroller.ScrollToHome();
+                break;
+            case Key.End:
+                PageScroller.ScrollToEnd();
+                break;
+            default:
+                return;
+        }
+        e.Handled = true;
     }
 
     private void FindKeys(object? sender, KeyEventArgs e)

@@ -9,7 +9,9 @@ public sealed partial class HarnessApi
 {
     public Task<MachineInfo> MachineAsync(CancellationToken token) => GetAsync("api/machine", UiJsonContext.Default.MachineInfo, token);
 
-    public Task<UpdateInfo> UpdateAsync(CancellationToken token) => GetAsync("api/update", UiJsonContext.Default.UpdateInfo, token);
+    /// <summary>The update state; refresh: the user asked, so GitHub is asked now rather than the day's answer kept.</summary>
+    public Task<UpdateInfo> UpdateAsync(CancellationToken token, bool refresh = false) =>
+        GetAsync(refresh ? "api/update?refresh=1" : "api/update", UiJsonContext.Default.UpdateInfo, token);
 
     /// <summary>Installs the newest release over the running harness; it is used after a restart.</summary>
     public async Task<UpdateApplied> ApplyUpdateAsync(CancellationToken token) =>

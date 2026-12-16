@@ -30,107 +30,135 @@ public static partial class CollectApplication
         var app = CompanionHost.Create(address, lan, 8766);
         var gate = new SemaphoreSlim(1);
         app.Lifetime.ApplicationStopped.Register(gate.Dispose);
+        // a route handler: the result is written to the response
         app.MapPost(
             "/v1/report",
-            async (HttpContext context) =>
-            {
-                if (
-                    token.Length > 0
-                    && !CryptographicOperations.FixedTimeEquals(
-                        Encoding.UTF8.GetBytes(context.Request.Headers.Authorization.ToString()),
-                        Encoding.UTF8.GetBytes("Bearer " + token)
-                    )
-                )
-                {
-                    return Results.Text("unauthorized\n", statusCode: 401);
-                }
-                using var body = new MemoryStream();
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
-                timeout.CancelAfter(TimeSpan.FromSeconds(30));
-                var buffer = new byte[8192];
-                int read;
-                while ((read = await context.Request.Body.ReadAsync(buffer, timeout.Token)) > 0)
-                {
-                    if (body.Length + read > MaxBody)
-                    {
-                        return Results.Text("report too large\n", statusCode: 413);
-                    }
-                    body.Write(buffer, 0, read);
-                }
-                JsonNode? report;
-                try
-                {
-                    report = JsonNode.Parse(new UTF8Encoding(false, true).GetString(body.ToArray()));
-                }
-                catch (Exception ex) when (ex is System.Text.Json.JsonException or DecoderFallbackException)
-                {
-                    return Results.Text("not a harness report (schema 1 with a machine id)\n", statusCode: 400);
-                }
-                if (
-                    report is not JsonObject obj
-                    || obj["schema"] is not JsonValue schema
-                    || !schema.TryGetValue<int>(out var version)
-                    || version is not 1
-                    || obj["machine"] is not JsonValue machine
-                    || !machine.TryGetValue<string>(out var id)
-                    || !MachineId.IsMatch(id)
-                )
-                {
-                    return Results.Text("not a harness report (schema 1 with a machine id)\n", statusCode: 400);
-                }
-                await gate.WaitAsync(timeout.Token);
-                try
-                {
-                    var dir = Path.Combine(directory, id);
-                    if (Directory.Exists(dir) && (File.GetAttributes(dir) & FileAttributes.ReparsePoint) is not 0)
-                    {
-                        return Results.StatusCode(400);
-                    }
-                    Directory.CreateDirectory(dir);
-                    if (!OperatingSystem.IsWindows())
-                    {
-                        File.SetUnixFileMode(
-                            dir,
-                            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
-                        );
-                    }
-                    var bytes = body.ToArray();
-                    var file =
-                        DateTimeOffset.UtcNow.ToString(
-                            "yyyyMMdd'T'HHmmss.fff'Z'",
-                            System.Globalization.CultureInfo.InvariantCulture
-                        ) + ".json";
-                    PrivateExportFiles.Write(Path.Combine(dir, file), bytes);
-                    var temp = Path.Combine(dir, ".latest.tmp");
-                    PrivateExportFiles.Write(temp, bytes);
-                    File.Move(temp, Path.Combine(dir, "latest.json"), true);
-                }
-                finally
-                {
-                    gate.Release();
-                }
-                return Results.StatusCode(202);
-            }
+            (Func<HttpContext, Task<IResult>>)(context => ReceiveReportAsync(context, directory, token, gate))
         );
-        app.MapMethods(
-            "/machines/{id}",
-            ["GET", "HEAD"],
-            (string id) =>
-            {
-                id = id.EndsWith(".json", StringComparison.Ordinal) ? id[..^5] : id;
-                var file = Path.Combine(directory, id, "latest.json");
-                return
-                    MachineId.IsMatch(id) && File.Exists(file) && !IsLink(file) && !IsLink(Path.GetDirectoryName(file)!)
-                    ? Results.Bytes(File.ReadAllBytes(file), "application/json")
-                    : Results.NotFound();
-            }
-        );
+        app.MapMethods("/machines/{id}", ["GET", "HEAD"], (string id) => MachineReport(directory, id));
         app.MapMethods(
             "/",
             ["GET", "HEAD"],
             (HttpContext context) => CompanionHost.Html(context, "harness telemetry", MachinesPage(directory))
         );
         return app;
+    }
+
+    private const string NotAReport = "not a harness report (schema 1 with a machine id)\n";
+
+    private static async Task<IResult> ReceiveReportAsync(
+        HttpContext context,
+        string directory,
+        string token,
+        SemaphoreSlim gate
+    )
+    {
+        if (!Authorized(context, token))
+        {
+            return Results.Text("unauthorized\n", statusCode: 401);
+        }
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        var bytes = await ReadBodyAsync(context.Request.Body, timeout.Token);
+        if (bytes is null)
+        {
+            return Results.Text("report too large\n", statusCode: 413);
+        }
+        if (ReportMachine(bytes) is not { } id)
+        {
+            return Results.Text(NotAReport, statusCode: 400);
+        }
+        await gate.WaitAsync(timeout.Token);
+        try
+        {
+            return StoreReport(directory, id, bytes) ? Results.StatusCode(202) : Results.StatusCode(400);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private static bool Authorized(HttpContext context, string token) =>
+        token.Length is 0
+        || CryptographicOperations.FixedTimeEquals(
+            Encoding.UTF8.GetBytes(context.Request.Headers.Authorization.ToString()),
+            Encoding.UTF8.GetBytes("Bearer " + token)
+        );
+
+    /// <summary>The request body, or null when it is larger than <see cref="MaxBody"/>.</summary>
+    private static async Task<byte[]?> ReadBodyAsync(Stream stream, CancellationToken token)
+    {
+        using var body = new MemoryStream();
+        var buffer = new byte[8192];
+        int read;
+        while ((read = await stream.ReadAsync(buffer, token)) > 0)
+        {
+            if (body.Length + read > MaxBody)
+            {
+                return null;
+            }
+            await body.WriteAsync(buffer.AsMemory(0, read), token);
+        }
+        return body.ToArray();
+    }
+
+    /// <summary>The machine id of a schema 1 report, or null when the bytes are not one.</summary>
+    private static string? ReportMachine(byte[] bytes)
+    {
+        JsonNode? report;
+        try
+        {
+            report = JsonNode.Parse(new UTF8Encoding(false, true).GetString(bytes));
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or DecoderFallbackException)
+        {
+            return null;
+        }
+        return
+            report is JsonObject obj
+            && obj["schema"] is JsonValue schema
+            && schema.TryGetValue<int>(out var version)
+            && version is 1
+            && obj["machine"] is JsonValue machine
+            && machine.TryGetValue<string>(out var id)
+            && MachineId.IsMatch(id)
+            ? id
+            : null;
+    }
+
+    /// <summary>Writes the report beside the machine's earlier ones and as its latest; false when its folder is a link.</summary>
+    private static bool StoreReport(string directory, string id, byte[] bytes)
+    {
+        var dir = Path.Combine(directory, id);
+        if (Directory.Exists(dir) && IsLink(dir))
+        {
+            return false;
+        }
+        Directory.CreateDirectory(dir);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+        var file =
+            DateTimeOffset.UtcNow.ToString(
+                "yyyyMMdd'T'HHmmss.fff'Z'",
+                System.Globalization.CultureInfo.InvariantCulture
+            ) + ".json";
+        PrivateExportFiles.Write(Path.Combine(dir, file), bytes);
+        var temp = Path.Combine(dir, ".latest.tmp");
+        PrivateExportFiles.Write(temp, bytes);
+        File.Move(temp, Path.Combine(dir, "latest.json"), true);
+        return true;
+    }
+
+    private static IResult MachineReport(string directory, string id)
+    {
+        id = id.EndsWith(".json", StringComparison.Ordinal) ? id[..^5] : id;
+        var file = Path.Combine(directory, id, "latest.json");
+        return MachineId.IsMatch(id) && File.Exists(file) && !IsLink(file) && !IsLink(Path.GetDirectoryName(file)!)
+            ? Results.Bytes(File.ReadAllBytes(file), "application/json")
+            : Results.NotFound();
     }
 
     private static bool IsLink(string path) => (File.GetAttributes(path) & FileAttributes.ReparsePoint) is not 0;

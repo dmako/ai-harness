@@ -32,6 +32,7 @@ namespace Harness.Infrastructure.Serialization;
 [JsonSerializable(typeof(Harness.Infrastructure.Configuration.StorageConfiguration))]
 [JsonSerializable(typeof(Harness.Infrastructure.Configuration.SyncConfiguration))]
 [JsonSerializable(typeof(Harness.Infrastructure.Configuration.UpdateConfiguration))]
+[JsonSerializable(typeof(Harness.Infrastructure.Configuration.McpConfiguration))]
 [JsonSerializable(typeof(Harness.Infrastructure.Findings.FindingStore.Row))]
 [JsonSerializable(typeof(Harness.Infrastructure.Findings.FindingSync))]
 [JsonSerializable(typeof(Harness.Infrastructure.Git.GitChurn))]

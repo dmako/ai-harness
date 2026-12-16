@@ -12,8 +12,9 @@ internal sealed class UpdateSettings
 }
 
 /// <summary>
-/// harness update: --check says whether GitHub has a newer release (the day's kept answer when there is one);
-/// without it the newest release is asked for now and, when newer, installed over the running harness.
+/// harness update: --check says whether GitHub has a newer release; without it the newest release is installed over
+/// the running harness when newer. Either way GitHub is asked now (the user asked), and the answer kept for the
+/// Machine page's daily check.
 /// </summary>
 internal sealed class UpdateCommand(
     BuildInformation build,
@@ -30,7 +31,7 @@ internal sealed class UpdateCommand(
             Path.GetDirectoryName(Path.GetFullPath(lifecycle.GlobalConfigurationPath))!,
             options
         );
-        var status = await checker.CheckAsync(build.Version, prerelease, refresh: !settings.Check, cancellationToken);
+        var status = await checker.CheckAsync(build.Version, prerelease, refresh: true, cancellationToken);
         return settings.Check ? await ReportAsync(status) : await InstallAsync(status, cancellationToken);
     }
 

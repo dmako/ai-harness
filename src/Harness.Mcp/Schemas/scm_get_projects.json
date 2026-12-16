@@ -1,5 +1,5 @@
 {
-  "description": "List the SCM projects the token's user can access, to check access or find a project's path. Uses the current project's SCM, else the only one configured, else the one named by scm.",
+  "description": "List the SCM projects the token's user can access, to check access or find a project's path. Uses the current project's SCM, else the only one configured, else the one named by scm. Large results come in pages: pass next_cursor back as cursor for the rest of projects.",
   "inputSchema": {
     "type": "object",
     "properties": {
@@ -14,6 +14,10 @@
       "scm": {
         "type": "string",
         "description": "a configured SCM's name ('harness scm list'); default: the project's"
+      },
+      "cursor": {
+        "type": "string",
+        "description": "next_cursor from the previous page of this same call; omit for the first page"
       }
     },
     "additionalProperties": false
@@ -94,6 +98,18 @@
           ],
           "additionalProperties": false
         }
+      },
+      "total": {
+        "type": "integer",
+        "description": "how many projects there are in all pages"
+      },
+      "next_cursor": {
+        "type": "string",
+        "description": "present while more remain: pass it as cursor, with the same other arguments, for the next page"
+      },
+      "truncated": {
+        "type": "boolean",
+        "description": "the response size ([mcp] response_bytes) cut this page short, or shortened an item"
       }
     },
     "required": [
