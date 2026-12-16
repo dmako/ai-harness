@@ -94,7 +94,7 @@ the UI is in a browser. Measuring the UI is the whole point of `UiPageTimingTest
 ### The live probe
 
 Before the port, a console probe opened the user's running harness ui (27 projects, Home page) with WebPlatform. The
-output is in [results/probe-live-harness-ui-home.log](results/probe-live-harness-ui-home.log):
+output is in [results/probe-live-harness-ui-home.txt](results/probe-live-harness-ui-home.txt):
 
 - the runtime was ready after 8.2 s;
 - Home settled with 725 visuals after 57.6 s;

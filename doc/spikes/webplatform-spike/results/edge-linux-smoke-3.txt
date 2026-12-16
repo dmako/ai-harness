@@ -1,0 +1,9 @@
+xUnit.net v3 Microsoft.Testing.Platform v2 Runner v4.0.4+bc682a7565 (64-bit .NET 11.0.1)
+
+
+Test run summary: Passed! - /home/david/harness-webplatform-spike/test/Harness.Integration/bin/Release/net11.0/Harness.Integration.dll (net11.0|x64)
+  total: 1
+  failed: 0
+  succeeded: 1
+  skipped: 0
+  duration: 27s 899ms

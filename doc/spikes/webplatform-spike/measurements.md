@@ -83,3 +83,6 @@ All four are MIT-licensed and target net10.0 and net11.0, with no native depende
 
 The Windows and WSL series ran at the same time on the same machine. Edge and WebPlatform runs alternate within each
 series, so on each platform the two browsers ran under the same conditions.
+
+The wrappers write each run's console output to `<label>.log`. Those files are committed as `<label>.txt`, because the
+repository ignores `*.log`.

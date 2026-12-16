@@ -1,0 +1,27 @@
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformSmokeTests.TheBundleLoadsADeepLinkFollowsAChangeAndMovesBackAndForward
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformSmokeTests.TheBundleLoadsADeepLinkFollowsAChangeAndMovesBackAndForward
+[slow] still running after 1m 00s: Harness.Integration.Web.WebPlatformSmokeTests.TheBundleLoadsADeepLinkFollowsAChangeAndMovesBackAndForward (Harness.Integration.dll|net11.0|x64)
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformSmokeTests.TheBundleLoadsADeepLinkFollowsAChangeAndMovesBackAndForward
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformSmokeTests.TheBundleLoadsADeepLinkFollowsAChangeAndMovesBackAndForward
+[slow] still running after 2m 00s: Harness.Integration.Web.WebPlatformSmokeTests.TheBundleLoadsADeepLinkFollowsAChangeAndMovesBackAndForward (Harness.Integration.dll|net11.0|x64)
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformSmokeTests.TheBundleLoadsADeepLinkFollowsAChangeAndMovesBackAndForward
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformSmokeTests.TheBundleLoadsADeepLinkFollowsAChangeAndMovesBackAndForward
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformSmokeTests.TheBundleLoadsADeepLinkFollowsAChangeAndMovesBackAndForward
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformSmokeTests.TheBundleLoadsADeepLinkFollowsAChangeAndMovesBackAndForward
+[slow] still running after 4m 00s: Harness.Integration.Web.WebPlatformSmokeTests.TheBundleLoadsADeepLinkFollowsAChangeAndMovesBackAndForward (Harness.Integration.dll|net11.0|x64)
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformSmokeTests.TheBundleLoadsADeepLinkFollowsAChangeAndMovesBackAndForward
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformSmokeTests.TheBundleLoadsADeepLinkFollowsAChangeAndMovesBackAndForward
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformSmokeTests.TheBundleLoadsADeepLinkFollowsAChangeAndMovesBackAndForward
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformSmokeTests.TheBundleLoadsADeepLinkFollowsAChangeAndMovesBackAndForward
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformSmokeTests.TheBundleLoadsADeepLinkFollowsAChangeAndMovesBackAndForward
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformSmokeTests.TheBundleLoadsADeepLinkFollowsAChangeAndMovesBackAndForward
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformSmokeTests.TheBundleLoadsADeepLinkFollowsAChangeAndMovesBackAndForward
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformSmokeTests.TheBundleLoadsADeepLinkFollowsAChangeAndMovesBackAndForward
+[slow] still running after 8m 00s: Harness.Integration.Web.WebPlatformSmokeTests.TheBundleLoadsADeepLinkFollowsAChangeAndMovesBackAndForward (Harness.Integration.dll|net11.0|x64)
+
+Test run summary: Passed! - C:\repos\personal\ai-harness-cs\test\Harness.Integration\bin\Release\net11.0\Harness.Integration.dll (net11.0|x64)
+  total: 1
+  failed: 0
+  succeeded: 1
+  skipped: 0
+  duration: 8m 19s 931ms
