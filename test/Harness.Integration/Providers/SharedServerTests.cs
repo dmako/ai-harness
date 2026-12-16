@@ -232,10 +232,11 @@ public sealed class SharedServerTests
 
                 Loads().Should().Be(2, "the replay answered the load asked meanwhile");
                 files.Read(key)!.LoadedAt.Should().NotBeNull();
-                Log()
-                    .Should()
-                    .Contain("""replaying the last workspace_load {"path":"x"}""")
-                    .And.Contain("replayed workspace_load in");
+                // the replay is logged once its answer is handed out, so the line can follow the joined load
+                await ProviderFixture.EventuallyAsync(() =>
+                    Log().Contains("replayed workspace_load in", StringComparison.Ordinal)
+                );
+                Log().Should().Contain("""replaying the last workspace_load {"path":"x"}""");
             }
         );
 
