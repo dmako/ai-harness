@@ -81,8 +81,20 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         Scm = new ScmCardSection(services, projectId);
         Hooks = new HooksSection(services, projectId);
         Servers = new SharedServerSection(services, projectId);
+        Window = new WindowPicker(
+            services.Host,
+            () =>
+            {
+                _ = Serving.LoadAsync();
+                _ = Tools.LoadAsync();
+                _ = Scm.LoadAsync();
+            }
+        );
         Show(route);
     }
+
+    /// <summary>The window the figures cover (agents' calls, context hits, providers' and scm_ calls).</summary>
+    public WindowPicker Window { get; }
 
     public ServingSection Serving { get; }
     public ToolsSection Tools { get; }
@@ -120,6 +132,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        Window.Dispose();
         Serving.Dispose();
         Tools.Dispose();
         Scm.Dispose();

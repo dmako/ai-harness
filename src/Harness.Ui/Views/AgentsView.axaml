@@ -24,6 +24,16 @@
         </ItemsControl.ItemTemplate>
       </ItemsControl>
     </Border>
+    <!-- the window the figures cover, kept for every page that shows the report -->
+    <WrapPanel Name="WindowRow" HorizontalAlignment="Right" Margin="0,8,0,0" ItemSpacing="8" VerticalAlignment="Center" DataContext="{Binding Window}" x:DataType="vm:WindowPicker">
+      <TextBlock Classes="muted small" Text="Figures over" VerticalAlignment="Center" />
+      <ListBox Name="WindowPicker" Classes="seg" c:SingleChoice.KeepOne="True" ItemsSource="{x:Static vm:WindowPicker.Choices}"
+               SelectedItem="{Binding Selected}" AutomationProperties.Name="Report window">
+        <ListBox.ItemsPanel>
+          <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+        </ListBox.ItemsPanel>
+      </ListBox>
+    </WrapPanel>
 
     <!-- How harness serves them -->
     <views:SectionView Name="ServingSection" DataContext="{Binding Serving}"

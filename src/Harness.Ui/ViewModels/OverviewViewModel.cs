@@ -137,9 +137,13 @@ public sealed partial class OverviewViewModel : ObservableObject, IDisposable
         _services = services;
         Summary = new OverviewSummary(services, project);
         Activity = new ActivityViewModel(services, project.Id);
+        Window = new WindowPicker(services.Host, () => _ = Summary.LoadAsync());
     }
 
     public OverviewSummary Summary { get; }
+
+    /// <summary>The window the rings' rates and graphs cover, kept for every page that shows the report.</summary>
+    public WindowPicker Window { get; }
     public ActivityViewModel Activity { get; }
 
     /// <summary>What happened since this browser's last visit, more than an hour ago (app.js sinceVisit).</summary>
@@ -164,6 +168,7 @@ public sealed partial class OverviewViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        Window.Dispose();
         Summary.Dispose();
         Activity.Dispose();
     }
@@ -248,6 +253,7 @@ public sealed partial class OverviewSummary : SectionViewModel
     private IReadOnlyList<TaskSummary> _tasks = [];
     private ProjectReport? _report;
     private IReadOnlyList<TrendDay> _days = [];
+    private int _window = ReportWindow.Default;
 
     public OverviewSummary(UiServices services, ProjectInfo project)
         : base("Needs attention", project.Id, ["tasks", "knowledge", "activity", "sync"])
@@ -353,6 +359,7 @@ public sealed partial class OverviewSummary : SectionViewModel
         _tasks = (await tasks).Tasks;
         _report = await report;
         _days = (await trends)?.Days ?? [];
+        _window = days;
         Show();
     }
 
@@ -395,7 +402,7 @@ public sealed partial class OverviewSummary : SectionViewModel
                 "Context hits",
                 "Accent",
                 context is { Changed: > 0 } ? context.HitRate : null,
-                context is { Changed: > 0 } ? $"{Overview.Pct(context.HitRate)} per answer" : "not scored yet",
+                context is { Changed: > 0 } ? $"{Overview.Pct(context.HitRate)} per answer {ReportWindow.Over(_window)}" : "not scored yet",
                 rateDelta?.Text,
                 rateDelta?.Up ?? false,
                 null,
@@ -406,7 +413,7 @@ public sealed partial class OverviewSummary : SectionViewModel
                 "Read next",
                 "CConvention",
                 read is { Touched: > 0 } ? read.HitRate : null,
-                read is { Touched: > 0 } ? $"{read.Hits} of {read.Touched} files" : "needs the client hooks",
+                read is { Touched: > 0 } ? $"{read.Hits} of {read.Touched} files {ReportWindow.Over(_window)}" : "needs the client hooks",
                 null,
                 false,
                 null,

@@ -56,7 +56,7 @@ public sealed class OverviewViewTests
 
         Overview(model).Summary.Rings.Select(r => (r.Percent, r.Text))
             .Should()
-            .Equal(("33%", "1 of 3"), ("65%", "65% per answer"), ("70%", "7 of 10 files"));
+            .Equal(("33%", "1 of 3"), ("65%", "65% per answer over 30 days"), ("70%", "7 of 10 files over 30 days"));
     });
 
     [Fact]

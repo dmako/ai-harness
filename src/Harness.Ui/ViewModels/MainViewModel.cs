@@ -487,9 +487,25 @@ public sealed class UiHostContext
     /// <summary>The covering startup screen is going away: what waited to be seen may start.</summary>
     public void Uncover() => _shown.TrySetResult();
 
-    /// <summary>The window, in days, of the reports and trends (app.js state.days; the JavaScript UI sets it).</summary>
-    public int Days =>
-        int.TryParse(Preferences.Get("days"), System.Globalization.CultureInfo.InvariantCulture, out var days) && days > 0 ? days : 30;
+    /// <summary>
+    /// The window, in days, of the reports and trends: the "days" preference the window picker sets
+    /// (<see cref="ReportWindow"/>); a missing value, or one the picker does not offer, is 30.
+    /// </summary>
+    public int Days => ReportWindow.Days(Preferences.Get("days"));
+
+    /// <summary>Raised when <see cref="SetDays"/> changes the window: what shows the report reloads.</summary>
+    public event EventHandler? DaysChanged;
+
+    /// <summary>Keeps <paramref name="days"/> as the window and tells the pages that show it; the same window does nothing.</summary>
+    public void SetDays(int days)
+    {
+        if (days == Days || !ReportWindow.Offered(days))
+        {
+            return;
+        }
+        Preferences.Set("days", days.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        DaysChanged?.Invoke(this, EventArgs.Empty);
+    }
 
     /// <summary>The UI's own page (its links open there in a new tab).</summary>
     public Uri? Page { get; init; }

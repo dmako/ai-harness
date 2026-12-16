@@ -23,34 +23,47 @@
     <Grid Name="Top" DataContext="{Binding Summary}" x:DataType="vm:OverviewSummary" IsVisible="{Binding HasContent}"
           ColumnSpacing="12" RowSpacing="12" Margin="0,0,0,4">
       <Border Name="RingCard" Classes="card" Padding="16,12">
-        <WrapPanel ItemSpacing="20" LineSpacing="12" HorizontalAlignment="Center">
-          <!-- a ring and its legend row light up together (OverviewView.axaml.cs); the others step back -->
-          <c:Rings Name="Rings" Values="{Binding RingValues}" Animate="{Binding AnimateRings}" VerticalAlignment="Center" />
-          <ItemsControl Name="RingLegend" ItemsSource="{Binding Rings}" VerticalAlignment="Center">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate DataType="vm:RingRow">
-                <c:AppLink Classes="row" Href="{Binding Href}" AutomationProperties.Name="{Binding AccessibleName}">
-                  <DockPanel>
-                    <c:Swatch DockPanel.Dock="Left" BrushKey="{Binding Brush}" VerticalAlignment="Top" Margin="0,5,8,0" />
-                    <c:Sparkline DockPanel.Dock="Right" Bars="{Binding Bars}" Line="{Binding Line}" BrushKey="{Binding Brush}"
-                                 IsVisible="{Binding HasSpark}" VerticalAlignment="Center" Margin="12,0,0,0" />
-                    <StackPanel>
-                      <WrapPanel ItemSpacing="8">
-                        <TextBlock Text="{Binding Label}" />
-                        <TextBlock FontWeight="SemiBold" Text="{Binding Percent}" c:CountUp.Enabled="True" />
-                      </WrapPanel>
-                      <WrapPanel>
-                        <TextBlock Classes="muted small" Text="{Binding Text}" />
-                        <TextBlock Classes="delta small" Classes.up="{Binding DeltaUp}" IsVisible="{Binding HasDelta}"
-                                   Text="{Binding Delta, StringFormat=' · {0}'}" />
-                      </WrapPanel>
-                    </StackPanel>
-                  </DockPanel>
-                </c:AppLink>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-        </WrapPanel>
+        <StackPanel Spacing="8">
+          <!-- the window the rates and graphs cover, kept for every page that shows the report -->
+          <WrapPanel Name="WindowRow" HorizontalAlignment="Right" ItemSpacing="8" LineSpacing="4"
+                     DataContext="{Binding $parent[views:OverviewView].((vm:OverviewViewModel)DataContext).Window}" x:DataType="vm:WindowPicker">
+            <TextBlock Classes="muted small" Text="Rates and graphs over" VerticalAlignment="Center" />
+            <ListBox Name="WindowPicker" Classes="seg" c:SingleChoice.KeepOne="True" ItemsSource="{x:Static vm:WindowPicker.Choices}"
+                     SelectedItem="{Binding Selected}" AutomationProperties.Name="Report window">
+              <ListBox.ItemsPanel>
+                <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+              </ListBox.ItemsPanel>
+            </ListBox>
+          </WrapPanel>
+          <WrapPanel ItemSpacing="20" LineSpacing="12" HorizontalAlignment="Center">
+            <!-- a ring and its legend row light up together (OverviewView.axaml.cs); the others step back -->
+            <c:Rings Name="Rings" Values="{Binding RingValues}" Animate="{Binding AnimateRings}" VerticalAlignment="Center" />
+            <ItemsControl Name="RingLegend" ItemsSource="{Binding Rings}" VerticalAlignment="Center">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="vm:RingRow">
+                  <c:AppLink Classes="row" Href="{Binding Href}" AutomationProperties.Name="{Binding AccessibleName}">
+                    <DockPanel>
+                      <c:Swatch DockPanel.Dock="Left" BrushKey="{Binding Brush}" VerticalAlignment="Top" Margin="0,5,8,0" />
+                      <c:Sparkline DockPanel.Dock="Right" Bars="{Binding Bars}" Line="{Binding Line}" BrushKey="{Binding Brush}"
+                                   IsVisible="{Binding HasSpark}" VerticalAlignment="Center" Margin="12,0,0,0" />
+                      <StackPanel>
+                        <WrapPanel ItemSpacing="8">
+                          <TextBlock Text="{Binding Label}" />
+                          <TextBlock FontWeight="SemiBold" Text="{Binding Percent}" c:CountUp.Enabled="True" />
+                        </WrapPanel>
+                        <WrapPanel>
+                          <TextBlock Classes="muted small" Text="{Binding Text}" />
+                          <TextBlock Classes="delta small" Classes.up="{Binding DeltaUp}" IsVisible="{Binding HasDelta}"
+                                     Text="{Binding Delta, StringFormat=' · {0}'}" />
+                        </WrapPanel>
+                      </StackPanel>
+                    </DockPanel>
+                  </c:AppLink>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </WrapPanel>
+        </StackPanel>
       </Border>
 
       <Border Name="NowCard" Classes="card" Padding="12">
