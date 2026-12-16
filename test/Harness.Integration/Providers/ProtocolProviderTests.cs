@@ -193,7 +193,8 @@ public sealed class ProtocolProviderTests
         fixture.Write("harness_provider_info.json", Info);
         fixture.Write("code_symbol_search.delay", "60000");
         var factory = new CountingFactory();
-        await using var provider = Create(fixture, factory, 800);
+        // the timeout also bounds the handshake, which a cold dotnet worker on a slow runner can take a second for
+        await using var provider = Create(fixture, factory, 3000);
         provider.Capabilities().Should().NotBeEmpty();
         var result = await provider.ExecuteAsync(new(Capabilities.SymbolSearch), Token);
         result.TimedOut.Should().BeTrue();

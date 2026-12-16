@@ -16,7 +16,7 @@ internal sealed record FakeGitlabRequest(string Method, string Path, string Body
 /// </summary>
 internal sealed class FakeGitlabServer : IAsyncDisposable
 {
-    private readonly HttpListener _listener = new();
+    private readonly HttpListener _listener;
     private readonly Task _serving;
     private readonly string _token;
     private readonly IReadOnlyDictionary<string, string> _routes;
@@ -25,19 +25,43 @@ internal sealed class FakeGitlabServer : IAsyncDisposable
     {
         _token = token;
         _routes = routes ?? new Dictionary<string, string>();
-        using (var probe = new TcpListener(IPAddress.Loopback, 0))
-        {
-            probe.Start();
-            Port = ((IPEndPoint)probe.LocalEndpoint).Port;
-            probe.Stop();
-        }
-
-        _listener.Prefixes.Add($"http://{Host}:{Port}/");
-        _listener.Start();
+        (_listener, Port) = Listen();
         _serving = Task.Run(ServeAsync);
     }
 
     internal int Port { get; }
+
+    /// <summary>
+    /// Listens on a free port. The port is probed and released before the listener takes it, so a test running in
+    /// parallel can take it first ("Address already in use"): then another free port is tried.
+    /// </summary>
+    private static (HttpListener Listener, int Port) Listen()
+    {
+        var attempt = 0;
+        while (true)
+        {
+            attempt++;
+            int port;
+            using (var probe = new TcpListener(IPAddress.Loopback, 0))
+            {
+                probe.Start();
+                port = ((IPEndPoint)probe.LocalEndpoint).Port;
+                probe.Stop();
+            }
+
+            var listener = new HttpListener();
+            listener.Prefixes.Add($"http://{Host}:{port}/");
+            try
+            {
+                listener.Start();
+                return (listener, port);
+            }
+            catch (HttpListenerException) when (attempt < 10)
+            {
+                listener.Close();
+            }
+        }
+    }
 
     /// <summary>
     /// The host the server listens on: localhost on Windows, where http.sys lets any user listen there; the loopback
