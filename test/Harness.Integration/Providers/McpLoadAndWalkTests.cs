@@ -238,7 +238,7 @@ public sealed class McpLoadAndWalkTests
                 ["hasMore"] = next is not null,
                 ["nextCandidateOffset"] = next,
             };
-        // as 5.4.1 answers: the candidates come in pages, the next asked for by candidateOffset
+        // as 5.4.0 and later answer: the candidates come in pages, the next asked for by candidateOffset
         var answers = new JsonObject
         {
             ["key"] = new JsonArray("candidateOffset", "symbolHandle", "metadataName"),

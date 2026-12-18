@@ -154,7 +154,7 @@ command = "/path/to/ripwire"
 
 [providers.roslyn-backed-mcp]      # compiler-exact C# callers, references, impact
 command = "dnx"
-args = ["Darylmcd.RoslynMcp@5.4.1", "--yes"]
+args = ["Darylmcd.RoslynMcp@5.5.0", "--yes"]
 
 [providers.nuget]                  # package_api for C# packages
 command = "dnx"
@@ -176,7 +176,7 @@ says what is missing.
   until a repository is indexed in its index directory (`CBM_CACHE_DIR`, or
   `~/.cache/codebase-memory-mcp`), its configuration changes, or a day has
   passed.
-- **roslyn-backed-mcp** starts `dnx Darylmcd.RoslynMcp@5.4.1 --yes`
+- **roslyn-backed-mcp** starts `dnx Darylmcd.RoslynMcp@5.5.0 --yes`
   (the .NET 10 SDK is the only prerequisite; the first start downloads the
   package, from the feeds of the project's NuGet configuration, see nuget
   below). To use a globally installed tool instead
@@ -214,7 +214,7 @@ says what is missing.
 
 ### Roslyn-Backed-MCP settings
 
-The server (Darylmcd.RoslynMcp 5.4.1) reads these `ROSLYNMCP_*` variables from
+The server (Darylmcd.RoslynMcp 5.5.0) reads these `ROSLYNMCP_*` variables from
 the provider's `env`; an unset one keeps the server's default. The pack sets
 the first, raises the request timeout to `timeout_ms` (a large solution loads
 longer than 120 s) and the rate limit above what one impact search asks.
@@ -357,7 +357,7 @@ exact, and why the others wait), `waiting` (nothing measured yet) or `failed`
 ### Provider versions
 
 A provider started with `dnx` names its package and version in `args`
-(`Darylmcd.RoslynMcp@5.4.1`). A table without `args` takes the pack's, so it
+(`Darylmcd.RoslynMcp@5.5.0`). A table without `args` takes the pack's, so it
 moves with harness. A table that sets them keeps that version until it is
 changed:
 

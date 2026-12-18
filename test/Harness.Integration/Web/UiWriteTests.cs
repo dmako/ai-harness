@@ -830,19 +830,19 @@ public sealed class UiWriteTests
             .Should()
             .Equal(("roslyn-backed-mcp", "5.3.0"));
 
-        var updated = await PostAsync(server.Client, "/api/tools/roslyn-backed-mcp/update", """{"version":"5.4.1"}""");
+        var updated = await PostAsync(server.Client, "/api/tools/roslyn-backed-mcp/update", """{"version":"5.5.0"}""");
         updated["result"]!["changed"]!.GetValue<bool>().Should().BeTrue();
-        updated["result"]!["message"]!.GetValue<string>().Should().Contain("now starts Darylmcd.RoslynMcp 5.4.1 (was 5.3.0)");
+        updated["result"]!["message"]!.GetValue<string>().Should().Contain("now starts Darylmcd.RoslynMcp 5.5.0 (was 5.3.0)");
         updated["running"]!.GetValue<int>().Should().Be(0, "no shared server runs in the fixture");
         var text = await File.ReadAllTextAsync(global, Token);
-        text.Should().Contain("[providers.roslyn-backed-mcp]      # compiler-exact C#").And.Contain("args = [\"Darylmcd.RoslynMcp@5.4.1\", \"--yes\"]");
+        text.Should().Contain("[providers.roslyn-backed-mcp]      # compiler-exact C#").And.Contain("args = [\"Darylmcd.RoslynMcp@5.5.0\", \"--yes\"]");
         updated["tools"]!.AsArray().Single(t => t!["name"]!.GetValue<string>() == "roslyn-backed-mcp")!["version"]!
             .GetValue<string>()
             .Should()
-            .Be("5.4.1");
+            .Be("5.5.0");
 
         var restarted = await PostAsync(server.Client, "/api/tools/roslyn-backed-mcp/restart", "{}");
-        restarted["result"]!["message"]!.GetValue<string>().Should().StartWith("No shared server of roslyn-backed-mcp is running: the next question starts Darylmcd.RoslynMcp 5.4.1");
+        restarted["result"]!["message"]!.GetValue<string>().Should().StartWith("No shared server of roslyn-backed-mcp is running: the next question starts Darylmcd.RoslynMcp 5.5.0");
 
         using var refused = Request(server.Client, "/api/tools/ripwire/update", """{"version":"1.0.0"}""");
         using var answer = await server.Client.SendAsync(refused, Token);

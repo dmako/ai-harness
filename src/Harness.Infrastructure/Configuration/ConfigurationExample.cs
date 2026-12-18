@@ -113,7 +113,7 @@ public static partial class ConfigurationExample
         new(
             "providers.roslyn-backed-mcp",
             "compiler-exact C# callers, references, impact",
-            [new("command", "\"dnx\""), new("args", "[\"Darylmcd.RoslynMcp@5.4.1\", \"--yes\"]")]
+            [new("command", "\"dnx\""), new("args", "[\"Darylmcd.RoslynMcp@5.5.0\", \"--yes\"]")]
         ),
         new(
             "providers.nuget",

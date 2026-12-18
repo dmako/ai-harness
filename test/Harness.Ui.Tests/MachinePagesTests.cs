@@ -310,10 +310,10 @@ public sealed class MachinePagesTests
     [Fact]
     public Task APinnedProviderShowsANewerVersionIsUpdatedAndRestartedSoItsServerStartsIt() => Ui.RunAsync(async () =>
     {
-        const string Roslyn = """{"name":"roslyn-backed-mcp","title":"roslyn-backed-mcp","kind":"provider","executable":"dnx","state":"configured","detail":"[providers.roslyn-backed-mcp] starts Darylmcd.RoslynMcp {0} through dnx","can_set_up":false,"on":true,"package":"Darylmcd.RoslynMcp","version":"{0}","default_version":"5.4.1"}""";
+        const string Roslyn = """{"name":"roslyn-backed-mcp","title":"roslyn-backed-mcp","kind":"provider","executable":"dnx","state":"configured","detail":"[providers.roslyn-backed-mcp] starts Darylmcd.RoslynMcp {0} through dnx","can_set_up":false,"on":true,"package":"Darylmcd.RoslynMcp","version":"{0}","default_version":"5.5.0"}""";
         var api = new FixtureApi();
         api.Answers["/api/tools"] = $$"""{"config":"config.toml","tools":[{{Roslyn.Replace("{0}", "5.3.0", StringComparison.Ordinal)}}]}""";
-        api.Answers["/api/tools/versions"] = """{"versions":[{"name":"roslyn-backed-mcp","package":"Darylmcd.RoslynMcp","version":"5.3.0","latest":"5.4.1"}],"problems":[]}""";
+        api.Answers["/api/tools/versions"] = """{"versions":[{"name":"roslyn-backed-mcp","package":"Darylmcd.RoslynMcp","version":"5.3.0","latest":"5.5.0"}],"problems":[]}""";
         var (window, _, model) = await Ui.OpenMainAsync(1280, 800, api: api, address: "#/machine");
         var page = model.Page.Should().BeOfType<MachinePage>().Subject;
         await Ui.UntilAsync(() => page.Tools.HasContent);
@@ -321,27 +321,27 @@ public sealed class MachinePagesTests
         var row = page.Tools.Rows.Single();
 
         row.HasPin.Should().BeTrue();
-        row.PinLine.Should().Be("Darylmcd.RoslynMcp 5.3.0 · 5.4.1 available");
+        row.PinLine.Should().Be("Darylmcd.RoslynMcp 5.3.0 · 5.5.0 available");
         row.ShowsUpdate.Should().BeTrue();
-        row.UpdateLabel.Should().Be("Update to 5.4.1");
+        row.UpdateLabel.Should().Be("Update to 5.5.0");
         row.RestartOffered.Should().BeFalse();
         api.Reply = (path, _) =>
             path switch
             {
-                "/api/tools/roslyn-backed-mcp/update" => $$"""{"result":{"name":"roslyn-backed-mcp","changed":true,"path":"config.toml","message":"[providers.roslyn-backed-mcp] now starts Darylmcd.RoslynMcp 5.4.1 (was 5.3.0)"},"tools":[{{Roslyn.Replace("{0}", "5.4.1", StringComparison.Ordinal)}}],"running":1}""",
-                "/api/tools/roslyn-backed-mcp/restart" => $$"""{"result":{"name":"roslyn-backed-mcp","changed":true,"path":"config.toml","message":"Stopped the shared server of roslyn-backed-mcp"},"tools":[{{Roslyn.Replace("{0}", "5.4.1", StringComparison.Ordinal)}}],"running":0}""",
+                "/api/tools/roslyn-backed-mcp/update" => $$"""{"result":{"name":"roslyn-backed-mcp","changed":true,"path":"config.toml","message":"[providers.roslyn-backed-mcp] now starts Darylmcd.RoslynMcp 5.5.0 (was 5.3.0)"},"tools":[{{Roslyn.Replace("{0}", "5.5.0", StringComparison.Ordinal)}}],"running":1}""",
+                "/api/tools/roslyn-backed-mcp/restart" => $$"""{"result":{"name":"roslyn-backed-mcp","changed":true,"path":"config.toml","message":"Stopped the shared server of roslyn-backed-mcp"},"tools":[{{Roslyn.Replace("{0}", "5.5.0", StringComparison.Ordinal)}}],"running":0}""",
                 _ => null,
             };
 
         await page.Tools.UpdateCommand.ExecuteAsync(row);
 
         api.Posts[^1].Path.Should().Be("/api/tools/roslyn-backed-mcp/update");
-        api.Posts[^1].Body.Should().Be("""{"version":"5.4.1"}""");
+        api.Posts[^1].Body.Should().Be("""{"version":"5.5.0"}""");
         row = page.Tools.Rows.Single();
-        row.PinLine.Should().Be("Darylmcd.RoslynMcp 5.4.1");
-        row.ShowsUpdate.Should().BeFalse("5.4.1 is the newest");
+        row.PinLine.Should().Be("Darylmcd.RoslynMcp 5.5.0");
+        row.ShowsUpdate.Should().BeFalse("5.5.0 is the newest");
         row.RestartOffered.Should().BeTrue("a shared server still runs 5.3.0");
-        model.Services.Toasts.Items.Should().Contain(t => t.Text.Contains("now starts Darylmcd.RoslynMcp 5.4.1", StringComparison.Ordinal));
+        model.Services.Toasts.Items.Should().Contain(t => t.Text.Contains("now starts Darylmcd.RoslynMcp 5.5.0", StringComparison.Ordinal));
         Ui.Settle();
         var view = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ToolRestart");
         view.IsVisible.Should().BeTrue();

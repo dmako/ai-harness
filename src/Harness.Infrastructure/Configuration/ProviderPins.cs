@@ -46,7 +46,7 @@ public static partial class ProviderPins
     /// </summary>
     private static readonly Dictionary<string, string[]> Earlier = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["Darylmcd.RoslynMcp"] = ["5.3.0"],
+        ["Darylmcd.RoslynMcp"] = ["5.3.0", "5.4.1"],
         ["DimonSmart.NugetMcpServer"] = [],
     };
 

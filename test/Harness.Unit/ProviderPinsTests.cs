@@ -18,11 +18,12 @@ public sealed class ProviderPinsTests
     [Fact]
     public void HarnessPinsThePacksVersionAndTheNugetServerItWrites()
     {
-        RoslynDefault.Should().Be("5.4.1");
+        RoslynDefault.Should().Be("5.5.0");
         ProviderPins.DefaultOf("DimonSmart.NugetMcpServer").Should().Be(ProviderPins.NugetMcpServerVersion);
         ProviderPins.DefaultOf("Some.Other").Should().BeEmpty();
         ProviderPins.IsHarnessDefault("Darylmcd.RoslynMcp", "5.3.0").Should().BeTrue("5.3.0 was the pack's version");
-        ProviderPins.IsHarnessDefault("darylmcd.roslynmcp", "5.4.1").Should().BeTrue();
+        ProviderPins.IsHarnessDefault("darylmcd.roslynmcp", "5.5.0").Should().BeTrue();
+        ProviderPins.IsHarnessDefault("Darylmcd.RoslynMcp", "5.4.1").Should().BeTrue("5.4.1 was the pack's version");
         ProviderPins.IsHarnessDefault("Darylmcd.RoslynMcp", "5.2.0").Should().BeFalse();
     }
 
@@ -159,12 +160,12 @@ public sealed class ProviderPinsTests
     public void TheUpdateSummarySaysWhichProvidersMovedAndWhichWereKept()
     {
         var json = """
-            {"machine":{"items":[{"kind":"provider","target":"config.toml","state":"updated","detail":"[providers.roslyn-backed-mcp] Darylmcd.RoslynMcp 5.3.0 to 5.4.1"}]},
+            {"machine":{"items":[{"kind":"provider","target":"config.toml","state":"updated","detail":"[providers.roslyn-backed-mcp] Darylmcd.RoslynMcp 5.4.1 to 5.5.0"}]},
              "projects":[{"items":[{"kind":"provider","target":"repo/.harness/config.toml","state":"kept","detail":"[providers.r] pins Darylmcd.RoslynMcp 5.2.0, chosen by you"}]}]}
             """;
 
         Harness.Cli.UpdateCommand.ProviderLines(json).Should().Equal(
-            "Provider moved: config.toml: [providers.roslyn-backed-mcp] Darylmcd.RoslynMcp 5.3.0 to 5.4.1",
+            "Provider moved: config.toml: [providers.roslyn-backed-mcp] Darylmcd.RoslynMcp 5.4.1 to 5.5.0",
             "Provider kept: repo/.harness/config.toml: [providers.r] pins Darylmcd.RoslynMcp 5.2.0, chosen by you"
         );
         Harness.Cli.UpdateCommand.ProviderLines("""{"machine":{"items":[]},"projects":[]}""").Should().Equal("Provider versions: up to date.");

@@ -636,7 +636,7 @@ way:
 # .harness/config.toml
 [providers.roslyn-backed-mcp]
 command = "dnx"
-args = ["Darylmcd.RoslynMcp@5.4.1", "--yes", "--source", "https://api.nuget.org/v3/index.json"]
+args = ["Darylmcd.RoslynMcp@5.5.0", "--yes", "--source", "https://api.nuget.org/v3/index.json"]
 ```
 
 Its settings (the folders it may read, how long a load may take, how many
