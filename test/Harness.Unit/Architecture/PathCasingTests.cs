@@ -7,7 +7,7 @@ namespace Harness.Unit.Architecture;
 
 /// <summary>
 /// A solution or a ProjectReference that names a project in another casing than its file (TASK-0263): where the file
-/// system ignores case (Windows) it is the same project, under the file's own spelling; where case matters it names
+/// system ignores case (Windows, macOS on its default volumes) it is the same project, under the file's own spelling; where case matters it names
 /// nothing and is still reported.
 /// </summary>
 public sealed class PathCasingTests
@@ -21,19 +21,19 @@ public sealed class PathCasingTests
             ["Lib/Lib.csproj"] = "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>",
         };
 
-    private static (ProjectBuild Build, ProjectArchitecture Architecture) Read()
+    private static (ProjectBuild Build, ProjectArchitecture Architecture, bool IgnoresCase) Read()
     {
         using var tree = new ReaderTree(Files());
         var repository = tree.Repository();
         var build = new BuildReader(repository, new(repository)).Dotnet();
-        return (build, ArchitectureAnalyzer.Analyze(build));
+        return (build, ArchitectureAnalyzer.Analyze(build), repository.IgnoresCase);
     }
 
     [Fact]
-    public void OnWindowsASolutionEntryAndAReferenceInAnotherCasingNameTheFileUnderItsOwnSpelling()
+    public void WhereCaseIsIgnoredASolutionEntryAndAReferenceInAnotherCasingNameTheFileUnderItsOwnSpelling()
     {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "the file system decides: only Windows ignores case");
-        var (build, architecture) = Read();
+        var (build, architecture, ignoresCase) = Read();
+        Assert.SkipUnless(ignoresCase, "the file system decides: this one minds case");
 
         build.Solutions.Should().ContainSingle().Which.Projects.Should().Equal("App/App.csproj", "Lib/Lib.csproj");
         build.Solutions[0].Missing.Should().BeNull();
@@ -51,8 +51,8 @@ public sealed class PathCasingTests
     [Fact]
     public void WhereCaseMattersAnEntryInAnotherCasingNamesNoFileAndIsStillReported()
     {
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "the file system decides: Windows ignores case");
-        var (build, architecture) = Read();
+        var (build, architecture, ignoresCase) = Read();
+        Assert.SkipWhen(ignoresCase, "the file system decides: this one ignores case");
 
         build.Solutions.Should().ContainSingle().Which.Missing.Should().Equal("app/app.csproj");
         build.Projects.Single(unit => unit.Path == "App/App.csproj").Solutions.Should().BeEmpty();
