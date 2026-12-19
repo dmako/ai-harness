@@ -249,6 +249,46 @@ public sealed class UiTests
     }
 
     [Fact]
+    public async Task AProvidersStatisticsCountItsQueryTypesByResultAndADisabledProviderHasNone()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        fixture.Write(
+            ".harness/config.toml",
+            "[providers.lazy]\ntype = 'harness'\ncommand = 'dotnet'\n\n[providers.off]\ntype = 'harness'\ncommand = 'dotnet'\nenabled = false\n"
+        );
+        var now = DateTimeOffset.UtcNow;
+        using (var database = fixture.Database())
+        {
+            var store = new Harness.Infrastructure.Telemetry.TelemetryStore(database);
+            store.RecordProvider(new(now, "lazy", "code.callers", "Run", 2, 40, 12, false), Token);
+            store.RecordProvider(new(now, "lazy", "code.callers", "Gone", 0, 40, 8, false, "symbol not found"), Token);
+            store.RecordProvider(new(now, "lazy", "harness:workspace.load", "a.slnx", 0, 10, 900, false), Token);
+        }
+
+        await using var server = await UiFixture.StartAsync(fixture);
+        var projects = await ReadAsync(server.Client, "/api/projects");
+        var id = projects["projects"]![0]!["id"]!.GetValue<string>();
+        var stats = await ReadAsync(server.Client, $"/api/projects/{id}/provider-stats?provider=lazy&days=7");
+        stats["days"]!.GetValue<int>().Should().Be(7);
+        var kinds = stats["kinds"]!.AsArray();
+        kinds.Select(k => k!["kind"]!.GetValue<string>()).Should().Equal(new List<string> { "code.callers", "harness:workspace.load" });
+        kinds[0]!["results"]!["items"]!.GetValue<int>().Should().Be(1);
+        kinds[0]!["results"]!["not_found"]!.GetValue<int>().Should().Be(1);
+        kinds[1]!["internal"]!.GetValue<bool>().Should().BeTrue();
+        kinds[1]!["median_ms"]!.GetValue<long>().Should().Be(900);
+        stats["series"]!.AsArray().Sum(s => s!["calls"]!.GetValue<int>()).Should().Be(3);
+        stats["recent"]!.AsArray().Should().HaveCount(3);
+        stats["recent"]![0]!["kind"]!.GetValue<string>().Should().Be("harness:workspace.load");
+        var capabilities = (await ReadAsync(server.Client, $"/api/projects/{id}/providers"))["providers"]!
+            .AsArray()
+            .First(p => p!["name"]!.GetValue<string>() == "lazy")!["capabilities"]!
+            .AsArray();
+        capabilities.Should().NotContain(c => c!["capability"]!.GetValue<string>().StartsWith("harness:"));
+        using var disabled = await server.Client.GetAsync($"/api/projects/{id}/provider-stats?provider=off", Token);
+        disabled.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
     public async Task OnlyAnExplicitTrustedProbeStartsTheProviderProcess()
     {
         using var fixture = await SyncFixture.CreateAsync();
@@ -278,7 +318,7 @@ public sealed class UiTests
     public async Task ExistingReadStateIsNotCreatedOrMigratedAndMachineMetadataExcludesTokens()
     {
         using var fixture = await SyncFixture.CreateAsync();
-        fixture.Sql("DELETE FROM schema_migrations WHERE version=27");
+        fixture.Sql("DELETE FROM schema_migrations WHERE version=28");
         await File.WriteAllTextAsync(
             Path.Combine(fixture.Global, "telemetry.json"),
             """{"enabled":true,"endpoint":"https://telemetry.invalid","token":"must-stay-private","projects":{}}""",
@@ -301,7 +341,7 @@ public sealed class UiTests
         Convert
             .ToInt32(await command.ExecuteScalarAsync(Token), System.Globalization.CultureInfo.InvariantCulture)
             .Should()
-            .Be(26);
+            .Be(27);
     }
 
     [Fact]

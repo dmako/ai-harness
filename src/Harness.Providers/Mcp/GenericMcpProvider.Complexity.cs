@@ -62,7 +62,11 @@ public partial class GenericMcpProvider
         );
         var result = await ObservedAsync(
                 mapping.Tool,
-                _supervisor.CallToolAsync(mapping.Tool, arguments, cancellationToken)
+                ReportedAsync(
+                    "complexity",
+                    files.Count == 1 ? files[0] : files.Count.ToString(CultureInfo.InvariantCulture) + " files",
+                    _supervisor.CallToolAsync(mapping.Tool, arguments, cancellationToken)
+                )
             )
             .ConfigureAwait(false);
         if (result.IsError is true)

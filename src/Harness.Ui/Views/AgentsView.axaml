@@ -187,6 +187,107 @@
                                   HorizontalAlignment="Left" />
                         </StackPanel>
                       </Border>
+                      <!-- its calls by query type and result over the window (TASK-0265), in the SCM card's style -->
+                      <Expander Name="ProviderStats" Header="Statistics" AutomationProperties.Name="Statistics" HorizontalAlignment="Stretch"
+                                IsExpanded="{Binding StatsOpen}" c:OnDemand.Content="{Binding Stats}">
+                        <c:OnDemand.Template>
+                          <DataTemplate x:DataType="vm:ProviderStatsViewModel">
+                            <StackPanel Spacing="8">
+                              <TextBlock Name="StatsNote" Classes.empty="{Binding !Failed}" Classes.error="{Binding Failed}" Text="{Binding Note}"
+                                         IsVisible="{Binding HasNote}" TextWrapping="Wrap" />
+                              <StackPanel Spacing="8" IsVisible="{Binding HasCalls}">
+                                <TextBlock Classes="label" Text="Agents' questions" IsVisible="{Binding HasAgentKinds}" />
+                                <ItemsControl Name="AgentKinds" ItemsSource="{Binding AgentKinds}" IsVisible="{Binding HasAgentKinds}">
+                                  <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate><StackPanel Spacing="6" /></ItemsPanelTemplate>
+                                  </ItemsControl.ItemsPanel>
+                                  <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:ProviderKindRow">
+                                      <StackPanel Spacing="1">
+                                        <WrapPanel ItemSpacing="8">
+                                          <TextBlock Classes="mono small" Text="{Binding Name}" />
+                                          <TextBlock Classes="small" Text="{Binding CallsText}" />
+                                          <TextBlock Classes="muted small" Text="{Binding Last}" />
+                                        </WrapPanel>
+                                        <TextBlock Classes="small" Classes.error="{Binding Failing}" Text="{Binding ResultsLine}" TextWrapping="Wrap" />
+                                        <TextBlock Classes="muted small" TextWrapping="Wrap">
+                                          <Run Text="{Binding Timing, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding Size, Mode=OneWay}" />
+                                        </TextBlock>
+                                      </StackPanel>
+                                    </DataTemplate>
+                                  </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Classes="label" Text="Calls harness makes itself" IsVisible="{Binding HasHarnessKinds}" />
+                                <ItemsControl Name="HarnessKinds" ItemsSource="{Binding HarnessKinds}" IsVisible="{Binding HasHarnessKinds}">
+                                  <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate><StackPanel Spacing="6" /></ItemsPanelTemplate>
+                                  </ItemsControl.ItemsPanel>
+                                  <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:ProviderKindRow">
+                                      <StackPanel Spacing="1">
+                                        <WrapPanel ItemSpacing="8">
+                                          <TextBlock Classes="mono small" Text="{Binding Name}" />
+                                          <TextBlock Classes="small" Text="{Binding CallsText}" />
+                                          <TextBlock Classes="muted small" Text="{Binding Last}" />
+                                        </WrapPanel>
+                                        <TextBlock Classes="small" Classes.error="{Binding Failing}" Text="{Binding ResultsLine}" TextWrapping="Wrap" />
+                                        <TextBlock Classes="muted small" TextWrapping="Wrap">
+                                          <Run Text="{Binding Timing, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding Size, Mode=OneWay}" />
+                                        </TextBlock>
+                                      </StackPanel>
+                                    </DataTemplate>
+                                  </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <!-- calls per day stacked by result, for one query type or all -->
+                                <StackPanel Name="StatsChart" Spacing="4" MaxWidth="480" HorizontalAlignment="Left">
+                                  <ComboBox Name="StatsFilter" ItemsSource="{Binding Filters}" SelectedItem="{Binding Filter}" MinWidth="200" MaxWidth="360"
+                                            HorizontalAlignment="Left" AutomationProperties.Name="Query type">
+                                    <ComboBox.ItemTemplate>
+                                      <DataTemplate x:DataType="vm:KindFilter">
+                                        <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}" />
+                                      </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                  </ComboBox>
+                                  <c:StackedDayBars Name="StatsBars" Days="{Binding Bars}" />
+                                  <ItemsControl ItemsSource="{Binding Legend}">
+                                    <ItemsControl.ItemsPanel>
+                                      <ItemsPanelTemplate><WrapPanel ItemSpacing="12" LineSpacing="2" /></ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                      <DataTemplate x:DataType="vm:ResultKey">
+                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                          <c:Swatch BrushKey="{Binding Brush}" Size="8" VerticalAlignment="Center" />
+                                          <TextBlock Classes="muted small" Text="{Binding Label}" />
+                                        </StackPanel>
+                                      </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                  </ItemsControl>
+                                </StackPanel>
+                                <TextBlock Classes="muted small" Text="{Binding Sampled}" IsVisible="{Binding HasSampled}" TextWrapping="Wrap" />
+                                <TextBlock Classes="label" Text="Recent calls" IsVisible="{Binding HasRecent}" />
+                                <ItemsControl Name="RecentCalls" ItemsSource="{Binding Recent}" IsVisible="{Binding HasRecent}">
+                                  <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate><StackPanel Spacing="4" /></ItemsPanelTemplate>
+                                  </ItemsControl.ItemsPanel>
+                                  <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:ProviderCallRow">
+                                      <StackPanel Spacing="1">
+                                        <WrapPanel ItemSpacing="8">
+                                          <TextBlock Classes="muted small" Text="{Binding When}" />
+                                          <TextBlock Classes="mono small" Text="{Binding Kind}" />
+                                          <TextBlock Classes="small" Classes.error="{Binding Bad}" Text="{Binding Outcome}" />
+                                        </WrapPanel>
+                                        <SelectableTextBlock Classes="mono small" Text="{Binding Query}" TextWrapping="Wrap" />
+                                        <SelectableTextBlock Classes="error small" Text="{Binding Call.Error}" IsVisible="{Binding HasError}" TextWrapping="Wrap" />
+                                      </StackPanel>
+                                    </DataTemplate>
+                                  </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                              </StackPanel>
+                            </StackPanel>
+                          </DataTemplate>
+                        </c:OnDemand.Template>
+                      </Expander>
                       <Expander Header="What it has indexed" AutomationProperties.Name="What it has indexed" IsVisible="{Binding CanIndex}" HorizontalAlignment="Stretch"
                                 c:OnDemand.Content="{Binding}">
                         <c:OnDemand.Template>

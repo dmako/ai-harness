@@ -93,7 +93,7 @@ public sealed partial class TelemetryStore(HarnessDatabase database, TimeProvide
                 Execute(
                     c,
                     t,
-                    "INSERT INTO provider_calls(at,provider,capability,query,items,response_bytes,duration_ms,error,timeout) VALUES($at,$provider,$capability,$query,$items,$bytes,$ms,$error,$timeout)",
+                    "INSERT INTO provider_calls(at,provider,capability,query,items,response_bytes,duration_ms,error,timeout,result) VALUES($at,$provider,$capability,$query,$items,$bytes,$ms,$error,$timeout,$result)",
                     ("$at", Stamp(e.At)),
                     ("$provider", e.Provider),
                     ("$capability", e.Capability),
@@ -102,18 +102,66 @@ public sealed partial class TelemetryStore(HarnessDatabase database, TimeProvide
                     ("$bytes", e.Bytes),
                     ("$ms", e.DurationMs),
                     ("$error", e.Error.Length > 0 ? Safe(e.Error, 1000) : DBNull.Value),
-                    ("$timeout", e.Timeout)
+                    ("$timeout", e.Timeout),
+                    ("$result", e.Result)
                 );
                 var id = Identity(c, t);
+                Execute(
+                    c,
+                    t,
+                    """
+                    INSERT INTO provider_call_days(provider,kind,day,result,calls,items,response_bytes,duration_ms,last_at)
+                    VALUES($provider,$kind,$day,$result,1,$items,$bytes,$ms,$at)
+                    ON CONFLICT(provider,kind,day,result) DO UPDATE SET
+                        calls=calls+1, items=items+excluded.items, response_bytes=response_bytes+excluded.response_bytes,
+                        duration_ms=duration_ms+excluded.duration_ms, last_at=MAX(last_at, excluded.last_at)
+                    """,
+                    ("$provider", e.Provider),
+                    ("$kind", e.Capability),
+                    ("$day", Day(e.At)),
+                    ("$result", e.Result),
+                    ("$items", e.Items),
+                    ("$bytes", e.Bytes),
+                    ("$ms", e.DurationMs),
+                    ("$at", Stamp(e.At))
+                );
                 if (id % 100 is 0)
                 {
-                    Execute(c, t, "DELETE FROM provider_calls WHERE id <= $id", ("$id", id - 10000));
+                    TrimProviderCalls(c, t, e.Provider, id, e.At);
                 }
 
                 return 0;
             },
             token
         );
+
+    /// <summary>The kept raw calls of each provider, apart from the others' (TASK-0265).</summary>
+    internal const int ProviderCallsKept = 2000;
+
+    /// <summary>Daily aggregates are kept this long, past the longest report window.</summary>
+    internal const int ProviderDaysKept = 400;
+
+    internal static string Day(DateTimeOffset at) => at.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Keeps the last <see cref="ProviderCallsKept"/> calls of this provider, so a busy provider does not push out
+    /// the others' history; a bound for all providers together stays, and the daily counts outlive both.
+    /// </summary>
+    private static void TrimProviderCalls(SqliteConnection c, SqliteTransaction t, string provider, long id, DateTimeOffset at)
+    {
+        Execute(
+            c,
+            t,
+            """
+            DELETE FROM provider_calls WHERE provider=$provider AND id <
+                (SELECT id FROM provider_calls WHERE provider=$provider ORDER BY id DESC LIMIT 1 OFFSET $kept)
+            """,
+            ("$provider", provider),
+            ("$kept", ProviderCallsKept - 1)
+        );
+        Execute(c, t, "DELETE FROM provider_calls WHERE id <= $id", ("$id", id - 50000));
+        Execute(c, t, "DELETE FROM provider_call_days WHERE day < $day", ("$day", Day(at.AddDays(-ProviderDaysKept))));
+    }
 
     /// <summary>
     /// The calls recorded under these provider names (packs harness no longer ships, TASK-0246): counted, and deleted
@@ -137,6 +185,7 @@ public sealed partial class TelemetryStore(HarnessDatabase database, TimeProvide
                 }
                 else
                 {
+                    Execute(c, t, "DELETE FROM provider_call_days WHERE provider=$provider", ("$provider", name));
                     command.CommandText = "DELETE FROM provider_calls WHERE provider=$provider";
                 }
 

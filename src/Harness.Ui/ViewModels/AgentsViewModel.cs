@@ -296,6 +296,21 @@ public sealed partial class ProviderCard(ProviderInfo info, int days, UiServices
     }
 
     public bool HasQuiet => Quiet is not null;
+
+    /// <summary>Its calls by query type and result over the window (TASK-0265), asked when Statistics opens.</summary>
+    public ProviderStatsViewModel Stats { get; } = new(services, projectId, info.Name, days);
+
+    [ObservableProperty]
+    public partial bool StatsOpen { get; set; }
+
+    partial void OnStatsOpenChanged(bool value)
+    {
+        if (value)
+        {
+            _ = Stats.LoadAsync();
+        }
+    }
+
     public bool HasCheck => Info.Check is { Level: not "ok" };
     public bool CanIndex => (Info.Capabilities ?? []).Any(c => c.Capability is "project.overview");
 

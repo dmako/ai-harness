@@ -23,6 +23,7 @@ public sealed class ProviderRegistry : IContextProviderRegistry, IProviderWake, 
         lock (_gate)
         {
             _providers.Add(provider);
+            (provider as IProviderCallSource)?.SetCallObserver(_observer);
         }
     }
 
@@ -103,6 +104,10 @@ public sealed class ProviderRegistry : IContextProviderRegistry, IProviderWake, 
         lock (_gate)
         {
             _observer = observer;
+            foreach (var source in _providers.OfType<IProviderCallSource>())
+            {
+                source.SetCallObserver(observer);
+            }
         }
     }
 

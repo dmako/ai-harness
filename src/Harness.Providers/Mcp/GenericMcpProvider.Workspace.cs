@@ -315,20 +315,19 @@ public partial class GenericMcpProvider
         {
             try
             {
-                _ = await client
-                    .CallToolAsync(
-                        mapping.Close,
-                        McpMapping.Arguments(
-                            mapping.CloseArgs,
-                            new Dictionary<string, string>(StringComparer.Ordinal)
-                            {
-                                ["root"] = _root,
-                                ["load"] = workspace,
-                            }
-                        ),
-                        cancellationToken
-                    )
-                    .ConfigureAwait(false);
+                var close = client.CallToolAsync(
+                    mapping.Close,
+                    McpMapping.Arguments(
+                        mapping.CloseArgs,
+                        new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["root"] = _root,
+                            ["load"] = workspace,
+                        }
+                    ),
+                    cancellationToken
+                );
+                _ = await ReportedAsync("workspace.close", workspace, close).ConfigureAwait(false);
             }
             catch (Exception error) when (error is not OperationCanceledException)
             {
@@ -387,21 +386,19 @@ public partial class GenericMcpProvider
         RecordWorkspace(current with { State = "reloading" });
         try
         {
-            var result = await ObservedAsync(
-                    mapping.Tool,
-                    _supervisor.CallToolAsync(
-                        mapping.Tool,
-                        McpMapping.Arguments(
-                            mapping.Args,
-                            new Dictionary<string, string>(StringComparer.Ordinal)
-                            {
-                                ["root"] = _root,
-                                ["load"] = workspace,
-                            }
-                        ),
-                        cancellationToken
-                    )
-                )
+            var reload = _supervisor.CallToolAsync(
+                mapping.Tool,
+                McpMapping.Arguments(
+                    mapping.Args,
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["root"] = _root,
+                        ["load"] = workspace,
+                    }
+                ),
+                cancellationToken
+            );
+            var result = await ObservedAsync(mapping.Tool, ReportedAsync("workspace.reload", current.Solution, reload))
                 .ConfigureAwait(false);
             if (result.IsError is true)
             {
@@ -441,20 +438,19 @@ public partial class GenericMcpProvider
         CallToolResult result;
         try
         {
-            result = await _supervisor
-                .CallToolAsync(
-                    mapping.Tool,
-                    McpMapping.Arguments(
-                        mapping.Args,
-                        new Dictionary<string, string>(StringComparer.Ordinal)
-                        {
-                            ["root"] = _root,
-                            ["load"] = loaded.Value,
-                        }
-                    ),
-                    cancellationToken
-                )
-                .ConfigureAwait(false);
+            var readiness = _supervisor.CallToolAsync(
+                mapping.Tool,
+                McpMapping.Arguments(
+                    mapping.Args,
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["root"] = _root,
+                        ["load"] = loaded.Value,
+                    }
+                ),
+                cancellationToken
+            );
+            result = await ReportedAsync("workspace.readiness", loaded.Solution, readiness).ConfigureAwait(false);
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {

@@ -404,8 +404,9 @@ internal sealed partial class UiReadService
         {
             declared.TryAdd(capability, "");
         }
+        // the calls harness makes itself have their own place, in the provider's statistics
         var observed = metrics
-            .Providers.Where(p => p.Provider == name)
+            .Providers.Where(p => p.Provider == name && !ProviderCallResults.IsInternal(p.Capability))
             .ToDictionary(p => p.Capability, StringComparer.Ordinal);
         var capabilities = declared
             .Keys.Where(c => configured.Only.Length is 0 || configured.Only.Contains(c, StringComparer.Ordinal))

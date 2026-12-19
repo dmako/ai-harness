@@ -67,6 +67,12 @@ internal sealed class SyncCommand(
                 "not-indexed"
             )
         );
+        // The calls sync makes on providers (exact complexity, reloads, refreshes) count in their statistics as
+        // harness's own, apart from agents' questions (TASK-0265); declared first, so it outlives the providers.
+        await using var calls = new Infrastructure.Telemetry.TelemetryRecorder(
+            location.DatabasePath,
+            location.Configuration.Value.Storage.BusyTimeoutMs
+        );
         await using var registry = ConfiguredProviders.Build(
             configured,
             location.Root,
@@ -78,6 +84,18 @@ internal sealed class SyncCommand(
             workspaces: new Core.Providers.ProviderWorkspaces(
                 Core.Providers.ProviderWorkspaces.DirectoryFor(lifecycle.GlobalConfigurationPath)
             )
+        );
+        registry.SetObserver(
+            (answer, request) =>
+                calls.Observe(
+                    Core.Telemetry.ProviderCallResults.IsInternal(answer.Capability)
+                        ? answer
+                        : answer with
+                        {
+                            Capability = Core.Telemetry.ProviderCallResults.Internal + "sync." + answer.Capability,
+                        },
+                    request
+                )
         );
         if (wake)
         {

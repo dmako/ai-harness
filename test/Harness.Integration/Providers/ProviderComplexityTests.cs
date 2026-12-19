@@ -86,6 +86,31 @@ public sealed class ProviderComplexityTests
     }
 
     [Fact]
+    public async Task TheCallsHarnessMakesItselfAreReportedAsItsOwnQueryTypes()
+    {
+        using var repository = new ProviderFixture();
+        using var fixture = Worker(repository.Root);
+        repository.Write("App.slnx", "<Solution />");
+        await using var provider = GenericMcpProvider.Build(
+            Name,
+            Pack(fixture.Root, limit: 2),
+            repository.Root,
+            new ProviderProcessFactory()
+        );
+        var observed = new System.Collections.Concurrent.ConcurrentQueue<(ProviderResult Result, ProviderRequest Request)>();
+        provider.Should().BeAssignableTo<IProviderCallSource>().Subject.SetCallObserver((result, request) => observed.Enqueue((result, request)));
+        await ((IProviderWarmup)provider).WarmAsync(Token);
+
+        _ = await ((IComplexityProvider)provider).ComplexityAsync(["src/A.cs", "src/B.cs"], Token);
+
+        var kinds = observed.Select(o => o.Result.Capability).ToList();
+        kinds.Should().Contain("harness:workspace.load");
+        kinds.Count(kind => kind == "harness:complexity").Should().Be(3);
+        observed.Should().OnlyContain(o => o.Result.Provider == Name && o.Request.Capability == o.Result.Capability);
+        observed.First(o => o.Result.Capability == "harness:complexity").Request.Query.Should().Be("2 files");
+    }
+
+    [Fact]
     public async Task WithoutALoadedWorkspaceNothingIsAskedAndNothingStarts()
     {
         using var repository = new ProviderFixture();

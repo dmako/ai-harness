@@ -79,6 +79,7 @@ public static class UiRoutes
         "/api/projects/{id}/structure",
         "/api/projects/{id}/report",
         "/api/projects/{id}/providers",
+        "/api/projects/{id}/provider-stats",
         "/api/projects/{id}/scm",
         "/api/projects/{id}/hooks",
         "/api/projects/{id}/memories/{mid}",

@@ -90,7 +90,8 @@ public sealed class TelemetryRecorder : IToolObserver, IContextObserver, IAsyncD
                 result.Bytes,
                 (long)result.Latency.TotalMilliseconds,
                 result.TimedOut,
-                result.Error?.Message ?? ""
+                result.Error?.Message ?? "",
+                result.Truncated
             )
         );
 

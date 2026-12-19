@@ -123,8 +123,12 @@ public static class ProviderRouting
             IProviderDiscovery,
             IProviderWarmup,
             IProviderWake,
+            IProviderCallSource,
             IComplexityProvider
     {
+        public void SetCallObserver(Action<ProviderResult, ProviderRequest>? observer) =>
+            (provider as IProviderCallSource)?.SetCallObserver(observer);
+
         public bool Wake() => inactive.Length is 0 && provider is IProviderWake wake && wake.Wake();
 
         public Task Waking =>

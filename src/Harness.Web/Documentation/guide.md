@@ -261,7 +261,20 @@ flight or next; and what needs a person, most urgent first. Then:
   tasks finished more than 1, 3, 7 or 14 days ago, and show one blueprint's
   tasks; the choices are kept for the project on this machine.
 - **Agents:** how harness serves your agents and what you can change so it
-  serves them better.
+  serves them better. Under Tools & providers, each provider used here has a
+  **Statistics** fold over the report window: for each query type (a
+  capability such as callers or impact) its calls, how they turned out (with
+  items, truncated, empty, not found, error, timeout), the median and p95
+  duration, the average items and answer size, and the last call. The calls
+  harness makes itself (workspace load, reload and readiness, exact complexity
+  during sync, overload lookups, each hop of an impact walk, index refreshes)
+  are listed apart from the agents' questions. A chart shows the calls per day
+  stacked by result, for all query types or one, and a list shows the recent
+  calls with their query, result, duration and error. The counts are kept per
+  day for each provider for over a year, so a busy provider does not push out
+  the others' history; durations and recent calls come from each provider's
+  last 2,000 calls, and the fold says when those reach back less than the
+  window. A disabled provider has no card.
 - **Health:** the checks `harness doctor` runs; a check harness can fix
   itself has Fix it, and a stale index has Sync now.
 

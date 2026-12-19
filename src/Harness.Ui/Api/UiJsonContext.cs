@@ -73,6 +73,7 @@ namespace Harness.Ui.Api;
 [JsonSerializable(typeof(WorkspaceLeave))]
 [JsonSerializable(typeof(WorkspaceWritten))]
 [JsonSerializable(typeof(ProvidersAnswer))]
+[JsonSerializable(typeof(ProviderStatsAnswer))]
 [JsonSerializable(typeof(ProjectScm))]
 [JsonSerializable(typeof(ScmChoice))]
 [JsonSerializable(typeof(ProjectScmTestAnswer))]

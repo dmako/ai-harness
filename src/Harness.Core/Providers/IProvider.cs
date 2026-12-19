@@ -89,6 +89,15 @@ public interface IProviderWarmup : IProvider
 /// A provider, or a registry of them, that starts a stopped shared server and loads its workspace in the background
 /// when provider work is likely to come (a sync, any harness MCP call: TASK-0261). The caller never waits for it.
 /// </summary>
+/// <summary>
+/// A provider that reports the calls harness makes on it itself (workspace loads, complexity, overload lookups, walk
+/// hops: TASK-0265) as query types named <c>harness:…</c>, apart from the agents' questions.
+/// </summary>
+public interface IProviderCallSource
+{
+    void SetCallObserver(Action<ProviderResult, ProviderRequest>? observer);
+}
+
 public interface IProviderWake
 {
     /// <summary>
