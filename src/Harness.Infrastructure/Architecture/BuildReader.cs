@@ -94,7 +94,8 @@ public sealed partial class BuildReader(AnalysisRepository repository, Ecosystem
             missing = [];
         foreach (var path in SolutionPaths(file))
         {
-            var relative = Join(Directory(file), path.Replace('\\', '/'));
+            // the project's own spelling, so the solution counts it whatever case it names it in
+            var relative = repository.Spelled(Join(Directory(file), path.Replace('\\', '/')));
             if (!repository.Exists(relative))
             {
                 missing.Add(relative);

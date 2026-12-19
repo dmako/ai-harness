@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text;
 using System.Xml.Linq;
+using Harness.Core.Projects;
 using Harness.Infrastructure.Git;
 
 namespace Harness.Infrastructure.Architecture;
@@ -164,6 +165,31 @@ public sealed class AnalysisRepository(string root, IReadOnlyList<string> files,
         );
 
     internal string Relative(string absolute) => Path.GetRelativePath(Root, absolute).Replace('\\', '/');
+
+    private Dictionary<string, string>? _spellings;
+
+    /// <summary>
+    /// The repository's own spelling of <paramref name="relative"/>: where the file system ignores case
+    /// (<see cref="PathIdentity"/>), a solution or a ProjectReference may name src/foo/foo.csproj for
+    /// src/Foo/Foo.csproj, and every path key (solution membership, references, findings) must be the file's one
+    /// spelling. A path the repository does not list, or any path where case matters, is returned as it is.
+    /// </summary>
+    internal string Spelled(string relative)
+    {
+        var spellings = Volatile.Read(ref _spellings);
+        if (spellings is null)
+        {
+            spellings = new(PathIdentity.Comparer);
+            foreach (var file in Files)
+            {
+                spellings.TryAdd(file, file);
+            }
+
+            Volatile.Write(ref _spellings, spellings);
+        }
+
+        return spellings.GetValueOrDefault(relative, relative);
+    }
 
     internal static string[] Lines(string text) => text.Split('\n').Select(line => line.TrimEnd('\r')).ToArray();
 }
