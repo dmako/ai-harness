@@ -348,7 +348,8 @@ project's Agents › Tools & providers) and in `provider_status` (its
 | `not loaded` | No running server holds it (a shared server started after the workspace was loaded holds it only once the load is replayed or asked again); the next agent session or C# question loads it. |
 | `loading`, `reloading` | A load, or a reload after a solution or project change, is under way; a question waits for it. |
 | `ready` | Loaded and ready: C# answers are compiler-exact. With the project count, errors and how long the load took. |
-| `restore-needed`, `build-needed`, `analyzer-limited` | Loaded, but the server says what keeps it from being complete (packages not restored, outputs not built, analyzers not loaded) and what to do. Shown, but not as a warning: answers may miss what that part holds, but the server can also say it of a repository that is restored. |
+| `restore-needed`, `build-needed` | Loaded, but the server says its packages are not restored or its outputs not built: answers may miss what that part holds. A warning, with what the server says to do (else `dotnet restore` or `dotnet build`) as the fix. |
+| `analyzer-limited` | Loaded and answering exactly, but some analyzers did not load. Shown with what the server says, not as a warning. |
 | `stale` | Files changed on disk and the server has not caught up yet; it reloads at the next question. |
 | `failed` | The load or reload failed; the server's error is shown. |
 
