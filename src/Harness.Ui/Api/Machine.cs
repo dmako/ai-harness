@@ -201,6 +201,12 @@ public sealed class SharedServer
 
     /// <summary>The workspace the server holds for its repository (TASK-0244); null for a server without one.</summary>
     public ServerWorkspace? Workspace { get; init; }
+
+    /// <summary>
+    /// No server runs for this shared provider (State stopped, or failed to start): Start starts it (TASK-0264). A
+    /// row in State starting is one being started.
+    /// </summary>
+    public bool Startable { get; init; }
 }
 
 /// <summary>A shared server's workspace: not loaded, loading, reloading, ready, stale, failed or the server's verdict.</summary>
@@ -221,6 +227,10 @@ public sealed class SharedServerAction
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Server { get; init; }
+
+    /// <summary>The shared provider Start starts for <see cref="Project"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Provider { get; init; }
 }
 
 /// <summary>GET /api/search?q=…: projects, workspaces, memories, tasks and blueprints, up to per_kind each.</summary>

@@ -297,6 +297,16 @@ is:
   repository with a solution or project. A failed start or load is recorded
   as any other (the workspace `failed`, the provider observed) and fails
   neither the call nor the sync.
+- **Start in harness ui.** The C# sessions on Machine and on the project's
+  Agents › Tools & providers list each such provider with no server running
+  (stopped after `idle_minutes`, never started, or stopped by hand) as
+  *stopped*, with **Start** where a running server has **Restart** and
+  **Stop**. Start (`POST /api/shared-servers/start` with the project and the
+  provider) starts it through the same wake as above and answers at once;
+  the row then follows it (starting, loading, ready) without a refresh. Start
+  on a server that runs or is starting does nothing more. A start that fails
+  is shown as a toast and on the row, with **Retry**, and is recorded as
+  above.
 - **One load per solution.** The shared server of the worktree keeps the
   workspace; every later session and question reuses it (the server answers a
   second load of the same solution with the workspace it has).

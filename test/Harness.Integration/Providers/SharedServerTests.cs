@@ -201,6 +201,93 @@ public sealed class SharedServerTests
     }
 
     [Fact]
+    public async Task HarnessUiListsAStoppedSharedProviderAndStartStartsItAndLoadsItsWorkspaceOnce()
+    {
+        using var sync = await SyncFixture.CreateAsync();
+        using var fixture = new ProviderFixture();
+        var config = sync.Global;
+        var data = fixture.Root;
+        var starts = Path.Combine(data, "starts.log");
+        var calls = Path.Combine(data, "calls.log");
+        var files = new SharedServerFiles(Path.Combine(config, "shared-servers"));
+        fixture.Write("workspace_load.json", """{"workspaceId":"ws-1"}""");
+        // a slow load: the request answers long before it ends
+        fixture.Write("workspace_load.delay", "2000");
+        await File.AppendAllTextAsync(
+            Path.Combine(config, "config.toml"),
+            $"""
+
+            [providers.fake]
+            type = "mcp"
+            command = "dotnet"
+            args = ['{ProviderFixture.Worker}', "normal", '{data}']
+            shared = true
+            env = {"{"} HARNESS_PROVIDER_STARTS = '{starts}', HARNESS_PROVIDER_CALLS = '{calls}' {"}"}
+
+            [providers.fake.load]
+            tool = "workspace_load"
+            args = {"{"} path = "{"{root}"}" {"}"}
+            value = "workspaceId"
+
+            [providers.fake.capabilities."code.references"]
+            tool = "refs"
+            args = {"{"} ws = "{"{load}"}", name = "{"{query}"}" {"}"}
+            items = "items"
+            fields = {"{"} name = "name", path = "path", start_line = "line" {"}"}
+            evidence = "exact"
+            """,
+            Token
+        );
+        try
+        {
+            await using var server = await UiFixture.StartAsync(sync);
+            var id = (string)(await UiTests.ReadAsync(server.Client, "/api/projects"))["projects"]![0]!["id"]!;
+            var path = "/api/shared-servers?project=" + id;
+            var stopped = (await UiTests.ReadAsync(server.Client, path))["servers"]!.AsArray().Single()!;
+            ((string?)stopped["provider"], (string?)stopped["state"], (bool?)stopped["startable"], (string?)stopped["project_id"])
+                .Should()
+                .Be(("fake", "stopped", true, id));
+            File.Exists(starts).Should().BeFalse("listing starts nothing");
+
+            var body = new JsonObject { ["project"] = id, ["provider"] = "fake" }.ToJsonString();
+            var asked = Stopwatch.StartNew();
+            var started = await UiWriteTests.PostAsync(server.Client, "/api/shared-servers/start", body);
+            asked.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(2), "Start answers before the server runs");
+            ((bool?)started["started"]).Should().BeTrue();
+            // a second Start while the first is under way starts nothing
+            ((bool?)(await UiWriteTests.PostAsync(server.Client, "/api/shared-servers/start", body))["started"]).Should().BeFalse();
+
+            await ProviderFixture.EventuallyAsync(() => files.Running().Count is 1, TimeSpan.FromSeconds(30));
+            await ProviderFixture.EventuallyAsync(
+                () => Lines(calls).Count(call => call is "workspace_load") is 1,
+                TimeSpan.FromSeconds(30)
+            );
+            var running = (await UiTests.ReadAsync(server.Client, path))["servers"]!.AsArray().Single()!;
+            ((string?)running["provider"], (string?)running["id"]).Should().Be(("fake", files.Running()[0].Key));
+            running["startable"].Should().BeNull("a running server has Restart and Stop");
+            var loaded = Stopwatch.StartNew();
+            while (
+                (string?)(await UiTests.ReadAsync(server.Client, path))["servers"]![0]!["workspace"]?["state"] is not "ready"
+            )
+            {
+                loaded.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(30), "the workspace loads");
+                await Task.Delay(200, Token);
+            }
+
+            // Start on a running server does nothing more
+            var again = await UiWriteTests.PostAsync(server.Client, "/api/shared-servers/start", body);
+            ((bool?)again["started"], (string?)again["state"]).Should().Be((false, "running"));
+            await Task.Delay(TimeSpan.FromSeconds(1), Token);
+            Lines(starts).Should().ContainSingle();
+            Lines(calls).Count(call => call is "workspace_load").Should().Be(1);
+        }
+        finally
+        {
+            Kill(files);
+        }
+    }
+
+    [Fact]
     public async Task TheBrokerLoadsOncePerServerProcessRestartsPastItsMemoryBoundAndOnRequest()
     {
         using var fixture = new ProviderFixture();

@@ -297,7 +297,8 @@ when a newer stable one is published, **Update** pins it in the global config,
 then **Restart** stops its running shared servers so the next question starts
 the new version), the SCM connections (add, edit,
 remove and test them),
-the C# sessions, and the switch for the opt-in developer telemetry. How harness itself performs (relevance per provider, latency)
+the C# sessions (each shared server with Restart and Stop, or a stopped one with
+Start, which starts it and loads its workspace in the background), and the switch for the opt-in developer telemetry. How harness itself performs (relevance per provider, latency)
 is for the harness developer: it is not shown here, only sent in that
 telemetry if you turn it on.
 

@@ -86,7 +86,25 @@ public partial class GenericMcpProvider
                     if (start)
                     {
                         // the server first (a broker replays its last load as it starts), then this load
-                        _ = await _supervisor.ClientAsync(token).ConfigureAwait(false);
+                        try
+                        {
+                            _ = await _supervisor.ClientAsync(token).ConfigureAwait(false);
+                        }
+                        catch (Exception error) when (error is not OperationCanceledException)
+                        {
+                            // a server that does not start fails its workspace, as a load that fails does
+                            RecordWorkspace(
+                                new()
+                                {
+                                    State = "failed",
+                                    Detail =
+                                        "the server did not start: "
+                                        + (error is ProviderException provider ? provider.Detail : error.Message),
+                                }
+                            );
+                            throw;
+                        }
+
                         wake.Started.TrySetResult();
                         await WarmAsync(token).ConfigureAwait(false);
                     }

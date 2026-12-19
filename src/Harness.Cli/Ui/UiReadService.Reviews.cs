@@ -294,11 +294,15 @@ internal sealed partial class UiReadService
     private async Task<JsonNode?> WriteSharedServerAsync(UiWriteRequest request, CancellationToken token)
     {
         var action = request.Route.Value("action");
-        if (action is not ("restart" or "stop"))
+        if (action is not ("restart" or "stop" or "start"))
         {
-            throw new UiRequestException(400, "action must be restart or stop");
+            throw new UiRequestException(400, "action must be start, restart or stop");
         }
-        var fields = new UiWriteBody(request.Body, "project", "server");
+        var fields = new UiWriteBody(request.Body, "project", "server", "provider");
+        if (action is "start")
+        {
+            return await StartSharedServerAsync(fields, token);
+        }
         var key = fields.Text("server");
         var running = SharedServerListing.Files(lifecycle.GlobalConfigurationPath).Running();
         IEnumerable<SharedServerRecord> chosen;

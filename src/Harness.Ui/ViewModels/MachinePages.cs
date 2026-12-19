@@ -136,8 +136,29 @@ public sealed record SharedServerRow(SharedServer Server)
     public bool HasWorkspace => Server.Workspace is not null;
     public bool WorkspaceWarns => Server.Workspace is { Level: not "ok" };
     public bool Ready => StateWord is "ready";
-    public bool Loading => !Ready && StateWord is not "stopping";
-    public bool Bad => !Ready && !Loading;
+
+    /// <summary>No server runs for it (TASK-0264): stopped, being started, or failed to start.</summary>
+    public bool Stopped => Server.State is "stopped" or "starting" or "failed";
+
+    /// <summary>A running server: Restart and Stop; a stopped one has Start instead.</summary>
+    public bool Running => !Stopped;
+    public bool Startable => Server.Startable;
+
+    /// <summary>Start, or Retry after a start that failed.</summary>
+    public string StartLabel => Server.State is "failed" ? "Retry" : "Start";
+    public string StartName => StartLabel + " " + Server.Provider + " for " + Solution;
+    public bool Idle => Server.State is "stopped";
+    public bool Loading => !Ready && !Idle && Server.State is not "failed" && StateWord is not "stopping";
+    public bool Bad => !Ready && !Loading && !Idle;
+
+    /// <summary>Whether a start under way has ended: the server ready with its workspace loaded, or failed.</summary>
+    internal bool Settled =>
+        Server.State is "failed"
+        || Server.Workspace?.State is "failed"
+        || (Ready && Server.Workspace?.State is not ("loading" or "reloading" or "not loaded"));
+
+    internal bool Failed => Server.State is "failed" || Server.Workspace?.State is "failed";
+
     public string Icon
     {
         get
@@ -145,6 +166,10 @@ public sealed record SharedServerRow(SharedServer Server)
             if (Ready)
             {
                 return "st-ok";
+            }
+            if (Idle)
+            {
+                return "st-backlog";
             }
             return Loading ? "st-warn" : "st-fail";
         }
@@ -870,7 +895,7 @@ public sealed partial class SharedServerSection(UiServices services, string? pro
 
     public string EmptyText =>
         ForProject
-            ? "No shared server for this project: the first agent session that asks a C# question starts one."
+            ? "No shared provider server serves this project."
             : "No C# sessions on this machine.";
 
     protected override async Task LoadCoreAsync(CancellationToken token)
@@ -889,6 +914,81 @@ public sealed partial class SharedServerSection(UiServices services, string? pro
 
     [RelayCommand]
     private Task StopAsync(SharedServerRow row) => ActAsync("stop", new SharedServerAction { Server = row.Server.Id });
+
+    /// <summary>The longest a start is followed before the section stops polling it (a large solution loads for minutes).</summary>
+    public static readonly TimeSpan StartFollowed = TimeSpan.FromMinutes(20);
+
+    /// <summary>
+    /// Starts a stopped shared provider for its project (TASK-0264): the server answers at once and starts it in the
+    /// background; the row then follows it (starting, loading, ready) until it is ready or failed, a failure also as a
+    /// toast.
+    /// </summary>
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private async Task StartAsync(SharedServerRow row)
+    {
+        var provider = row.Server.Provider;
+        // a second click while the first is under way starts nothing; another row's Start still works
+        if (row.Server.ProjectId is not { } project || !row.Startable || !_starting.Add(project + "\n" + provider))
+        {
+            return;
+        }
+        try
+        {
+            await StartAndFollowAsync(project, provider);
+        }
+        finally
+        {
+            _starting.Remove(project + "\n" + provider);
+        }
+    }
+
+    private readonly HashSet<string> _starting = new(StringComparer.Ordinal);
+
+    private async Task StartAndFollowAsync(string project, string provider)
+    {
+        try
+        {
+            await services.Api.SharedServerAsync(
+                "start",
+                new SharedServerAction { Project = project, Provider = provider },
+                CancellationToken.None
+            );
+        }
+        catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
+        {
+            services.Toasts.Fail("Starting " + provider + " failed", exception.Message);
+            return;
+        }
+
+        // a broker does not say when its server's state changes: follow the row until the start settles
+        var poll = services.Host.SessionSettle > TimeSpan.Zero ? services.Host.SessionSettle : TimeSpan.FromMilliseconds(50);
+        var until = DateTime.UtcNow + StartFollowed;
+        while (!_disposed && DateTime.UtcNow < until)
+        {
+            await RefreshAsync(force: true);
+            var now = Rows.FirstOrDefault(r => r.Server.ProjectId == project && r.Server.Provider == provider);
+            if (now is null || now.Settled)
+            {
+                if (now?.Failed is true)
+                {
+                    services.Toasts.Fail(
+                        "Starting " + provider + " failed",
+                        now.Server.Workspace?.Detail is { Length: > 0 } detail ? detail : now.Server.Summary
+                    );
+                }
+                return;
+            }
+            await Task.Delay(poll);
+        }
+    }
+
+    private bool _disposed;
+
+    protected override void Dispose(bool disposing)
+    {
+        _disposed = true;
+        base.Dispose(disposing);
+    }
 
     private async Task ActAsync(string action, SharedServerAction body)
     {

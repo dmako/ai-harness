@@ -48,11 +48,7 @@ public static class ProviderWorkspaceState
                 || provider.Type is not "mcp"
                 || provider.Load is null
                 || provider.Readiness is null
-                || (
-                    provider.Languages is ["csharp"]
-                    && SolutionDiscovery.AtRoot(root).Count is 0
-                    && SolutionDiscovery.Below(root).Count is 0
-                )
+                || !UsedHere(provider, root)
             )
             {
                 continue;
@@ -62,6 +58,29 @@ public static class ProviderWorkspaceState
         }
 
         return views;
+    }
+
+    /// <summary>Whether the provider serves the repository: a C#-only one needs a solution or project to load.</summary>
+    public static bool UsedHere(ProviderConfiguration provider, string root)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+        return provider.Languages is not ["csharp"]
+            || SolutionDiscovery.AtRoot(root).Count > 0
+            || SolutionDiscovery.Below(root).Count > 0;
+    }
+
+    /// <summary>
+    /// Whether harness ui offers Start for the provider in the repository (TASK-0264): an enabled shared MCP server
+    /// with a load step that serves it, the same ones a sync or an MCP call wakes (TASK-0261).
+    /// </summary>
+    public static bool Startable(ProviderConfiguration provider, string root)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+        return provider.IsEnabled()
+            && provider.Type is "mcp"
+            && provider.Shared
+            && provider.Load is not null
+            && UsedHere(provider, root);
     }
 
     /// <summary>The view of what was recorded; <paramref name="alive"/> says whether its server still runs.</summary>

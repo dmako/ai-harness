@@ -115,7 +115,7 @@ internal sealed partial class UiReadService(
             "/api/activity" => await ActivityAsync(request, token),
             "/api/stacks" => await StacksAsync(token),
             "/api/scm" => Scm(),
-            "/api/shared-servers" => SharedServers(request, await catalog.ListAsync(token)),
+            "/api/shared-servers" => await SharedServersAsync(request, await catalog.ListAsync(token), token),
             "/api/knowledge" or "/api/knowledge/memories/{mid}" => Knowledge(request, token),
             _ => throw new UiRequestException(404, "unknown endpoint"),
         };
