@@ -86,6 +86,28 @@ public interface IProviderWarmup : IProvider
 }
 
 /// <summary>
+/// A provider, or a registry of them, that starts a stopped shared server and loads its workspace in the background
+/// when provider work is likely to come (a sync, any harness MCP call: TASK-0261). The caller never waits for it.
+/// </summary>
+public interface IProviderWake
+{
+    /// <summary>
+    /// Starts the background start and load when a shared server this provider uses is not running and none is under
+    /// way; returns at once. True when a wake was started (or, for a registry, at least one).
+    /// </summary>
+    bool Wake();
+
+    /// <summary>A wake started by <see cref="Wake"/> and not finished yet: completed when there is none.</summary>
+    Task Waking { get; }
+
+    /// <summary>
+    /// The start of a wake under way: completed once its server runs (its load may go on in the broker), when it
+    /// started nothing, or when the start failed; completed when there is none.
+    /// </summary>
+    Task Started { get; }
+}
+
+/// <summary>
 /// A provider that measures C# members' exact cyclomatic complexity from the workspace it holds (TASK-0245).
 /// </summary>
 public interface IComplexityProvider : IProvider

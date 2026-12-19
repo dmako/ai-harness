@@ -109,6 +109,98 @@ public sealed class SharedServerTests
     }
 
     [Fact]
+    public async Task AStoppedSharedServerStartsAgainOnAnyMcpCallAndOnHarnessSyncWithItsLoadReplayed()
+    {
+        using var sync = await SyncFixture.CreateAsync();
+        using var fixture = new ProviderFixture();
+        var config = sync.Global;
+        var project = sync.Root;
+        var data = fixture.Root;
+        var starts = Path.Combine(data, "starts.log");
+        var calls = Path.Combine(data, "calls.log");
+        var files = new SharedServerFiles(Path.Combine(config, "shared-servers"));
+        fixture.Write("workspace_load.json", """{"workspaceId":"ws-1"}""");
+        fixture.Write("refs.json", """{"items":[{"name":"Handle","path":"src/Handler.cs","line":12}]}""");
+        await File.AppendAllTextAsync(
+            Path.Combine(config, "config.toml"),
+            $"""
+
+            [providers.fake]
+            type = "mcp"
+            command = "dotnet"
+            args = ['{ProviderFixture.Worker}', "normal", '{data}']
+            shared = true
+            env = {"{"} HARNESS_PROVIDER_STARTS = '{starts}', HARNESS_PROVIDER_CALLS = '{calls}' {"}"}
+
+            [providers.fake.load]
+            tool = "workspace_load"
+            args = {"{"} path = "{"{root}"}" {"}"}
+            value = "workspaceId"
+
+            [providers.fake.capabilities."code.references"]
+            tool = "refs"
+            args = {"{"} ws = "{"{load}"}", name = "{"{query}"}" {"}"}
+            items = "items"
+            fields = {"{"} name = "name", path = "path", start_line = "line" {"}"}
+            evidence = "exact"
+            """,
+            Token
+        );
+        int Loads() => Lines(calls).Count(call => call is "workspace_load");
+        async Task StopAsync()
+        {
+            foreach (var record in files.Running())
+            {
+                _ = await SharedServers.ControlAsync(record.Key, "stop", Token);
+            }
+
+            await ProviderFixture.EventuallyAsync(() => files.Running().Count is 0, TimeSpan.FromSeconds(20));
+        }
+
+        try
+        {
+            await using (var session = await SessionAsync(config, project))
+            {
+                (await ReferencesAsync(session)).Should().Contain("\"Handle\"");
+                Lines(starts).Should().ContainSingle();
+                Loads().Should().Be(1);
+
+                // the broker stops, as after idle_minutes without a question; its next load is slow
+                await StopAsync();
+                fixture.Write("workspace_load.delay", "3000");
+                // past the restart backoff the ended connection set (an idle stop is long past by the next call)
+                await Task.Delay(TimeSpan.FromSeconds(1), Token);
+
+                // a call that is no provider question starts it, and answers without waiting for it
+                var asked = Stopwatch.StartNew();
+                (await session.CallToolAsync("ping", cancellationToken: Token)).IsError.Should().NotBe(true);
+                asked.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(2.5), "the call does not wait for the start");
+                await ProviderFixture.EventuallyAsync(() => Lines(starts).Length is 2, TimeSpan.FromSeconds(30));
+                await ProviderFixture.EventuallyAsync(() => Loads() is 2, TimeSpan.FromSeconds(30));
+
+                // a burst of calls during the start and after it starts nothing more
+                await Task.WhenAll(
+                    Enumerable.Range(0, 5).Select(_ => session.CallToolAsync("ping", cancellationToken: Token).AsTask())
+                );
+                Lines(starts).Should().HaveCount(2);
+            }
+
+            // stopped again: harness sync (as the Git hooks run it) starts it, and the broker replays the load
+            await StopAsync();
+            File.Delete(Path.Combine(data, "workspace_load.delay"));
+            var synced = await CliAsync(config, project, "sync");
+            synced.Code.Should().Be(0, synced.Error);
+            await ProviderFixture.EventuallyAsync(() => Lines(starts).Length is 3, TimeSpan.FromSeconds(30));
+            await ProviderFixture.EventuallyAsync(() => Loads() is 3, TimeSpan.FromSeconds(30));
+            files.Running().Should().ContainSingle();
+        }
+        finally
+        {
+            Kill(files);
+        }
+    }
+
+    [Fact]
     public async Task TheBrokerLoadsOncePerServerProcessRestartsPastItsMemoryBoundAndOnRequest()
     {
         using var fixture = new ProviderFixture();
@@ -452,8 +544,21 @@ public sealed class SharedServerTests
         return JsonNode.Parse(text)!["workspaceId"]!.GetValue<string>();
     }
 
-    private static string[] Lines(string path) =>
-        File.Exists(path) ? File.ReadAllLines(path).Where(line => line.Length > 0).ToArray() : [];
+    /// <summary>The file's lines, read while the worker may be appending to it.</summary>
+    private static string[] Lines(string path)
+    {
+        try
+        {
+            using var reader = new StreamReader(
+                new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)
+            );
+            return reader.ReadToEnd().Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return [];
+        }
+    }
 
     private static bool Alive(int pid)
     {

@@ -27,7 +27,7 @@ public partial class GenericMcpProvider
         if (
             _configuration.Complexity is not { } mapping
             || _configuration.Load is not { } load
-            || Volatile.Read(ref _loaded) is null && !HoldsWorkspace()
+            || Volatile.Read(ref _loaded) is null && !await HoldsWorkspaceAsync(cancellationToken).ConfigureAwait(false)
         )
         {
             return null;

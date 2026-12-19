@@ -44,6 +44,101 @@ public partial class GenericMcpProvider
     }
 
     /// <summary>
+    /// A shared server that stopped (idle) is started, and its workspace loaded, in the background when provider work
+    /// is likely to come: a sync, any harness MCP call (TASK-0261). Only for a shared server with a load step, only
+    /// for a C#-only provider in a repository with a solution or project, never while a wake is under way, and never
+    /// for a server that runs (it is not restarted or reloaded). Returns at once; a failure is recorded by the load.
+    /// </summary>
+    public bool Wake()
+    {
+        if (
+            _shared is null
+            || _configuration.Load is null
+            || _factory is not ISharedServerProbe { Shares: true } probe
+        )
+        {
+            return false;
+        }
+
+        CancellationToken token;
+        try
+        {
+            token = _lifetime.Token;
+        }
+        catch (ObjectDisposedException)
+        {
+            return false;
+        }
+
+        WakeState wake = new();
+        if (Interlocked.CompareExchange(ref _waking, wake, null) is not null)
+        {
+            return false;
+        }
+
+        _ = Task.Run(
+            async () =>
+            {
+                try
+                {
+                    var start = !probe.IsRunning(_shared.Key) && UsedHere();
+                    wake.Starting.TrySetResult(start);
+                    if (start)
+                    {
+                        // the server first (a broker replays its last load as it starts), then this load
+                        _ = await _supervisor.ClientAsync(token).ConfigureAwait(false);
+                        wake.Started.TrySetResult();
+                        await WarmAsync(token).ConfigureAwait(false);
+                    }
+                }
+                catch (Exception)
+                {
+                    // Recorded as failed by the load, or the provider is gone; the next question asks again.
+                }
+                finally
+                {
+                    wake.Starting.TrySetResult(false);
+                    wake.Started.TrySetResult();
+                    Volatile.Write(ref _waking, null);
+                    wake.Done.TrySetResult();
+                }
+            },
+            CancellationToken.None
+        );
+        return true;
+    }
+
+    /// <summary>A wake not finished yet; completed when there is none.</summary>
+    public Task Waking => Volatile.Read(ref _waking)?.Done.Task ?? Task.CompletedTask;
+
+    /// <summary>The start of a wake under way: completed once its server runs (the load may go on), or failed.</summary>
+    public Task Started => Volatile.Read(ref _waking)?.Started.Task ?? Task.CompletedTask;
+
+    private WakeState? _waking;
+
+    /// <summary>One wake: whether it starts the server (once it knows), the server running, and its end.</summary>
+    private sealed class WakeState
+    {
+        public TaskCompletionSource<bool> Starting { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    /// <summary>Whether a wake under way starts the server: waits only for its quick check, not the start.</summary>
+    private async Task<bool> WakeStartingAsync(CancellationToken cancellationToken) =>
+        Volatile.Read(ref _waking) is { } wake
+        && await wake.Starting.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
+    /// Whether this repository is one the provider serves: a C#-only provider only with a solution or project, as
+    /// harness doctor's workspace check (<c>ProviderWorkspaceState.For</c>) filters.
+    /// </summary>
+    private bool UsedHere() =>
+        _configuration.Languages is not ["csharp"]
+        || SolutionDiscovery.AtRoot(_root).Count > 0
+        || SolutionDiscovery.Below(_root).Count > 0;
+
+    /// <summary>
     /// A warmed provider (an agent session's) whose server process was replaced loads again in the background, as
     /// when the session started, instead of leaving the load to the next question. A failure is recorded by the load.
     /// </summary>
@@ -226,8 +321,9 @@ public partial class GenericMcpProvider
 
     /// <summary>
     /// A sync's refresh whose call reloads the load step's workspace: only when a file it names changed (or the sync
-    /// is full), only when a server already holds a workspace (a sync never starts one to reload it), and as a load
-    /// when the server had not opened this solution yet. Null when the refresh is not about the workspace.
+    /// is full), only when a server holds a workspace or the sync's wake is starting one (a refresh itself never
+    /// starts one), and as a load when the server had not opened this solution yet. Null when the refresh is not
+    /// about the workspace.
     /// </summary>
     private async Task<RefreshResult?> WorkspaceRefreshAsync(
         RefreshMapping mapping,
@@ -251,7 +347,7 @@ public partial class GenericMcpProvider
             return new(true, "no solution or project file changed");
         }
 
-        if (!HoldsWorkspace())
+        if (!await HoldsWorkspaceAsync(cancellationToken).ConfigureAwait(false))
         {
             return new(true, "no running server holds a workspace to reload");
         }
@@ -422,11 +518,16 @@ public partial class GenericMcpProvider
             }
         );
 
-    /// <summary>A shared server is running for this configuration; an unshared one has loaded in this process.</summary>
-    private bool HoldsWorkspace() =>
+    /// <summary>
+    /// A shared server is running for this configuration, or a wake is starting it (the caller then waits for its
+    /// load); an unshared one has loaded in this process.
+    /// </summary>
+    private async Task<bool> HoldsWorkspaceAsync(CancellationToken cancellationToken) =>
         _shared is null
             ? Volatile.Read(ref _loaded) is not null
-            : _factory is not ISharedServerProbe probe || probe.IsRunning(_shared.Key);
+            : _factory is not ISharedServerProbe probe
+                || probe.IsRunning(_shared.Key)
+                || await WakeStartingAsync(cancellationToken).ConfigureAwait(false);
 
     private static bool Touches(IReadOnlyList<string> names, string path)
     {

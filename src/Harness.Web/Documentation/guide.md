@@ -650,7 +650,11 @@ them.
 Harness loads the repository's solution into it in the background when an
 agent session starts, so the first C# question does not wait for the load,
 and reloads it after a checkout, merge or pull that changed a solution or
-project file. Its state (loading, ready, what the server says is missing, or
+project file. The shared server stops after `idle_minutes` (120) without a
+question; it then starts again, and loads the solution, in the background on
+the next sign of work: any harness MCP call of a session on the repository, or
+a sync (the Git hooks or `harness sync`). The call that started it does not
+wait for it. Its state (loading, ready, what the server says is missing, or
 the error of a failed load) is the **workspace** check in Health and
 `harness doctor`, and is shown on each shared server in Machine › Tools; a
 failed load has a Fix that loads it again, and Restart. The reference

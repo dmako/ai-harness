@@ -317,6 +317,190 @@ public sealed class ProviderWorkspaceTests
         Called(fixture.Root).Should().NotContain("find_references");
     }
 
+    /// <summary>
+    /// A shared server as a wake sees it (TASK-0261): not running until something starts it, then an ordinary worker
+    /// process standing in for the broker's server; counts the starts.
+    /// </summary>
+    private sealed class StoppedSharedServer : IProviderProcessFactory, ISharedServerProbe
+    {
+        private IProviderProcess? _current;
+        private int _starts;
+
+        public int Starts => Volatile.Read(ref _starts);
+        public bool Shares => true;
+
+        public bool IsRunning(string key) => Volatile.Read(ref _current) is { Completion.IsCompleted: false };
+
+        public IProviderProcess Start(ProviderProcessOptions options)
+        {
+            Interlocked.Increment(ref _starts);
+            var started = new ProviderProcessFactory().Start(options with { Shared = null });
+            Volatile.Write(ref _current, started);
+            return started;
+        }
+    }
+
+    private static IProvider SharedProvider(
+        ProviderFixture fixture,
+        IProviderProcessFactory factory,
+        ProviderWorkspaces store,
+        string? root = null
+    ) =>
+        GenericMcpProvider.Build(
+            Name,
+            Pack(fixture.Root) with
+            {
+                Shared = true,
+            },
+            root ?? fixture.Root,
+            factory,
+            workspaces: store
+        );
+
+    [Fact]
+    public async Task AWakeStartsAStoppedSharedServerAndLoadsItsWorkspaceWithoutWaitingAndCoalescesABurst()
+    {
+        using var fixture = Worker();
+        fixture.Write("App.slnx", "<Solution />");
+        fixture.Write("workspace_load.delay", "1500");
+        var store = new ProviderWorkspaces(Path.Combine(fixture.Root, "workspaces"));
+        var server = new StoppedSharedServer();
+        await using var provider = SharedProvider(fixture, server, store);
+        var wake = (IProviderWake)provider;
+
+        var started = Stopwatch.StartNew();
+        wake.Wake().Should().BeTrue();
+        // a burst of calls while the start and load are under way starts nothing more
+        Enumerable.Range(0, 20).Select(_ => wake.Wake()).Should().AllBeEquivalentTo(false);
+        started.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(1), "a wake never waits for the start or the load");
+
+        await wake.Waking.WaitAsync(TimeSpan.FromSeconds(30), Token);
+        server.Starts.Should().Be(1);
+        var loaded = store.Read(Name, fixture.Root)!;
+        loaded.State.Should().Be("loaded");
+        loaded.Workspace.Should().Be("ws-1");
+        loaded.Shared.Should().BeTrue();
+
+        // a running server is neither restarted nor loaded again
+        wake.Wake().Should().BeTrue();
+        await wake.Waking.WaitAsync(TimeSpan.FromSeconds(30), Token);
+        server.Starts.Should().Be(1);
+        Called(fixture.Root).Count(call => call is "workspace_load").Should().Be(1);
+
+        // the question after it finds the workspace loaded
+        (await provider.ExecuteAsync(new(Capabilities.References, "App.Core.Service.Run"), Token)).Error.Should().BeNull();
+        Called(fixture.Root).Count(call => call is "workspace_load").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ASyncAfterAWakeReloadsTheWorkspaceInsteadOfSkippingIt()
+    {
+        using var sync = await SyncFixture.CreateAsync();
+        sync.Write("App.slnx", "<Solution />");
+        sync.Write("src/App/App.csproj", "<Project />");
+        await sync.CommitAsync("solution");
+        await sync.RunAsync();
+        using var worker = Worker();
+        var store = new ProviderWorkspaces(Path.Combine(worker.Root, "workspaces"));
+        var server = new StoppedSharedServer();
+        await using var provider = SharedProvider(worker, server, store, sync.Root);
+        var refresher = provider.Should().BeAssignableTo<IProviderRefresher>().Subject;
+
+        // as harness sync does: wake first, then sync; the refresh waits for the start and its load
+        ((IProviderWake)provider).Wake().Should().BeTrue();
+        sync.Write("src/App/App.csproj", "<Project><PropertyGroup /></Project>");
+        await sync.CommitAsync("project");
+        var files = (await sync.RunAsync(new() { Refreshers = [refresher] })).Files!;
+
+        // reloaded, or loaded when the wake's load had not answered before the refresh looked: never skipped
+        var outcome = files.Providers.Should().ContainSingle().Subject;
+        outcome.Status.Should().Be("refreshed");
+        outcome.Detail.Should().BeOneOf("workspace_reload: reloaded App.slnx", "workspace_load: loaded App.slnx");
+        server.Starts.Should().Be(1);
+        Called(worker.Root).Should().Contain("workspace_load");
+    }
+
+    [Fact]
+    public async Task AWakeStartsNothingForAnUnsharedProviderARepositoryWithoutCSharpOrADisabledProvider()
+    {
+        using var fixture = Worker();
+        var store = new ProviderWorkspaces(Path.Combine(fixture.Root, "workspaces"));
+
+        // C#-only, and no solution or project here
+        var server = new StoppedSharedServer();
+        await using (var provider = SharedProvider(fixture, server, store))
+        {
+            var wake = (IProviderWake)provider;
+            _ = wake.Wake();
+            await wake.Waking.WaitAsync(TimeSpan.FromSeconds(30), Token);
+        }
+
+        server.Starts.Should().Be(0);
+
+        // not shared: only a question starts it, as before
+        fixture.Write("App.slnx", "<Solution />");
+        await using (var provider = GenericMcpProvider.Build(Name, Pack(fixture.Root), fixture.Root, server, workspaces: store))
+        {
+            ((IProviderWake)provider).Wake().Should().BeFalse();
+        }
+
+        // disabled, or routed away from a repository without C#: the registry has nothing to wake
+        await using (
+            var disabled = ConfiguredProviders.Build(
+                new Dictionary<string, ProviderConfiguration>(StringComparer.Ordinal)
+                {
+                    [Name] = Pack(fixture.Root) with { Shared = true, Enabled = false },
+                },
+                fixture.Root,
+                server,
+                detectedLanguages: ["csharp"],
+                workspaces: store
+            )
+        )
+        {
+            disabled.Wake().Should().BeFalse();
+        }
+
+        await using (
+            var elsewhere = ConfiguredProviders.Build(
+                new Dictionary<string, ProviderConfiguration>(StringComparer.Ordinal)
+                {
+                    [Name] = Pack(fixture.Root) with { Shared = true },
+                },
+                fixture.Root,
+                server,
+                detectedLanguages: ["typescript"],
+                workspaces: store
+            )
+        )
+        {
+            elsewhere.Wake().Should().BeFalse();
+        }
+
+        server.Starts.Should().Be(0);
+        Called(fixture.Root).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AWakeWhoseLoadFailsRecordsTheFailureAndThrowsNothing()
+    {
+        using var fixture = Worker();
+        fixture.Write("App.slnx", "<Solution />");
+        fixture.Write("workspace_load.json", """{"error":true,"message":"cannot open App.slnx"}""");
+        fixture.Write("workspace_load.error", "");
+        var store = new ProviderWorkspaces(Path.Combine(fixture.Root, "workspaces"));
+        var server = new StoppedSharedServer();
+        await using var provider = SharedProvider(fixture, server, store);
+        var wake = (IProviderWake)provider;
+
+        wake.Wake().Should().BeTrue();
+        await wake.Waking.WaitAsync(TimeSpan.FromSeconds(30), Token);
+
+        var recorded = store.Read(Name, fixture.Root)!;
+        recorded.State.Should().Be("failed");
+        recorded.Detail.Should().Contain("cannot open App.slnx");
+    }
+
     [Fact]
     public async Task AFailedLoadIsRecordedWithTheServersErrorAndTheQuestionReportsIt()
     {

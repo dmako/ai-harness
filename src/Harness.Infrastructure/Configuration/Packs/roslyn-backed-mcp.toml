@@ -57,7 +57,8 @@ close = "workspace_close"
 close_args = { workspaceId = "{load}" }
 
 # A sync (the Git hooks after a checkout, merge or rewrite, or harness sync) reloads the workspace when a solution,
-# project or build file changed and a server already holds it; edits to sources the server follows by itself.
+# project or build file changed and a server holds it (a sync first starts a stopped shared server in the background);
+# edits to sources the server follows by itself.
 [refresh]
 tool = "workspace_reload"
 args = { workspaceId = "{load}", verbose = false }

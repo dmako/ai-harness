@@ -196,7 +196,9 @@ says what is missing.
   solution talks to it, so it loads once. It outlives the sessions, stops
   after `idle_minutes` (120) without a question and is restarted when its
   process tree (dnx and the server it starts) uses more than `memory_mb`
-  (3072). `harness providers sessions` and
+  (3072). Once stopped, it starts again in the background on the next sign
+  of work: a sync or any harness MCP call (see *Roslyn-Backed-MCP workspace*
+  below). `harness providers sessions` and
   harness ui (Machine, and the project's Tools & providers) list it as
   *roslyn-backed-mcp (shared)* and restart or stop it.
 - **graphify-csharp** is no longer supported: roslyn-backed-mcp replaced
@@ -279,6 +281,22 @@ is:
   session's server is replaced later (it exited, or its shared server was
   restarted), the session loads the workspace again in the background as soon
   as it connects to the new one.
+- **Started again on the next sign of work.** A shared server that stopped
+  after `idle_minutes` starts again in the background, its last load replayed
+  by the broker, as soon as work is likely: on **any harness MCP call** of a
+  session on the repository (not only a provider question: `memory_search`,
+  `task_next` or `ping` too), and on a **sync** (the Git hooks', or
+  `harness sync`). The call answers as before, without waiting for the start
+  or the load; a later C# question waits only for the load still under way.
+  A sync's reload and its exact complexity wait for the start and the load
+  instead of being skipped, and a sync that needs neither waits only until the
+  server runs (at most 30 s), not for its load. A start already under way, or
+  a server that runs, is not started, restarted or loaded again by this. Only
+  a provider that would be used is started: enabled, `type = "mcp"`,
+  `shared = true`, with a load step, and for a C#-only provider only in a
+  repository with a solution or project. A failed start or load is recorded
+  as any other (the workspace `failed`, the provider observed) and fails
+  neither the call nor the sync.
 - **One load per solution.** The shared server of the worktree keeps the
   workspace; every later session and question reuses it (the server answers a
   second load of the same solution with the workspace it has).
@@ -301,9 +319,10 @@ is:
   solution, project or build file changed (`*.sln`, `*.slnx`, `*.slnf`,
   `*.csproj`, `*.props`, `*.targets`, `global.json`, `nuget.config`,
   `packages.lock.json`). Edits to source files the server follows by itself.
-  A sync reloads only a workspace a running server holds; it never starts a
-  server to do it. A question asked during the reload waits for it and is
-  answered from the reloaded workspace.
+  A sync reloads only a workspace a running server holds, or one its own
+  start (above) is bringing up; the reload itself never starts a server. A
+  question asked during the reload waits for it and is answered from the
+  reloaded workspace.
 - **Closed when no longer needed.** When the solution it holds is gone or
   another one is found, harness closes the old workspace and loads the new
   one.
