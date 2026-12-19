@@ -22,6 +22,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 {
     private IReadOnlyList<ProjectInfo> _projects = [];
     private IReadOnlyList<WorkspaceInfo> _workspaces = [];
+    private SidebarOrderAnswer _order = new();
     private bool _loaded;
 
     public MainViewModel(UiServices services)
@@ -238,8 +239,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             var projects = Services.Api.ProjectsAsync(token);
             var workspaces = Services.Api.WorkspacesAsync(token);
+            var order = SidebarOrderOrNoneAsync(token);
             _projects = [.. (await projects).OrderBy(p => p.DisplayName, StringComparer.OrdinalIgnoreCase)];
             _workspaces = [.. (await workspaces).OrderBy(w => w.DisplayName, StringComparer.OrdinalIgnoreCase)];
+            _order = await order;
             _loaded = true;
             Error = null;
         }
@@ -431,16 +434,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void Sidebar(Route route)
     {
-        var inWorkspace = _workspaces
-            .SelectMany(w => w.Members.Select(m => m.ProjectId))
-            .ToHashSet(StringComparer.Ordinal);
         var view = route.Page is "project" ? route.View : "";
-        Lists.Sync(Workspaces, _workspaces.Select(w => Folded(Shell.Card(w, _projects, route, NavCap), w, route)));
         Lists.Sync(
-            Outside,
-            _projects.Where(p => !inWorkspace.Contains(p.Id)).Select(p => NavProject.Of(p, route, view))
+            Workspaces,
+            ArrangedWorkspaces()
+                .Select(w => Folded(Shell.Card(w, _projects, route, NavCap, MemberOrder(w.Id)), w, route))
         );
+        Lists.Sync(Outside, ArrangedOutside().Select(p => NavProject.Of(p, route, view)));
         HasOutside = Outside.Count > 0;
+        HasOrder =
+            _order.Workspaces.Count > 0 || _order.Projects.Count > 0 || _order.Members.Values.Any(ids => ids.Count > 0);
         SidebarEmpty =
             _projects.Count is 0 ? "No projects registered yet. 'harness init' in a repository registers it." : null;
     }

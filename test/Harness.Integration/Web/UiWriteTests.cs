@@ -478,6 +478,38 @@ public sealed class UiWriteTests
     }
 
     [Fact]
+    public async Task TheSidebarOrderIsKeptOnTheMachineAndSortByNameForgetsIt()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        await using var server = await UiFixture.StartAsync(fixture);
+        var empty = await UiTests.ReadAsync(server.Client, "/api/sidebar");
+        empty.ToJsonString().Should().Be("""{"workspaces":[],"projects":[],"members":{}}""", "nothing arranged: the name order");
+
+        await PostAsync(server.Client, "/api/sidebar", """{"workspaces":["ws_b","ws_a"],"members":{"ws_a":["p2","p1"]}}""");
+        var saved = await PostAsync(server.Client, "/api/sidebar", """{"projects":["p9"],"members":{"ws_b":["p3"]}}""");
+        saved.ToJsonString()
+            .Should()
+            .Be("""{"workspaces":["ws_b","ws_a"],"projects":["p9"],"members":{"ws_a":["p2","p1"],"ws_b":["p3"]}}""", "a write changes only the lists it names");
+        // kept beside the global config, where every browser and the desktop app read it
+        var directory = Path.GetDirectoryName(Path.GetFullPath(fixture.Lifecycle.GlobalConfigurationPath))!;
+        var order = new Harness.Infrastructure.Projects.UiPreferences(directory).Sidebar();
+        order.Workspaces.Should().Equal("ws_b", "ws_a");
+        order.Members["ws_b"].Should().Equal("p3");
+        (await UiTests.ReadAsync(server.Client, "/api/sidebar")).ToJsonString().Should().Be(saved.ToJsonString());
+
+        // an empty list goes; clear forgets the whole order
+        (await PostAsync(server.Client, "/api/sidebar", """{"members":{"ws_a":[]}}"""))["members"]!.AsObject().Select(m => m.Key).Should().Equal("ws_b");
+        (await PostAsync(server.Client, "/api/sidebar", """{"clear":true}""")).ToJsonString().Should().Be(empty.ToJsonString());
+
+        foreach (var body in new[] { """{}""", """{"workspaces":"ws_a"}""", """{"members":{"ws_a":"p1"}}""", """{"projects":[""]}""" })
+        {
+            using var request = Request(server.Client, "/api/sidebar", body);
+            using var response = await server.Client.SendAsync(request, Token);
+            response.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        }
+    }
+
+    [Fact]
     public async Task PromotionDryRunDoesNotCreateWiderStateAndConfirmedPromotionRetiresLocalMemory()
     {
         using var fixture = await SyncFixture.CreateAsync();

@@ -84,6 +84,8 @@ namespace Harness.Ui.Api;
 [JsonSerializable(typeof(TelemetryAnswer))]
 [JsonSerializable(typeof(BoardDefaultsAnswer))]
 [JsonSerializable(typeof(BoardDefaultsChange))]
+[JsonSerializable(typeof(SidebarOrderAnswer))]
+[JsonSerializable(typeof(SidebarOrderChange))]
 [JsonSerializable(typeof(ScmList))]
 [JsonSerializable(typeof(ToolList))]
 [JsonSerializable(typeof(ToolSetupAnswer))]

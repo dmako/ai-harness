@@ -18,13 +18,15 @@ public sealed class DropMarker : Border
     /// <summary>The gap between stacked blueprints (the lists' StackPanel Spacing) the bar sits in.</summary>
     public const double Gap = 12;
 
-    public DropMarker(bool after)
+    /// <param name="after">Below the target, else above it.</param>
+    /// <param name="gap">The gap between the stacked targets the bar sits in (the sidebar's rows have none).</param>
+    public DropMarker(bool after, double gap = Gap)
     {
         After = after;
         IsHitTestVisible = false;
         Height = Thickness;
         VerticalAlignment = after ? VerticalAlignment.Bottom : VerticalAlignment.Top;
-        var outside = -(Gap + Thickness) / 2;
+        var outside = -(gap + Thickness) / 2;
         Margin = after ? new Thickness(0, 0, 0, outside) : new Thickness(0, outside, 0, 0);
         // drawn outside the target: the adorner layer must not clip it to the target's bounds
         AdornerLayer.SetIsClipEnabled(this, false);

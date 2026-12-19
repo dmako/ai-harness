@@ -110,6 +110,7 @@ internal sealed partial class UiReadService(
             "/api/tools" => Tools(),
             "/api/tools/versions" => await ToolVersionsAsync(token),
             "/api/board-defaults" => BoardDefaults(),
+            "/api/sidebar" => SidebarOrderView(),
             "/api/search" => await SearchAsync(request, token),
             "/api/activity" => await ActivityAsync(request, token),
             "/api/stacks" => await StacksAsync(token),

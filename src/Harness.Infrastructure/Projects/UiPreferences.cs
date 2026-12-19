@@ -90,6 +90,100 @@ public sealed class UiPreferences(string globalDirectory)
         );
     }
 
+    /// <summary>
+    /// The sidebar's order (TASK-0262): workspaces by id, the projects outside workspaces by id, and each workspace's
+    /// members by project id. What is not listed follows by name; an empty order is today's name order.
+    /// </summary>
+    public SidebarOrder Sidebar()
+    {
+        var sidebar = Load()["sidebar"] as JsonObject;
+        Dictionary<string, IReadOnlyList<string>> members = new(StringComparer.Ordinal);
+        if (sidebar?["members"] is JsonObject lists)
+        {
+            foreach (var (workspace, list) in lists)
+            {
+                if (Ids(list) is { Count: > 0 } ids)
+                {
+                    members[workspace] = ids;
+                }
+            }
+        }
+
+        return new(Ids(sidebar?["workspaces"]), Ids(sidebar?["projects"]), members);
+    }
+
+    /// <summary>
+    /// Sets the sidebar's order; a list not given (null) stays, an empty one goes (back to the name order). Members
+    /// replace only the workspaces they name.
+    /// </summary>
+    public Task SetSidebarAsync(
+        IReadOnlyList<string>? workspaces,
+        IReadOnlyList<string>? projects,
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? members,
+        CancellationToken token = default
+    ) =>
+        AtomicMachineFile.UpdateAsync(
+            Path,
+            Load,
+            all =>
+            {
+                var sidebar = Child(all, "sidebar");
+                Put(sidebar, "workspaces", workspaces);
+                Put(sidebar, "projects", projects);
+                if (members is not null)
+                {
+                    var lists = Child(sidebar, "members");
+                    foreach (var (workspace, list) in members)
+                    {
+                        ArgumentException.ThrowIfNullOrWhiteSpace(workspace);
+                        Put(lists, workspace, list);
+                    }
+                }
+
+                return true;
+            },
+            token
+        );
+
+    /// <summary>Clears the sidebar's order: everything by name again.</summary>
+    public Task ClearSidebarAsync(CancellationToken token = default) =>
+        AtomicMachineFile.UpdateAsync(Path, Load, all => all.Remove("sidebar"), token);
+
+    /// <summary>The most ids one sidebar list keeps.</summary>
+    public const int SidebarLimit = 2000;
+
+    private static void Put(JsonObject target, string key, IReadOnlyList<string>? ids)
+    {
+        if (ids is null)
+        {
+            return;
+        }
+
+        if (ids.Count > SidebarLimit || ids.Any(id => string.IsNullOrWhiteSpace(id) || id.Length > 200))
+        {
+            throw new ArgumentException($"{key}: at most {SidebarLimit} non-empty ids of at most 200 characters");
+        }
+
+        var distinct = ids.Distinct(StringComparer.Ordinal).ToArray();
+        if (distinct.Length is 0)
+        {
+            target.Remove(key);
+            return;
+        }
+
+        target[key] = new JsonArray([.. distinct.Select(id => (JsonNode?)id)]);
+    }
+
+    private static List<string> Ids(JsonNode? node) =>
+        node is JsonArray list
+            ? [
+                .. list.OfType<JsonValue>()
+                    .Select(value => value.TryGetValue<string>(out var id) ? id : "")
+                    .Where(id => id.Length > 0)
+                    .Distinct(StringComparer.Ordinal),
+            ]
+            : [];
+
     private Task<bool> UpdateAsync(Action<JsonObject> edit, CancellationToken token) =>
         AtomicMachineFile.UpdateAsync(
             Path,
@@ -149,3 +243,13 @@ public sealed class UiPreferences(string globalDirectory)
         return child;
     }
 }
+
+/// <summary>
+/// The sidebar's order in harness ui (ui.json "sidebar"): workspace ids, the ids of the projects outside workspaces, and
+/// each workspace's member ids by workspace id. What is not listed follows, by name.
+/// </summary>
+public sealed record SidebarOrder(
+    IReadOnlyList<string> Workspaces,
+    IReadOnlyList<string> Projects,
+    IReadOnlyDictionary<string, IReadOnlyList<string>> Members
+);

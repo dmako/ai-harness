@@ -33,11 +33,13 @@ internal sealed class UiWriteBody
             name.ToUpperInvariant() switch
             {
                 "TASK" or "EDIT" => value is JsonObject,
-                "PROJECT_IDS" or "DEPENDS_ON" or "ACCEPTANCE" or "SUPERSEDES" or "EXIT" or "ORDER" or "ALIASES" =>
-                    Strings(value),
+                "PROJECT_IDS" or "DEPENDS_ON" or "ACCEPTANCE" or "SUPERSEDES" or "EXIT" or "ORDER" or "ALIASES"
+                or "WORKSPACES" or "PROJECTS" => Strings(value),
+                // the sidebar's member order: a list of ids per workspace id
+                "MEMBERS" => value is JsonObject lists && lists.All(pair => pair.Value is not null && Strings(pair.Value)),
                 // a task's paths, or a memory's one scope
                 "SCOPE" => Strings(value) || value is JsonValue one && one.TryGetValue<string>(out _),
-                "KEEP_BOTH" or "DRY_RUN" or "FORCE" or "ENABLED" or "SYNC" or "ALLOW" or "PREVIEW" => value
+                "KEEP_BOTH" or "DRY_RUN" or "FORCE" or "ENABLED" or "SYNC" or "ALLOW" or "PREVIEW" or "CLEAR" => value
                     is JsonValue flag
                     && flag.TryGetValue<bool>(out _),
                 "HIDE_DONE_DAYS" => value is JsonValue number && number.TryGetValue<int>(out _),
@@ -64,6 +66,9 @@ internal sealed class UiWriteBody
             JsonArray items => items.Select(n => n?.GetValue<string>() ?? "").ToArray(),
             _ => throw new UiRequestException(400, "invalid request body: wrong type for \"" + name + "\""),
         };
+
+    /// <summary>A list of strings, or null when the field is not given.</summary>
+    internal string[]? OptionalList(string name) => _values.GetValueOrDefault(name) is null ? null : List(name);
 
     internal JsonObject? Object(string name) => _values.GetValueOrDefault(name)?.AsObject();
 }

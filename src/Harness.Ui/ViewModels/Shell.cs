@@ -49,14 +49,21 @@ public static class Shell
         };
 
     /// <summary>
-    /// A workspace as the sidebar and Home show it: its first <paramref name="cap"/> projects by name (past the cap,
-    /// those waiting and the current one are kept), and how many more there are.
+    /// A workspace as the sidebar and Home show it: its first <paramref name="cap"/> projects by name, or in the
+    /// sidebar's <paramref name="order"/> (past the cap, those waiting and the current one are kept), and how many more
+    /// there are.
     /// </summary>
-    public static NavWorkspace Card(WorkspaceInfo w, IReadOnlyList<ProjectInfo> projects, Route route, int cap)
+    public static NavWorkspace Card(
+        WorkspaceInfo w,
+        IReadOnlyList<ProjectInfo> projects,
+        Route route,
+        int cap,
+        IReadOnlyList<string>? order = null
+    )
     {
         var members = w.Members.Select(m => projects.FirstOrDefault(p => p.Id == m.ProjectId)).OfType<ProjectInfo>().ToArray();
         var view = route.Page is "project" ? route.View : "";
-        var byName = members.OrderBy(p => p.DisplayName, StringComparer.OrdinalIgnoreCase).ToArray();
+        var byName = SidebarOrdering.Arrange(members, p => p.Id, p => p.DisplayName, order);
         var keep = members
             .OrderByDescending(p => p.Waiting)
             .ThenByDescending(p => p.Id == route.Id)
@@ -75,6 +82,7 @@ public static class Shell
             members.Length - shown.Length
         )
         {
+            Id = w.Id,
             Count = members.Length,
             States =
             [

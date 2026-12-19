@@ -271,6 +271,20 @@ uses (once all 16 are, they start again from the first); pick another in its
 edit dialog, with `harness tasks blueprints edit <id> --color <name>`, or as
 `color:` in the backlog file.
 
+The sidebar lists your workspaces, their projects and the projects outside
+workspaces by name until you arrange it. Drag a row to place it: a project
+among its workspace's projects or among PROJECTS, a workspace among the
+workspaces. A line shows where it lands and the dragged row is dimmed; Esc
+cancels the drag. Membership changes the same way: drop a project from
+PROJECTS on a workspace (its row, highlighted while you hover it, or between
+its projects) to add it; drag a workspace's project to PROJECTS, or onto the
+drop zone that appears under it, to take it out, with Undo in the toast; drop
+it on another workspace to move it there. With the keyboard, Alt+Up and
+Alt+Down move the focused row one place. The order is kept on this machine
+beside the global config (`ui.json`), so every browser and the desktop app
+show the same; a new project or workspace comes last. **Sort by name**, beside
+WORKSPACES, forgets the order.
+
 A workspace has the same views over its members. Machine holds this page's
 settings, the Board's defaults (the sort and done-age of a project that has
 not chosen its own), Agents and providers (Claude Code, Codex, ripgrep, fd,

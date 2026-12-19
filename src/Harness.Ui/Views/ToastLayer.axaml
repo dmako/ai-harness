@@ -29,6 +29,9 @@
               <TextBlock Text="{Binding Text}" />
               <TextBlock Classes="detail" Text="{Binding Detail}" IsVisible="{Binding HasDetail}" />
             </StackPanel>
+            <!-- its one action (Undo) -->
+            <Button Classes="toast-action" Content="{Binding ActionLabel}" Command="{Binding Action}"
+                    IsVisible="{Binding HasAction}" AutomationProperties.Name="{Binding ActionLabel}" />
           </StackPanel>
         </Border>
       </DataTemplate>
