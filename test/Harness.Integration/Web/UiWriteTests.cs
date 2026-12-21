@@ -478,6 +478,38 @@ public sealed class UiWriteTests
     }
 
     [Fact]
+    public async Task TheSidebarOrderIsKeptOnTheMachineAndSortByNameForgetsIt()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        await using var server = await UiFixture.StartAsync(fixture);
+        var empty = await UiTests.ReadAsync(server.Client, "/api/sidebar");
+        empty.ToJsonString().Should().Be("""{"workspaces":[],"projects":[],"members":{}}""", "nothing arranged: the name order");
+
+        await PostAsync(server.Client, "/api/sidebar", """{"workspaces":["ws_b","ws_a"],"members":{"ws_a":["p2","p1"]}}""");
+        var saved = await PostAsync(server.Client, "/api/sidebar", """{"projects":["p9"],"members":{"ws_b":["p3"]}}""");
+        saved.ToJsonString()
+            .Should()
+            .Be("""{"workspaces":["ws_b","ws_a"],"projects":["p9"],"members":{"ws_a":["p2","p1"],"ws_b":["p3"]}}""", "a write changes only the lists it names");
+        // kept beside the global config, where every browser and the desktop app read it
+        var directory = Path.GetDirectoryName(Path.GetFullPath(fixture.Lifecycle.GlobalConfigurationPath))!;
+        var order = new Harness.Infrastructure.Projects.UiPreferences(directory).Sidebar();
+        order.Workspaces.Should().Equal("ws_b", "ws_a");
+        order.Members["ws_b"].Should().Equal("p3");
+        (await UiTests.ReadAsync(server.Client, "/api/sidebar")).ToJsonString().Should().Be(saved.ToJsonString());
+
+        // an empty list goes; clear forgets the whole order
+        (await PostAsync(server.Client, "/api/sidebar", """{"members":{"ws_a":[]}}"""))["members"]!.AsObject().Select(m => m.Key).Should().Equal("ws_b");
+        (await PostAsync(server.Client, "/api/sidebar", """{"clear":true}""")).ToJsonString().Should().Be(empty.ToJsonString());
+
+        foreach (var body in new[] { """{}""", """{"workspaces":"ws_a"}""", """{"members":{"ws_a":"p1"}}""", """{"projects":[""]}""" })
+        {
+            using var request = Request(server.Client, "/api/sidebar", body);
+            using var response = await server.Client.SendAsync(request, Token);
+            response.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        }
+    }
+
+    [Fact]
     public async Task PromotionDryRunDoesNotCreateWiderStateAndConfirmedPromotionRetiresLocalMemory()
     {
         using var fixture = await SyncFixture.CreateAsync();
@@ -830,19 +862,19 @@ public sealed class UiWriteTests
             .Should()
             .Equal(("roslyn-backed-mcp", "5.3.0"));
 
-        var updated = await PostAsync(server.Client, "/api/tools/roslyn-backed-mcp/update", """{"version":"5.4.1"}""");
+        var updated = await PostAsync(server.Client, "/api/tools/roslyn-backed-mcp/update", """{"version":"5.5.0"}""");
         updated["result"]!["changed"]!.GetValue<bool>().Should().BeTrue();
-        updated["result"]!["message"]!.GetValue<string>().Should().Contain("now starts Darylmcd.RoslynMcp 5.4.1 (was 5.3.0)");
+        updated["result"]!["message"]!.GetValue<string>().Should().Contain("now starts Darylmcd.RoslynMcp 5.5.0 (was 5.3.0)");
         updated["running"]!.GetValue<int>().Should().Be(0, "no shared server runs in the fixture");
         var text = await File.ReadAllTextAsync(global, Token);
-        text.Should().Contain("[providers.roslyn-backed-mcp]      # compiler-exact C#").And.Contain("args = [\"Darylmcd.RoslynMcp@5.4.1\", \"--yes\"]");
+        text.Should().Contain("[providers.roslyn-backed-mcp]      # compiler-exact C#").And.Contain("args = [\"Darylmcd.RoslynMcp@5.5.0\", \"--yes\"]");
         updated["tools"]!.AsArray().Single(t => t!["name"]!.GetValue<string>() == "roslyn-backed-mcp")!["version"]!
             .GetValue<string>()
             .Should()
-            .Be("5.4.1");
+            .Be("5.5.0");
 
         var restarted = await PostAsync(server.Client, "/api/tools/roslyn-backed-mcp/restart", "{}");
-        restarted["result"]!["message"]!.GetValue<string>().Should().StartWith("No shared server of roslyn-backed-mcp is running: the next question starts Darylmcd.RoslynMcp 5.4.1");
+        restarted["result"]!["message"]!.GetValue<string>().Should().StartWith("No shared server of roslyn-backed-mcp is running: the next question starts Darylmcd.RoslynMcp 5.5.0");
 
         using var refused = Request(server.Client, "/api/tools/ripwire/update", """{"version":"1.0.0"}""");
         using var answer = await server.Client.SendAsync(refused, Token);

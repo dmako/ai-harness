@@ -24,7 +24,7 @@ files after the providers refresh:
   measure. Files it cannot measure keep their lexical count. The findings are
   computed again on the next sync until they are measured.
 - **Batches and time:** ten files go in one call, with `filePaths` and
-  `limit = 1000`. Version 5.4.1 has no paging, so an answer of 1000 items is
+  `limit = 1000`. Version 5.5.0 has no paging, so an answer of 1000 items is
   split in half and asked again. `timeout_ms` (default 120 s) bounds one sync's
   measuring, and the next sync measures the rest.
 - **Storage:** the values are stored beside the global configuration in

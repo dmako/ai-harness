@@ -8,7 +8,8 @@
              x:DataType="vm:MainViewModel"
              d:DataContext="{x:Static preview:PreviewData.Main}">
   <!-- the sidebar (app.js renderProjects): Home and Search, the workspaces with their first projects, the projects
-       outside workspaces, then your knowledge, the machine and the docs; each row with its state and what waits -->
+       outside workspaces, then your knowledge, the machine and the docs; each row with its state and what waits.
+       Rows are placed by dragging (Sidebar.axaml.cs), which also moves projects into, out of and between workspaces -->
   <DockPanel>
     <StackPanel Name="SidebarFooter" DockPanel.Dock="Bottom" Margin="0,0,0,12">
       <c:AppLink Classes="nav" Classes.current="{Binding Route.Page, Converter={x:Static c:Converters.Is}, ConverterParameter=knowledge}" Href="#/knowledge" AutomationProperties.Name="Your knowledge">
@@ -35,13 +36,19 @@
         <StackPanel Orientation="Horizontal" Spacing="8"><c:Icon Kind="search" /><TextBlock Text="Search" /></StackPanel>
       </c:AppLink>
 
-      <TextBlock Classes="nhead" Text="WORKSPACES" />
+      <!-- the sidebar keeps the order rows are dragged to (or moved with Alt+Up/Down); Sort by name forgets it -->
+      <DockPanel>
+        <Button Name="SortByName" DockPanel.Dock="Right" Classes="nav-action" Content="Sort by name"
+                Command="{Binding SortByNameCommand}" IsVisible="{Binding HasOrder}"
+                AutomationProperties.Name="Sort the sidebar by name" ToolTip.Tip="Forget the order you arranged: everything by name" />
+        <TextBlock Classes="nhead" Text="WORKSPACES" />
+      </DockPanel>
       <TextBlock Classes="nempty" Text="No workspaces yet: create one on Home."
                  IsVisible="{Binding !Workspaces.Count}" />
       <ItemsControl Name="WorkspaceList" ItemsSource="{Binding Workspaces}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:NavWorkspace">
-            <StackPanel>
+            <StackPanel Classes="wsblock">
               <!-- app.js nws: the chevron shows or hides its projects (remembered), the name opens the workspace -->
               <DockPanel>
                 <ToggleButton DockPanel.Dock="Left" Classes="twist" IsChecked="{Binding Fold.IsOpen, Mode=OneWay}"
@@ -112,7 +119,7 @@
         </ItemsControl.ItemTemplate>
       </ItemsControl>
 
-      <TextBlock Classes="nhead" Text="PROJECTS" IsVisible="{Binding HasOutside}" />
+      <TextBlock Name="ProjectsHead" Classes="nhead" Text="PROJECTS" IsVisible="{Binding HasOutside}" />
       <ItemsControl Name="ProjectList" ItemsSource="{Binding Outside}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:NavProject">
@@ -133,6 +140,10 @@
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
+      <!-- while a workspace's project is dragged: dropped here it leaves the workspace -->
+      <Border Name="OutsideDrop" Classes="outside-drop" IsVisible="False">
+        <TextBlock Text="Drop here to take it out of its workspace" />
+      </Border>
       <TextBlock Classes="nempty" Text="{Binding SidebarEmpty}" IsVisible="{Binding SidebarEmpty, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
     </StackPanel>

@@ -41,6 +41,65 @@ public sealed class ProviderInfo
     public ProviderCheck? Check { get; init; }
 }
 
+/// <summary>
+/// GET …/provider-stats?provider=X&amp;days=N (TASK-0265): a provider's calls over the window by query type (its
+/// capabilities, and harness:… for the calls harness makes itself) and result, per day, and the recent calls.
+/// </summary>
+public sealed class ProviderStatsAnswer
+{
+    public required string Provider { get; init; }
+    public required int Days { get; init; }
+
+    /// <summary>Every result in the order to show them: items, truncated, ok, empty, not_found, error, timeout.</summary>
+    public IReadOnlyList<string> Results { get; init; } = [];
+
+    public IReadOnlyList<ProviderKindStat> Kinds { get; init; } = [];
+    public IReadOnlyList<ProviderDayStat> Series { get; init; } = [];
+    public IReadOnlyList<ProviderCall> Recent { get; init; } = [];
+
+    /// <summary>The oldest call still kept whole (durations and the recent list reach back to it); null: none.</summary>
+    public string? SampledSince { get; init; }
+}
+
+public sealed class ProviderKindStat
+{
+    public required string Kind { get; init; }
+
+    /// <summary>A call harness makes itself (harness:…), not an agent's question.</summary>
+    public bool Internal { get; init; }
+
+    public int Calls { get; init; }
+    public IReadOnlyDictionary<string, int> Results { get; init; } = new Dictionary<string, int>();
+    public double AverageItems { get; init; }
+    public long AverageBytes { get; init; }
+    public long MedianMs { get; init; }
+    public long P95Ms { get; init; }
+
+    /// <summary>How many of the calls the durations come from.</summary>
+    public int Sampled { get; init; }
+
+    public string? Last { get; init; }
+}
+
+public sealed class ProviderDayStat
+{
+    public required string Day { get; init; }
+    public required string Kind { get; init; }
+    public required string Result { get; init; }
+    public int Calls { get; init; }
+}
+
+public sealed class ProviderCall
+{
+    public required string At { get; init; }
+    public required string Kind { get; init; }
+    public string Query { get; init; } = "";
+    public string Result { get; init; } = "";
+    public int Items { get; init; }
+    public long DurationMs { get; init; }
+    public string? Error { get; init; }
+}
+
 public sealed class ProviderCapability
 {
     public required string Capability { get; init; }

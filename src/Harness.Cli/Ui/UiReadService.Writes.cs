@@ -32,6 +32,10 @@ internal sealed partial class UiReadService : IUiWriteApi
             {
                 return await SetBoardDefaultsAsync(request.Body, token);
             }
+            if (endpoint is "/api/sidebar")
+            {
+                return await SetSidebarOrderAsync(request.Body, token);
+            }
             if (endpoint is "/api/telemetry")
             {
                 return await SetTelemetryAsync(request.Body, token);

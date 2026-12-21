@@ -8,6 +8,13 @@ public sealed partial class HarnessApi
     public Task<ProvidersAnswer> ProvidersAsync(string projectId, int days, CancellationToken token) =>
         GetAsync(Project(projectId, "providers?days=" + days.ToString(CultureInfo.InvariantCulture)), UiJsonContext.Default.ProvidersAnswer, token);
 
+    public Task<ProviderStatsAnswer> ProviderStatsAsync(string projectId, string provider, int days, CancellationToken token) =>
+        GetAsync(
+            Project(projectId, "provider-stats?provider=" + Uri.EscapeDataString(provider) + "&days=" + days.ToString(CultureInfo.InvariantCulture)),
+            UiJsonContext.Default.ProviderStatsAnswer,
+            token
+        );
+
     public Task<ProjectScm> ProjectScmAsync(string projectId, int days, CancellationToken token) =>
         GetAsync(Project(projectId, "scm?days=" + days.ToString(CultureInfo.InvariantCulture)), UiJsonContext.Default.ProjectScm, token);
 

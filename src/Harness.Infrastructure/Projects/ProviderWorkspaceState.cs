@@ -21,8 +21,34 @@ public sealed record ProviderWorkspaceView(string Provider, string State, string
     public static readonly string Retry =
         "harness doctor --fix workspace (loads it again now; Restart in harness ui stops its server)";
 
+    /// <summary>What the server says to do about its verdict (restore-needed, build-needed), as the check's fix.</summary>
+    public string? Hint { get; init; }
+
     public HealthCheck Health() =>
-        new(Check, Level, Provider + ": " + Detail, State is "failed" ? Retry : null);
+        new(Check, Level, Provider + ": " + Detail, State is "failed" ? Retry : Hint);
+
+    /// <summary>
+    /// The level of a server's verdict on a loaded workspace (TASK-0260): one that needs a restore or a build answers
+    /// from an incomplete compilation, a warning; analyzer-limited answers exactly but without some analyzers' results,
+    /// shown only (the user's choice).
+    /// </summary>
+    public static string VerdictLevel(string verdict) => verdict is "restore-needed" or "build-needed" ? "warn" : "ok";
+
+    /// <summary>The fix a verdict that warns offers: the server's hint, else the command it names.</summary>
+    public static string? VerdictHint(string verdict, string detail)
+    {
+        if (VerdictLevel(verdict) is "ok")
+        {
+            return null;
+        }
+
+        if (detail.Length > 0)
+        {
+            return detail;
+        }
+
+        return verdict is "restore-needed" ? "dotnet restore" : "dotnet build";
+    }
 }
 
 public static class ProviderWorkspaceState
@@ -48,11 +74,7 @@ public static class ProviderWorkspaceState
                 || provider.Type is not "mcp"
                 || provider.Load is null
                 || provider.Readiness is null
-                || (
-                    provider.Languages is ["csharp"]
-                    && SolutionDiscovery.AtRoot(root).Count is 0
-                    && SolutionDiscovery.Below(root).Count is 0
-                )
+                || !UsedHere(provider, root)
             )
             {
                 continue;
@@ -62,6 +84,29 @@ public static class ProviderWorkspaceState
         }
 
         return views;
+    }
+
+    /// <summary>Whether the provider serves the repository: a C#-only one needs a solution or project to load.</summary>
+    public static bool UsedHere(ProviderConfiguration provider, string root)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+        return provider.Languages is not ["csharp"]
+            || SolutionDiscovery.AtRoot(root).Count > 0
+            || SolutionDiscovery.Below(root).Count > 0;
+    }
+
+    /// <summary>
+    /// Whether harness ui offers Start for the provider in the repository (TASK-0264): an enabled shared MCP server
+    /// with a load step that serves it, the same ones a sync or an MCP call wakes (TASK-0261).
+    /// </summary>
+    public static bool Startable(ProviderConfiguration provider, string root)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+        return provider.IsEnabled()
+            && provider.Type is "mcp"
+            && provider.Shared
+            && provider.Load is not null
+            && UsedHere(provider, root);
     }
 
     /// <summary>The view of what was recorded; <paramref name="alive"/> says whether its server still runs.</summary>
@@ -120,17 +165,18 @@ public static class ProviderWorkspaceState
             {
                 Recorded = recorded,
             },
-            // The server's own verdict: shown, not a warning; it can be wrong (restore-needed on a restored .NET 11
-            // repository) and its answers are exact for what it loaded.
+            // The server's own verdict (Roslyn-Backed-MCP 5.5.0 reports ready after a restore, TASK-0259): a restore
+            // or build it needs warns with its hint as the fix; analyzer-limited is shown only.
             _ => new(
                 provider,
                 recorded.Verdict,
-                "ok",
+                ProviderWorkspaceView.VerdictLevel(recorded.Verdict),
                 Join(solution + " loaded" + took + " but " + recorded.Verdict, size, Errors(recorded.Errors))
                     + (recorded.Detail.Length > 0 ? ": " + recorded.Detail : "")
             )
             {
                 Recorded = recorded,
+                Hint = ProviderWorkspaceView.VerdictHint(recorded.Verdict, recorded.Detail),
             },
         };
     }

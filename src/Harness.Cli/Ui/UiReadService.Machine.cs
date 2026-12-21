@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
 using Harness.Core.Memory;
+using Harness.Core.Reports;
 using Harness.Core.Serialization;
 using Harness.Core.Web;
 using Harness.Infrastructure.Clients;
@@ -130,11 +131,22 @@ internal sealed partial class UiReadService
         );
     }
 
+    /// <summary>
+    /// GET /api/activity?days=N&amp;limit=N[&amp;project=id][&amp;utc_offset=minutes]: the newest lines, whether there were
+    /// more (truncated), and every day's totals counted from all lines (the reader's days, by its UTC offset in
+    /// minutes; else this machine's), so a busy day does not hide the days before it.
+    /// </summary>
     private async Task<JsonNode?> ActivityAsync(UiReadRequest request, CancellationToken token)
     {
         var days = int.TryParse(request.Parameter("days"), out var number) && number is > 0 and <= 90 ? number : 7;
         var limit = int.TryParse(request.Parameter("limit"), out number) && number is > 0 and <= 200 ? number : 40;
+        var now = DateTimeOffset.UtcNow;
+        var offset = int.TryParse(request.Parameter("utc_offset"), out number) && number is >= -14 * 60 and <= 14 * 60
+            ? TimeSpan.FromMinutes(number)
+            : TimeZoneInfo.Local.GetUtcOffset(now);
         List<JsonObject> items = [];
+        IReadOnlyList<ActivityDayTotal>? totals = null;
+        var truncated = false;
         foreach (var project in await catalog.ListAsync(token))
         {
             if (
@@ -147,9 +159,10 @@ internal sealed partial class UiReadService
             try
             {
                 using var database = Open(project);
-                foreach (
-                    var item in new TelemetryStore(database).Activity(DateTimeOffset.UtcNow.AddDays(-days), limit) ?? []
-                )
+                var all = new TelemetryStore(database).Activity(now.AddDays(-days)) ?? [];
+                totals = ActivityDays.Add(totals, ActivityDays.Count(all, now, days, offset));
+                truncated |= all.Count > limit;
+                foreach (var item in all.Take(limit))
                 {
                     var view = UiJson.Node(item)!.AsObject();
                     view["project_id"] = UiProjectCatalog.Text(project, "id");
@@ -161,6 +174,7 @@ internal sealed partial class UiReadService
             { /* A broken project does not block the machine feed. */
             }
         }
+        totals ??= ActivityDays.Count([], now, days, offset);
         return UiJson.Node(
             new JsonObjectMap
             {
@@ -168,6 +182,17 @@ internal sealed partial class UiReadService
                 ["items"] = items
                     .OrderByDescending(i => MemoryTimestamp.Parse(UiProjectCatalog.Text(i, "at")))
                     .Take(limit)
+                    .ToArray(),
+                ["truncated"] = truncated || items.Count > limit,
+                ["totals"] = totals
+                    .Select(d => new JsonObjectMap
+                    {
+                        ["day"] = d.Day,
+                        ["calls"] = d.Calls,
+                        ["failed"] = d.Failed,
+                        ["sessions"] = d.Sessions,
+                        ["changes"] = d.Changes,
+                    })
                     .ToArray(),
             }
         );

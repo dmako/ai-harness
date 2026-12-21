@@ -6,11 +6,17 @@ using Harness.Core.Memory;
 using Harness.Core.Projects;
 using Harness.Core.Providers;
 using Harness.Core.Serialization;
+using Harness.Core.Telemetry;
 using ModelContextProtocol.Protocol;
 
 namespace Harness.Providers.Mcp;
 
-public partial class GenericMcpProvider : IVersionedProvider, IProviderWarmup, IComplexityProvider
+public partial class GenericMcpProvider
+    : IVersionedProvider,
+        IProviderWarmup,
+        IProviderWake,
+        IProviderCallSource,
+        IComplexityProvider
 {
     private readonly ProviderConfiguration _configuration;
     private readonly IProviderProcessFactory _factory;
@@ -103,6 +109,72 @@ public partial class GenericMcpProvider : IVersionedProvider, IProviderWarmup, I
 
     /// <summary>Where loads, slow calls and failures about a limit are recorded (TASK-0243); none when null.</summary>
     public ProviderObservations? Observations { get; init; }
+
+    private Action<ProviderResult, ProviderRequest>? _callObserver;
+
+    public void SetCallObserver(Action<ProviderResult, ProviderRequest>? observer) =>
+        Volatile.Write(ref _callObserver, observer);
+
+    /// <summary>
+    /// A call harness makes itself, reported to the call observer as <c>harness:</c><paramref name="kind"/> with
+    /// <paramref name="query"/> (TASK-0265): its duration, answer size and failure.
+    /// </summary>
+    private async Task<CallToolResult> ReportedAsync(string kind, string query, Task<CallToolResult> call)
+    {
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        try
+        {
+            var result = await call.ConfigureAwait(false);
+            var text = McpMapping.Text(result);
+            Report(kind, query, started, result.IsError is true ? text : "", false, Encoding.UTF8.GetByteCount(text));
+            return result;
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            Report(kind, query, started, error.Message, error is TimeoutException, 0);
+            throw;
+        }
+    }
+
+    private void Report(
+        string kind,
+        string query,
+        long started,
+        string error,
+        bool timedOut,
+        int bytes,
+        IReadOnlyList<ProviderItem>? items = null,
+        bool truncated = false
+    )
+    {
+        if (Volatile.Read(ref _callObserver) is not { } observer)
+        {
+            return;
+        }
+
+        var capability = ProviderCallResults.Internal + kind;
+        try
+        {
+            observer(
+                new ProviderResult
+                {
+                    Provider = Name,
+                    Capability = capability,
+                    Items = items ?? [],
+                    Truncated = truncated,
+                    Latency = System.Diagnostics.Stopwatch.GetElapsedTime(started),
+                    Bytes = bytes,
+                    TimedOut = timedOut,
+                    Error = error.Length > 0 ? new InvalidOperationException(error) : null,
+                },
+                new ProviderRequest(capability, query)
+            );
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // Statistics never fail the call they describe.
+        }
+    }
 
     /// <summary>A tool call, its duration and failure recorded when <see cref="ProviderObservations.Worth"/>.</summary>
     private async Task<CallToolResult> ObservedAsync(string tool, Task<CallToolResult> call)
@@ -500,10 +572,14 @@ public partial class GenericMcpProvider : IVersionedProvider, IProviderWarmup, I
             {
                 var result = await ObservedAsync(
                         mapping.Tool,
-                        client.CallToolAsync(
-                            mapping.Tool,
-                            McpMapping.Arguments(mapping.Args, values),
-                            cancellationToken
+                        ReportedAsync(
+                            "workspace.load",
+                            solution,
+                            client.CallToolAsync(
+                                mapping.Tool,
+                                McpMapping.Arguments(mapping.Args, values),
+                                cancellationToken
+                            )
                         )
                     )
                     .ConfigureAwait(false);
@@ -574,8 +650,19 @@ public partial class GenericMcpProvider : IVersionedProvider, IProviderWarmup, I
                     return Walked(true);
                 }
 
+                var asked = System.Diagnostics.Stopwatch.GetTimestamp();
                 var answer = await ExecuteAsync(new(walk.Walk, target, Limit: WalkLimit), cancellationToken)
                     .ConfigureAwait(false);
+                Report(
+                    "impact.hop",
+                    target,
+                    asked,
+                    answer.Error?.Message ?? "",
+                    answer.TimedOut,
+                    answer.Bytes,
+                    answer.Items,
+                    answer.Truncated
+                );
                 bytes = checked(bytes + answer.Bytes);
                 timedOut |= answer.TimedOut;
                 if (answer.Error is not null)
@@ -758,7 +845,11 @@ public partial class GenericMcpProvider : IVersionedProvider, IProviderWarmup, I
 
                 var result = await ObservedAsync(
                         mapping.Tool,
-                        _supervisor.CallToolAsync(mapping.Tool, args, cancellationToken)
+                        ReportedAsync(
+                            "overloads",
+                            string.Join(" ", values.Values),
+                            _supervisor.CallToolAsync(mapping.Tool, args, cancellationToken)
+                        )
                     )
                     .ConfigureAwait(false);
                 if (result.IsError is true)
@@ -1034,11 +1125,14 @@ public partial class GenericMcpProvider : IVersionedProvider, IProviderWarmup, I
             throw new ProviderNotIndexedException(note, Failure("", note, remembered.Fix));
         }
 
-        var result = await _supervisor
-            .CallToolAsync(
-                mapping.Tool,
-                McpMapping.Arguments(mapping.Args, new Dictionary<string, string> { ["root"] = _root }),
-                cancellationToken
+        var result = await ReportedAsync(
+                "project.resolve",
+                _root,
+                _supervisor.CallToolAsync(
+                    mapping.Tool,
+                    McpMapping.Arguments(mapping.Args, new Dictionary<string, string> { ["root"] = _root }),
+                    cancellationToken
+                )
             )
             .ConfigureAwait(false);
         if (result.IsError is true)
@@ -1176,7 +1270,14 @@ public partial class GenericMcpProvider : IVersionedProvider, IProviderWarmup, I
                     : pair.Value.Clone(),
             StringComparer.Ordinal
         );
-        var result = await ObservedAsync(mapping.Tool, _supervisor.CallToolAsync(mapping.Tool, arguments, cancellationToken))
+        var result = await ObservedAsync(
+                mapping.Tool,
+                ReportedAsync(
+                    "index.refresh",
+                    request.Full ? "full" : string.Join(" ", request.Changed?.Take(5) ?? []),
+                    _supervisor.CallToolAsync(mapping.Tool, arguments, cancellationToken)
+                )
+            )
             .ConfigureAwait(false);
         var text = McpMapping.Text(result);
         if (Pattern(mapping.Skip)?.IsMatch(text) is true)

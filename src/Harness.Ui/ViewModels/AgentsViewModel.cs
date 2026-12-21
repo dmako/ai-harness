@@ -81,8 +81,20 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         Scm = new ScmCardSection(services, projectId);
         Hooks = new HooksSection(services, projectId);
         Servers = new SharedServerSection(services, projectId);
+        Window = new WindowPicker(
+            services.Host,
+            () =>
+            {
+                _ = Serving.LoadAsync();
+                _ = Tools.LoadAsync();
+                _ = Scm.LoadAsync();
+            }
+        );
         Show(route);
     }
+
+    /// <summary>The window the figures cover (agents' calls, context hits, providers' and scm_ calls).</summary>
+    public WindowPicker Window { get; }
 
     public ServingSection Serving { get; }
     public ToolsSection Tools { get; }
@@ -120,6 +132,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        Window.Dispose();
         Serving.Dispose();
         Tools.Dispose();
         Scm.Dispose();
@@ -283,6 +296,21 @@ public sealed partial class ProviderCard(ProviderInfo info, int days, UiServices
     }
 
     public bool HasQuiet => Quiet is not null;
+
+    /// <summary>Its calls by query type and result over the window (TASK-0265), asked when Statistics opens.</summary>
+    public ProviderStatsViewModel Stats { get; } = new(services, projectId, info.Name, days);
+
+    [ObservableProperty]
+    public partial bool StatsOpen { get; set; }
+
+    partial void OnStatsOpenChanged(bool value)
+    {
+        if (value)
+        {
+            _ = Stats.LoadAsync();
+        }
+    }
+
     public bool HasCheck => Info.Check is { Level: not "ok" };
     public bool CanIndex => (Info.Capabilities ?? []).Any(c => c.Capability is "project.overview");
 

@@ -46,5 +46,12 @@ public sealed partial class HarnessApi
     public Task WorkspaceFindingAsync(string workspace, string action, FindingAction body, CancellationToken token) =>
         PostAsync(Workspace(workspace, "findings/" + action), body, UiJsonContext.Default.FindingAction, token);
 
+    /// <summary>The sidebar's order, the same for every browser and the desktop app (ui.json on the machine).</summary>
+    public Task<SidebarOrderAnswer> SidebarOrderAsync(CancellationToken token) =>
+        GetAsync("api/sidebar", UiJsonContext.Default.SidebarOrderAnswer, token);
+
+    public async Task<SidebarOrderAnswer> SetSidebarOrderAsync(SidebarOrderChange change, CancellationToken token) =>
+        Read(await PostAsync("api/sidebar", change, UiJsonContext.Default.SidebarOrderChange, token), UiJsonContext.Default.SidebarOrderAnswer);
+
     private static string Workspace(string name, string path) => $"api/workspaces/{Uri.EscapeDataString(name)}/{path}";
 }

@@ -112,7 +112,7 @@ public static partial class RoslynProviderCheck
     private const double Near = 0.8;
 
     /// <summary>
-    /// The settings of Darylmcd.RoslynMcp 5.4.1 that can change what harness gets from it (its README and binaries):
+    /// The settings of Darylmcd.RoslynMcp 5.5.0 that can change what harness gets from it (its README and binaries):
     /// the reference and the pack's comments list the same.
     /// </summary>
     public static IReadOnlyList<RoslynSetting> Settings { get; } =

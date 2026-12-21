@@ -131,7 +131,7 @@ public sealed class ProjectLifecycleTests
         inspection = await fixture.Lifecycle.InspectAsync(root, TestContext.Current.CancellationToken);
         _ = inspection.Checks("test");
         inspection.Project!.Id.Should().Be(initialized.Registration.Project.Id);
-        inspection.SchemaVersion.Should().Be(27);
+        inspection.SchemaVersion.Should().Be(28);
         fixture.Snapshot().Should().Equal(before);
 
         var config = Path.Combine(root, ".harness", "config.toml");
@@ -657,7 +657,7 @@ public sealed class ProjectLifecycleTests
         var before = (wal.Length, wal.LastWriteTimeUtc);
         var inspection = await fixture.Lifecycle.InspectAsync(root, TestContext.Current.CancellationToken);
         inspection.Project!.Id.Should().Be(initialized.Registration!.Project.Id);
-        inspection.SchemaVersion.Should().Be(27);
+        inspection.SchemaVersion.Should().Be(28);
         wal.Refresh();
         ((wal.Length, wal.LastWriteTimeUtc)).Should().Be(before);
         using var readOnly = HarnessDatabase.OpenReadOnly(initialized.Location.DatabasePath);
@@ -1006,10 +1006,16 @@ public sealed class ProjectLifecycleTests
         var path = Path.Combine(repository.StateRoot, ".harness", "harness.db");
         using (var database = HarnessDatabase.OpenExisting(path))
         {
-            var telemetry = new Harness.Infrastructure.Telemetry.TelemetryStore(database);
+            // written as schema 23 wrote them, before provider_calls had a result
+            using var connection = database.OpenConnection();
             foreach (var provider in new[] { "graphify-csharp", "graphify-csharp", "roslyn-backed-mcp" })
             {
-                telemetry.RecordProvider(new(DateTimeOffset.UtcNow, provider, "code.callers", "Run", 1, 10, 50, false), token);
+                using var insert = connection.CreateCommand();
+                insert.CommandText =
+                    "INSERT INTO provider_calls(at,provider,capability,query,items,response_bytes,duration_ms) VALUES($at,$provider,'code.callers','Run',1,10,50)";
+                insert.Parameters.AddWithValue("$at", HarnessDatabase.FormatTime(DateTimeOffset.UtcNow));
+                insert.Parameters.AddWithValue("$provider", provider);
+                await insert.ExecuteNonQueryAsync(token);
             }
         }
 

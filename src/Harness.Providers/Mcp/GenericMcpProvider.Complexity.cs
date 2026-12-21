@@ -27,7 +27,7 @@ public partial class GenericMcpProvider
         if (
             _configuration.Complexity is not { } mapping
             || _configuration.Load is not { } load
-            || Volatile.Read(ref _loaded) is null && !HoldsWorkspace()
+            || Volatile.Read(ref _loaded) is null && !await HoldsWorkspaceAsync(cancellationToken).ConfigureAwait(false)
         )
         {
             return null;
@@ -62,7 +62,11 @@ public partial class GenericMcpProvider
         );
         var result = await ObservedAsync(
                 mapping.Tool,
-                _supervisor.CallToolAsync(mapping.Tool, arguments, cancellationToken)
+                ReportedAsync(
+                    "complexity",
+                    files.Count == 1 ? files[0] : files.Count.ToString(CultureInfo.InvariantCulture) + " files",
+                    _supervisor.CallToolAsync(mapping.Tool, arguments, cancellationToken)
+                )
             )
             .ConfigureAwait(false);
         if (result.IsError is true)

@@ -261,7 +261,20 @@ flight or next; and what needs a person, most urgent first. Then:
   tasks finished more than 1, 3, 7 or 14 days ago, and show one blueprint's
   tasks; the choices are kept for the project on this machine.
 - **Agents:** how harness serves your agents and what you can change so it
-  serves them better.
+  serves them better. Under Tools & providers, each provider used here has a
+  **Statistics** fold over the report window: for each query type (a
+  capability such as callers or impact) its calls, how they turned out (with
+  items, truncated, empty, not found, error, timeout), the median and p95
+  duration, the average items and answer size, and the last call. The calls
+  harness makes itself (workspace load, reload and readiness, exact complexity
+  during sync, overload lookups, each hop of an impact walk, index refreshes)
+  are listed apart from the agents' questions. A chart shows the calls per day
+  stacked by result, for all query types or one, and a list shows the recent
+  calls with their query, result, duration and error. The counts are kept per
+  day for each provider for over a year, so a busy provider does not push out
+  the others' history; durations and recent calls come from each provider's
+  last 2,000 calls, and the fold says when those reach back less than the
+  window. A disabled provider has no card.
 - **Health:** the checks `harness doctor` runs; a check harness can fix
   itself has Fix it, and a stale index has Sync now.
 
@@ -270,6 +283,20 @@ the Board and in Work › Tasks. A new blueprint gets the first colour no other
 uses (once all 16 are, they start again from the first); pick another in its
 edit dialog, with `harness tasks blueprints edit <id> --color <name>`, or as
 `color:` in the backlog file.
+
+The sidebar lists your workspaces, their projects and the projects outside
+workspaces by name until you arrange it. Drag a row to place it: a project
+among its workspace's projects or among PROJECTS, a workspace among the
+workspaces. A line shows where it lands and the dragged row is dimmed; Esc
+cancels the drag. Membership changes the same way: drop a project from
+PROJECTS on a workspace (its row, highlighted while you hover it, or between
+its projects) to add it; drag a workspace's project to PROJECTS, or onto the
+drop zone that appears under it, to take it out, with Undo in the toast; drop
+it on another workspace to move it there. With the keyboard, Alt+Up and
+Alt+Down move the focused row one place. The order is kept on this machine
+beside the global config (`ui.json`), so every browser and the desktop app
+show the same; a new project or workspace comes last. **Sort by name**, beside
+WORKSPACES, forgets the order.
 
 A workspace has the same views over its members. Machine holds this page's
 settings, the Board's defaults (the sort and done-age of a project that has
@@ -283,7 +310,8 @@ when a newer stable one is published, **Update** pins it in the global config,
 then **Restart** stops its running shared servers so the next question starts
 the new version), the SCM connections (add, edit,
 remove and test them),
-the C# sessions, and the switch for the opt-in developer telemetry. How harness itself performs (relevance per provider, latency)
+the C# sessions (each shared server with Restart and Stop, or a stopped one with
+Start, which starts it and loads its workspace in the background), and the switch for the opt-in developer telemetry. How harness itself performs (relevance per provider, latency)
 is for the harness developer: it is not shown here, only sent in that
 telemetry if you turn it on.
 
@@ -636,7 +664,7 @@ way:
 # .harness/config.toml
 [providers.roslyn-backed-mcp]
 command = "dnx"
-args = ["Darylmcd.RoslynMcp@5.4.1", "--yes", "--source", "https://api.nuget.org/v3/index.json"]
+args = ["Darylmcd.RoslynMcp@5.5.0", "--yes", "--source", "https://api.nuget.org/v3/index.json"]
 ```
 
 Its settings (the folders it may read, how long a load may take, how many
@@ -650,7 +678,11 @@ them.
 Harness loads the repository's solution into it in the background when an
 agent session starts, so the first C# question does not wait for the load,
 and reloads it after a checkout, merge or pull that changed a solution or
-project file. Its state (loading, ready, what the server says is missing, or
+project file. The shared server stops after `idle_minutes` (120) without a
+question; it then starts again, and loads the solution, in the background on
+the next sign of work: any harness MCP call of a session on the repository, or
+a sync (the Git hooks or `harness sync`). The call that started it does not
+wait for it. Its state (loading, ready, what the server says is missing, or
 the error of a failed load) is the **workspace** check in Health and
 `harness doctor`, and is shown on each shared server in Machine › Tools; a
 failed load has a Fix that loads it again, and Restart. The reference

@@ -135,7 +135,12 @@ public sealed class SharedServerHost : IDisposable
             await server.DisposeAsync().ConfigureAwait(false);
         }
 
-        TryDelete(_files.Record(_shared.Key));
+        lock (_recording)
+        {
+            // Under the record's lock: a write that began before the broker closed ends first, and none follows.
+            DeleteRecord(_files.Record(_shared.Key));
+        }
+
         await LogAsync($"{DateTimeOffset.UtcNow:O} stopped").ConfigureAwait(false);
 
         return 0;
@@ -896,15 +901,21 @@ public sealed class SharedServerHost : IDisposable
         }
     }
 
-    private static void TryDelete(string path)
+    /// <summary>Removes the record, retried a few times, since a reader holds the file for a moment (Windows).</summary>
+    private static void DeleteRecord(string path)
     {
-        try
+        for (var attempt = 0; attempt < 5; attempt++)
         {
-            File.Delete(path);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            // Left behind; listings check the broker is alive.
+            try
+            {
+                File.Delete(path);
+                return;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                // Left behind after the last attempt; listings check the broker is alive.
+                Thread.Sleep(20);
+            }
         }
     }
 

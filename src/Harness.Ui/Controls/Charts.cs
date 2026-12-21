@@ -501,6 +501,100 @@ public sealed class DayBars : Chart, ICustomHitTest
     }
 }
 
+/// <summary>A part of a stacked day: its calls in a colour token.</summary>
+public sealed record DaySegment(string Brush, int Calls);
+
+/// <summary>A day of a stacked strip: its parts from the bottom up, and what hovering its column says.</summary>
+public sealed record StackedDay(IReadOnlyList<DaySegment> Segments, string Tip)
+{
+    public int Calls => Segments.Sum(s => s.Calls);
+}
+
+/// <summary>
+/// A provider's calls per day stacked by result (TASK-0265): like <see cref="DayBars"/>, a column per day as high as its
+/// calls against the busiest day, each result a band in its own colour; a day without calls is a short line. Hovering
+/// a column shows its day's counts.
+/// </summary>
+public sealed class StackedDayBars : Chart, ICustomHitTest
+{
+    public static readonly StyledProperty<IReadOnlyList<StackedDay>?> DaysProperty = AvaloniaProperty.Register<
+        StackedDayBars,
+        IReadOnlyList<StackedDay>?
+    >(nameof(Days));
+
+    static StackedDayBars() => AffectsRender<StackedDayBars>(DaysProperty);
+
+    public IReadOnlyList<StackedDay>? Days
+    {
+        get => GetValue(DaysProperty);
+        set => SetValue(DaysProperty, value);
+    }
+
+    /// <summary>The column under <paramref name="x"/> (in the chart's own coordinates), or -1.</summary>
+    public int ColumnAt(double x) =>
+        Days is { Count: > 0 } days && Bounds.Width > 0 && x >= 0 && x < Bounds.Width
+            ? Math.Min(days.Count - 1, (int)(x / (Bounds.Width / days.Count)))
+            : -1;
+
+    bool ICustomHitTest.HitTest(Point point) => new Rect(Bounds.Size).Contains(point);
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == DaysProperty)
+        {
+            ToolTip.SetTip(
+                this,
+                Days is { Count: > 0 } days ? $"{days.Sum(d => d.Calls)} calls over {days.Count} days" : null
+            );
+        }
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        if (Days is { Count: > 0 } days && ColumnAt(e.GetPosition(this).X) is var column and >= 0)
+        {
+            ToolTip.SetTip(this, days[column].Tip);
+        }
+    }
+
+    protected override Size MeasureOverride(Size availableSize) =>
+        new(double.IsInfinity(availableSize.Width) ? 220 : availableSize.Width, 72);
+
+    public override void Render(DrawingContext context)
+    {
+        if (Days is not { Count: > 0 } days)
+        {
+            return;
+        }
+        var most = Math.Max(1, days.Max(d => d.Calls));
+        var column = Bounds.Width / days.Count;
+        var width = Math.Max(1, Math.Min(22, column - 2));
+        var height = Bounds.Height;
+        var none = Brush("Axis");
+        for (var i = 0; i < days.Count; i++)
+        {
+            var day = days[i];
+            var x = i * column + (column - width) / 2;
+            var calls = day.Calls;
+            if (calls is 0)
+            {
+                context.FillRectangle(none, new Rect(x, height - 2, width, 2));
+                continue;
+            }
+            var bar = Math.Max(height * 0.06, calls / (double)most * height);
+            var bottom = height;
+            foreach (var segment in day.Segments.Where(s => s.Calls > 0))
+            {
+                var part = bar * segment.Calls / calls;
+                context.FillRectangle(Brush(segment.Brush), new Rect(x, bottom - part, width, part));
+                bottom -= part;
+            }
+        }
+    }
+}
+
 /// <summary>A small dot in a colour token (a ring's legend, the activity strip's key).</summary>
 public sealed class Swatch : Chart
 {

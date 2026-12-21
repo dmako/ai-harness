@@ -81,6 +81,9 @@ public sealed record NavWorkspace(string Name, string Title, string Href, int Wa
     /// <summary>Whether its projects show (the sidebar's toggle); Home's cards leave it open.</summary>
     public WorkspaceFold Fold { get; init; } = new();
 
+    /// <summary>Its id (ws_…), which keeps its place in the sidebar's order across renames.</summary>
+    public string Id { get; init; } = "";
+
     /// <summary>All its projects, shown or not.</summary>
     public int Count { get; init; }
 

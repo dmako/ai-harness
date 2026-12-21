@@ -298,8 +298,13 @@ public sealed record ProviderObservation(
     int Bytes,
     long DurationMs,
     bool Timeout,
-    string Error = ""
-);
+    string Error = "",
+    bool Truncated = false
+)
+{
+    /// <summary>How the call turned out (<see cref="ProviderCallResults"/>).</summary>
+    public string Result => ProviderCallResults.Classify(Capability, Items, Truncated, Timeout, Error);
+}
 
 public sealed record ContextUnitObservation(
     string Path,

@@ -66,6 +66,7 @@ public sealed class ProviderWorkspaceStateTests : IDisposable
         ready.Level.Should().Be("ok");
         ready.Detail.Should().Be("App.slnx loaded in 8.3 s, 21 projects");
         ready.Health().Fix.Should().BeNull();
+        ready.Health().Level.Should().Be("ok");
 
         Show(Loaded(verdict: "")).Detail.Should().EndWith("readiness not reported yet");
     }
@@ -81,13 +82,28 @@ public sealed class ProviderWorkspaceStateTests : IDisposable
         view.Detail.Should().StartWith(start).And.EndWith("a question waits for it");
     }
 
-    [Fact]
-    public void AVerdictOtherThanReadyIsShownWithWhatTheServerSaysToDoButIsNoWarning()
+    [Theory]
+    [InlineData("restore-needed", "Run `dotnet restore`", "warn", "Run `dotnet restore`")]
+    [InlineData("restore-needed", "", "warn", "dotnet restore")]
+    [InlineData("build-needed", "Run `dotnet build` once", "warn", "Run `dotnet build` once")]
+    [InlineData("build-needed", "", "warn", "dotnet build")]
+    [InlineData("analyzer-limited", "Some analyzers did not load", "ok", null)]
+    public void AVerdictOtherThanReadyIsShownWithWhatTheServerSaysToDoAndARestoreOrBuildWarns(
+        string verdict,
+        string hint,
+        string level,
+        string? fix
+    )
     {
-        var view = Show(Loaded("restore-needed") with { Errors = 3, Detail = "Run `dotnet restore`" });
-        view.State.Should().Be("restore-needed");
-        view.Level.Should().Be("ok");
-        view.Detail.Should().Be("App.slnx loaded in 8.3 s but restore-needed, 21 projects, 3 workspace errors: Run `dotnet restore`");
+        var view = Show(Loaded(verdict) with { Errors = 3, Detail = hint });
+        view.State.Should().Be(verdict);
+        view.Level.Should().Be(level);
+        view.Detail.Should().Be(
+            $"App.slnx loaded in 8.3 s but {verdict}, 21 projects, 3 workspace errors" + (hint.Length > 0 ? ": " + hint : "")
+        );
+        var check = view.Health();
+        check.Level.Should().Be(level);
+        check.Fix.Should().Be(fix);
     }
 
     [Fact]

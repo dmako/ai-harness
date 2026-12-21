@@ -1,0 +1,108 @@
+using Harness.Core.Telemetry;
+
+namespace Harness.Infrastructure.Telemetry;
+
+/// <summary>One query type of a provider over the window: its calls by result and how they took (TASK-0265).</summary>
+public sealed record ProviderKindStats(
+    string Kind,
+    bool Internal,
+    int Calls,
+    IReadOnlyDictionary<string, int> Results,
+    double AverageItems,
+    long AverageBytes,
+    long MedianMs,
+    long P95Ms,
+    int Sampled,
+    string? Last
+);
+
+/// <summary>Calls of one day, query type and result.</summary>
+public sealed record ProviderDayCount(string Day, string Kind, string Result, int Calls);
+
+/// <summary>A recorded call, as kept in provider_calls.</summary>
+public sealed record ProviderRecentCall(
+    string At,
+    string Kind,
+    string Query,
+    string Result,
+    int Items,
+    long DurationMs,
+    string? Error
+);
+
+public sealed record ProviderCallStats(
+    IReadOnlyList<ProviderKindStats> Kinds,
+    IReadOnlyList<ProviderDayCount> Days,
+    IReadOnlyList<ProviderRecentCall> Recent,
+    string? SampledSince
+);
+
+public sealed partial class TelemetryStore
+{
+    /// <summary>
+    /// A provider's calls since <paramref name="since"/>: counts from the daily aggregates, which outlive the raw
+    /// calls; durations' median and p95 and the recent calls from the raw calls the provider still keeps.
+    /// </summary>
+    public ProviderCallStats ProviderStats(string provider, DateTimeOffset since, int recent = 40)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+        var day = Day(since);
+        var from = Stamp(since);
+        var rows = Query(
+            "SELECT day,kind,result,calls,items,response_bytes,last_at FROM provider_call_days WHERE provider=$provider AND day >= $day ORDER BY day",
+            ("$provider", provider),
+            ("$day", day)
+        );
+        var durations = Query(
+                "SELECT capability,duration_ms FROM provider_calls WHERE provider=$provider AND at >= $from",
+                ("$provider", provider),
+                ("$from", from)
+            )
+            .GroupBy(r => Text(r[0]), StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Select(r => Long(r[1])).ToList(), StringComparer.Ordinal);
+        var kinds = rows.GroupBy(r => Text(r[1]), StringComparer.Ordinal)
+            .Select(group =>
+            {
+                var calls = group.Sum(r => Int(r[3]));
+                var results = group
+                    .GroupBy(r => Text(r[2]), StringComparer.Ordinal)
+                    .ToDictionary(g => g.Key, g => g.Sum(r => Int(r[3])), StringComparer.Ordinal);
+                var taken = durations.GetValueOrDefault(group.Key) ?? [];
+                return new ProviderKindStats(
+                    group.Key,
+                    ProviderCallResults.IsInternal(group.Key),
+                    calls,
+                    results,
+                    calls is 0 ? 0 : Math.Round((double)group.Sum(r => Long(r[4])) / calls, 1, MidpointRounding.AwayFromZero),
+                    calls is 0 ? 0 : group.Sum(r => Long(r[5])) / calls,
+                    Percentile(taken, 50),
+                    Percentile(taken, 95),
+                    taken.Count,
+                    group.Max(r => Text(r[6]))
+                );
+            })
+            .OrderBy(kind => kind.Internal)
+            .ThenByDescending(kind => kind.Calls)
+            .ThenBy(kind => kind.Kind, StringComparer.Ordinal)
+            .ToList();
+        var days = rows.Select(r => new ProviderDayCount(Text(r[0]), Text(r[1]), Text(r[2]), Int(r[3]))).ToList();
+        var calls = Query(
+                "SELECT at,capability,query,result,items,duration_ms,error FROM provider_calls WHERE provider=$provider AND at >= $from ORDER BY id DESC LIMIT $limit",
+                ("$provider", provider),
+                ("$from", from),
+                ("$limit", recent)
+            )
+            .Select(r => new ProviderRecentCall(
+                Text(r[0]),
+                Text(r[1]),
+                Text(r[2]),
+                Text(r[3]),
+                Int(r[4]),
+                Long(r[5]),
+                r[6] as string
+            ))
+            .ToList();
+        var oldest = Query("SELECT MIN(at) FROM provider_calls WHERE provider=$provider", ("$provider", provider))[0][0] as string;
+        return new(kinds, days, calls, oldest);
+    }
+}

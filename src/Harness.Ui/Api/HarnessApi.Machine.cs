@@ -104,7 +104,7 @@ public sealed partial class HarnessApi
             token
         );
 
-    /// <summary>restart or stop one shared server, or a project's.</summary>
+    /// <summary>restart or stop one shared server, or a project's; start a project's stopped shared provider.</summary>
     public Task SharedServerAsync(string action, SharedServerAction body, CancellationToken token) =>
         PostAsync($"api/shared-servers/{action}", body, UiJsonContext.Default.SharedServerAction, token);
 

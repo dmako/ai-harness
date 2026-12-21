@@ -4,7 +4,7 @@ using Harness.Core.Providers;
 namespace Harness.Providers.Registry;
 
 /// <summary>Routes calls independently and keeps provider registration order in merged answers.</summary>
-public sealed class ProviderRegistry : IContextProviderRegistry, IAsyncDisposable
+public sealed class ProviderRegistry : IContextProviderRegistry, IProviderWake, IAsyncDisposable
 {
     private readonly object _gate = new();
     private readonly List<IProvider> _providers = [];
@@ -23,6 +23,7 @@ public sealed class ProviderRegistry : IContextProviderRegistry, IAsyncDisposabl
         lock (_gate)
         {
             _providers.Add(provider);
+            (provider as IProviderCallSource)?.SetCallObserver(_observer);
         }
     }
 
@@ -59,6 +60,27 @@ public sealed class ProviderRegistry : IContextProviderRegistry, IAsyncDisposabl
         }
     }
 
+    /// <summary>
+    /// Starts each stopped shared server in the background, and loads its workspace, as provider work is likely to
+    /// come (a sync, any harness MCP call: TASK-0261). Returns at once; a wake already under way starts nothing more.
+    /// </summary>
+    public bool Wake()
+    {
+        var woken = false;
+        foreach (var provider in Providers().OfType<IProviderWake>())
+        {
+            woken |= provider.Wake();
+        }
+
+        return woken;
+    }
+
+    /// <summary>The wakes still under way.</summary>
+    public Task Waking => Task.WhenAll(Providers().OfType<IProviderWake>().Select(provider => provider.Waking));
+
+    /// <summary>The starts of the wakes still under way: done once each woken server runs.</summary>
+    public Task Started => Task.WhenAll(Providers().OfType<IProviderWake>().Select(provider => provider.Started));
+
     /// <summary>Records a provider that could not be registered, for provider_status to name.</summary>
     public void AddUnavailable(UnavailableProvider provider)
     {
@@ -82,6 +104,10 @@ public sealed class ProviderRegistry : IContextProviderRegistry, IAsyncDisposabl
         lock (_gate)
         {
             _observer = observer;
+            foreach (var source in _providers.OfType<IProviderCallSource>())
+            {
+                source.SetCallObserver(observer);
+            }
         }
     }
 

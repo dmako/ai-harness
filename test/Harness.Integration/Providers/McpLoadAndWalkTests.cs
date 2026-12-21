@@ -138,7 +138,13 @@ public sealed class McpLoadAndWalkTests
         callerArguments["calleesLimit"]!.GetValue<long>().Should().Be(1);
 
         // Each member once, at the hop it was first reached; the cycle back to Run ends there.
+        var observed = new System.Collections.Concurrent.ConcurrentQueue<ProviderRequest>();
+        ((IProviderCallSource)provider).SetCallObserver((_, request) => observed.Enqueue(request));
         var impact = await provider.ExecuteAsync(new(Capabilities.Impact, "App.Core.Service.Run"), Token);
+        // each hop's question is a call harness makes itself (TASK-0265)
+        observed.Where(request => request.Capability == "harness:impact.hop").Should().HaveCountGreaterThan(1);
+        observed.Should().Contain(request => request.Capability == "harness:impact.hop" && request.Query == "App.Core.Service.Run");
+        ((IProviderCallSource)provider).SetCallObserver(null);
         impact.Error.Should().BeNull();
         impact.Truncated.Should().BeFalse();
         impact
@@ -238,7 +244,7 @@ public sealed class McpLoadAndWalkTests
                 ["hasMore"] = next is not null,
                 ["nextCandidateOffset"] = next,
             };
-        // as 5.4.1 answers: the candidates come in pages, the next asked for by candidateOffset
+        // as 5.4.0 and later answer: the candidates come in pages, the next asked for by candidateOffset
         var answers = new JsonObject
         {
             ["key"] = new JsonArray("candidateOffset", "symbolHandle", "metadataName"),

@@ -10,7 +10,7 @@ namespace Harness.Unit.Architecture;
 
 public sealed class ComplexityReaderTests
 {
-    // Expected values are what Roslyn-Backed-MCP 5.4.1's get_complexity_metrics reports for them (TASK-0245).
+    // Expected values are what Roslyn-Backed-MCP 5.5.0's get_complexity_metrics reports (as 5.4.1 did, TASK-0245).
     private const string Samples = """
         using System;
         using System.Linq;

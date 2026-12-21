@@ -1,5 +1,5 @@
 # Roslyn-Backed-MCP (https://github.com/sight-picture/Roslyn-Backed-MCP),
-# verified with 5.4.1, started with dnx (the .NET 10 SDK's tool runner, so
+# verified with 5.5.0, started with dnx (the .NET 10 SDK's tool runner, so
 # nothing is installed beforehand; the package is pinned): compiler-exact C#
 # references and callers from an MSBuild workspace the server holds and
 # reloads after a change. It replaced the graphify-csharp pack (TASK-0231,
@@ -7,7 +7,7 @@
 # (Namespace.Type.Member), a short name is not found.
 type = "mcp"
 command = "dnx"
-args = ["Darylmcd.RoslynMcp@5.4.1", "--yes"]
+args = ["Darylmcd.RoslynMcp@5.5.0", "--yes"]
 dir = "project"
 only = ["code.callers", "code.references", "code.impact"]
 context = false
@@ -22,7 +22,7 @@ timeout_ms = 300000
 # server as its descendant).
 shared = true
 memory_mb = 3072
-# The server's settings (ROSLYNMCP_*, 5.4.1; unset ones keep its default).
+# The server's settings (ROSLYNMCP_*, 5.5.0; unset ones keep its default).
 # harness doctor's roslyn-config checks them against the repository and
 # what the provider was measured doing, and proposes values to set here:
 #   ROSLYNMCP_SANCTIONED_ROOTS (none: every path refused) the folders a
@@ -57,7 +57,8 @@ close = "workspace_close"
 close_args = { workspaceId = "{load}" }
 
 # A sync (the Git hooks after a checkout, merge or rewrite, or harness sync) reloads the workspace when a solution,
-# project or build file changed and a server already holds it; edits to sources the server follows by itself.
+# project or build file changed and a server holds it (a sync first starts a stopped shared server in the background);
+# edits to sources the server follows by itself.
 [refresh]
 tool = "workspace_reload"
 args = { workspaceId = "{load}", verbose = false }

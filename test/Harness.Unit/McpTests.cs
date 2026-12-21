@@ -228,6 +228,77 @@ public sealed class McpTests
     }
 
     [Fact]
+    public async Task EveryToolCallWakesTheProvidersAndAnswersWithoutWaitingForTheStart()
+    {
+        var input = """
+            {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"unit","version":"1"}}}
+            {"jsonrpc":"2.0","method":"notifications/initialized"}
+            {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ping","arguments":{}}}
+            {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"state_put_test","arguments":{"key":"x","value":"saved"}}}
+            """;
+        using var source = new MemoryStream(Encoding.UTF8.GetBytes(input));
+        using var destination = new MemoryStream();
+        await using var session = new FakeSession();
+        await using var registry = new Harness.Providers.Registry.ProviderRegistry();
+        await using var waking = new WakingProvider();
+        registry.Register(waking);
+
+        // the start never ends here: the calls must answer all the same
+        await HarnessMcpServer
+            .RunAsync(
+                source,
+                destination,
+                session,
+                Runtime,
+                NullLoggerFactory.Instance,
+                providers: registry,
+                cancellationToken: TestContext.Current.CancellationToken
+            )
+            .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        waking.Wakes.Should().Be(2, "ping and state_put_test are not provider tools, and each still wakes");
+        var answered = Encoding
+            .UTF8.GetString(destination.ToArray())
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => JsonSerializer.Deserialize<JsonElement>(line))
+            .Where(message => message.TryGetProperty("result", out _))
+            .Select(message => message.GetProperty("id").GetInt32());
+        answered.Should().Contain([2, 3]);
+        waking.Waking.IsCompleted.Should().BeFalse();
+    }
+
+    /// <summary>A provider whose wake starts something that never finishes, counting the wakes.</summary>
+    private sealed class WakingProvider : Harness.Core.Providers.IProvider, Harness.Core.Providers.IProviderWake
+    {
+        private int _wakes;
+
+        public int Wakes => Volatile.Read(ref _wakes);
+        public Task Waking { get; } = new TaskCompletionSource().Task;
+        public Task Started { get; } = new TaskCompletionSource().Task;
+        public string Name => "waking";
+
+        public bool Wake()
+        {
+            Interlocked.Increment(ref _wakes);
+            return true;
+        }
+
+        public IReadOnlyList<Harness.Core.Providers.CapabilityInfo> Capabilities() => [];
+
+        public ValueTask<Harness.Core.Providers.ProviderHealth> HealthAsync(
+            bool probe,
+            CancellationToken cancellationToken = default
+        ) => ValueTask.FromResult(new Harness.Core.Providers.ProviderHealth("idle", ""));
+
+        public Task<Harness.Core.Providers.ProviderResult> ExecuteAsync(
+            Harness.Core.Providers.ProviderRequest request,
+            CancellationToken cancellationToken = default
+        ) => Task.FromException<Harness.Core.Providers.ProviderResult>(new NotSupportedException());
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    [Fact]
     public async Task FramingRejectsMalformedOversizedAndStructuralErrorsAndContinues()
     {
         var input =

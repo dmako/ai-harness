@@ -37,19 +37,24 @@ internal sealed class SyncCommand(
             (_, true) => "since",
             _ => "incremental",
         };
-        var result = await RunAsync(lifecycle, settings.Project, mode, settings.Since, cancellationToken);
+        var result = await RunAsync(lifecycle, settings.Project, mode, settings.Since, cancellationToken, wake: true);
         await PrintAsync(result);
         export.SendLater();
         return 0;
     }
 
-    /// <summary>One sync of the worktree holding <paramref name="directory"/>, with the project's providers.</summary>
+    /// <summary>
+    /// One sync of the worktree holding <paramref name="directory"/>, with the project's providers. With
+    /// <paramref name="wake"/> (harness sync and the Git hooks' sync) a stopped shared server starts in the background
+    /// at once, so the sync's refresh and exact complexity find it running and wait only for its load (TASK-0261).
+    /// </summary>
     internal static async Task<ProjectSyncResult> RunAsync(
         ProjectLifecycle lifecycle,
         string directory,
         string mode,
         string since,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        bool wake = false
     )
     {
         var location = await lifecycle.LocateAsync(directory, cancellationToken: cancellationToken);
@@ -61,6 +66,12 @@ internal sealed class SyncCommand(
                 "providers",
                 "not-indexed"
             )
+        );
+        // The calls sync makes on providers (exact complexity, reloads, refreshes) count in their statistics as
+        // harness's own, apart from agents' questions (TASK-0265); declared first, so it outlives the providers.
+        await using var calls = new Infrastructure.Telemetry.TelemetryRecorder(
+            location.DatabasePath,
+            location.Configuration.Value.Storage.BusyTimeoutMs
         );
         await using var registry = ConfiguredProviders.Build(
             configured,
@@ -74,7 +85,24 @@ internal sealed class SyncCommand(
                 Core.Providers.ProviderWorkspaces.DirectoryFor(lifecycle.GlobalConfigurationPath)
             )
         );
-        return await new ProjectSynchronizer(lifecycle, providers: registry).RunAsync(
+        registry.SetObserver(
+            (answer, request) =>
+                calls.Observe(
+                    Core.Telemetry.ProviderCallResults.IsInternal(answer.Capability)
+                        ? answer
+                        : answer with
+                        {
+                            Capability = Core.Telemetry.ProviderCallResults.Internal + "sync." + answer.Capability,
+                        },
+                    request
+                )
+        );
+        if (wake)
+        {
+            _ = registry.Wake();
+        }
+
+        var result = await new ProjectSynchronizer(lifecycle, providers: registry).RunAsync(
             directory,
             new SyncOptions
             {
@@ -84,6 +112,16 @@ internal sealed class SyncCommand(
             },
             cancellationToken
         );
+        if (wake)
+        {
+            // A quick sync ends before the woken server runs: it waits for the start (a broker listens within
+            // seconds), not for the load, which the broker replays on its own.
+            await registry
+                .Started.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken)
+                .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+
+        return result;
     }
 
     private async Task PrintAsync(ProjectSyncResult result)

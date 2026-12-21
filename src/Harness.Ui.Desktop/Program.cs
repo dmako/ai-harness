@@ -4,6 +4,7 @@ using Avalonia.Threading;
 using Harness.Ui;
 using Harness.Ui.Api;
 using Harness.Ui.Hosting;
+using Harness.Ui.Services;
 using Harness.Ui.ViewModels;
 
 namespace Harness.Ui.Desktop;
@@ -31,7 +32,8 @@ internal static class Program
         App.Startup = new UiStartup
         {
             Api = new HarnessApi(http) { Origin = server.GetLeftPart(UriPartial.Authority) },
-            Host = new UiHostContext { Server = server },
+            // the theme, the last visits and the other choices survive restarts (the browser keeps them in localStorage)
+            Host = new UiHostContext { Server = server, Preferences = new FilePreferences(FilePreferences.DefaultPath()) },
             Connect = (status, token) => ui.ConnectAsync(server, status, token),
             Reached = smoke ? Smoke : null,
         };

@@ -404,8 +404,9 @@ internal sealed partial class UiReadService
         {
             declared.TryAdd(capability, "");
         }
+        // the calls harness makes itself have their own place, in the provider's statistics
         var observed = metrics
-            .Providers.Where(p => p.Provider == name)
+            .Providers.Where(p => p.Provider == name && !ProviderCallResults.IsInternal(p.Capability))
             .ToDictionary(p => p.Capability, StringComparer.Ordinal);
         var capabilities = declared
             .Keys.Where(c => configured.Only.Length is 0 || configured.Only.Contains(c, StringComparer.Ordinal))
@@ -544,12 +545,20 @@ internal sealed partial class UiReadService
         };
     }
 
-    /// <summary>The machine's or one project's shared provider servers (TASK-0232).</summary>
-    private JsonNode? SharedServers(UiReadRequest request, IReadOnlyList<JsonObject> projects)
+    /// <summary>
+    /// The machine's or one project's shared provider servers (TASK-0232), and the shared providers with none running
+    /// that Start can start (TASK-0264).
+    /// </summary>
+    private async Task<JsonNode?> SharedServersAsync(
+        UiReadRequest request,
+        IReadOnlyList<JsonObject> projects,
+        CancellationToken token
+    )
     {
         var only = request.Parameter("project") is { Length: > 0 } id ? id : null;
         List<JsonObject> result = [];
-        foreach (var record in SharedServerListing.Files(lifecycle.GlobalConfigurationPath).Running())
+        var running = SharedServerListing.Files(lifecycle.GlobalConfigurationPath).Running();
+        foreach (var record in running)
         {
             var project = ProjectOf(projects, record.Root);
             if (only is not null && only != ProjectId(project))
@@ -573,6 +582,9 @@ internal sealed partial class UiReadService
 
             result.Add(WithProject(view, project));
         }
+        result.AddRange(
+            await StoppedServersAsync(projects.Where(p => only is null || ProjectId(p) == only), running, token)
+        );
         return UiJson.Node(new JsonObjectMap { ["servers"] = result });
     }
 

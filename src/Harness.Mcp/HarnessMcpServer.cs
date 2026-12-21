@@ -109,6 +109,9 @@ public static class HarnessMcpServer
                     var started = System.Diagnostics.Stopwatch.GetTimestamp();
                     CallToolResult? result = null;
                     Exception? failure = null;
+                    // Any call is a sign that provider questions come soon: a stopped shared server starts in the
+                    // background, and this call does not wait for it (TASK-0261).
+                    _ = (providers as IProviderWake)?.Wake();
                     try
                     {
                         return result = await CallAsync(

@@ -1,0 +1,36 @@
+xUnit.net v3 Microsoft.Testing.Platform v2 Runner v4.0.4+bc682a7565 (64-bit .NET 11.0.1)
+
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformPageTimingTests.EveryPageIsTimedOpenedFirstAndFromHome
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformPageTimingTests.EveryPageIsTimedOpenedFirstAndFromHome
+[slow] still running after 1m 00s: Harness.Integration.Web.WebPlatformPageTimingTests.EveryPageIsTimedOpenedFirstAndFromHome (Harness.Integration.dll|net11.0|x64)
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformPageTimingTests.EveryPageIsTimedOpenedFirstAndFromHome
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformPageTimingTests.EveryPageIsTimedOpenedFirstAndFromHome
+[slow] still running after 2m 00s: Harness.Integration.Web.WebPlatformPageTimingTests.EveryPageIsTimedOpenedFirstAndFromHome (Harness.Integration.dll|net11.0|x64)
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformPageTimingTests.EveryPageIsTimedOpenedFirstAndFromHome
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformPageTimingTests.EveryPageIsTimedOpenedFirstAndFromHome
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformPageTimingTests.EveryPageIsTimedOpenedFirstAndFromHome
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformPageTimingTests.EveryPageIsTimedOpenedFirstAndFromHome
+[slow] still running after 4m 00s: Harness.Integration.Web.WebPlatformPageTimingTests.EveryPageIsTimedOpenedFirstAndFromHome (Harness.Integration.dll|net11.0|x64)
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformPageTimingTests.EveryPageIsTimedOpenedFirstAndFromHome
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformPageTimingTests.EveryPageIsTimedOpenedFirstAndFromHome
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformPageTimingTests.EveryPageIsTimedOpenedFirstAndFromHome
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformPageTimingTests.EveryPageIsTimedOpenedFirstAndFromHome
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformPageTimingTests.EveryPageIsTimedOpenedFirstAndFromHome
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformPageTimingTests.EveryPageIsTimedOpenedFirstAndFromHome
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformPageTimingTests.EveryPageIsTimedOpenedFirstAndFromHome
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformPageTimingTests.EveryPageIsTimedOpenedFirstAndFromHome
+[slow] still running after 8m 00s: Harness.Integration.Web.WebPlatformPageTimingTests.EveryPageIsTimedOpenedFirstAndFromHome (Harness.Integration.dll|net11.0|x64)
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformPageTimingTests.EveryPageIsTimedOpenedFirstAndFromHome
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformPageTimingTests.EveryPageIsTimedOpenedFirstAndFromHome
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformPageTimingTests.EveryPageIsTimedOpenedFirstAndFromHome
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformPageTimingTests.EveryPageIsTimedOpenedFirstAndFromHome
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformPageTimingTests.EveryPageIsTimedOpenedFirstAndFromHome
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformPageTimingTests.EveryPageIsTimedOpenedFirstAndFromHome
+running... 0 completed, 0 failed | active: Harness.Integration.Web.WebPlatformPageTimingTests.EveryPageIsTimedOpenedFirstAndFromHome
+
+Test run summary: Passed! - /home/david/harness-webplatform-spike/test/Harness.Integration/bin/Release/net11.0/Harness.Integration.dll (net11.0|x64)
+  total: 1
+  failed: 0
+  succeeded: 1
+  skipped: 0
+  duration: 11m 56s 226ms

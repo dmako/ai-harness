@@ -154,7 +154,7 @@ command = "/path/to/ripwire"
 
 [providers.roslyn-backed-mcp]      # compiler-exact C# callers, references, impact
 command = "dnx"
-args = ["Darylmcd.RoslynMcp@5.4.1", "--yes"]
+args = ["Darylmcd.RoslynMcp@5.5.0", "--yes"]
 
 [providers.nuget]                  # package_api for C# packages
 command = "dnx"
@@ -176,7 +176,7 @@ says what is missing.
   until a repository is indexed in its index directory (`CBM_CACHE_DIR`, or
   `~/.cache/codebase-memory-mcp`), its configuration changes, or a day has
   passed.
-- **roslyn-backed-mcp** starts `dnx Darylmcd.RoslynMcp@5.4.1 --yes`
+- **roslyn-backed-mcp** starts `dnx Darylmcd.RoslynMcp@5.5.0 --yes`
   (the .NET 10 SDK is the only prerequisite; the first start downloads the
   package, from the feeds of the project's NuGet configuration, see nuget
   below). To use a globally installed tool instead
@@ -196,7 +196,9 @@ says what is missing.
   solution talks to it, so it loads once. It outlives the sessions, stops
   after `idle_minutes` (120) without a question and is restarted when its
   process tree (dnx and the server it starts) uses more than `memory_mb`
-  (3072). `harness providers sessions` and
+  (3072). Once stopped, it starts again in the background on the next sign
+  of work: a sync or any harness MCP call (see *Roslyn-Backed-MCP workspace*
+  below). `harness providers sessions` and
   harness ui (Machine, and the project's Tools & providers) list it as
   *roslyn-backed-mcp (shared)* and restart or stop it.
 - **graphify-csharp** is no longer supported: roslyn-backed-mcp replaced
@@ -214,7 +216,7 @@ says what is missing.
 
 ### Roslyn-Backed-MCP settings
 
-The server (Darylmcd.RoslynMcp 5.4.1) reads these `ROSLYNMCP_*` variables from
+The server (Darylmcd.RoslynMcp 5.5.0) reads these `ROSLYNMCP_*` variables from
 the provider's `env`; an unset one keeps the server's default. The pack sets
 the first, raises the request timeout to `timeout_ms` (a large solution loads
 longer than 120 s) and the rate limit above what one impact search asks.
@@ -279,6 +281,32 @@ is:
   session's server is replaced later (it exited, or its shared server was
   restarted), the session loads the workspace again in the background as soon
   as it connects to the new one.
+- **Started again on the next sign of work.** A shared server that stopped
+  after `idle_minutes` starts again in the background, its last load replayed
+  by the broker, as soon as work is likely: on **any harness MCP call** of a
+  session on the repository (not only a provider question: `memory_search`,
+  `task_next` or `ping` too), and on a **sync** (the Git hooks', or
+  `harness sync`). The call answers as before, without waiting for the start
+  or the load; a later C# question waits only for the load still under way.
+  A sync's reload and its exact complexity wait for the start and the load
+  instead of being skipped, and a sync that needs neither waits only until the
+  server runs (at most 30 s), not for its load. A start already under way, or
+  a server that runs, is not started, restarted or loaded again by this. Only
+  a provider that would be used is started: enabled, `type = "mcp"`,
+  `shared = true`, with a load step, and for a C#-only provider only in a
+  repository with a solution or project. A failed start or load is recorded
+  as any other (the workspace `failed`, the provider observed) and fails
+  neither the call nor the sync.
+- **Start in harness ui.** The C# sessions on Machine and on the project's
+  Agents › Tools & providers list each such provider with no server running
+  (stopped after `idle_minutes`, never started, or stopped by hand) as
+  *stopped*, with **Start** where a running server has **Restart** and
+  **Stop**. Start (`POST /api/shared-servers/start` with the project and the
+  provider) starts it through the same wake as above and answers at once;
+  the row then follows it (starting, loading, ready) without a refresh. Start
+  on a server that runs or is starting does nothing more. A start that fails
+  is shown as a toast and on the row, with **Retry**, and is recorded as
+  above.
 - **One load per solution.** The shared server of the worktree keeps the
   workspace; every later session and question reuses it (the server answers a
   second load of the same solution with the workspace it has).
@@ -301,9 +329,10 @@ is:
   solution, project or build file changed (`*.sln`, `*.slnx`, `*.slnf`,
   `*.csproj`, `*.props`, `*.targets`, `global.json`, `nuget.config`,
   `packages.lock.json`). Edits to source files the server follows by itself.
-  A sync reloads only a workspace a running server holds; it never starts a
-  server to do it. A question asked during the reload waits for it and is
-  answered from the reloaded workspace.
+  A sync reloads only a workspace a running server holds, or one its own
+  start (above) is bringing up; the reload itself never starts a server. A
+  question asked during the reload waits for it and is answered from the
+  reloaded workspace.
 - **Closed when no longer needed.** When the solution it holds is gone or
   another one is found, harness closes the old workspace and loads the new
   one.
@@ -319,7 +348,8 @@ project's Agents › Tools & providers) and in `provider_status` (its
 | `not loaded` | No running server holds it (a shared server started after the workspace was loaded holds it only once the load is replayed or asked again); the next agent session or C# question loads it. |
 | `loading`, `reloading` | A load, or a reload after a solution or project change, is under way; a question waits for it. |
 | `ready` | Loaded and ready: C# answers are compiler-exact. With the project count, errors and how long the load took. |
-| `restore-needed`, `build-needed`, `analyzer-limited` | Loaded, but the server says what keeps it from being complete (packages not restored, outputs not built, analyzers not loaded) and what to do. Shown, but not as a warning: answers may miss what that part holds, but the server can also say it of a repository that is restored. |
+| `restore-needed`, `build-needed` | Loaded, but the server says its packages are not restored or its outputs not built: answers may miss what that part holds. A warning, with what the server says to do (else `dotnet restore` or `dotnet build`) as the fix. |
+| `analyzer-limited` | Loaded and answering exactly, but some analyzers did not load. Shown with what the server says, not as a warning. |
 | `stale` | Files changed on disk and the server has not caught up yet; it reloads at the next question. |
 | `failed` | The load or reload failed; the server's error is shown. |
 
@@ -357,7 +387,7 @@ exact, and why the others wait), `waiting` (nothing measured yet) or `failed`
 ### Provider versions
 
 A provider started with `dnx` names its package and version in `args`
-(`Darylmcd.RoslynMcp@5.4.1`). A table without `args` takes the pack's, so it
+(`Darylmcd.RoslynMcp@5.5.0`). A table without `args` takes the pack's, so it
 moves with harness. A table that sets them keeps that version until it is
 changed:
 

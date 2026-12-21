@@ -122,8 +122,21 @@ public static class ProviderRouting
         : IVersionedProvider,
             IProviderDiscovery,
             IProviderWarmup,
+            IProviderWake,
+            IProviderCallSource,
             IComplexityProvider
     {
+        public void SetCallObserver(Action<ProviderResult, ProviderRequest>? observer) =>
+            (provider as IProviderCallSource)?.SetCallObserver(observer);
+
+        public bool Wake() => inactive.Length is 0 && provider is IProviderWake wake && wake.Wake();
+
+        public Task Waking =>
+            inactive.Length is 0 && provider is IProviderWake wake ? wake.Waking : Task.CompletedTask;
+
+        public Task Started =>
+            inactive.Length is 0 && provider is IProviderWake wake ? wake.Started : Task.CompletedTask;
+
         protected string InactiveReason => inactive;
 
         private IComplexityProvider? Measuring => inactive.Length is 0 ? provider as IComplexityProvider : null;

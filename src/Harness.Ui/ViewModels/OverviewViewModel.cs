@@ -107,6 +107,9 @@ public static partial class Overview
         return ($"{arrow} {Math.Abs(points).ToString(CultureInfo.InvariantCulture)} pts vs the week before", points > 0);
     }
 
+    /// <summary>Whether a task line says tasks were done ("TASK-0001 done: …", "5 tasks done: …").</summary>
+    public static bool IsDone(ActivityItem item) => item.Title.Contains(" done: ", StringComparison.Ordinal);
+
     /// <summary>A session's calls and failed calls, from its title ("… used harness: 12 call(s) over 5 min, 2 failed").</summary>
     public static (int Calls, int Failed, string Span) Session(string title)
     {
@@ -137,9 +140,13 @@ public sealed partial class OverviewViewModel : ObservableObject, IDisposable
         _services = services;
         Summary = new OverviewSummary(services, project);
         Activity = new ActivityViewModel(services, project.Id);
+        Window = new WindowPicker(services.Host, () => _ = Summary.LoadAsync());
     }
 
     public OverviewSummary Summary { get; }
+
+    /// <summary>The window the rings' rates and graphs cover, kept for every page that shows the report.</summary>
+    public WindowPicker Window { get; }
     public ActivityViewModel Activity { get; }
 
     /// <summary>What happened since this browser's last visit, more than an hour ago (app.js sinceVisit).</summary>
@@ -164,6 +171,7 @@ public sealed partial class OverviewViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        Window.Dispose();
         Summary.Dispose();
         Activity.Dispose();
     }
@@ -196,11 +204,12 @@ public sealed partial class OverviewViewModel : ObservableObject, IDisposable
             return;
         }
         var items = feed.Items.Where(x => DateTimeOffset.TryParse(x.At, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at) && at > from).ToArray();
-        var calls = items.Where(x => x.Kind is "session").Sum(x => Overview.Session(x.Title).Calls);
+        var calls = items.Where(x => x.Kind is "session").Sum(x => x.Count ?? Overview.Session(x.Title).Calls);
         var tasks = items.Where(x => x.Kind is "task").ToArray();
-        var done = tasks.Count(x => x.Title.Contains(" done: ", StringComparison.Ordinal));
-        var other = tasks.Length - done;
-        var knowledge = items.Count(x => x.Kind is "memory");
+        // a burst's line stands for its changes ("5 tasks done: …")
+        var done = tasks.Where(Overview.IsDone).Sum(x => x.Changes);
+        var other = tasks.Sum(x => x.Changes) - done;
+        var knowledge = items.Where(x => x.Kind is "memory").Sum(x => x.Changes);
         var parts = new List<string>();
         if (calls > 0)
         {
@@ -248,6 +257,7 @@ public sealed partial class OverviewSummary : SectionViewModel
     private IReadOnlyList<TaskSummary> _tasks = [];
     private ProjectReport? _report;
     private IReadOnlyList<TrendDay> _days = [];
+    private int _window = ReportWindow.Default;
 
     public OverviewSummary(UiServices services, ProjectInfo project)
         : base("Needs attention", project.Id, ["tasks", "knowledge", "activity", "sync"])
@@ -353,6 +363,7 @@ public sealed partial class OverviewSummary : SectionViewModel
         _tasks = (await tasks).Tasks;
         _report = await report;
         _days = (await trends)?.Days ?? [];
+        _window = days;
         Show();
     }
 
@@ -395,7 +406,7 @@ public sealed partial class OverviewSummary : SectionViewModel
                 "Context hits",
                 "Accent",
                 context is { Changed: > 0 } ? context.HitRate : null,
-                context is { Changed: > 0 } ? $"{Overview.Pct(context.HitRate)} per answer" : "not scored yet",
+                context is { Changed: > 0 } ? $"{Overview.Pct(context.HitRate)} per answer {ReportWindow.Over(_window)}" : "not scored yet",
                 rateDelta?.Text,
                 rateDelta?.Up ?? false,
                 null,
@@ -406,7 +417,7 @@ public sealed partial class OverviewSummary : SectionViewModel
                 "Read next",
                 "CConvention",
                 read is { Touched: > 0 } ? read.HitRate : null,
-                read is { Touched: > 0 } ? $"{read.Hits} of {read.Touched} files" : "needs the client hooks",
+                read is { Touched: > 0 } ? $"{read.Hits} of {read.Touched} files {ReportWindow.Over(_window)}" : "needs the client hooks",
                 null,
                 false,
                 null,
@@ -551,6 +562,7 @@ public sealed partial class ActivityViewModel : SectionViewModel
 
     private readonly UiServices _services;
     private IReadOnlyList<ActivityItem> _items = [];
+    private IReadOnlyList<ActivityDayTotal>? _totals;
 
     public ActivityViewModel(UiServices services, string? projectId)
         : base("Recent activity", projectId, ["activity", "tasks", "knowledge", "sync"])
@@ -615,16 +627,21 @@ public sealed partial class ActivityViewModel : SectionViewModel
         var sinceDays = DateTimeOffset.TryParse(_previousVisit, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var visit)
             ? Math.Max(7, (int)Math.Ceiling((DateTimeOffset.UtcNow - visit).TotalDays))
             : 7;
-        _items = (await _services.Api.ActivityAsync(ProjectId, Math.Min(sinceDays, 90), 200, token)).Items;
+        const int Limit = 200;
+        var feed = await _services.Api.ActivityAsync(ProjectId, Math.Min(sinceDays, 90), Limit, token);
+        _items = feed.Items;
+        _totals = feed.Totals;
         if (ProjectId is null)
         {
             if (DateTimeOffset.TryParse(_previousVisit, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var from))
             {
                 var tasks = _items.Where(x => x.Kind is "task" && DateTimeOffset.TryParse(x.At, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at) && at > from).ToArray();
-                var done = tasks.Count(x => x.Title.Contains(" done: ", StringComparison.Ordinal));
+                // a burst's line stands for its changes ("5 tasks done: …")
+                var done = tasks.Where(Overview.IsDone).Sum(x => x.Changes);
                 var window = sinceDays > 90 ? " (last 90 days)" : "";
-                var partial = _items.Count >= 200 ? "at least " : "";
-                Since = $"Since your last visit {Shell.Ago(_previousVisit)}{window}: {partial}{Shell.Plural(done, "task")} done · {Shell.Plural(tasks.Length - done, "other task change")}";
+                // only when lines were left out (an older server does not say: a full list may have been cut)
+                var partial = feed.Truncated ?? _items.Count >= Limit ? "at least " : "";
+                Since = $"Since your last visit {Shell.Ago(_previousVisit)}{window}: {partial}{Shell.Plural(done, "task")} done · {Shell.Plural(tasks.Sum(x => x.Changes) - done, "other task change")}";
             }
             else
             {
@@ -638,7 +655,10 @@ public sealed partial class ActivityViewModel : SectionViewModel
         ShowWeek();
     }
 
-    /// <summary>The 7 days to today in local time: calls, failed calls, sessions and changes each.</summary>
+    /// <summary>
+    /// The 7 days to today in local time: calls, failed calls, sessions and changes each, from the server's day totals
+    /// (counted from every line, however many the list shows), else from the lines.
+    /// </summary>
     private void ShowWeek()
     {
         var today = DateTime.Today;
@@ -647,7 +667,18 @@ public sealed partial class ActivityViewModel : SectionViewModel
         var failed = new int[7];
         var sessions = new int[7];
         var changes = new int[7];
-        foreach (var item in _items)
+        if (_totals is not null)
+        {
+            var byDay = _totals.ToDictionary(t => t.Day, StringComparer.Ordinal);
+            for (var i = 0; i < 7; i++)
+            {
+                if (byDay.TryGetValue(days[i].ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), out var day))
+                {
+                    (calls[i], failed[i], sessions[i], changes[i]) = (day.Calls, day.Failed, day.Sessions, day.Changes);
+                }
+            }
+        }
+        foreach (var item in _totals is null ? _items : [])
         {
             if (!DateTimeOffset.TryParse(item.At, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at))
             {
@@ -667,7 +698,7 @@ public sealed partial class ActivityViewModel : SectionViewModel
             }
             else if (item.Kind is not "sync")
             {
-                changes[index]++;
+                changes[index] += item.Changes;
             }
         }
         // hovering a day (app.js activityStrip's title): its date, calls (failed) in sessions, and changes

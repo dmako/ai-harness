@@ -376,7 +376,7 @@ public sealed partial class StaticMsBuild
                             ? null
                             : Full(path, items.ProjectDirectory);
                     return new EvaluatedReference(
-                        full is null ? item.Identity : repository.Relative(full),
+                        full is null ? item.Identity : repository.Spelled(repository.Relative(full)),
                         item.At,
                         [],
                         item.Conditional,

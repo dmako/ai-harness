@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text;
 using System.Xml.Linq;
+using Harness.Core.Projects;
 using Harness.Infrastructure.Git;
 
 namespace Harness.Infrastructure.Architecture;
@@ -164,6 +165,77 @@ public sealed class AnalysisRepository(string root, IReadOnlyList<string> files,
         );
 
     internal string Relative(string absolute) => Path.GetRelativePath(Root, absolute).Replace('\\', '/');
+
+    private Dictionary<string, string>? _spellings;
+
+    private bool? _ignoresCase;
+
+    /// <summary>
+    /// Whether the repository's file system ignores case: Windows, and macOS on its default volumes, but not a
+    /// case-sensitive volume. Asked of the disk (a listed file under its name in the other case), so a solution entry
+    /// that names a file in another casing is counted exactly where the disk would open it; with no file to ask,
+    /// <see cref="PathIdentity"/> decides.
+    /// </summary>
+    public bool IgnoresCase => _ignoresCase ??= ProbeIgnoresCase();
+
+    private bool ProbeIgnoresCase()
+    {
+        foreach (var file in Files)
+        {
+            var other = string.Create(
+                file.Length,
+                file,
+                static (span, name) =>
+                {
+                    for (var at = 0; at < name.Length; at++)
+                    {
+                        span[at] = char.IsUpper(name[at]) ? char.ToLowerInvariant(name[at]) : char.ToUpperInvariant(name[at]);
+                    }
+                }
+            );
+            if (other.Equals(file, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            try
+            {
+                if (File.Exists(Path.Combine(Root, file)))
+                {
+                    return File.Exists(Path.Combine(Root, other));
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                // ask the next file
+            }
+        }
+
+        return PathIdentity.Comparer.Equals("A", "a");
+    }
+
+    /// <summary>
+    /// The repository's own spelling of <paramref name="relative"/>: where the file system ignores case
+    /// (<see cref="IgnoresCase"/>), a solution or a ProjectReference may name src/foo/foo.csproj for
+    /// src/Foo/Foo.csproj, and every path key (solution membership, references, findings) must be the file's one
+    /// spelling. A path the repository does not list, or any path where case matters, is returned as it is.
+    /// </summary>
+    internal string Spelled(string relative)
+    {
+        var spellings = Volatile.Read(ref _spellings);
+        if (spellings is null)
+        {
+            spellings = new(IgnoresCase ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+            foreach (var file in Files)
+            {
+                spellings.TryAdd(file, file);
+            }
+
+            Volatile.Write(ref _spellings, spellings);
+        }
+
+        return spellings.GetValueOrDefault(relative, relative);
+    }
 
     internal static string[] Lines(string text) => text.Split('\n').Select(line => line.TrimEnd('\r')).ToArray();
 }

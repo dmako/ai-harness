@@ -10,5 +10,57 @@
       "project_id": "prj_fixture",
       "project": "Fixture project"
     }
+  ],
+  "truncated": false,
+  "totals": [
+    {
+      "day": "2026-11-07",
+      "calls": 0,
+      "failed": 0,
+      "sessions": 0,
+      "changes": 0
+    },
+    {
+      "day": "2026-11-08",
+      "calls": 0,
+      "failed": 0,
+      "sessions": 0,
+      "changes": 0
+    },
+    {
+      "day": "2026-11-09",
+      "calls": 0,
+      "failed": 0,
+      "sessions": 0,
+      "changes": 0
+    },
+    {
+      "day": "2026-11-10",
+      "calls": 0,
+      "failed": 0,
+      "sessions": 0,
+      "changes": 0
+    },
+    {
+      "day": "2026-11-11",
+      "calls": 0,
+      "failed": 0,
+      "sessions": 0,
+      "changes": 0
+    },
+    {
+      "day": "2026-11-12",
+      "calls": 0,
+      "failed": 0,
+      "sessions": 0,
+      "changes": 0
+    },
+    {
+      "day": "2026-11-13",
+      "calls": 0,
+      "failed": 0,
+      "sessions": 0,
+      "changes": 1
+    }
   ]
 }

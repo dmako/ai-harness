@@ -110,11 +110,12 @@ internal sealed partial class UiReadService(
             "/api/tools" => Tools(),
             "/api/tools/versions" => await ToolVersionsAsync(token),
             "/api/board-defaults" => BoardDefaults(),
+            "/api/sidebar" => SidebarOrderView(),
             "/api/search" => await SearchAsync(request, token),
             "/api/activity" => await ActivityAsync(request, token),
             "/api/stacks" => await StacksAsync(token),
             "/api/scm" => Scm(),
-            "/api/shared-servers" => SharedServers(request, await catalog.ListAsync(token)),
+            "/api/shared-servers" => await SharedServersAsync(request, await catalog.ListAsync(token), token),
             "/api/knowledge" or "/api/knowledge/memories/{mid}" => Knowledge(request, token),
             _ => throw new UiRequestException(404, "unknown endpoint"),
         };

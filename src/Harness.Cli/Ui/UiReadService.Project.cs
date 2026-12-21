@@ -82,6 +82,7 @@ internal sealed partial class UiReadService
             ),
             "report" => await ReportAsync(project, database, request, token),
             "providers" => await ProvidersAsync(project, database, request, token),
+            "provider-stats" => await ProviderStatsAsync(project, database, request, token),
             "scm" => await ProjectScmAsync(project, database, request, token),
             "hooks" => await HooksAsync(project, database, token),
             _ => ProjectKnowledge(project, database, endpoint, request, token),

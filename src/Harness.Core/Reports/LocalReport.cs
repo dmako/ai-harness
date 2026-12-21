@@ -73,6 +73,11 @@ public sealed record LocalReport
         };
 }
 
+/// <summary>
+/// A line of the activity feed. <paramref name="Count"/> is what it stands for where that is more than one thing: a
+/// session's calls, or the task or knowledge changes of a burst collapsed into one line (absent: one change);
+/// <paramref name="Failed"/> is a session's failed calls.
+/// </summary>
 public sealed record ActivityItem(
     string At,
     string Kind,
@@ -80,5 +85,7 @@ public sealed record ActivityItem(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Detail = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Ref = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Actor = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Level = null
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Level = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Count = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Failed = null
 );
