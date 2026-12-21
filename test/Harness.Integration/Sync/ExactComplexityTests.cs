@@ -105,12 +105,14 @@ public sealed class ExactComplexityTests
     [Fact]
     public async Task ASyncMeasuresOnlyWithinItsTimeAndTheNextGoesOn()
     {
+        // Each sync gets one answer and then a call that only the sync's budget ends, so how many files a sync
+        // measures does not depend on how punctually a loaded machine fires timers.
         using var fixture = await ComplexityFixture.CreateAsync(timeoutMs: 300);
         await using var provider = new FakeMeasurer
         {
             ["App/Router.cs#Route"] = 40,
             ["Lib/Clock.cs#Tick"] = 3,
-            Delay = TimeSpan.FromMilliseconds(200),
+            AnswersPerSync = 1,
         };
 
         var first = await fixture.SyncAsync(provider);
@@ -175,7 +177,9 @@ public sealed class ExactComplexityTests
         public List<string[]> Calls { get; } = [];
         public bool Running { get; set; } = true;
         public ProviderException? Failure { get; init; }
-        public TimeSpan Delay { get; init; }
+        /// <summary>Calls answered per sync; a later call waits until it is cancelled. Null answers every call.</summary>
+        public int? AnswersPerSync { get; init; }
+        public int Answered { get; set; }
         public string Root { get; set; } = "";
 
         public string Name => "roslyn-backed-mcp";
@@ -193,7 +197,11 @@ public sealed class ExactComplexityTests
             }
 
             Calls.Add(files.ToArray());
-            await Task.Delay(Delay, cancellationToken);
+            if (AnswersPerSync is { } answers && Answered++ >= answers)
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            }
+
             if (Failure is not null)
             {
                 throw Failure;
@@ -277,6 +285,7 @@ public sealed class ExactComplexityTests
         public async Task<ProjectSyncResult> SyncAsync(FakeMeasurer provider)
         {
             provider.Root = inner.Root;
+            provider.Answered = 0;
             await using var registry = new ProviderRegistry();
             registry.Register(provider);
             return await new ProjectSynchronizer(inner.Lifecycle, providers: registry).RunAsync(inner.Root, token: Token);
