@@ -446,30 +446,6 @@ internal static class CommandBindings
         };
     }
 
-    internal static Func<ParseResult, Harness.Cli.Telemetry.TelemetrySettings> BindTelemetrySettings(Command command)
-    {
-        var projectOption = new Option<string>("--project")
-        {
-            DefaultValueFactory = _ => ".",
-            Description = "Directory inside the repository",
-        };
-        command.Options.Add(projectOption);
-        var jsonOption = new Option<bool>("--json")
-        {
-            DefaultValueFactory = _ => false,
-            Description = "Machine-readable output",
-        };
-        command.Options.Add(jsonOption);
-        var daysOption = new Option<int>("--days") { DefaultValueFactory = _ => 30, Description = "Window in days" };
-        command.Options.Add(daysOption);
-        return result => new Harness.Cli.Telemetry.TelemetrySettings
-        {
-            Project = result.GetValue(projectOption) ?? "",
-            Json = result.GetValue(jsonOption),
-            Days = result.GetValue(daysOption),
-        };
-    }
-
     internal static Func<ParseResult, Harness.Cli.Telemetry.ReportSettings> BindReportSettings(Command command)
     {
         var projectOption = new Option<string>("--project")
