@@ -508,6 +508,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-26T14:21:08.621952800Z"
 
 [[memory]]
+id = "mem_34fda0a17763385c"
+type = "decision"
+scope = "project"
+content = "C# dead code comes from roslyn-backed-mcp's read-only `find_unused_symbols` (public symbols excluded, tests and convention-invoked shapes skipped), asked by a sync only while a server already holds the workspace. `DeadCodeReader` drops generated files, entry points, markup code-behind, partial and attribute-discovered members, keys findings `dead-code:<file>#<Type.Member>` (no line, so marks survive edits) and caps each project at 50 unmarked findings."
+source_ref = "TASK-0274, commit 94428cf"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-22T14:50:05.852659700Z"
+
+[[memory]]
 id = "mem_358f9c1fd5b68859"
 type = "convention"
 scope = "path:scripts/publish_release.py"
@@ -1604,6 +1613,15 @@ content = "Regexes with a constant pattern are [GeneratedRegex] static partial p
 source_ref = "task:TASK-0045"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-13T16:33:20.301055200Z"
+
+[[memory]]
+id = "mem_b957eef78c136dd0"
+type = "convention"
+scope = "path:src/Harness.Ui"
+content = "After its own write, harness ui reloads only what the write changed: `LiveUpdates.Refresh(projectId, kinds, writer)` (kind lists in `LiveKinds`) reloads the sections that `Wants` the change plus the writing section, and forces only the writer. `RefreshAll()` is only for changes whose effect cannot be named. The server's follow-up event is harmless because lists are updated by key (`Lists.Sync`)."
+source_ref = "TASK-0273, commit ed8d6cc"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-22T14:49:20.942730400Z"
 
 [[memory]]
 id = "mem_ba010b6a565b9a08"
