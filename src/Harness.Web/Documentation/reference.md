@@ -779,6 +779,15 @@ shared_at = "2026-10-31T21:00:00Z"
   retired here stays retired while its entry is unchanged. A memory whose
   entry is gone stays current, marked removed. It waits in Knowledge ›
   Inbox, where Keep as local or Retire answers it.
+- **Matching statements**: harness compares statements after normalizing
+  them (whitespace, case, trailing punctuation), lowercasing with its own
+  Unicode tables rather than the system's, so every machine agrees. The file
+  holds only statements, and each harness compares them with its own tables:
+  harness before 0.19 uses Unicode 17.0.0, later ones 18.0.0. A statement
+  that differs from a local one only in the case of a letter new in
+  Unicode 18.0.0 links on a newer harness but becomes a separate memory on
+  an older one. Upgrading recomputes the stored hashes, so memories
+  recorded before keep matching.
 - **Local edits**: correcting a PROJECT memory (`memory_supersede`,
   harness ui Correct, approving a proposal that supersedes it) rewrites
   its entry; retiring or promoting it removes the entry.

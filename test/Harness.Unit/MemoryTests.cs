@@ -84,6 +84,8 @@ public sealed class MemoryTests
             .ThrowExactly<FormatException>();
     }
 
+    // Legacy: the Go port's normalization, hash, similarity and full-text rules on ASCII text, which no Unicode table
+    // version changes; the tables' own version is pinned by the Unicode18 tests below.
     [Fact]
     public void NormalizationHashesAndSimilarityMatchLegacyRules()
     {
@@ -94,6 +96,39 @@ public sealed class MemoryTests
         MemoryText.FullTextQuery("\"; DROP TABLE memories; --").Should().Be("\"DROP\" OR \"TABLE\" OR \"memories\"");
         MemoryText.FullTextQuery("!!!").Should().Be("");
         MemoryText.ParseType(" OPEN_QUESTION ").Should().Be("open_question");
+    }
+
+    // The rules above are the Go port's and hold for every Unicode version; this pins the Unicode 18.0.0 tables
+    // (scripts/unicode_tables.py) on characters that version added: under 17.0.0 they were unassigned, so they were
+    // neither lowercased nor word characters.
+    [Theory]
+    [InlineData("\uA7DD", "\u0277")] // LATIN CAPITAL LETTER CLOSED OMEGA
+    [InlineData("\uA7E2", "\u027C")] // LATIN CAPITAL LETTER R WITH LONG LEG
+    [InlineData("\uAB6C\uAB6D", "\uAB4B\uAB4C")] // LATIN CAPITAL LETTER SCRIPT R, ... WITH RING
+    [InlineData("\U0001DF40 Barred", "\U0001DF41 barred")] // LATIN CAPITAL LETTER BARRED A
+    [InlineData("\U0001DF7E", "\U0001DF7F")]
+    public void Unicode18CapitalsLowercaseInNormalizationAndHashes(string capital, string small)
+    {
+        MemoryText.Normalize(capital).Should().Be(small);
+        MemoryText.Hash(capital).Should().Be(MemoryText.Hash(small));
+        MemoryText.Similarity(capital + "xyz", small + "xyz").Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("\U00018E00\U00018E01")] // Jurchen characters (Lo)
+    [InlineData("\U0003D000")] // Seal characters (Lo)
+    [InlineData("\U00010ED9\U00010EDA")] // ARABIC CROWN LETTER BEH (Lo)
+    [InlineData("ab\u0558cd")] // MODIFIER LETTER ARMENIAN SMALL EH (Lm) joins one word instead of splitting two
+    public void Unicode18LettersAreWordCharacters(string word)
+    {
+        MemoryText.Similarity(word, word + ".").Should().Be(1);
+    }
+
+    [Fact]
+    public void CharactersUnassignedInUnicode18StayUnchangedSeparators()
+    {
+        MemoryText.Normalize("\uA7DE").Should().Be("\uA7DE");
+        MemoryText.Similarity("abc\U0003FC40def", "abc def").Should().Be(1);
     }
 
     [Fact]

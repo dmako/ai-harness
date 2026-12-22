@@ -1,4 +1,4 @@
-Unicode 17.0.0 case and character tables
+Unicode 18.0.0 case and character tables
 
 Copyright 2009 The Go Authors.
 
