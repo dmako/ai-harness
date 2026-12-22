@@ -43,8 +43,9 @@ public sealed class WorkspaceContext(UiServices services, WorkspaceInfo workspac
     public Task PostAsync(string action, FindingAction body, CancellationToken token) =>
         Services.Api.WorkspaceFindingAsync(Name, action, body, token);
 
-    public FindingsBoard Board() =>
-        new(Services, PostAsync, new KnowledgeActions(Services, null, []), Choices);
+    /// <summary>The findings of <paramref name="section"/>, which reloads after their triage.</summary>
+    public FindingsBoard Board(ILiveSection? section = null) =>
+        new(Services, PostAsync, new KnowledgeActions(Services, null, []), Choices) { Section = section };
 }
 
 /// <summary>A member's card on the workspace's Overview (app.js memberTile): its state, what waits, context hits, agents.</summary>
@@ -618,7 +619,7 @@ public sealed partial class WorkspaceMembersViewModel : ObservableObject
         {
             _context.Services.Toasts.Fail(exception.Message);
         }
-        _context.Services.Live.RefreshAll();
+        _context.Services.Live.Refresh(WorkspaceText.Members(_context.Name));
     }
 
     [RelayCommand]
@@ -655,7 +656,7 @@ public sealed partial class WorkspaceMembersViewModel : ObservableObject
             await _context.Services.Api.DeleteWorkspaceAsync(w.Name, CancellationToken.None);
             _context.Services.Toasts.Show("Workspace deleted");
             _context.Services.Host.Navigation.Go("#/");
-            _context.Services.Live.RefreshAll();
+            _context.Services.Live.Refresh(WorkspaceText.Members(w.Name));
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
@@ -668,6 +669,12 @@ public sealed partial class WorkspaceMembersViewModel : ObservableObject
 public static partial class WorkspaceText
 {
     public const string Note = "Only the machine's workspace list (workspaces.json) changes; no project's .harness state is touched.";
+
+    /// <summary>
+    /// What a change to workspace <paramref name="name"/>'s members changes: the workspace list, and where its
+    /// knowledge applies (what shows the level's knowledge, and the workspace's views over its members).
+    /// </summary>
+    public static LiveChange Members(string name) => new() { Workspaces = true, Levels = ["workspace:" + name] };
 
     /// <summary>A short name from a display name (app.js slug): lower case, '.', '_' and '-' kept, the rest a '-'.</summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase", Justification = "Short names are lower case.")]
@@ -872,7 +879,7 @@ public sealed partial class WorkspaceFormDialog : FormDialog<string>
         await _services.Api.CreateWorkspaceAsync(new WorkspaceCreate { Name = name, Title = Title2, ProjectIds = [.. Picker.Chosen.Select(p => p.Id)] }, token);
         _services.Toasts.Show("Workspace created");
         _services.Host.Navigation.Go(Route.WorkspaceHref(name));
-        _services.Live.RefreshAll();
+        _services.Live.Refresh(WorkspaceText.Members(name));
         return name;
     }
 }
@@ -899,7 +906,7 @@ public sealed partial class AddProjectsDialog(UiServices services, WorkspaceInfo
         var chosen = Picker.Chosen;
         await services.Api.JoinAsync(workspace.Name, [.. chosen.Select(p => p.Id)], token);
         services.Toasts.Show($"{Shell.Plural(chosen.Count, "project")} added");
-        services.Live.RefreshAll();
+        services.Live.Refresh(WorkspaceText.Members(workspace.Name));
         return true;
     }
 }

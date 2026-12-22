@@ -241,7 +241,9 @@ public sealed partial class HealthViewModel : SectionViewModel
             if (result.Ok)
             {
                 _services.Toasts.Show(result.Message ?? "Done");
-                _services.Live.RefreshAll();
+                // a doctor fix may touch anything of the project (its index, settings, hooks): every kind of
+                // it, but no other project's sections
+                _services.Live.Refresh(ProjectId!, LiveKinds.All, this);
                 if (result.Restart is { Length: > 0 } provider)
                 {
                     await RestartAsync(provider);

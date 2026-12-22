@@ -6,6 +6,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.VisualTree;
 using AwesomeAssertions;
+using Harness.Ui.Api;
 using Harness.Ui.Services;
 using Harness.Ui.ViewModels;
 using Harness.Ui.Views;
@@ -324,6 +325,106 @@ public sealed class LiveReloadTests
             window.Close();
         });
 
+    [Fact]
+    public void AnOwnWriteReloadsOnlyTheSectionsShowingWhatItChangedAndForcesOnlyTheWriter()
+    {
+        using var live = new LiveUpdates();
+        var tasks = new FakeSection("p1", "tasks") { FormOpen = true };
+        var knowledge = new FakeSection("p1", "knowledge") { FormOpen = true };
+        var other = new FakeSection("p2", "tasks") { FormOpen = true };
+        var writer = new FakeSection("p1") { FormOpen = true };
+        var changes = new List<LiveChange>();
+        live.Applied += (_, e) => changes.Add(e.Change);
+        foreach (var section in new[] { tasks, knowledge, other, writer })
+        {
+            live.Register(section);
+        }
+
+        live.Refresh("p1", LiveKinds.Tasks, writer);
+
+        tasks.Loads.Should().Equal([false], "it shows p1's tasks: reloaded, not forced");
+        tasks.FormOpen.Should().BeTrue("a form open in another section stays open");
+        knowledge.Loads.Should().BeEmpty("p1's knowledge did not change");
+        knowledge.FormOpen.Should().BeTrue();
+        other.Loads.Should().BeEmpty("p2 did not change");
+        writer.Loads.Should().Equal([true], "the section that wrote reloads, forced, whatever its kinds");
+        writer.FormOpen.Should().BeFalse();
+        live.Refreshed.Should().Be(2);
+        live.Applies.Should().Be(0, "nothing came from the server");
+        var change = changes.Should().ContainSingle().Subject;
+        change.All.Should().BeFalse("the shell's lists hear what changed, not everything");
+        change.Kinds["p1"].Should().Equal("tasks");
+    }
+
+    [Fact]
+    public Task MakingATaskFromAFindingLeavesTheSectionsShowingNeitherAlone() =>
+        Ui.RunAsync(async () =>
+        {
+            var api = ArchitectureApi();
+            var (window, model) = await OpenArchitectureAsync(api);
+            var architecture = Architecture(model);
+            var board = architecture.Structure.Board;
+            var rows = board.Groups.Single(g => g.Kind == "complexity").Shown.ToArray();
+            int Reads(string what) => api.Gets.Count(g => g == Root + "/" + what);
+            var structure = Reads("structure");
+            var complexity = Reads("complexity");
+            var refreshed = model.Services.Live.Refreshed;
+
+            api.Answers[Root + "/structure"] = ArchitectureStructure.Replace(
+                "\"key\":\"cx:2\",\"status\":\"same\"",
+                "\"key\":\"cx:2\",\"status\":\"same\",\"mark\":{\"state\":\"task\",\"task_id\":\"ARCH-0002\"}",
+                StringComparison.Ordinal
+            );
+            _ = board.TaskCommand.ExecuteAsync(rows[1]);
+            await Ui.UntilAsync(() => model.Services.Dialogs.Current is ConfirmDialog);
+            await ((ConfirmDialog)model.Services.Dialogs.Current!).AcceptCommand.ExecuteAsync(null);
+            await Ui.UntilAsync(() => board.Groups.Single(g => g.Kind == "complexity").Shown[1].HasMark);
+            Ui.Settle();
+
+            Reads("structure").Should().Be(structure + 1, "the findings' section reloads once");
+            Reads("complexity").Should().Be(complexity, "the complexity distribution shows neither findings nor tasks");
+            architecture.Complexity.Refreshing.Should().BeFalse();
+            (model.Services.Live.Refreshed - refreshed).Should().Be(1, "only the findings' section was due");
+            window.Close();
+        });
+
+    [Fact]
+    public Task TheServersChangeAfterAnOwnWriteKeepsEveryRowAndChangesNoList() =>
+        Ui.RunAsync(async () =>
+        {
+            var api = new FixtureApi();
+            var (window, model) = await OpenWorkAsync("tasks", api, fastLive: true);
+            await Ui.UntilAsync(() => model.Services.Live.IsConnected);
+            var plan = Work(model).Plan;
+            var tasks = JsonNode.Parse(Fixtures.Tasks())!;
+            tasks["tasks"]!.AsArray().Single(t => (string?)t!["id"] == "TASK-0003")!["blueprint"] = null;
+            api.Answers[Root + "/tasks"] = tasks.ToJsonString();
+
+            // the page's own write: TASK-0003 leaves its blueprint, and the plan reloads
+            await plan.MoveTaskAsync("TASK-0003", "—");
+            await Ui.UntilAsync(() => plan.Groups.Any(g => g.Id == "—" && g.Rows.Any(r => r.Id == "TASK-0003")));
+            Ui.Settle();
+            IEnumerable[] Lists() => [plan.Groups, .. plan.Groups.Select(g => g.Rows), plan.Cards];
+            var before = Snapshot(Lists());
+            var changed = 0;
+            foreach (var list in Lists().OfType<INotifyCollectionChanged>())
+            {
+                list.CollectionChanged += (_, _) => changed++;
+            }
+            var reads = api.Gets.Count(g => g == Root + "/tasks");
+
+            // then the server reports the same write
+            api.Change("""{"projects":["prj_fixture"],"kinds":{"prj_fixture":["tasks"]}}""");
+            await Ui.UntilAsync(() => model.Services.Live.Applies is 1);
+            await Ui.UntilAsync(() => api.Gets.Count(g => g == Root + "/tasks") > reads && !plan.Refreshing);
+            Ui.Settle();
+
+            SameInstances(before, Snapshot(Lists()));
+            changed.Should().Be(0, "the data is the same, so no list adds, removes or replaces anything");
+            plan.Dimmed.Should().BeFalse();
+            window.Close();
+        });
+
     private static List<(NotifyCollectionChangedAction, int)> Record<T>(ObservableCollection<T> list)
     {
         var changes = new List<(NotifyCollectionChangedAction, int)>();
@@ -411,12 +512,17 @@ public sealed class LiveReloadTests
         return (window, model);
     }
 
-    private static async Task<(Window Window, MainViewModel Model)> OpenWorkAsync(string section, FixtureApi api)
+    private static async Task<(Window Window, MainViewModel Model)> OpenWorkAsync(
+        string section,
+        FixtureApi api,
+        bool fastLive = false
+    )
     {
         var (window, _, model) = await Ui.OpenMainAsync(
             1280,
             800,
             api: api,
+            fastLive: fastLive,
             address: $"#/p/prj_fixture/work/{section}"
         );
         await Ui.UntilAsync(() =>
@@ -444,6 +550,22 @@ public sealed class LiveReloadTests
 
     private static KnowledgeViewModel Knowledge(MainViewModel model) =>
         (KnowledgeViewModel)((ProjectPage)model.Page!).Body!;
+
+    /// <summary>A section that counts its reloads and closes its form when forced, as app.js's forms went.</summary>
+    private sealed class FakeSection(string? project, params string[] kinds) : ILiveSection
+    {
+        public string? ProjectId => project;
+        public IReadOnlyList<string> Kinds => kinds;
+        public bool FormOpen { get; set; }
+        public List<bool> Loads { get; } = [];
+
+        public Task RefreshAsync(bool force)
+        {
+            Loads.Add(force);
+            FormOpen &= !force;
+            return Task.CompletedTask;
+        }
+    }
 
     private sealed class Item(string key, int value)
     {

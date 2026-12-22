@@ -973,7 +973,7 @@ public sealed partial class WorkPlan : SectionViewModel, Controls.IHoverIntent
         {
             await _services.Api.OrderBlueprintsAsync(ProjectId!, rest, CancellationToken.None);
             _services.Toasts.Show("Blueprint order saved");
-            _services.Live.RefreshAll();
+            _services.Live.Refresh(ProjectId!, LiveKinds.Tasks, this);
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
@@ -993,7 +993,7 @@ public sealed partial class WorkPlan : SectionViewModel, Controls.IHoverIntent
         {
             await _services.Api.MoveTaskAsync(ProjectId!, taskId, to, CancellationToken.None);
             _services.Toasts.Show($"{taskId} moved to {(to.Length > 0 ? to : "no blueprint")}");
-            _services.Live.RefreshAll();
+            _services.Live.Refresh(ProjectId!, LiveKinds.Tasks, this);
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {

@@ -370,6 +370,9 @@ public sealed partial class FindingsBoard(
 {
     private IReadOnlyList<Finding> _list = [];
 
+    /// <summary>The section showing the board: it reloads after the board's own writes, whatever its kinds.</summary>
+    public ILiveSection? Section { get; init; }
+
     public ObservableCollection<FindingGroup> Groups { get; } = [];
     public ObservableCollection<Finding> Gone { get; } = [];
 
@@ -439,7 +442,7 @@ public sealed partial class FindingsBoard(
     [RelayCommand]
     private Task<bool> MarkAsync(FindingRow row) =>
         services.Dialogs.ShowAsync(
-            new FindingMarkDialog(services, post, row.Finding)
+            new FindingMarkDialog(services, Posting(row.Finding), row.Finding)
             {
                 Title = row.Finding.Mark is null ? "Mark by design" : "Still by design?",
                 Sub = row.Finding.Title,
@@ -455,7 +458,7 @@ public sealed partial class FindingsBoard(
         if (members?.Invoke() is { Count: > 0 } choices)
         {
             await services.Dialogs.ShowAsync(
-                new FindingTaskDialog(services, post, row.Finding, choices)
+                new FindingTaskDialog(services, Posting(row.Finding), row.Finding, choices)
                 {
                     Title = "Make it a task?",
                     Sub = row.Finding.Title,
@@ -473,12 +476,14 @@ public sealed partial class FindingsBoard(
         };
         if (await services.Dialogs.ConfirmAsync(confirm))
         {
-            await ActAsync("task", new FindingAction { Key = row.Finding.Key!, Project = "" }, "Task made");
+            var body = new FindingAction { Key = row.Finding.Key!, Project = "" };
+            await ActAsync(row.Finding, "task", body, "Task made");
         }
     }
 
     [RelayCommand]
-    private Task UnmarkAsync(FindingRow row) => ActAsync("unmark", new FindingAction { Key = row.Finding.Key! }, "Mark taken back");
+    private Task UnmarkAsync(FindingRow row) =>
+        ActAsync(row.Finding, "unmark", new FindingAction { Key = row.Finding.Key! }, "Mark taken back");
 
     /// <summary>The knowledge a finding is about, corrected instead of the code.</summary>
     [RelayCommand]
@@ -486,6 +491,20 @@ public sealed partial class FindingsBoard(
 
     [RelayCommand]
     private Task RetireKnowledgeAsync(FindingRow row) => KnowledgeAsync(row, correct: false);
+
+    /// <summary>
+    /// A triage of <paramref name="finding"/> posted, then what it changed reloaded: the findings of the project it
+    /// belongs to (the member chosen for a task, in a workspace), with its tasks or, for a mark, its knowledge (the
+    /// reason is recorded as a decision), and the board's own section.
+    /// </summary>
+    private FindingPost Posting(Finding finding) =>
+        async (action, body, token) =>
+        {
+            await post(action, body, token);
+            var project = body.Project is { Length: > 0 } member ? member : knowledge.ProjectId ?? finding.Project;
+            var kinds = action is "task" ? LiveKinds.FindingTask : LiveKinds.FindingMark;
+            services.Live.Refresh(project is null ? new LiveChange() : LiveUpdates.Change(project, kinds), Section);
+        };
 
     private async Task KnowledgeAsync(FindingRow row, bool correct)
     {
@@ -502,13 +521,12 @@ public sealed partial class FindingsBoard(
         }
     }
 
-    private async Task ActAsync(string action, FindingAction body, string done)
+    private async Task ActAsync(Finding finding, string action, FindingAction body, string done)
     {
         try
         {
-            await post(action, body, CancellationToken.None);
+            await Posting(finding)(action, body, CancellationToken.None);
             services.Toasts.Show(done);
-            services.Live.RefreshAll();
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
@@ -532,7 +550,6 @@ public sealed partial class FindingMarkDialog(UiServices services, FindingPost p
     {
         await post("mark", new FindingAction { Key = finding.Key!, Reason = Reason.Trim() }, token);
         services.Toasts.Show("Marked by design");
-        services.Live.RefreshAll();
         return true;
     }
 }
@@ -567,7 +584,6 @@ public sealed partial class FindingTaskDialog : FormDialog<bool>
     {
         await _post("task", new FindingAction { Key = _finding.Key!, Project = Member.Id }, token);
         _services.Toasts.Show($"Task made in {Member.Name}");
-        _services.Live.RefreshAll();
         return true;
     }
 }

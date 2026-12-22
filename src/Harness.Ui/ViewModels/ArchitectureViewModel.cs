@@ -171,7 +171,10 @@ public sealed partial class StructureSection : SectionViewModel
             services,
             (action, body, token) => services.Api.FindingAsync(projectId, action, body, token),
             new KnowledgeActions(services, projectId, [])
-        );
+        )
+        {
+            Section = this,
+        };
     }
 
     /// <summary>The findings and their triage.</summary>

@@ -64,6 +64,9 @@ public sealed partial class LiveUpdates : ObservableObject, IDisposable
     /// <summary>How many times changes were applied (tests and the spike's measurements count them).</summary>
     public int Applies { get; private set; }
 
+    /// <summary>How many sections the page's own writes reloaded (tests count them).</summary>
+    public int Refreshed { get; private set; }
+
     /// <summary>Raised with each applied change, after the sections were asked to reload (the shell's lists use it).</summary>
     public event EventHandler<LiveAppliedEventArgs>? Applied;
 
@@ -88,16 +91,46 @@ public sealed partial class LiveUpdates : ObservableObject, IDisposable
         Schedule(Quiet);
     }
 
-    /// <summary>After the page's own write (app.js afterWrite): every section now, open forms included.</summary>
-    public void RefreshAll()
-    {
-        _last = DateTime.UtcNow;
-        List<ILiveSection> all = [.. _sections];
-        foreach (var section in all)
+    /// <summary>
+    /// Every section now, open forms included: only for when what changed cannot be named. A write from the page
+    /// names what it changed with <see cref="Refresh(LiveChange, ILiveSection?)"/> instead.
+    /// </summary>
+    public void RefreshAll() => Refresh(new LiveChange { All = true }, null, force: true);
+
+    /// <summary>
+    /// After the page's own write (app.js afterWrite): the sections showing what <paramref name="change"/> names reload
+    /// now, and <paramref name="writer"/> (the section that wrote, if any) with them, forced, whatever its kinds. The
+    /// others, and the forms open in them, are left alone; the server's change event that follows waits its gap and
+    /// then finds the lists the same (their keyed diff keeps every unchanged item).
+    /// </summary>
+    public void Refresh(LiveChange change, ILiveSection? writer = null) => Refresh(change, writer, force: false);
+
+    /// <summary>
+    /// After the page's own write to <paramref name="kinds"/> of project <paramref name="projectId"/>.
+    /// </summary>
+    public void Refresh(string projectId, IReadOnlyList<string> kinds, ILiveSection? writer = null) =>
+        Refresh(Change(projectId, kinds), writer);
+
+    /// <summary>A change to <paramref name="kinds"/> of project <paramref name="projectId"/>.</summary>
+    public static LiveChange Change(string projectId, IReadOnlyList<string> kinds) =>
+        new()
         {
-            _ = section.RefreshAsync(force: true);
+            Projects = [projectId],
+            Kinds = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal) { [projectId] = kinds },
+        };
+
+    private void Refresh(LiveChange change, ILiveSection? writer, bool force)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        _last = DateTime.UtcNow;
+        // a copy: a reload may replace sections, which registers and unregisters them
+        List<ILiveSection> due = [.. _sections.Where(s => s == writer || Wants(s, change))];
+        foreach (var section in due)
+        {
+            Refreshed++;
+            _ = section.RefreshAsync(force: force || section == writer);
         }
-        Applied?.Invoke(this, new LiveAppliedEventArgs(new LiveChange { All = true }));
+        Applied?.Invoke(this, new LiveAppliedEventArgs(change));
     }
 
     /// <summary>Follows /api/events until <paramref name="token"/> ends: reconnects after a drop and then refreshes all.</summary>
@@ -266,6 +299,36 @@ public sealed partial class LiveUpdates : ObservableObject, IDisposable
     {
         public void Dispose() => owner._sections.Remove(section);
     }
+}
+
+/// <summary>
+/// The kinds of a project's data the page's own writes change
+/// (<see cref="LiveUpdates.Refresh(string, IReadOnlyList{string}, ILiveSection?)"/>).
+/// </summary>
+public static class LiveKinds
+{
+    /// <summary>Every kind of the project: a write whose effects on it cannot be named more closely.</summary>
+    public static readonly IReadOnlyList<string> All = ["all"];
+    public static readonly IReadOnlyList<string> Tasks = ["tasks"];
+    public static readonly IReadOnlyList<string> Knowledge = ["knowledge"];
+    public static readonly IReadOnlyList<string> Proposals = ["proposals"];
+
+    /// <summary>A proposal approved: it leaves the Inbox and becomes a task (or blueprint).</summary>
+    public static readonly IReadOnlyList<string> ApprovedTask = ["proposals", "tasks"];
+
+    /// <summary>A memory proposal approved: it leaves the Inbox and becomes a memory.</summary>
+    public static readonly IReadOnlyList<string> ApprovedMemory = ["proposals", "knowledge"];
+
+    /// <summary>
+    /// An architecture proposal approved: a task linked to its finding, or the finding marked by design.
+    /// </summary>
+    public static readonly IReadOnlyList<string> ApprovedFinding = ["proposals", "tasks", "findings", "knowledge"];
+
+    /// <summary>A finding made a task: the finding links to it.</summary>
+    public static readonly IReadOnlyList<string> FindingTask = ["findings", "tasks"];
+
+    /// <summary>A finding marked by design or unmarked: the reason is a decision recorded as knowledge.</summary>
+    public static readonly IReadOnlyList<string> FindingMark = ["findings", "knowledge"];
 }
 
 /// <summary>The change live updates just applied.</summary>

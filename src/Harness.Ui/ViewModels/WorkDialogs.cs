@@ -365,7 +365,7 @@ public sealed partial class TaskDialog : DialogViewModel<bool>
         {
             await services.Api.DeleteTaskAsync(projectId, taskId, CancellationToken.None);
             services.Toasts.Show($"{taskId} deleted");
-            services.Live.RefreshAll();
+            services.Live.Refresh(projectId, LiveKinds.Tasks);
             return true;
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
@@ -410,7 +410,7 @@ public sealed partial class TaskDialog : DialogViewModel<bool>
             await _services.Api.MoveTaskAsync(_projectId, _taskId, to.Value, CancellationToken.None);
             _services.Toasts.Show($"{_taskId} moved to {(to.Value.Length > 0 ? to.Value : "no blueprint")}");
             Close(true);
-            _services.Live.RefreshAll();
+            _services.Live.Refresh(_projectId, LiveKinds.Tasks);
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
@@ -929,7 +929,7 @@ public sealed partial class TaskFormDialog : FormDialog<bool>
             await _services.Api.CreateTaskAsync(_projectId, form, token);
             _services.Toasts.Show("Task added");
         }
-        _services.Live.RefreshAll();
+        _services.Live.Refresh(_projectId, _proposal is null ? LiveKinds.Tasks : LiveKinds.ApprovedTask);
         return true;
     }
 
@@ -1152,7 +1152,7 @@ public sealed partial class BlueprintFormDialog : FormDialog<bool>
             await _services.Api.CreateBlueprintAsync(_projectId, form, token);
             _services.Toasts.Show($"Blueprint {form.Id} created");
         }
-        _services.Live.RefreshAll();
+        _services.Live.Refresh(_projectId, _proposal is null ? LiveKinds.Tasks : LiveKinds.ApprovedTask);
         return true;
     }
 
@@ -1247,7 +1247,7 @@ public sealed partial class RemoveBlueprintDialog : FormDialog<bool>
         {
             await services.Api.RemoveBlueprintAsync(projectId, blueprint.Id, new BlueprintRemoval(), CancellationToken.None);
             services.Toasts.Show($"Blueprint {blueprint.Id} removed");
-            services.Live.RefreshAll();
+            services.Live.Refresh(projectId, LiveKinds.Tasks);
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
@@ -1272,7 +1272,7 @@ public sealed partial class RemoveBlueprintDialog : FormDialog<bool>
             token
         );
         _services.Toasts.Show($"Blueprint {_id} removed");
-        _services.Live.RefreshAll();
+        _services.Live.Refresh(_projectId, LiveKinds.Tasks);
         return true;
     }
 }
@@ -1326,7 +1326,7 @@ public sealed partial class ArchApproveDialog : FormDialog<bool>
             token
         );
         _services.Toasts.Show(IsTask ? "Task created" : "Marked by design");
-        _services.Live.RefreshAll();
+        _services.Live.Refresh(_projectId, LiveKinds.ApprovedFinding);
         return true;
     }
 }
@@ -1343,7 +1343,7 @@ public sealed partial class RejectDialog(UiServices services, string projectId, 
     {
         await services.Api.RejectAsync(projectId, kind, proposalId, Note.Trim(), token);
         services.Toasts.Show("Rejected");
-        services.Live.RefreshAll();
+        services.Live.Refresh(projectId, LiveKinds.Proposals);
         return true;
     }
 }

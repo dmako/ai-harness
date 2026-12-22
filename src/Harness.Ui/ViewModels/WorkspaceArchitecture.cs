@@ -105,7 +105,7 @@ public sealed partial class SystemSection : SectionViewModel
         : base("", null, ["sync", "findings", "levels"])
     {
         _context = context;
-        Board = context.Board();
+        Board = context.Board(this);
         Board.Okay = "✓ No system smells: no circle of synchronous calls, every contract has both sides, no database is shared.";
     }
 

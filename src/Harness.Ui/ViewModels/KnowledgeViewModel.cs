@@ -331,6 +331,25 @@ public sealed class KnowledgeActions(UiServices services, string? projectId, IRe
     public string? ProjectId { get; } = projectId;
     public bool InProject => ProjectId is not null;
 
+    /// <summary>
+    /// After a write to a memory: the sections showing this project's knowledge reload, and with
+    /// <paramref name="level"/> (workspace:&lt;name&gt;, user) the ones showing that level's.
+    /// </summary>
+    public void Written(string? level)
+    {
+        var change = ProjectId is { } id ? LiveUpdates.Change(id, LiveKinds.Knowledge) : new LiveChange();
+        Services.Live.Refresh(
+            level is null
+                ? change
+                : new LiveChange
+                {
+                    Projects = change.Projects,
+                    Kinds = change.Kinds,
+                    Levels = [level],
+                }
+        );
+    }
+
     public Task<MemoryDetail> DetailAsync(Memory memory) =>
         Services.Api.MemoryAsync(ProjectId, memory.Id, MemoryTypes.IsLevel(memory.Scope) ? memory.Scope : null, CancellationToken.None);
 
@@ -393,7 +412,7 @@ public sealed class KnowledgeActions(UiServices services, string? projectId, IRe
             {
                 Services.Toasts.Show(shared ? "Withdrawn from project knowledge" : "Shared with the project");
             }
-            Services.Live.RefreshAll();
+            Written(null);
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
@@ -458,7 +477,7 @@ public sealed partial class MemoryChangeDialog : FormDialog<bool>
             token
         );
         _actions.Services.Toasts.Show(Correcting ? "Corrected" : "Retired");
-        _actions.Services.Live.RefreshAll();
+        _actions.Written(level);
         return true;
     }
 }
@@ -525,7 +544,7 @@ public sealed partial class PromoteDialog : DialogViewModel<bool>
                 return;
             }
             _actions.Services.Toasts.Show("Promoted to " + MemoryTypes.LevelWord(To.Value));
-            _actions.Services.Live.RefreshAll();
+            _actions.Written(To.Value);
             Close(true);
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
@@ -592,7 +611,7 @@ public sealed partial class MemoryAddDialog : FormDialog<bool>
             throw new HarnessApiException($"Something similar is already recorded: {similar} (correct that one instead)");
         }
         _actions.Services.Toasts.Show("Added");
-        _actions.Services.Live.RefreshAll();
+        _actions.Written(Level);
         return true;
     }
 }
@@ -1006,7 +1025,7 @@ public sealed partial class MemoryInbox : SectionViewModel
         {
             await _services.Api.KeepMemoryAsync(ProjectId!, card.Memory.Id, CancellationToken.None);
             _services.Toasts.Show("Kept as local");
-            _services.Live.RefreshAll();
+            _services.Live.Refresh(ProjectId!, LiveKinds.Knowledge, this);
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
@@ -1026,7 +1045,7 @@ public sealed partial class MemoryInbox : SectionViewModel
                 CancellationToken.None
             );
             _services.Toasts.Show("Retired");
-            _services.Live.RefreshAll();
+            _services.Live.Refresh(ProjectId!, LiveKinds.Knowledge, this);
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
@@ -1062,7 +1081,7 @@ public sealed partial class MemoryInbox : SectionViewModel
                 );
             }
             _services.Toasts.Show("Approved");
-            _services.Live.RefreshAll();
+            _services.Live.Refresh(ProjectId!, LiveKinds.ApprovedMemory, this);
             return true;
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
@@ -1116,7 +1135,7 @@ public sealed partial class MemoryRejectDialog(UiServices services, string proje
     {
         await services.Api.RejectMemoryAsync(projectId, proposalId, Note.Trim(), token);
         services.Toasts.Show("Rejected");
-        services.Live.RefreshAll();
+        services.Live.Refresh(projectId, LiveKinds.Proposals);
         return true;
     }
 }

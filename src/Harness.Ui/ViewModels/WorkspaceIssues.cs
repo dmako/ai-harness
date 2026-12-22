@@ -375,7 +375,7 @@ public sealed partial class SharedCodeSection : SectionViewModel
     {
         _context = context;
         Hint = "Code repeated in several members (identical, near copies, similar), each with where it could live once: a library that already holds a copy, else one they all use, else a new shared library.";
-        Board = context.Board();
+        Board = context.Board(this);
         Board.Okay = "✓ No code is copied between members (same names only, if anything: see below).";
     }
 
