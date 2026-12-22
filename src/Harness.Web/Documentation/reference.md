@@ -174,7 +174,17 @@ roslyn-backed-mcp. Every provider also takes
 says what is missing.
 
 - **codebase-memory** answers from an index: if the repository is not
-  indexed, doctor says so with the command that indexes it. A sync that
+  indexed, doctor says so with the command that indexes it. A repository
+  gets its first index from codebase-memory itself, never from harness
+  (which only refreshes an index that exists): either its per-user
+  `auto_index` setting is on, so it indexes a repository it is opened in
+  (off is its default, and a repository nobody indexed by hand then stays
+  without a graph), or someone runs its `index_repository` tool. `harness
+  doctor` warns while `auto_index` is false (check **codebase-memory-index**,
+  skipped without the provider or its executable), and `harness doctor --fix
+  codebase-memory-index` (Fix in harness ui, which shows the command first)
+  runs `codebase-memory-mcp config set auto_index true`; `provider_status`
+  says the same while it is off. A sync that
   hears it does not know the repository remembers that and does not start
   it again for this repository (the sync still says why it is skipped)
   until a repository is indexed in its index directory (`CBM_CACHE_DIR`, or

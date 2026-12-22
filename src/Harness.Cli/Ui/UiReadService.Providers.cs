@@ -319,6 +319,9 @@ internal sealed partial class UiReadService
         var languages = ProviderRouting.DetectLanguages(root);
         // the roslyn-backed-mcp provider's settings against the repository, with Fix where harness proposes a value
         var roslyn = RoslynProviderFix.Check(location.Configuration, location.Root, lifecycle.GlobalConfigurationPath);
+        // whether codebase-memory indexes a repository on its own (TASK-0281), with Fix to turn it on
+        var autoIndex = await CodebaseMemoryAutoIndex.CheckAsync(configuration.Providers, token);
+        var autoIndexProvider = CodebaseMemoryAutoIndex.Find(configuration.Providers)?.Name;
         // providers whose calls in the last day mostly fail (TASK-0267), the rule doctor and provider_status share
         var degraded = store.Degraded(DateTimeOffset.UtcNow);
         var providers = Listed(configuration.Providers, languages)
@@ -338,7 +341,7 @@ internal sealed partial class UiReadService
                     };
                 }
                 view["capabilities"] = ProviderCapabilities(p.Key, p.Value, metrics, trends);
-                if (ProviderHealth(p.Key, roslyn) is { } check)
+                if (ProviderHealth(p.Key, roslyn, autoIndex, autoIndexProvider) is { } check)
                 {
                     view["check"] = new JsonObject
                     {
@@ -454,8 +457,20 @@ internal sealed partial class UiReadService
         return capabilities.Length is 0 ? null : UiJson.Node(capabilities);
     }
 
-    private static HealthCheck? ProviderHealth(string name, RoslynCheck? roslyn) =>
-        roslyn is not null && roslyn.Provider == name ? RoslynProviderFix.Health(roslyn) : null;
+    private static HealthCheck? ProviderHealth(
+        string name,
+        RoslynCheck? roslyn,
+        HealthCheck? autoIndex,
+        string? autoIndexProvider
+    )
+    {
+        if (roslyn is not null && roslyn.Provider == name)
+        {
+            return RoslynProviderFix.Health(roslyn);
+        }
+
+        return autoIndexProvider == name ? autoIndex : null;
+    }
 
     /// <summary>
     /// The configured providers by name, with the built-in NuGet provider among them where it serves (a C#

@@ -1,7 +1,13 @@
 # codebase-memory-mcp: indexed code graph (symbol search, code search,
 # architecture overview). The repository must be indexed in
 # codebase-memory; harness refreshes that index after syncs but never
-# creates one. Since 0.11 it answers in a text tree unless asked for JSON
+# creates one. A repository gets its first index from codebase-memory
+# itself: either its per-user auto_index setting is on (it then indexes a
+# repository it is opened in; off is its default), or someone runs
+# index_repository by hand. harness doctor's codebase-memory-index check
+# warns while auto_index is false, and `harness doctor --fix
+# codebase-memory-index` runs `codebase-memory-mcp config set auto_index
+# true`. Since 0.11 it answers in a text tree unless asked for JSON
 # (format = "json", which earlier versions ignore), and search_graph's
 # rows are positional; both versions are mapped.
 type = "mcp"

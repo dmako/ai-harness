@@ -394,6 +394,38 @@ public sealed class ProviderFacadeTests
     }
 
     [Fact]
+    public async Task ProviderStatusSaysWhyARepositoryHasNoGraphWhileCodebaseMemoryAutoIndexIsOff()
+    {
+        using var fixture = new ProviderFixture();
+        var global = Path.Combine(fixture.Root, "global", "config.toml");
+        Directory.CreateDirectory(Path.GetDirectoryName(global)!);
+        var fake = new FakeCodebaseMemory(Path.Combine(fixture.Root, "fake"), "false");
+        await File.WriteAllTextAsync(global, fake.Table, Token);
+        var lifecycle = new ProjectLifecycle(global);
+        var location = await lifecycle.LocateAsync(fixture.Root, allowNonGit: true, Token);
+        await using var session = new HarnessStateSession(
+            location,
+            lifecycle.Registry,
+            new("test", "", "test", "test"),
+            global
+        );
+
+        var configuration = (await session.ReadProviderStatisticsAsync("codebase-memory", Token))["configuration"];
+        configuration.GetProperty("level").GetString().Should().Be("warn");
+        configuration.GetProperty("fix").GetString().Should().StartWith("harness doctor --fix codebase-memory-index");
+        var finding = configuration.GetProperty("findings")[0];
+        finding.GetProperty("setting").GetString().Should().Be("auto_index");
+        finding.GetProperty("value").GetString().Should().Be("false");
+        finding.GetProperty("proposed").GetString().Should().Be("true");
+        finding.GetProperty("message").GetString().Should().Contain("without a graph");
+
+        await File.WriteAllTextAsync(Path.Combine(fixture.Root, "fake", "state.txt"), "true\n", Token);
+        (await session.ReadProviderStatisticsAsync("codebase-memory", Token))
+            .Should()
+            .NotContainKey("configuration", "auto_index is on");
+    }
+
+    [Fact]
     public async Task FacadeMetadataAndRecorderNeverInitializeStorageButReadExistingStatistics()
     {
         using var fixture = new ProviderFixture();

@@ -111,7 +111,7 @@ internal static class CommandBindings
         {
             DefaultValueFactory = _ => "",
             Description =
-                "Apply the fix harness can make for this check (roslyn-config, workspace) and show the change",
+                "Apply the fix harness can make for this check (roslyn-config, workspace, codebase-memory-index) and show the change",
         };
         command.Options.Add(fixOption);
         var dryRunOption = new Option<bool>("--dry-run")

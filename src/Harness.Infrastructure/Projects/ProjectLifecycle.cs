@@ -402,6 +402,13 @@ public sealed class ProjectLifecycle(string? globalConfigurationPath = null, str
 
             inspection = inspection with
             {
+                AutoIndex = await CodebaseMemoryAutoIndex
+                    .CheckAsync(loaded.Value.Providers, cancellationToken)
+                    .ConfigureAwait(false),
+            };
+
+            inspection = inspection with
+            {
                 Workspaces =
                 [
                     .. ProviderWorkspaceState.For(loaded, root, GlobalConfigurationPath).Select(view => view.Health()),

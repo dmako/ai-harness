@@ -139,6 +139,45 @@ public sealed partial class HarnessStateSession
         }
     }
 
+    /// <summary>
+    /// While codebase-memory's auto_index is off (TASK-0281): why a repository nobody indexed by hand has no graph,
+    /// with the fix the user can run. Null when it is on, or the provider or its executable is not there.
+    /// </summary>
+    private async Task<JsonElement?> AutoIndexCheckAsync(string provider, CancellationToken cancellationToken)
+    {
+        if (
+            CodebaseMemoryAutoIndex.Find(location.Configuration.Value.Providers) is not { } found
+            || found.Name != provider
+            || await CodebaseMemoryAutoIndex.ReadAsync(found.Provider, cancellationToken).ConfigureAwait(false)
+                is not AutoIndexState.Off
+            || CodebaseMemoryAutoIndex.Health(found.Name, AutoIndexState.Off) is not { } check
+        )
+        {
+            return null;
+        }
+
+        return HarnessJson.SerializeToElement(
+            new JsonObjectMap
+            {
+                ["level"] = check.Level,
+                ["detail"] = check.Detail,
+                ["fix"] = check.Fix,
+                ["findings"] = new[]
+                {
+                    new JsonObjectMap
+                    {
+                        ["id"] = "auto-index",
+                        ["level"] = check.Level,
+                        ["setting"] = CodebaseMemoryAutoIndex.Setting,
+                        ["value"] = "false",
+                        ["proposed"] = "true",
+                        ["message"] = check.Detail,
+                    },
+                },
+            }
+        );
+    }
+
     public async Task<IReadOnlyDictionary<string, JsonElement>> ReadProviderStatisticsAsync(
         string provider,
         CancellationToken cancellationToken
@@ -148,6 +187,10 @@ public sealed partial class HarnessStateSession
         if (SettingsCheck(provider) is { } configuration)
         {
             result["configuration"] = configuration;
+        }
+        else if (await AutoIndexCheckAsync(provider, cancellationToken).ConfigureAwait(false) is { } autoIndex)
+        {
+            result["configuration"] = autoIndex;
         }
 
         if (WorkspaceOf(provider) is { } workspace)

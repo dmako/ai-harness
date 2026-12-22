@@ -352,8 +352,13 @@ internal sealed class DoctorCommand(
             return await WorkspaceFixAsync(settings, cancellationToken);
         }
 
+        if (settings.Fix == CodebaseMemoryAutoIndex.Name)
+        {
+            return await AutoIndexFixAsync(settings, cancellationToken);
+        }
+
         await output.WriteLineAsync(
-            $"harness doctor --fix: no fix for '{settings.Fix}' (fixable: {RoslynProviderCheck.Name}, {ProviderWorkspaceView.Check})",
+            $"harness doctor --fix: no fix for '{settings.Fix}' (fixable: {RoslynProviderCheck.Name}, {ProviderWorkspaceView.Check}, {CodebaseMemoryAutoIndex.Name})",
             CancellationToken.None
         );
         return 2;
@@ -411,6 +416,40 @@ internal sealed class DoctorCommand(
         }
 
         return fix.File.Ok ? 0 : 1;
+    }
+
+    /// <summary>
+    /// 'harness doctor --fix codebase-memory-index': runs codebase-memory's 'config set auto_index true' (only
+    /// showing it with --dry-run), so it indexes a repository on its own (TASK-0281).
+    /// </summary>
+    private async Task<int> AutoIndexFixAsync(DoctorSettings settings, CancellationToken cancellationToken)
+    {
+        var fix = await CodebaseMemoryAutoIndex.ApplyAsync(
+            settings.Project,
+            lifecycle.GlobalConfigurationPath,
+            settings.DryRun,
+            cancellationToken
+        );
+        if (settings.Json)
+        {
+            var json = new System.Text.Json.Nodes.JsonObject
+            {
+                ["changed"] = fix.Changed,
+                ["ok"] = fix.Ok,
+                ["message"] = fix.Message,
+                ["provider"] = fix.Provider,
+            };
+            await output.WriteLineAsync(json.ToJsonString(), CancellationToken.None);
+            return fix.Ok ? 0 : 1;
+        }
+
+        await output.WriteLineAsync(fix.Message, CancellationToken.None);
+        if (fix.Changed && settings.DryRun)
+        {
+            await output.WriteLineAsync("Dry run: nothing was changed.", CancellationToken.None);
+        }
+
+        return fix.Ok ? 0 : 1;
     }
 
     /// <summary>

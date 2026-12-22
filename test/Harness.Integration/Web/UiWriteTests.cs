@@ -926,6 +926,40 @@ public sealed class UiWriteTests
     }
 
     [Fact]
+    public async Task TheCodebaseMemoryAutoIndexCheckIsOnItsProviderCardAndInHealthWithItsCommandShownFirst()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        var global = Path.Combine(fixture.Global, "config.toml");
+        var globalText = File.Exists(global) ? await File.ReadAllTextAsync(global, Token) : "";
+        var fake = new FakeCodebaseMemory(Path.Combine(fixture.Global, "fake"), "false");
+        await File.WriteAllTextAsync(global, globalText + "\n" + fake.Table, Token);
+        await using var server = await UiFixture.StartAsync(fixture);
+        var root = $"/api/projects/{ProjectId(fixture)}";
+
+        var providers = await UiTests.ReadAsync(server.Client, root + "/providers");
+        var card = providers["providers"]!.AsArray().Single(p => p!["name"]!.GetValue<string>() == "codebase-memory")!;
+        card["check"]!["name"]!.GetValue<string>().Should().Be("codebase-memory-index");
+        card["check"]!["level"]!.GetValue<string>().Should().Be("warn");
+        card["check"]!["fixable"]!.GetValue<bool>().Should().BeTrue();
+        var health = await UiTests.ReadAsync(server.Client, root + "/health");
+        health["previewed"]!.AsArray().Select(n => n!.GetValue<string>()).Should().Contain("codebase-memory-index");
+
+        var preview = await PostAsync(
+            server.Client,
+            root + "/fix",
+            """{"check":"codebase-memory-index","preview":true}"""
+        );
+        preview["ok"]!.GetValue<bool>().Should().BeTrue(preview.ToJsonString());
+        preview["output"]!.GetValue<string>().Should().Contain("config set auto_index true");
+        fake.Sets.Should().Be(0);
+
+        var written = await PostAsync(server.Client, root + "/fix", """{"check":"codebase-memory-index"}""");
+        written["ok"]!.GetValue<bool>().Should().BeTrue(written.ToJsonString());
+        fake.AutoIndex.Should().Be("true");
+        fake.Sets.Should().Be(1);
+    }
+
+    [Fact]
     public async Task TaskIsDeletedFromTheUiUnlessAnotherDependsOnIt()
     {
         using var fixture = await SyncFixture.CreateAsync();

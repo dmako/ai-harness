@@ -94,3 +94,13 @@ the other providers still serve; one that sets `enabled = false` is ignored. The
 Users can override commands, filters and capability mappings in TOML. Protocol
 and process-worker tests run with deterministic local test servers; installed
 backends have separately enabled smoke tests.
+
+codebase-memory's pack only refreshes an index that exists (`[refresh]`); a
+repository gets its first index from codebase-memory itself, through its per-user
+`auto_index` setting (off by default) or an `index_repository` call by hand.
+`CodebaseMemoryAutoIndex` is the doctor check `codebase-memory-index` (TASK-0281):
+it reads `<command> config get auto_index`, warns while it is false, and is skipped
+without an enabled provider or a runnable executable. `harness doctor --fix
+codebase-memory-index` runs `<command> config set auto_index true` (shown first with
+`--dry-run`, and in harness ui like the Roslyn settings fix) and `provider_status`
+reports it under `configuration` while the setting is off.
