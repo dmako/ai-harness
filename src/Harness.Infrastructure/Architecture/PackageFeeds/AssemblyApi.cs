@@ -356,8 +356,17 @@ public sealed class AssemblyApi : IDisposable
     private IEnumerable<string> Members(PublicType type, TypeDefinition definition, Generics context)
     {
         var interfaceType = type.Kind is "interface";
-        var prefix = "T:" + DocName(type.Handle);
-        var member = prefix[2..];
+        var member = DocName(type.Handle);
+        var accessors = new HashSet<MethodDefinitionHandle>();
+        return FieldMembers(definition, member, context)
+            .Concat(PropertyMembers(type, definition, member, interfaceType, context, accessors))
+            .Concat(EventMembers(definition, member, interfaceType, context, accessors))
+            .Concat(MethodMembers(type, definition, member, interfaceType, context, accessors))
+            .Concat(NestedMembers(definition));
+    }
+
+    private IEnumerable<string> FieldMembers(TypeDefinition definition, string member, Generics context)
+    {
         foreach (var field in definition.GetFields().Select(_reader.GetFieldDefinition))
         {
             if (
@@ -373,16 +382,7 @@ public sealed class AssemblyApi : IDisposable
             Summary(text, _docs.GetValueOrDefault("F:" + member + "." + name, ""), "    ");
             text.Append("    ").Append(FieldAccess(field.Attributes)).Append(' ');
             var constant = (field.Attributes & FieldAttributes.Literal) != 0;
-            if (constant)
-            {
-                text.Append("const ");
-            }
-            else
-            {
-                text.Append((field.Attributes & FieldAttributes.Static) != 0 ? "static " : "");
-                text.Append((field.Attributes & FieldAttributes.InitOnly) != 0 ? "readonly " : "");
-            }
-
+            AppendFieldModifiers(text, field.Attributes, constant);
             text.Append(field.DecodeSignature(Formatter.Instance, context)).Append(' ').Append(name);
             if (constant && !field.GetDefaultValue().IsNil)
             {
@@ -391,8 +391,42 @@ public sealed class AssemblyApi : IDisposable
 
             yield return text.Append(";\n").ToString();
         }
+    }
 
-        var accessors = new HashSet<MethodDefinitionHandle>();
+    private static void AppendFieldModifiers(StringBuilder text, FieldAttributes attributes, bool constant)
+    {
+        if (constant)
+        {
+            text.Append("const ");
+            return;
+        }
+
+        text.Append((attributes & FieldAttributes.Static) != 0 ? "static " : "");
+        text.Append((attributes & FieldAttributes.InitOnly) != 0 ? "readonly " : "");
+    }
+
+    /// <summary>The access and modifiers in front of a method-like member: nothing but static/abstract in an interface.</summary>
+    private static void AppendMemberAccess(StringBuilder text, bool interfaceType, MethodDefinition shown)
+    {
+        if (!interfaceType)
+        {
+            text.Append(MethodAccess(shown.Attributes)).Append(' ').Append(Modifiers(shown));
+        }
+        else if ((shown.Attributes & MethodAttributes.Static) != 0)
+        {
+            text.Append("static ").Append((shown.Attributes & MethodAttributes.Abstract) != 0 ? "abstract " : "");
+        }
+    }
+
+    private IEnumerable<string> PropertyMembers(
+        PublicType type,
+        TypeDefinition definition,
+        string member,
+        bool interfaceType,
+        Generics context,
+        HashSet<MethodDefinitionHandle> accessors
+    )
+    {
         foreach (var handle in definition.GetProperties())
         {
             var property = _reader.GetPropertyDefinition(handle);
@@ -415,35 +449,46 @@ public sealed class AssemblyApi : IDisposable
             var text = new StringBuilder();
             Summary(text, _docs.GetValueOrDefault("P:" + member + "." + name, ""), "    ");
             text.Append("    ");
-            if (!interfaceType)
-            {
-                text.Append(MethodAccess(shown.Attributes)).Append(' ').Append(Modifiers(shown));
-            }
-            else if ((shown.Attributes & MethodAttributes.Static) != 0)
-            {
-                text.Append("static ").Append((shown.Attributes & MethodAttributes.Abstract) != 0 ? "abstract " : "");
-            }
-
+            AppendMemberAccess(text, interfaceType, shown);
             var indexer = signature.ParameterTypes.Length > 0;
             text.Append(Clean(signature.ReturnType)).Append(' ');
             text.Append(indexer ? "this[" + string.Join(", ", signature.ParameterTypes.Select(Clean)) + "]" : name);
             text.Append(" {");
-            if (getter is not null)
-            {
-                text.Append(Narrower(getter.Value, shown)).Append(" get;");
-            }
-
-            if (setter is not null)
-            {
-                var init = setter
-                    .Value.DecodeSignature(Formatter.Instance, context)
-                    .ReturnType.Contains(Formatter.InitMarker, StringComparison.Ordinal);
-                text.Append(Narrower(setter.Value, shown)).Append(init ? " init;" : " set;");
-            }
-
+            AppendAccessors(text, getter, setter, shown, context);
             yield return text.Append(" }\n").ToString();
         }
+    }
 
+    private static void AppendAccessors(
+        StringBuilder text,
+        MethodDefinition? getter,
+        MethodDefinition? setter,
+        MethodDefinition shown,
+        Generics context
+    )
+    {
+        if (getter is not null)
+        {
+            text.Append(Narrower(getter.Value, shown)).Append(" get;");
+        }
+
+        if (setter is not null)
+        {
+            var init = setter
+                .Value.DecodeSignature(Formatter.Instance, context)
+                .ReturnType.Contains(Formatter.InitMarker, StringComparison.Ordinal);
+            text.Append(Narrower(setter.Value, shown)).Append(init ? " init;" : " set;");
+        }
+    }
+
+    private IEnumerable<string> EventMembers(
+        TypeDefinition definition,
+        string member,
+        bool interfaceType,
+        Generics context,
+        HashSet<MethodDefinitionHandle> accessors
+    )
+    {
         foreach (var handle in definition.GetEvents())
         {
             var @event = _reader.GetEventDefinition(handle);
@@ -472,7 +517,23 @@ public sealed class AssemblyApi : IDisposable
                 .Append(";\n")
                 .ToString();
         }
+    }
 
+    private static bool HiddenMethod(PublicType type, MethodDefinition method, string name) =>
+        !Exposed((FieldAttributes)(int)(method.Attributes & MethodAttributes.MemberAccessMask))
+        || name is ".cctor" or "Finalize" && method.GetParameters().Count is 0
+        || name.Contains('<', StringComparison.Ordinal)
+        || type.Kind is "record" or "record struct" && name is "PrintMembers" or "get_EqualityContract" or "<Clone>$";
+
+    private IEnumerable<string> MethodMembers(
+        PublicType type,
+        TypeDefinition definition,
+        string member,
+        bool interfaceType,
+        Generics context,
+        HashSet<MethodDefinitionHandle> accessors
+    )
+    {
         var overloads = definition
             .GetMethods()
             .Select(handle => _reader.GetString(_reader.GetMethodDefinition(handle).Name))
@@ -487,13 +548,7 @@ public sealed class AssemblyApi : IDisposable
 
             var method = _reader.GetMethodDefinition(handle);
             var name = _reader.GetString(method.Name);
-            if (
-                !Exposed((FieldAttributes)(int)(method.Attributes & MethodAttributes.MemberAccessMask))
-                || name is ".cctor" or "Finalize" && method.GetParameters().Count is 0
-                || name.Contains('<', StringComparison.Ordinal)
-                || type.Kind is "record" or "record struct"
-                    && name is "PrintMembers" or "get_EqualityContract" or "<Clone>$"
-            )
+            if (HiddenMethod(type, method, name))
             {
                 continue;
             }
@@ -503,54 +558,63 @@ public sealed class AssemblyApi : IDisposable
             var text = new StringBuilder();
             if (overloads.GetValueOrDefault(name) is 1)
             {
-                var id = "M:" + member + "." + name.Replace('.', '#');
-                var doc = _docs.FirstOrDefault(pair =>
-                    pair.Key == id
-                    || pair.Key.StartsWith(id + "(", StringComparison.Ordinal)
-                    || pair.Key.StartsWith(id + "`", StringComparison.Ordinal)
-                );
-                Summary(text, doc.Value ?? "", "    ");
+                Summary(text, MethodSummary(member, name), "    ");
             }
 
             Attributes(text, method.GetCustomAttributes(), "    ");
             text.Append("    ");
-            if (!interfaceType)
-            {
-                text.Append(MethodAccess(method.Attributes)).Append(' ').Append(Modifiers(method));
-            }
-            else if ((method.Attributes & MethodAttributes.Static) != 0)
-            {
-                text.Append("static ").Append((method.Attributes & MethodAttributes.Abstract) != 0 ? "abstract " : "");
-            }
-
-            var generic = methodContext.Method.Length > 0 ? "<" + string.Join(", ", methodContext.Method) + ">" : "";
-            var parameters = ParameterList(method, signature);
-            if (name is ".ctor")
-            {
-                text.Append(Plain(_reader.GetString(definition.Name))).Append('(').Append(parameters).Append(')');
-            }
-            else if (
-                name.StartsWith("op_", StringComparison.Ordinal)
-                && (method.Attributes & MethodAttributes.SpecialName) != 0
-            )
-            {
-                text.Append(Operator(name, Clean(signature.ReturnType))).Append('(').Append(parameters).Append(')');
-            }
-            else
-            {
-                text.Append(Clean(signature.ReturnType))
-                    .Append(' ')
-                    .Append(name)
-                    .Append(generic)
-                    .Append('(')
-                    .Append(parameters)
-                    .Append(')');
-                text.Append(Constraints(method.GetGenericParameters(), methodContext));
-            }
-
+            AppendMemberAccess(text, interfaceType, method);
+            AppendMethodSignature(text, definition, method, name, signature, methodContext);
             yield return text.Append(";\n").ToString();
         }
+    }
 
+    private string MethodSummary(string member, string name)
+    {
+        var id = "M:" + member + "." + name.Replace('.', '#');
+        var doc = _docs.FirstOrDefault(pair =>
+            pair.Key == id
+            || pair.Key.StartsWith(id + "(", StringComparison.Ordinal)
+            || pair.Key.StartsWith(id + "`", StringComparison.Ordinal)
+        );
+        return doc.Value ?? "";
+    }
+
+    private void AppendMethodSignature(
+        StringBuilder text,
+        TypeDefinition definition,
+        MethodDefinition method,
+        string name,
+        MethodSignature<string> signature,
+        Generics methodContext
+    )
+    {
+        var generic = methodContext.Method.Length > 0 ? "<" + string.Join(", ", methodContext.Method) + ">" : "";
+        var parameters = ParameterList(method, signature);
+        if (name is ".ctor")
+        {
+            text.Append(Plain(_reader.GetString(definition.Name))).Append('(').Append(parameters).Append(')');
+            return;
+        }
+
+        if (name.StartsWith("op_", StringComparison.Ordinal) && (method.Attributes & MethodAttributes.SpecialName) != 0)
+        {
+            text.Append(Operator(name, Clean(signature.ReturnType))).Append('(').Append(parameters).Append(')');
+            return;
+        }
+
+        text.Append(Clean(signature.ReturnType))
+            .Append(' ')
+            .Append(name)
+            .Append(generic)
+            .Append('(')
+            .Append(parameters)
+            .Append(')');
+        text.Append(Constraints(method.GetGenericParameters(), methodContext));
+    }
+
+    private IEnumerable<string> NestedMembers(TypeDefinition definition)
+    {
         foreach (var nested in definition.GetNestedTypes())
         {
             var inner = _reader.GetTypeDefinition(nested);
@@ -844,38 +908,37 @@ public sealed class AssemblyApi : IDisposable
         };
     }
 
+    private static readonly Dictionary<string, string> OperatorSymbols = new(StringComparer.Ordinal)
+    {
+        ["op_Equality"] = "==",
+        ["op_Inequality"] = "!=",
+        ["op_Addition"] = "+",
+        ["op_Subtraction"] = "-",
+        ["op_Multiply"] = "*",
+        ["op_Division"] = "/",
+        ["op_Modulus"] = "%",
+        ["op_LessThan"] = "<",
+        ["op_GreaterThan"] = ">",
+        ["op_LessThanOrEqual"] = "<=",
+        ["op_GreaterThanOrEqual"] = ">=",
+        ["op_UnaryNegation"] = "-",
+        ["op_UnaryPlus"] = "+",
+        ["op_LogicalNot"] = "!",
+        ["op_BitwiseAnd"] = "&",
+        ["op_BitwiseOr"] = "|",
+        ["op_ExclusiveOr"] = "^",
+        ["op_Increment"] = "++",
+        ["op_Decrement"] = "--",
+        ["op_True"] = "true",
+        ["op_False"] = "false",
+    };
+
     private static string Operator(string name, string returnType) =>
         name switch
         {
             "op_Implicit" => "static implicit operator " + returnType,
             "op_Explicit" => "static explicit operator " + returnType,
-            _ => returnType
-                + " operator "
-                + name switch
-                {
-                    "op_Equality" => "==",
-                    "op_Inequality" => "!=",
-                    "op_Addition" => "+",
-                    "op_Subtraction" => "-",
-                    "op_Multiply" => "*",
-                    "op_Division" => "/",
-                    "op_Modulus" => "%",
-                    "op_LessThan" => "<",
-                    "op_GreaterThan" => ">",
-                    "op_LessThanOrEqual" => "<=",
-                    "op_GreaterThanOrEqual" => ">=",
-                    "op_UnaryNegation" => "-",
-                    "op_UnaryPlus" => "+",
-                    "op_LogicalNot" => "!",
-                    "op_BitwiseAnd" => "&",
-                    "op_BitwiseOr" => "|",
-                    "op_ExclusiveOr" => "^",
-                    "op_Increment" => "++",
-                    "op_Decrement" => "--",
-                    "op_True" => "true",
-                    "op_False" => "false",
-                    _ => name[3..],
-                },
+            _ => returnType + " operator " + OperatorSymbols.GetValueOrDefault(name, name[3..]),
         };
 
     /// <summary>A type as written in a declaration: without the markers the formatter keeps for init setters.</summary>
