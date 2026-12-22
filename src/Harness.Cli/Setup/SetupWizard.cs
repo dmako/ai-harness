@@ -1,11 +1,29 @@
 namespace Harness.Cli.Setup;
 
-internal sealed class SetupItem(string label, string where, bool installed, Func<bool, Task<int>> apply)
+/// <summary>
+/// One thing a setup step installs. An installed item with a problem counts as not installed and is wanted, so
+/// applying the step installs it again.
+/// </summary>
+internal sealed class SetupItem(
+    string label,
+    string where,
+    bool installed,
+    Func<bool, Task<int>> apply,
+    string problem = ""
+)
 {
     public string Label { get; } = label;
     public string Where { get; } = where;
-    public bool Installed { get; } = installed;
+    public bool Installed { get; } = installed && problem.Length is 0;
+    public string Problem { get; } = installed ? problem : "";
     public bool Want { get; set; } = installed;
+    public string State =>
+        (Problem.Length > 0, Installed) switch
+        {
+            (true, _) => "needs repair",
+            (_, true) => "installed",
+            _ => "not installed",
+        };
     public int Change =>
         (Want, Installed) switch
         {
@@ -129,7 +147,7 @@ internal sealed class SetupWizard(string title, IReadOnlyList<SetupStep> steps)
         for (var i = 0; i < step.Items.Count; i++)
         {
             var item = step.Items[i];
-            var state = item.Installed ? "installed" : "not installed";
+            var state = item.State;
             if (item.Change is not 0)
             {
                 state += item.Change > 0 ? " → install" : " → remove";
@@ -138,6 +156,10 @@ internal sealed class SetupWizard(string title, IReadOnlyList<SetupStep> steps)
             await Line(
                 $"{(i == Cursor ? "> " : "  ")}{(item.Want ? "[x]" : "[ ]")} {item.Label, -28} {state, -26} {item.Where}"
             );
+            if (item.Problem.Length > 0)
+            {
+                await Line("      " + item.Problem);
+            }
         }
         await Line("↑/↓ move · space toggle · enter next · b back · q cancel");
     }
@@ -149,9 +171,11 @@ internal sealed class SetupWizard(string title, IReadOnlyList<SetupStep> steps)
             await output.WriteLineAsync(step.Title + ":");
             foreach (var item in step.Items)
             {
-                await output.WriteLineAsync(
-                    $"  {item.Label, -28} {(item.Installed ? "installed" : "not installed"), -16} {item.Where}"
-                );
+                await output.WriteLineAsync($"  {item.Label, -28} {item.State, -16} {item.Where}");
+                if (item.Problem.Length > 0)
+                {
+                    await output.WriteLineAsync("    " + item.Problem);
+                }
             }
         }
         await output.WriteLineAsync("\nRun it in a terminal to choose, or use the flags (" + Title + " --help).");

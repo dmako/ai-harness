@@ -125,7 +125,13 @@ All optional (`harness hooks install --kind …`):
   session-start hook telling the agent, in a repository using harness, to
   start with `get_context` and to tell its subagents the same.
 - **codex**: the tool-call hook for Codex (Codex asks once to trust it,
-  under `/hooks`).
+  under `/hooks`). It runs in the background (`async`), so it never delays
+  a tool call. On Windows, Codex runs hook commands through PowerShell, so
+  the entry also carries `command_windows`, the same command with
+  PowerShell's call operator (`& 'C:\…\harness.exe' hook event --client
+  codex`). `harness hooks status`, `harness doctor` and `harness hooks` flag
+  an entry without it; `harness hooks install` adds it, and Codex then asks
+  to trust the changed entry again under `/hooks`.
 
 harness ui shows per project which hooks are installed and how many events
 they recorded (Agents › Tools & providers › Hooks). If installed hooks

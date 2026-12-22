@@ -531,7 +531,7 @@ internal sealed partial class UiReadService
                     {
                         item["command"] = command;
                     }
-                    if (ClientHookCleanup.CommandProblem(command) is { Length: > 0 } problem)
+                    if (ClientHookCleanup.Problem(target.Path, client) is { Length: > 0 } problem)
                     {
                         item["problem"] = problem;
                     }

@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Harness.Cli;
 using Harness.Cli.Hooks;
+using Harness.Cli.Setup;
 using Harness.Core.Hooks;
 using Harness.Infrastructure.Clients;
 using Harness.Infrastructure.Completion;
@@ -60,6 +61,154 @@ public sealed class HookTests
         var command = ClientHookCleanup.Command(executable, "codex", windows);
         ClientHookCleanup.SplitExecutable(command).Executable.Should().Be(executable);
         command[0].Should().Be(windows ? '"' : '\'');
+    }
+
+    [Theory]
+    [InlineData(
+        "C:\\Program Files\\harness\\harness.exe",
+        "& 'C:\\Program Files\\harness\\harness.exe' hook event --client codex"
+    )]
+    [InlineData("C:\\it's $here`\\harness.exe", "& 'C:\\it''s $here`\\harness.exe' hook event --client codex")]
+    public void TheCodexWindowsCommandUsesTheCallOperatorAndRoundTrips(string executable, string expected)
+    {
+        var windows = ClientHookCleanup.WindowsCommand(ClientHookCleanup.Command(executable, "codex", windows: true));
+        windows.Should().Be(expected);
+        ClientHookCleanup.SplitExecutable(windows).Should().Be((executable, " hook event --client codex"));
+        ClientHookCleanup.IsHarness(windows, "event").Should().BeTrue();
+        ClientHookCleanup.CommandProblem(windows).Should().NotContain("not quoted");
+    }
+
+    [Fact]
+    public void ACodexWindowsEntryIsWrittenUpgradedOnceDetectedAndRemoved()
+    {
+        using var tree = new ClientTree();
+        var executable = Path.Combine(tree.Root, "it's harness", "harness.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(executable)!);
+        File.WriteAllText(executable, "");
+        var command = ClientHookCleanup.Command(executable, "codex", windows: true);
+        var windows = "& '" + executable.Replace("'", "''", StringComparison.Ordinal) + "' hook event --client codex";
+        var path = Path.Combine(tree.Root, "hooks.json");
+        var old = new JsonObject
+        {
+            ["theme"] = "preserve",
+            ["hooks"] = new JsonObject
+            {
+                ["PostToolUse"] = new JsonArray(
+                    new JsonObject
+                    {
+                        ["matcher"] = "Read",
+                        ["hooks"] = new JsonArray(
+                            new JsonObject { ["type"] = "command", ["command"] = "echo preserve" }
+                        ),
+                    },
+                    new JsonObject
+                    {
+                        ["matcher"] = "",
+                        ["hooks"] = new JsonArray(
+                            new JsonObject
+                            {
+                                ["type"] = "command",
+                                ["command"] = command,
+                                ["timeout"] = 10,
+                                ["async"] = true,
+                            }
+                        ),
+                    }
+                ),
+                ["SessionStart"] = new JsonArray(
+                    new JsonObject
+                    {
+                        ["hooks"] = new JsonArray(new JsonObject { ["type"] = "command", ["command"] = "other" }),
+                    }
+                ),
+            },
+        };
+        File.WriteAllText(path, old.ToJsonString());
+
+        ClientHookCleanup.Installed(path).Should().Be(command);
+        ClientHookCleanup.Problem(path, "codex", windows: true).Should().Be(ClientHookCleanup.CodexWindowsProblem);
+        ClientHookCleanup.Problem(path, "codex", windows: false).Should().BeEmpty();
+        var checks = HookCommandRunner
+            .ClientHookChecks(
+                new ClientPaths(tree.Root, tree.Paths.ClaudeFile, Path.Combine(tree.Root, "x.toml")),
+                tree.Root,
+                true
+            )
+            .Where(c => c.Name is "codex hook")
+            .ToArray();
+        checks.Should().ContainSingle();
+        checks[0].Level.Should().Be("warn");
+        checks[0].Detail.Should().Contain("command_windows");
+        checks[0].Fix.Should().Contain("harness hooks install").And.Contain("/hooks");
+        var setup = new SetupItem(
+            "codex (user)",
+            path,
+            true,
+            _ => Task.FromResult(0),
+            ClientHookCleanup.CodexWindowsProblem
+        );
+        setup.State.Should().Be("needs repair");
+        setup.Change.Should().Be(1);
+
+        ClientHookCleanup.Install(path, "codex", command).Action.Should().Be("update");
+        var upgraded = JsonNode.Parse(FileEditor.Read(path))!;
+        var items = upgraded["hooks"]!["PostToolUse"]!
+            .AsArray()
+            .SelectMany(g => g!["hooks"]!.AsArray())
+            .Select(h => h!.AsObject())
+            .ToArray();
+        items.Should().HaveCount(2);
+        var harness = items.Single(h => h["command"]!.GetValue<string>() == command);
+        harness["command_windows"]!.GetValue<string>().Should().Be(windows);
+        harness["async"]!.GetValue<bool>().Should().BeTrue();
+        upgraded["theme"]!.GetValue<string>().Should().Be("preserve");
+        upgraded["hooks"]!["SessionStart"]!.ToJsonString().Should().Contain("other");
+        ClientHookCleanup.Problem(path, "codex", windows: true).Should().BeEmpty();
+        var written = FileEditor.Read(path);
+        ClientHookCleanup.Install(path, "codex", command).Action.Should().Be("unchanged");
+        FileEditor.Read(path).Should().Be(written);
+
+        var removed = ClientHookCleanup.Remove(path, "codex");
+        removed.Action.Should().Be("remove");
+        removed.After.Should().Contain("echo preserve").And.NotContain("command_windows").And.NotContain("hook event");
+    }
+
+    [Fact]
+    public void OnlyACodexWindowsCommandGetsCommandWindows()
+    {
+        using var tree = new ClientTree();
+        var codex = Path.Combine(tree.Root, "codex.json");
+        var posix = Path.Combine(tree.Root, "posix.json");
+        var claude = Path.Combine(tree.Root, "claude.json");
+        ClientHookCleanup
+            .Install(codex, "codex", ClientHookCleanup.Command("C:\\h\\harness.exe", "codex", windows: true))
+            .Action.Should()
+            .Be("add");
+        JsonNode.Parse(FileEditor.Read(codex))!["hooks"]!["PostToolUse"]![0]!["hooks"]![0]!["command_windows"]!
+            .GetValue<string>()
+            .Should()
+            .Be("& 'C:\\h\\harness.exe' hook event --client codex");
+        ClientHookCleanup.Install(posix, "codex", ClientHookCleanup.Command("/opt/h/harness", "codex", windows: false));
+        FileEditor.Read(posix).Should().NotContain("command_windows");
+        ClientHookCleanup.Install(
+            claude,
+            "claude-code",
+            ClientHookCleanup.Command("C:\\h\\harness.exe", "claude-code", windows: true)
+        );
+        FileEditor.Read(claude).Should().NotContain("command_windows");
+    }
+
+    [Fact]
+    public void AnEntryKnownOnlyByItsWindowsCommandIsHarnessAndRemoved()
+    {
+        using var tree = new ClientTree();
+        var path = Path.Combine(tree.Root, "hooks.json");
+        File.WriteAllText(
+            path,
+            """{"hooks":{"PostToolUse":[{"hooks":[{"type":"command","command":"run-it","commandWindows":"& 'C:\\h\\harness.exe' hook event --client codex"}]}]}}"""
+        );
+        ClientHookCleanup.Installed(path).Should().Be("run-it");
+        ClientHookCleanup.Remove(path, "codex").After.Should().NotContain("harness.exe");
     }
 
     [Theory]

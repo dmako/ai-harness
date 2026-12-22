@@ -171,7 +171,7 @@ internal sealed class HookCommandRunner(TextWriter output, CliErrorOutput error,
         await output.WriteLineAsync(
             label + (installed.Length is 0 ? ": not installed" : ": installed (" + installed + ")")
         );
-        if (ClientHookCleanup.CommandProblem(installed) is { Length: > 0 } problem)
+        if (ClientHookCleanup.Problem(target.Path, client) is { Length: > 0 } problem)
         {
             await output.WriteLineAsync("    " + problem);
         }
@@ -287,7 +287,8 @@ internal sealed class HookCommandRunner(TextWriter output, CliErrorOutput error,
                                     Project = directory,
                                 },
                                 token
-                            )
+                            ),
+                        ClientHookCleanup.Problem(target.Path, client)
                     )
                 );
             }
@@ -331,6 +332,47 @@ internal sealed class HookCommandRunner(TextWriter output, CliErrorOutput error,
             await error.Writer.WriteLineAsync("harness " + verb + ": " + exception.Message);
             return 1;
         }
+    }
+
+    /// <summary>A warning for each installed client hook that does not run as written (doctor).</summary>
+    internal static IReadOnlyList<Harness.Infrastructure.Projects.HealthCheck> ClientHookChecks(
+        ClientPaths paths,
+        string root,
+        bool? windows = null
+    )
+    {
+        List<Harness.Infrastructure.Projects.HealthCheck> checks = [];
+        foreach (var client in new[] { "claude-code", "codex" })
+        {
+            foreach (var target in ClientHookCleanup.Targets(paths, client, "all", root))
+            {
+                string problem;
+                try
+                {
+                    problem = ClientHookCleanup.Problem(target.Path, client, windows);
+                }
+                catch (Exception exception) when (EditError(exception))
+                {
+                    problem = "unreadable: " + exception.Message;
+                }
+                if (problem.Length > 0)
+                {
+                    checks.Add(
+                        new(
+                            client + " hook",
+                            "warn",
+                            target.Scope + " scope in " + target.Path + ": " + problem,
+                            client is "codex"
+                                ? "run 'harness hooks install --kind codex --scope "
+                                    + target.Scope
+                                    + "', then re-approve it in Codex /hooks"
+                                : "run 'harness hooks install --kind claude-code --scope " + target.Scope + "'"
+                        )
+                    );
+                }
+            }
+        }
+        return checks;
     }
 
     private static bool EditError(Exception exception) =>

@@ -249,30 +249,41 @@ internal sealed class SetupFixture : IDisposable
     public Task<(int Code, string Output, string Error)> CliAsync(params string[] args) =>
         RunAsync([.. args, "--project", Repository.Root]);
 
+    public Task<(int Code, string Output, string Error)> RunAsync(
+        string[] args,
+        string input = "",
+        bool holdInput = false,
+        bool debug = false
+    ) => RunProgramAsync("dotnet", [Path.Combine(BinaryDirectory, "harness.dll"), .. args], input, holdInput, debug);
+
+    /// <summary>The build output of Harness.Cli for this test run's configuration (harness.dll and its apphost).</summary>
+    public static string BinaryDirectory =>
+        Path.Combine(
+            ProviderFixture.RepositoryRoot,
+            "src",
+            "Harness.Cli",
+            "bin",
+            Directory.GetParent(ProviderFixture.Worker)!.Parent!.Name,
+            TestDirectory.TargetFramework
+        );
+
+    /// <summary>Runs a program in the repository with this fixture's isolated client homes and configuration.</summary>
     [SuppressMessage(
         "Security",
         "S4036:Searching OS commands in PATH is security-sensitive",
-        Justification = "Integration tests execute installed dotnet directly with ArgumentList and isolated client homes."
+        Justification = "Integration tests execute installed dotnet and pwsh directly with ArgumentList and isolated client homes."
     )]
-    public async Task<(int Code, string Output, string Error)> RunAsync(
+    public async Task<(int Code, string Output, string Error)> RunProgramAsync(
+        string program,
         string[] args,
         string input = "",
         bool holdInput = false,
         bool debug = false
     )
     {
-        var binary = Path.Combine(
-            ProviderFixture.RepositoryRoot,
-            "src",
-            "Harness.Cli",
-            "bin",
-            Directory.GetParent(ProviderFixture.Worker)!.Parent!.Name,
-            TestDirectory.TargetFramework,
-            "harness.dll"
-        );
         using var process = new Process
         {
-            StartInfo = new("dotnet")
+            StartInfo = new(program)
             {
                 UseShellExecute = false,
                 RedirectStandardInput = true,
@@ -282,7 +293,6 @@ internal sealed class SetupFixture : IDisposable
                 WorkingDirectory = Repository.Root,
             },
         };
-        process.StartInfo.ArgumentList.Add(binary);
         foreach (var arg in args)
         {
             process.StartInfo.ArgumentList.Add(arg);

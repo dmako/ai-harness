@@ -221,7 +221,14 @@ internal sealed class DoctorCommand(
                 if (Directory.Exists(root))
                 {
                     var inspection = await lifecycle.InspectAsync(root, cancellationToken);
-                    checks = [.. inspection.Checks(information.Version)];
+                    checks =
+                    [
+                        .. inspection.Checks(information.Version),
+                        .. Harness.Cli.Hooks.HookCommandRunner.ClientHookChecks(
+                            Harness.Infrastructure.Clients.ClientPaths.Current(),
+                            inspection.Location.Root
+                        ),
+                    ];
                     if (await PackageSourcesAsync(inspection, cancellationToken) is { } packages)
                     {
                         checks.Add(packages);
@@ -284,6 +291,10 @@ internal sealed class DoctorCommand(
             List<HealthCheck> checks =
             [
                 .. inspection.Checks(information.Version),
+                .. Harness.Cli.Hooks.HookCommandRunner.ClientHookChecks(
+                    Harness.Infrastructure.Clients.ClientPaths.Current(),
+                    inspection.Location.Root
+                ),
                 .. await Harness.Cli.Scm.ScmDoctor.ChecksAsync(
                     ScmStore,
                     inspection.Scm,

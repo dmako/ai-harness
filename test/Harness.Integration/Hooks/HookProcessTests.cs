@@ -116,6 +116,65 @@ public sealed class HookProcessTests
     }
 
     [Fact]
+    public async Task TheCodexWindowsCommandRunsHarnessThroughPowerShellAndRecordsTheEvent()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Codex uses command_windows only on Windows");
+        var pwsh = (Environment.GetEnvironmentVariable("PATH") ?? "")
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .Select(directory => Path.Combine(directory, "pwsh.exe"))
+            .FirstOrDefault(File.Exists);
+        Assert.SkipWhen(pwsh is null, "PowerShell 7 (pwsh) is not installed");
+        using var fixture = await SetupFixture.CreateAsync();
+        // the built apphost, reached through a junction whose path needs PowerShell quoting
+        var link = Path.Combine(fixture.Home, "it's harness");
+        var junction = await fixture.RunProgramAsync(
+            "cmd.exe",
+            ["/c", "mklink", "/J", link, SetupFixture.BinaryDirectory]
+        );
+        junction.Code.Should().Be(0, junction.Error);
+        try
+        {
+            var executable = Path.Combine(link, "harness.exe");
+            var installed = await fixture.CliAsync(
+                "hooks",
+                "install",
+                "--kind",
+                "codex",
+                "--scope",
+                "user",
+                "--command",
+                executable
+            );
+            installed.Code.Should().Be(0, installed.Error);
+            var hooks = JsonNode.Parse(FileEditor.Read(Path.Combine(fixture.Home, "codex", "hooks.json")))!;
+            var windows = hooks["hooks"]!["PostToolUse"]![0]!["hooks"]![0]!["command_windows"]!.GetValue<string>();
+            windows
+                .Should()
+                .Be("& '" + executable.Replace("'", "''", StringComparison.Ordinal) + "' hook event --client codex");
+            var payload = JsonSerializer.Serialize(
+                new
+                {
+                    session_id = "powershell-session",
+                    cwd = fixture.Repository.Root,
+                    tool_name = "Read",
+                    tool_input = new { file_path = Path.Combine(fixture.Repository.Root, "src", "a.cs") },
+                }
+            );
+            var result = await fixture.RunProgramAsync(pwsh, ["-NoProfile", "-Command", windows], payload);
+            result.Code.Should().Be(0, result.Error);
+            var rows = Events(fixture);
+            rows.Should().ContainSingle();
+            rows[0]!["client"]!.GetValue<string>().Should().Be("codex");
+            rows[0]!["session_id"]!.GetValue<string>().Should().Be("powershell-session");
+            (await fixture.CliAsync("hooks", "status")).Output.Should().NotContain("command_windows");
+        }
+        finally
+        {
+            Directory.Delete(link);
+        }
+    }
+
+    [Fact]
     public async Task GitHookLocationFollowsRelativeHooksPathAndPreservesForeignShell()
     {
         using var fixture = await SetupFixture.CreateAsync();
