@@ -130,40 +130,72 @@ public static class DeadCodeReader
                 continue;
             }
 
-            if (!projects.TryGetValue(Path.GetDirectoryName(path) ?? "", out var project))
-            {
-                project = ProjectOf(root, path);
-                projects[Path.GetDirectoryName(path) ?? ""] = project;
-            }
-
-            var noun = Noun(item.Label ?? "");
             byKey[key] = (
-                new()
-                {
-                    Kind = Kind,
-                    Level = "info",
-                    Key = key,
-                    Measure = 1,
-                    Title = $"{subject} is not used",
-                    Why =
-                        $"Nothing in the solution references this {noun} ({item.Provider} finds no reference to it, "
-                        + "compiler-exact). Code outside the solution, reflection and markup are not seen, and public "
-                        + "symbols are not asked.",
-                    Fix =
-                        "Delete it, or use it where it was meant to be used. If something the compiler cannot see "
-                        + "reaches it (reflection, markup, a source generator), mark it by design.",
-                    Project = project.Length > 0 ? project : null,
-                    Language = "csharp",
-                    Evidence = [place],
-                    Basis = "fact",
-                    Source = new(item.Provider, item.Tool.Length is 0 ? null : item.Tool),
-                },
+                SymbolFinding(item, key, subject, place, ProjectFor(projects, root, path)),
                 KindOrder(item.Label ?? "")
             );
         }
 
+        var found = Capped(byKey.Values, marked);
+        if (truncated && items.Count > 0)
+        {
+            found.Add(Cut(items[0]));
+        }
+
+        return found;
+    }
+
+    private static string ProjectFor(Dictionary<string, string> projects, string root, string path)
+    {
+        var directory = Path.GetDirectoryName(path) ?? "";
+        if (!projects.TryGetValue(directory, out var project))
+        {
+            project = ProjectOf(root, path);
+            projects[directory] = project;
+        }
+
+        return project;
+    }
+
+    private static ArchitectureFinding SymbolFinding(
+        ProviderItem item,
+        string key,
+        string subject,
+        string place,
+        string project
+    )
+    {
+        var noun = Noun(item.Label ?? "");
+        return new()
+        {
+            Kind = Kind,
+            Level = "info",
+            Key = key,
+            Measure = 1,
+            Title = $"{subject} is not used",
+            Why =
+                $"Nothing in the solution references this {noun} ({item.Provider} finds no reference to it, "
+                + "compiler-exact). Code outside the solution, reflection and markup are not seen, and public "
+                + "symbols are not asked.",
+            Fix =
+                "Delete it, or use it where it was meant to be used. If something the compiler cannot see "
+                + "reaches it (reflection, markup, a source generator), mark it by design.",
+            Project = project.Length > 0 ? project : null,
+            Language = "csharp",
+            Evidence = [place],
+            Basis = "fact",
+            Source = new(item.Provider, item.Tool.Length is 0 ? null : item.Tool),
+        };
+    }
+
+    /// <summary>Per project the marked findings and at most <see cref="PerProject"/> unmarked ones, plus a finding for the rest.</summary>
+    private static List<ArchitectureFinding> Capped(
+        IEnumerable<(ArchitectureFinding Finding, int Order)> findings,
+        IReadOnlySet<string>? marked
+    )
+    {
         List<ArchitectureFinding> found = [];
-        foreach (var group in byKey.Values.GroupBy(pair => pair.Finding.Project ?? "", StringComparer.Ordinal))
+        foreach (var group in findings.GroupBy(pair => pair.Finding.Project ?? "", StringComparer.Ordinal))
         {
             var ordered = group
                 .OrderBy(pair => pair.Order)
@@ -177,11 +209,6 @@ public static class DeadCodeReader
             {
                 found.Add(More(group.Key, unmarked.Length - PerProject, ordered[0].Source));
             }
-        }
-
-        if (truncated && items.Count > 0)
-        {
-            found.Add(Cut(items[0]));
         }
 
         return found;
