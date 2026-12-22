@@ -8,8 +8,16 @@ using Harness.Infrastructure.Configuration;
 
 namespace Harness.Infrastructure.Architecture.PackageFeeds;
 
-/// <summary>What a source's NuGet V3 service index offers: the flat container and the vulnerability index, if any.</summary>
-public sealed record NuGetService(string BaseAddress, string Vulnerabilities);
+/// <summary>
+/// What a source's NuGet V3 service index offers: the flat container, and the vulnerability index, the search service
+/// and the registrations (package metadata) base, each empty when it offers none.
+/// </summary>
+public sealed record NuGetService(
+    string BaseAddress,
+    string Vulnerabilities,
+    string Search = "",
+    string Registrations = ""
+);
 
 /// <summary>One page the VulnerabilityInfo index lists (base, update), with when it last changed.</summary>
 public sealed record VulnerabilityPage(string Name, string Location, string Updated);
@@ -57,8 +65,24 @@ public sealed class NuGetFeed(HttpClient http)
         )
     );
 
+    private static readonly Lazy<HttpClient> SharedDownloads = new(() =>
+    {
+        var client = Create(
+            new SocketsHttpHandler
+            {
+                AutomaticDecompression = DecompressionMethods.All,
+                PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+            }
+        );
+        client.Timeout = TimeSpan.FromSeconds(60);
+        return client;
+    });
+
     /// <summary>The process's client for package sources: decompressing, 20 s per request.</summary>
     public static HttpClient Default => Shared.Value;
+
+    /// <summary>The client the built-in NuGet provider reads through: as <see cref="Default"/>, 60 s for a download.</summary>
+    public static HttpClient Downloads => SharedDownloads.Value;
 
     public static HttpClient Create(HttpMessageHandler handler, bool disposeHandler = true)
     {
@@ -99,8 +123,54 @@ public sealed class NuGetFeed(HttpClient http)
     public async Task<string> TextAsync(string location, NuGetCredential? credential, CancellationToken token) =>
         await GetAsync(location, credential, token).ConfigureAwait(false) ?? throw Invalid(location);
 
+    /// <summary>A document the source may not have (a package's registration, a search answer): null for 404.</summary>
+    public Task<string?> OptionalTextAsync(string location, NuGetCredential? credential, CancellationToken token) =>
+        GetAsync(location, credential, token);
+
+    /// <summary>A file's bytes (a .nupkg from the flat container), null for 404.</summary>
+    public async Task<byte[]?> BytesAsync(string location, NuGetCredential? credential, CancellationToken token)
+    {
+        using var response = await SendAsync(location, credential, token).ConfigureAwait(false);
+        if (response is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return await response.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false);
+        }
+        catch (HttpRequestException error)
+        {
+            throw new PackageSourceException("unreachable", error.Message);
+        }
+    }
+
     /// <summary>The body of a GET, null for 404; a failure says whether the source is unreachable or unauthorized.</summary>
     private async Task<string?> GetAsync(string location, NuGetCredential? credential, CancellationToken token)
+    {
+        using var response = await SendAsync(location, credential, token).ConfigureAwait(false);
+        if (response is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return await response.Content.ReadAsStringAsync(token).ConfigureAwait(false);
+        }
+        catch (HttpRequestException error)
+        {
+            throw new PackageSourceException("unreachable", error.Message);
+        }
+    }
+
+    /// <summary>A successful GET's response, null for 404; a failure says whether the source is unreachable or unauthorized.</summary>
+    private async Task<HttpResponseMessage?> SendAsync(
+        string location,
+        NuGetCredential? credential,
+        CancellationToken token
+    )
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, location);
         if (
@@ -131,6 +201,11 @@ public sealed class NuGetFeed(HttpClient http)
             );
         }
 
+        if (response.IsSuccessStatusCode)
+        {
+            return response;
+        }
+
         using (response)
         {
             switch (response.StatusCode)
@@ -145,20 +220,11 @@ public sealed class NuGetFeed(HttpClient http)
                             + response.ReasonPhrase
                             + (credential is { Problem.Length: > 0 } ? " (" + credential.Problem + ")" : "")
                     );
-                case var status when !response.IsSuccessStatusCode:
+                default:
                     throw new PackageSourceException(
                         "unreachable",
-                        ((int)status).ToString(CultureInfo.InvariantCulture) + " " + response.ReasonPhrase
+                        ((int)response.StatusCode).ToString(CultureInfo.InvariantCulture) + " " + response.ReasonPhrase
                     );
-            }
-
-            try
-            {
-                return await response.Content.ReadAsStringAsync(token).ConfigureAwait(false);
-            }
-            catch (HttpRequestException error)
-            {
-                throw new PackageSourceException("unreachable", error.Message);
             }
         }
     }
@@ -186,9 +252,18 @@ public sealed class NuGetFeed(HttpClient http)
                     .FirstOrDefault(id => id.Length > 0)
                 ?? "";
             var flat = Find("PackageBaseAddress/3.0.0");
-            return flat.Length is 0
-                ? throw new PackageSourceException("invalid", "the service index offers no PackageBaseAddress/3.0.0")
-                : new(flat, Find("VulnerabilityInfo/"));
+            if (flat.Length is 0)
+            {
+                throw new PackageSourceException("invalid", "the service index offers no PackageBaseAddress/3.0.0");
+            }
+
+            var registrations = Find("RegistrationsBaseUrl/3.6.0");
+            return new(
+                flat,
+                Find("VulnerabilityInfo/"),
+                Find("SearchQueryService"),
+                registrations.Length > 0 ? registrations : Find("RegistrationsBaseUrl")
+            );
         }
         catch (JsonException error)
         {

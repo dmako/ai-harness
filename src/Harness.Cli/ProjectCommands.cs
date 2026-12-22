@@ -34,7 +34,7 @@ internal sealed class DoctorSettings : InspectSettings
 {
     public bool All { get; init; }
 
-    /// <summary>The check whose fix to apply ('--fix nuget-config'); empty runs the checks.</summary>
+    /// <summary>The check whose fix to apply ('--fix roslyn-config'); empty runs the checks.</summary>
     public string Fix { get; init; } = "";
 
     public bool DryRun { get; init; }
@@ -327,8 +327,7 @@ internal sealed class DoctorCommand(
 
     /// <summary>
     /// 'harness doctor --fix &lt;check&gt;': applies the fix harness can make itself, showing the change (only showing
-    /// it with --dry-run). Today that is nuget-config, which writes the nuget provider's override into the project's
-    /// .harness/config.toml.
+    /// it with --dry-run): roslyn-config, which writes the proposed roslyn-backed-mcp settings, and workspace.
     /// </summary>
     private async Task<int> FixAsync(DoctorSettings settings, CancellationToken cancellationToken)
     {
@@ -342,43 +341,11 @@ internal sealed class DoctorCommand(
             return await WorkspaceFixAsync(settings, cancellationToken);
         }
 
-        if (settings.Fix != NuGetProviderCheck.Name)
-        {
-            await output.WriteLineAsync(
-                $"harness doctor --fix: no fix for '{settings.Fix}' (fixable: {NuGetProviderCheck.Name}, {RoslynProviderCheck.Name}, {ProviderWorkspaceView.Check})",
-                CancellationToken.None
-            );
-            return 2;
-        }
-
-        var fix = await NuGetProviderFix.ApplyAsync(
-            settings.Project,
-            lifecycle.GlobalConfigurationPath,
-            settings.DryRun,
-            lifecycle.NuGetUserFile,
-            cancellationToken
+        await output.WriteLineAsync(
+            $"harness doctor --fix: no fix for '{settings.Fix}' (fixable: {RoslynProviderCheck.Name}, {ProviderWorkspaceView.Check})",
+            CancellationToken.None
         );
-        if (settings.Json)
-        {
-            await output.WriteLineAsync(HarnessJson.Serialize(fix, ProjectOutput.JsonOptions), CancellationToken.None);
-            return fix.Ok ? 0 : 1;
-        }
-
-        await output.WriteLineAsync(fix.Message, CancellationToken.None);
-        foreach (var line in fix.Lines)
-        {
-            await output.WriteLineAsync("  " + line, CancellationToken.None);
-        }
-
-        if (fix.Changed)
-        {
-            await output.WriteLineAsync(
-                settings.DryRun ? "Dry run: nothing was changed." : $"Undo: remove that table from {fix.Path}.",
-                CancellationToken.None
-            );
-        }
-
-        return fix.Ok ? 0 : 1;
+        return 2;
     }
 
     /// <summary>
@@ -402,23 +369,21 @@ internal sealed class DoctorCommand(
                 ["ok"] = fix.File.Ok,
                 ["message"] = fix.File.Message,
                 ["provider"] = fix.Provider,
-                ["changes"] = new System.Text.Json.Nodes.JsonArray(
-                    [
-                        .. fix.Applied.Select(finding =>
-                            (System.Text.Json.Nodes.JsonNode)
-                                new System.Text.Json.Nodes.JsonObject
-                                {
-                                    ["key"] = finding.Key,
-                                    ["from"] = finding.Current,
-                                    ["to"] = finding.Proposed,
-                                    ["why"] = finding.Message,
-                                }
-                        ),
-                    ]
-                ),
-                ["running"] = new System.Text.Json.Nodes.JsonArray(
-                    [.. fix.Running.Select(record => (System.Text.Json.Nodes.JsonNode)record.Key)]
-                ),
+                ["changes"] = new System.Text.Json.Nodes.JsonArray([
+                    .. fix.Applied.Select(finding =>
+                        (System.Text.Json.Nodes.JsonNode)
+                            new System.Text.Json.Nodes.JsonObject
+                            {
+                                ["key"] = finding.Key,
+                                ["from"] = finding.Current,
+                                ["to"] = finding.Proposed,
+                                ["why"] = finding.Message,
+                            }
+                    ),
+                ]),
+                ["running"] = new System.Text.Json.Nodes.JsonArray([
+                    .. fix.Running.Select(record => (System.Text.Json.Nodes.JsonNode)record.Key),
+                ]),
             };
             await output.WriteLineAsync(json.ToJsonString(), CancellationToken.None);
             return fix.File.Ok ? 0 : 1;
@@ -448,7 +413,10 @@ internal sealed class DoctorCommand(
         var views = ProviderWorkspaceState.For(loaded, location.Root, lifecycle.GlobalConfigurationPath);
         if (views.Count is 0)
         {
-            await output.WriteLineAsync("workspace: no provider loads a workspace for this repository", CancellationToken.None);
+            await output.WriteLineAsync(
+                "workspace: no provider loads a workspace for this repository",
+                CancellationToken.None
+            );
             return 0;
         }
 
@@ -473,7 +441,9 @@ internal sealed class DoctorCommand(
                 location.Root,
                 new ProviderProcessFactory(),
                 detectedLanguages: ProviderRouting.DetectLanguages(location.Root),
-                observations: new ProviderObservations(ProviderObservations.DirectoryFor(lifecycle.GlobalConfigurationPath)),
+                observations: new ProviderObservations(
+                    ProviderObservations.DirectoryFor(lifecycle.GlobalConfigurationPath)
+                ),
                 workspaces: new ProviderWorkspaces(ProviderWorkspaces.DirectoryFor(lifecycle.GlobalConfigurationPath))
             )
         )

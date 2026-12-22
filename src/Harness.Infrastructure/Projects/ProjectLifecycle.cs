@@ -43,7 +43,10 @@ public sealed class ProjectLifecycle(string? globalConfigurationPath = null, str
     public string GlobalConfigurationPath => globalConfigurationPath ?? ConfigurationPaths.GlobalPath();
     public string Version => version;
 
-    /// <summary>The user-level NuGet.Config the nuget-config check reads: null for this system's, empty for none.</summary>
+    /// <summary>
+    /// The user-level NuGet.Config package lookups and the built-in NuGet provider read: null for this system's,
+    /// empty for none.
+    /// </summary>
     public string? NuGetUserFile { get; init; }
     public MachineRegistry Registry =>
         new(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(GlobalConfigurationPath))!, "projects.json"));
@@ -392,11 +395,6 @@ public sealed class ProjectLifecycle(string? globalConfigurationPath = null, str
         if (configError is null)
         {
             inspection = inspection with { Search = SearchCheck(loaded.Value.Providers) };
-            if (NuGetProviderFix.Check(loaded, root, NuGetUserFile) is { } nuget)
-            {
-                inspection = inspection with { NuGet = NuGetProviderFix.Health(nuget) };
-            }
-
             if (RoslynProviderFix.Check(loaded, root, GlobalConfigurationPath) is { } roslyn)
             {
                 inspection = inspection with { Roslyn = RoslynProviderFix.Health(roslyn) };

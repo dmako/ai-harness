@@ -48,7 +48,11 @@ public sealed class PackageMetadata(
     private static readonly ConcurrentDictionary<string, Lazy<Task>> InFlight = new(StringComparer.Ordinal);
 
     private readonly NuGetFeed _feed = new(http ?? NuGetFeed.Default);
-    private DateTimeOffset Now => clock?.Invoke() ?? DateTimeOffset.UtcNow;
+
+    internal DateTimeOffset Now => clock?.Invoke() ?? DateTimeOffset.UtcNow;
+
+    /// <summary>The feed requests go through (the built-in NuGet provider's too).</summary>
+    internal NuGetFeed Feed => _feed;
 
     public static PackageMetadata For(string globalConfigurationPath, HttpClient? http = null) =>
         new(PackageMetadataCache.For(globalConfigurationPath), http);
@@ -163,7 +167,7 @@ public sealed class PackageMetadata(
                 var service = await _feed
                     .ServiceAsync(source.Location, settings.Credentials.GetValueOrDefault(source.Key), token)
                     .ConfigureAwait(false);
-                cache.SaveService(source.Location, new(Now, service.BaseAddress, service.Vulnerabilities));
+                Save(source, service);
             }
             catch (PackageSourceException error)
             {
@@ -174,7 +178,42 @@ public sealed class PackageMetadata(
         return problems;
     }
 
-    private static bool Http(NuGetSource source) =>
+    private void Save(NuGetSource source, NuGetService service) =>
+        cache.SaveService(
+            source.Location,
+            new(Now, service.BaseAddress, service.Vulnerabilities, service.Search, service.Registrations)
+        );
+
+    /// <summary>
+    /// A source's service index, from the cache while it is fresh (one an earlier harness stored without the search
+    /// and registrations resources is read again), else from the source; null when a cache-only lookup has none.
+    /// </summary>
+    internal Task<NuGetService?> ServiceForAsync(
+        NuGetSettings settings,
+        NuGetSource source,
+        PackageLookupMode mode,
+        CancellationToken token
+    ) => ServiceAsync(source, settings.Credentials.GetValueOrDefault(source.Key), mode, token);
+
+    /// <summary>The versions a source lists for a package (cached 24 h); null when it does not have the package.</summary>
+    internal async Task<IReadOnlyList<string>?> VersionListAsync(
+        NuGetSettings settings,
+        NuGetSource source,
+        NuGetService service,
+        string id,
+        PackageLookupMode mode,
+        CancellationToken token
+    ) =>
+        await VersionsAsync(source, service, settings.Credentials.GetValueOrDefault(source.Key), id, mode, token)
+            .ConfigureAwait(false)
+            is { Found: true } list
+            ? list.Versions
+            : null;
+
+    /// <summary>Whether a cached answer of this age may be used.</summary>
+    internal bool IsUsable(DateTimeOffset fetched, PackageLookupMode mode) => Usable(fetched, mode);
+
+    internal static bool Http(NuGetSource source) =>
         Uri.TryCreate(source.Location, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https";
 
     private bool Usable(DateTimeOffset fetched, PackageLookupMode mode) =>
@@ -189,9 +228,13 @@ public sealed class PackageMetadata(
         CancellationToken token
     )
     {
-        if (cache.Service(source.Location) is { } cached && Usable(cached.Fetched, mode))
+        if (
+            cache.Service(source.Location) is { } cached
+            && Usable(cached.Fetched, mode)
+            && (cached.Complete || mode is PackageLookupMode.CacheOnly)
+        )
         {
-            return new(cached.BaseAddress, cached.Vulnerabilities);
+            return new(cached.BaseAddress, cached.Vulnerabilities, cached.Search, cached.Registrations);
         }
 
         if (mode is PackageLookupMode.CacheOnly)
@@ -204,7 +247,7 @@ public sealed class PackageMetadata(
                 () => _feed.ServiceAsync(source.Location, credential, token)
             )
             .ConfigureAwait(false);
-        cache.SaveService(source.Location, new(Now, service.BaseAddress, service.Vulnerabilities));
+        Save(source, service);
         return service;
     }
 
@@ -358,7 +401,7 @@ public sealed class PackageMetadata(
     }
 
     /// <summary>One request per key at a time in this process; later callers wait for the first one's answer.</summary>
-    private static async Task<T> Shared<T>(string key, Func<Task<T>> request)
+    internal static async Task<T> Shared<T>(string key, Func<Task<T>> request)
     {
         var lazy = InFlight.GetOrAdd(key, _ => new Lazy<Task>(request));
         try

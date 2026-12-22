@@ -356,7 +356,7 @@ public sealed class ProviderTools(
             output["note"] =
                 "no provider offers "
                 + capability
-                + "; configure a package provider such as NugetMcpServer (see: harness docs providers)";
+                + "; the built-in NuGet provider serves C# repositories unless [providers.nuget] enabled = false (see: harness docs providers)";
             return output;
         }
         AddPackageResults(output, results);
@@ -420,7 +420,7 @@ public sealed class ProviderTools(
         if (items.Count is 0 && answers.Count is 0 && errors.Count > 0)
         {
             output["note"] =
-                "no package provider could answer (errors above): a package from a private feed may not be reachable by the provider. Read its restored copy instead (NuGet: ~/.nuget/packages/<id>/<version>/, with its XML docs), or search_project kind symbol for how this repository uses it";
+                "no package provider could answer (errors above): check the package id, version or type, and that the repository's nuget.config names a source that has the package (with its credentials). Else read its restored copy (NuGet: ~/.nuget/packages/<id>/<version>/, with its XML docs), or search_project kind symbol for how this repository uses it";
         }
     }
 

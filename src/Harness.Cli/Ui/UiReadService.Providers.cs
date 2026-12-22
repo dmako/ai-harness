@@ -37,7 +37,12 @@ internal sealed partial class UiReadService
                 inspection.Location.Configuration.Value.Providers,
                 inspection.Location.Root,
                 new ProviderProcessFactory(),
-                builtInSearch: true
+                builtInSearch: true,
+                packages: BuiltInPackages.Factory(
+                    lifecycle,
+                    inspection.Location.Root,
+                    inspection.Location.Configuration.Value
+                )
             );
             foreach (var provider in providers.Providers())
             {
@@ -312,14 +317,11 @@ internal sealed partial class UiReadService
         var metrics = store.Metrics(since);
         var trends = store.Trends(since, DateTimeOffset.UtcNow);
         var languages = ProviderRouting.DetectLanguages(root);
-        // the nuget provider against the repository's nuget.config, with Fix where harness can write the override
-        var nuget = NuGetProviderFix.Check(location.Configuration, location.Root, lifecycle.NuGetUserFile);
         // the roslyn-backed-mcp provider's settings against the repository, with Fix where harness proposes a value
         var roslyn = RoslynProviderFix.Check(location.Configuration, location.Root, lifecycle.GlobalConfigurationPath);
         // providers whose calls in the last day mostly fail (TASK-0267), the rule doctor and provider_status share
         var degraded = store.Degraded(DateTimeOffset.UtcNow);
-        var providers = configuration
-            .Providers.OrderBy(p => p.Key, StringComparer.Ordinal)
+        var providers = Listed(configuration.Providers, languages)
             .Select(p =>
             {
                 var view = ProviderView(p.Key, p.Value, languages);
@@ -336,7 +338,7 @@ internal sealed partial class UiReadService
                     };
                 }
                 view["capabilities"] = ProviderCapabilities(p.Key, p.Value, metrics, trends);
-                if (ProviderHealth(p.Key, nuget, roslyn) is { } check)
+                if (ProviderHealth(p.Key, roslyn) is { } check)
                 {
                     view["check"] = new JsonObject
                     {
@@ -452,13 +454,35 @@ internal sealed partial class UiReadService
         return capabilities.Length is 0 ? null : UiJson.Node(capabilities);
     }
 
-    private static HealthCheck? ProviderHealth(string name, NuGetProviderCheck? nuget, RoslynCheck? roslyn)
+    private static HealthCheck? ProviderHealth(string name, RoslynCheck? roslyn) =>
+        roslyn is not null && roslyn.Provider == name ? RoslynProviderFix.Health(roslyn) : null;
+
+    /// <summary>
+    /// The configured providers by name, with the built-in NuGet provider among them where it serves (a C#
+    /// repository, or its own table): its capabilities declared, as it offers them all.
+    /// </summary>
+    private static IEnumerable<KeyValuePair<string, ProviderConfiguration>> Listed(
+        Dictionary<string, ProviderConfiguration> configured,
+        IReadOnlyList<string> languages
+    )
     {
-        if (nuget is not null && nuget.Provider == name)
+        var listed = configured.ToDictionary(StringComparer.Ordinal);
+        if (
+            PackageTools.BuiltIn(configured)
+            && (
+                configured.ContainsKey(PackageTools.ProviderName)
+                || languages.Intersect(PackageTools.Languages, StringComparer.Ordinal).Any()
+            )
+        )
         {
-            return NuGetProviderFix.Health(nuget);
+            var builtIn = PackageTools.Settings(configured);
+            listed[PackageTools.ProviderName] = builtIn with
+            {
+                Only = builtIn.Only.Length > 0 ? builtIn.Only : [.. PackageTools.Offered],
+            };
         }
-        return roslyn is not null && roslyn.Provider == name ? RoslynProviderFix.Health(roslyn) : null;
+
+        return listed.OrderBy(pair => pair.Key, StringComparer.Ordinal);
     }
 
     private static async Task<JsonNode?> HooksAsync(

@@ -214,7 +214,7 @@ public sealed class ProviderFacadeTests
     public async Task EmbeddedPacksMatchReviewedSourcesAndOverridesRouteCodeAndPackagesLazily()
     {
         using var fixture = new ProviderFixture();
-        ConfigurationLoader.Packs.Should().Equal("codebase-memory", "nuget", "rg-fd", "ripwire", "roslyn-backed-mcp");
+        ConfigurationLoader.Packs.Should().Equal("codebase-memory", "rg-fd", "ripwire", "roslyn-backed-mcp");
         var file = Path.Combine(fixture.Root, "config.toml");
         fixture.Write("App.csproj", "<Project />");
         fixture.Write(
@@ -232,12 +232,44 @@ public sealed class ProviderFacadeTests
         );
         var configuration = ConfigurationLoader.LoadFiles("", file).Value;
         var factory = new CountingFactory();
-        await using var registry = ConfiguredProviders.Build(configuration.Providers, fixture.Root, factory);
+        configuration
+            .Providers["nuget"]
+            .Type.Should()
+            .Be("builtin", "the retired nuget pack's table is the built-in provider's");
+        configuration.Providers["nuget"].Command.Should().BeEmpty("the pack's keys are left out");
+        await using (var withoutPackages = ConfiguredProviders.Build(configuration.Providers, fixture.Root, factory))
+        {
+            withoutPackages.Providers().Select(provider => provider.Name).Should().Equal("codebase-memory");
+        }
+
+        await using var registry = ConfiguredProviders.Build(
+            configuration.Providers,
+            fixture.Root,
+            factory,
+            packages: settings => new Harness.Infrastructure.Architecture.PackageFeeds.NuGetPackageProvider(
+                "nuget",
+                fixture.Root,
+                new(file)
+            )
+        );
         registry.Providers().Select(provider => provider.Name).Should().Equal("codebase-memory", "nuget");
         registry.For(Capabilities.SymbolSearch).Should().ContainSingle().Which.Name.Should().Be("codebase-memory");
         registry.For(Capabilities.PackageInfo).Should().ContainSingle().Which.Name.Should().Be("nuget");
         registry.For(Capabilities.TextSearch).Should().BeEmpty();
-        factory.Ids.Should().BeEmpty();
+        factory.Ids.Should().BeEmpty("the built-in NuGet provider starts no process");
+        var status = await Call(new ProviderTools(registry), "provider_status");
+        var nuget = status
+            .GetProperty("providers")
+            .EnumerateArray()
+            .Single(p => p.GetProperty("name").GetString() == "nuget");
+        nuget.GetProperty("state").GetString().Should().Be("ready");
+        nuget.GetProperty("detail").GetString().Should().StartWith("built-in: NuGet V3 from ");
+        nuget
+            .GetProperty("capabilities")
+            .EnumerateArray()
+            .Select(c => c.GetString())
+            .Should()
+            .BeEquivalentTo("package.search", "package.info", "package.types", "package.type_definition");
     }
 
     [Fact]

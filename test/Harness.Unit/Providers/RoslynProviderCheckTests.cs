@@ -33,7 +33,10 @@ public sealed class RoslynProviderCheckTests
             env.Remove(key);
         }
 
-        return provider with { Env = env };
+        return provider with
+        {
+            Env = env,
+        };
     }
 
     private static RoslynCheck Check(ProviderConfiguration provider, RoslynContext? context = null) =>
@@ -53,8 +56,9 @@ public sealed class RoslynProviderCheckTests
         check.Findings.Should().BeEmpty();
         (check.Level, check.Fix).Should().Be(("ok", null));
         check.Detail.Should().Be("[providers.roslyn-backed-mcp] settings fit the repository");
-        RoslynProviderCheck.Find(new Dictionary<string, ProviderConfiguration> { [Name] = Provider() })!.Value.Name
-            .Should()
+        RoslynProviderCheck
+            .Find(new Dictionary<string, ProviderConfiguration> { [Name] = Provider() })!
+            .Value.Name.Should()
             .Be(Name);
         RoslynProviderCheck
             .Find(new Dictionary<string, ProviderConfiguration> { [Name] = Provider("enabled = false\n") })
@@ -65,25 +69,40 @@ public sealed class RoslynProviderCheckTests
     [Fact]
     public void EverySettingTheCheckReadsIsListedWithItsDefault()
     {
-        RoslynProviderCheck.Settings.Select(setting => setting.Name)
+        RoslynProviderCheck
+            .Settings.Select(setting => setting.Name)
             .Should()
-            .Contain(
-                [
-                    RoslynProviderCheck.SanctionedRoots,
-                    RoslynProviderCheck.MaxWorkspaces,
-                    RoslynProviderCheck.RequestTimeout,
-                    RoslynProviderCheck.BuildTimeout,
-                    RoslynProviderCheck.RateLimit,
-                    RoslynProviderCheck.RateWindow,
-                    RoslynProviderCheck.FailOpen,
-                ]
-            )
+            .Contain([
+                RoslynProviderCheck.SanctionedRoots,
+                RoslynProviderCheck.MaxWorkspaces,
+                RoslynProviderCheck.RequestTimeout,
+                RoslynProviderCheck.BuildTimeout,
+                RoslynProviderCheck.RateLimit,
+                RoslynProviderCheck.RateWindow,
+                RoslynProviderCheck.FailOpen,
+            ])
             .And.OnlyHaveUniqueItems();
-        RoslynProviderCheck.Settings.Should().OnlyContain(setting => setting.Default.Length > 0 && setting.Effect.Length > 0);
+        RoslynProviderCheck
+            .Settings.Should()
+            .OnlyContain(setting => setting.Default.Length > 0 && setting.Effect.Length > 0);
         var pack = File.ReadAllText(
-            Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "Harness.Infrastructure", "Configuration", "Packs", "roslyn-backed-mcp.toml")
+            Path.Combine(
+                AppContext.BaseDirectory,
+                "..",
+                "..",
+                "..",
+                "..",
+                "..",
+                "src",
+                "Harness.Infrastructure",
+                "Configuration",
+                "Packs",
+                "roslyn-backed-mcp.toml"
+            )
         );
-        RoslynProviderCheck.Settings.Should().OnlyContain(setting => pack.Contains(setting.Name, StringComparison.Ordinal));
+        RoslynProviderCheck
+            .Settings.Should()
+            .OnlyContain(setting => pack.Contains(setting.Name, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -93,7 +112,10 @@ public sealed class RoslynProviderCheckTests
 
         (finding.Level, finding.Current, finding.Proposed).Should().Be(("fail", "", "{root}"));
         finding.Change.Should().Be("ROSLYNMCP_SANCTIONED_ROOTS: (unset) to {root}");
-        var open = Without(Provider("env = { ROSLYNMCP_PATH_VALIDATION_FAIL_OPEN = \"true\" }\n"), RoslynProviderCheck.SanctionedRoots);
+        var open = Without(
+            Provider("env = { ROSLYNMCP_PATH_VALIDATION_FAIL_OPEN = \"true\" }\n"),
+            RoslynProviderCheck.SanctionedRoots
+        );
         Single(Check(open), "sanctioned-roots").Level.Should().Be("warn");
     }
 
@@ -101,7 +123,7 @@ public sealed class RoslynProviderCheckTests
     public void SanctionedRootsMustHoldEveryWorktreeTheProviderServes()
     {
         var other = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "repo-feature"));
-        var fixedRoot = Provider($"env = {{ ROSLYNMCP_SANCTIONED_ROOTS = {NuGetProviderCheck.Toml(Root)} }}\n");
+        var fixedRoot = Provider($"env = {{ ROSLYNMCP_SANCTIONED_ROOTS = {TomlValues.Toml(Root)} }}\n");
         var context = new RoslynContext { Root = Root, Worktrees = [Root, other] };
 
         var finding = Single(Check(fixedRoot, context), "sanctioned-roots");
@@ -109,9 +131,11 @@ public sealed class RoslynProviderCheckTests
         (finding.Level, finding.Current, finding.Proposed).Should().Be(("fail", Root, "{root}"));
         finding.Message.Should().Contain(other).And.NotContain(Root + ",");
         Check(Provider(), context).Findings.Should().BeEmpty("each worktree sanctions its own root");
-        var parent = Provider($"env = {{ ROSLYNMCP_SANCTIONED_ROOTS = {NuGetProviderCheck.Toml(Path.GetTempPath())} }}\n");
+        var parent = Provider($"env = {{ ROSLYNMCP_SANCTIONED_ROOTS = {TomlValues.Toml(Path.GetTempPath())} }}\n");
         Check(parent, context).Findings.Should().BeEmpty("both lie below it");
-        Check(Provider("env = { ROSLYNMCP_SANCTIONED_ROOTS = \".\" }\n"), context).Findings.Should().BeEmpty("it starts in the worktree");
+        Check(Provider("env = { ROSLYNMCP_SANCTIONED_ROOTS = \".\" }\n"), context)
+            .Findings.Should()
+            .BeEmpty("it starts in the worktree");
     }
 
     [Fact]
@@ -176,19 +200,27 @@ public sealed class RoslynProviderCheckTests
         );
         Single(failed, "request-timeout").Proposed.Should().Be("600");
         var harness = Single(failed, "timeout-ms");
-        (harness.Current, harness.Proposed).Should().Be(("300000", "600000"), "harness waits as long as the server may");
+        (harness.Current, harness.Proposed)
+            .Should()
+            .Be(("300000", "600000"), "harness waits as long as the server may");
     }
 
     [Fact]
     public void TheBuildTimeoutIsProposedFromTheBuildsMeasuredAndTheFailuresAtIt()
     {
         var near = Single(
-            Check(Provider(), new() { Root = Root, Observed = [new(DateTimeOffset.UtcNow, "build_workspace", 280_000, true)] }),
+            Check(
+                Provider(),
+                new() { Root = Root, Observed = [new(DateTimeOffset.UtcNow, "build_workspace", 280_000, true)] }
+            ),
             "build-timeout"
         );
         (near.Current, near.Proposed).Should().Be(("", "570"));
         near.Message.Should().Contain("ROSLYNMCP_BUILD_TIMEOUT_SECONDS (300 s)").And.Contain("measured 280 s");
-        Check(Provider(), new() { Root = Root, Observed = [new(DateTimeOffset.UtcNow, "build_workspace", 60_000, true)] })
+        Check(
+            Provider(),
+            new() { Root = Root, Observed = [new(DateTimeOffset.UtcNow, "build_workspace", 60_000, true)] }
+        )
             .Findings.Should()
             .BeEmpty();
 
@@ -197,7 +229,13 @@ public sealed class RoslynProviderCheckTests
             new()
             {
                 Root = Root,
-                Observed = [Failed("workspace_load", "The restore phase has no time budget left (ROSLYNMCP_BUILD_TIMEOUT_SECONDS).")],
+                Observed =
+                [
+                    Failed(
+                        "workspace_load",
+                        "The restore phase has no time budget left (ROSLYNMCP_BUILD_TIMEOUT_SECONDS)."
+                    ),
+                ],
             }
         );
         Single(failed, "build-timeout").Proposed.Should().Be("240");
@@ -235,11 +273,30 @@ public sealed class RoslynProviderCheckTests
             new(at, "workspace_load", 290_000, true),
         ];
 
-        var check = Check(Provider(), new() { Root = Root, Observed = observed, Since = at.AddMinutes(1) });
+        var check = Check(
+            Provider(),
+            new()
+            {
+                Root = Root,
+                Observed = observed,
+                Since = at.AddMinutes(1),
+            }
+        );
 
         check.Findings.Should().NotContain(finding => finding.Id == "rate-limit");
         Single(check, "request-timeout").Message.Should().Contain("measured 290 s", "a duration still counts");
-        Single(Check(Provider(), new() { Root = Root, Observed = observed, Since = at }), "rate-limit");
+        Single(
+            Check(
+                Provider(),
+                new()
+                {
+                    Root = Root,
+                    Observed = observed,
+                    Since = at,
+                }
+            ),
+            "rate-limit"
+        );
     }
 
     [Fact]
@@ -284,7 +341,16 @@ public sealed class RoslynProviderCheckTests
         estimated.Message.Should().Contain("300 projects need about 3400 MB");
 
         var restarted = Single(
-            Check(Provider(), new() { Root = Root, Projects = 20, PeakMemoryBytes = 3000L * 1048576, Restarts = 2 }),
+            Check(
+                Provider(),
+                new()
+                {
+                    Root = Root,
+                    Projects = 20,
+                    PeakMemoryBytes = 3000L * 1048576,
+                    Restarts = 2,
+                }
+            ),
             "memory-mb"
         );
         restarted.Message.Should().Contain("restarted 2 time(s)").And.Contain("3000 MB");
@@ -322,7 +388,10 @@ public sealed class RoslynProviderCheckTests
 
         RoslynProviderCheck.ProjectCount(slnx).Should().Be(2);
         RoslynProviderCheck.ProjectCount(sln).Should().Be(1);
-        RoslynProviderCheck.ProjectCount(Path.Combine(directory.Path, "App.csproj")).Should().Be(0, "it does not exist");
+        RoslynProviderCheck
+            .ProjectCount(Path.Combine(directory.Path, "App.csproj"))
+            .Should()
+            .Be(0, "it does not exist");
         RoslynProviderCheck.ProjectCount("").Should().Be(0);
     }
 
@@ -339,18 +408,25 @@ public sealed class RoslynProviderCheckTests
         var update = RoslynProviderFix.Write(text, Name, proposed);
 
         update.Problem.Should().BeEmpty();
-        update.Text.Should().Be(
-            "# mine\n[providers.roslyn-backed-mcp]   # C#\nenv = { EXTRA = \"1\", ROSLYNMCP_MAX_WORKSPACES = \"16\" }\ntimeout_ms = 300000\n"
-        );
-        RoslynProviderFix.Write(update.Text, Name, proposed).Changed.Should().BeFalse("a second run has nothing to set");
+        update
+            .Text.Should()
+            .Be(
+                "# mine\n[providers.roslyn-backed-mcp]   # C#\nenv = { EXTRA = \"1\", ROSLYNMCP_MAX_WORKSPACES = \"16\" }\ntimeout_ms = 300000\n"
+            );
+        RoslynProviderFix
+            .Write(update.Text, Name, proposed)
+            .Changed.Should()
+            .BeFalse("a second run has nothing to set");
 
         var subtable = "[providers.roslyn-backed-mcp]\n\n[providers.roslyn-backed-mcp.env]\nEXTRA = \"1\"\n";
-        RoslynProviderFix.Write(subtable, Name, proposed)
+        RoslynProviderFix
+            .Write(subtable, Name, proposed)
             .Text.Should()
             .Be(
                 "[providers.roslyn-backed-mcp]\ntimeout_ms = 300000\n\n[providers.roslyn-backed-mcp.env]\nEXTRA = \"1\"\nROSLYNMCP_MAX_WORKSPACES = \"16\"\n"
             );
-        RoslynProviderFix.Write("", Name, proposed)
+        RoslynProviderFix
+            .Write("", Name, proposed)
             .Text.Should()
             .Be("[providers.roslyn-backed-mcp]\ntimeout_ms = 300000\nenv = { ROSLYNMCP_MAX_WORKSPACES = \"16\" }\n");
     }
@@ -369,7 +445,9 @@ public sealed class RoslynProviderCheckTests
 
         var env = ConfigurationLoader.LoadFiles("", path).Value.Providers[Name].Env;
 
-        env.Should().Contain(RoslynProviderCheck.MaxWorkspaces, "4").And.Contain(RoslynProviderCheck.SanctionedRoots, "{root}");
+        env.Should()
+            .Contain(RoslynProviderCheck.MaxWorkspaces, "4")
+            .And.Contain(RoslynProviderCheck.SanctionedRoots, "{root}");
     }
 
     [Fact]
@@ -379,10 +457,12 @@ public sealed class RoslynProviderCheckTests
         ProviderObservations.Worth(new(now, "workspace_load", 10, true), load: true).Should().BeTrue();
         ProviderObservations.Worth(new(now, "find_references", 10, true), load: false).Should().BeFalse();
         ProviderObservations.Worth(new(now, "find_references", 6000, true), load: false).Should().BeTrue();
-        ProviderObservations.Worth(new(now, "find_references", 10, false, false, "\"category\": \"NotFound\""), load: false)
+        ProviderObservations
+            .Worth(new(now, "find_references", 10, false, false, "\"category\": \"NotFound\""), load: false)
             .Should()
             .BeFalse("a symbol not found says nothing about a limit");
-        ProviderObservations.Worth(new(now, "callers_callees", 10, false, false, "Rate limit exceeded"), load: false)
+        ProviderObservations
+            .Worth(new(now, "callers_callees", 10, false, false, "Rate limit exceeded"), load: false)
             .Should()
             .BeTrue();
         ProviderObservations.Worth(new(now, "callers_callees", 10, false, true), load: false).Should().BeTrue();
@@ -396,7 +476,11 @@ public sealed class RoslynProviderCheckTests
         var at = new DateTimeOffset(2026, 12, 14, 20, 0, 0, TimeSpan.Zero);
         for (var i = 0; i < ProviderObservations.Kept + 5; i++)
         {
-            store.Record(Name, Root, new(at.AddSeconds(i), "workspace_load", i, i % 2 is 0, i is 3, i is 1 ? "boom" : ""));
+            store.Record(
+                Name,
+                Root,
+                new(at.AddSeconds(i), "workspace_load", i, i % 2 is 0, i is 3, i is 1 ? "boom" : "")
+            );
         }
 
         var calls = store.Read(Name, Root);
@@ -404,12 +488,16 @@ public sealed class RoslynProviderCheckTests
         calls.Should().HaveCount(ProviderObservations.Kept);
         calls[0].Ms.Should().Be(5);
         calls[^1].Should().Be(new ProviderObservedCall(at.AddSeconds(54), "workspace_load", 54, true));
-        store.Read(Name, Root.ToUpperInvariant()).Should().HaveCount(OperatingSystem.IsWindows() ? ProviderObservations.Kept : 0);
+        store
+            .Read(Name, Root.ToUpperInvariant())
+            .Should()
+            .HaveCount(OperatingSystem.IsWindows() ? ProviderObservations.Kept : 0);
         store.Read("other", Root).Should().BeEmpty();
         var odd = new ProviderObservations(directory.Path);
         odd.Record("x", Root, new(at, "t", 1, false, true, "boom"));
         odd.Read("x", Root).Should().Equal(new ProviderObservedCall(at, "t", 1, false, true, "boom"));
-        ProviderObservations.DirectoryFor(Path.Combine(directory.Path, "config.toml"))
+        ProviderObservations
+            .DirectoryFor(Path.Combine(directory.Path, "config.toml"))
             .Should()
             .Be(Path.Combine(directory.Path, "providers", "observed"));
     }

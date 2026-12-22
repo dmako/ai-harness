@@ -9,8 +9,18 @@ using Harness.Infrastructure.Storage;
 
 namespace Harness.Infrastructure.Architecture.PackageFeeds;
 
-/// <summary>A cached service index: what the source offers and when it was read.</summary>
-public sealed record CachedService(DateTimeOffset Fetched, string BaseAddress, string Vulnerabilities);
+/// <summary>
+/// A cached service index: what the source offers and when it was read. Complete is false for one an earlier harness
+/// stored without the search service and the registrations base.
+/// </summary>
+public sealed record CachedService(
+    DateTimeOffset Fetched,
+    string BaseAddress,
+    string Vulnerabilities,
+    string Search = "",
+    string Registrations = "",
+    bool Complete = true
+);
 
 /// <summary>A cached version list; Found is false when the source does not have the package.</summary>
 public sealed record CachedVersions(DateTimeOffset Fetched, bool Found, IReadOnlyList<string> Versions);
@@ -21,7 +31,9 @@ public sealed record CachedVulnerabilities(DateTimeOffset Fetched, IReadOnlyList
 /// <summary>
 /// Package metadata on disk beside the machine's harness configuration (cache/nuget), a folder per source (named by
 /// a hash of its URL): service.json, versions/&lt;id-lower&gt;.json and vulnerabilities/ (index.json and one file per
-/// page as the source wrote it). Files are replaced whole; a file that cannot be read counts as missing.
+/// page as the source wrote it); for the built-in NuGet provider also registrations/ and search/ (answers as the
+/// source wrote them, dated by the file) and packages/ (downloaded .nupkg files, which never change). Files are
+/// replaced whole; a file that cannot be read counts as missing.
 /// </summary>
 [System.Diagnostics.CodeAnalysis.SuppressMessage(
     "Globalization",
@@ -50,7 +62,14 @@ public sealed class PackageMetadataCache(string directory)
     public CachedService? Service(string source) =>
         Read(
             Path.Combine(SourceDirectory(source), "service.json"),
-            node => new CachedService(Time(node), Text(node, "base"), Text(node, "vulnerabilities"))
+            node => new CachedService(
+                Time(node),
+                Text(node, "base"),
+                Text(node, "vulnerabilities"),
+                Text(node, "search"),
+                Text(node, "registrations"),
+                node.ContainsKey("search")
+            )
         );
 
     public void SaveService(string source, CachedService service)
@@ -64,9 +83,62 @@ public sealed class PackageMetadataCache(string directory)
                 ["fetched"] = Stamp(service.Fetched),
                 ["base"] = service.BaseAddress,
                 ["vulnerabilities"] = service.Vulnerabilities,
+                ["search"] = service.Search,
+                ["registrations"] = service.Registrations,
             }
         );
     }
+
+    /// <summary>
+    /// A document the built-in NuGet provider stored (kind registrations or search, under a name), with when it was
+    /// written; null when missing.
+    /// </summary>
+    public (DateTimeOffset Fetched, string Text)? Document(string source, string kind, string name)
+    {
+        var path = DocumentPath(source, kind, name);
+        try
+        {
+            return File.Exists(path)
+                ? (new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero), File.ReadAllText(path))
+                : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    public void SaveDocument(string source, string kind, string name, string text) =>
+        WriteText(DocumentPath(source, kind, name), text);
+
+    /// <summary>Where a package's .nupkg downloaded from a source is kept (it may not exist).</summary>
+    public string PackagePath(string source, string id, string version) =>
+        Path.Combine(
+            SourceDirectory(source),
+            "packages",
+            SafeName(id.ToLowerInvariant()) + "." + SafeName(version.ToLowerInvariant()) + ".nupkg"
+        );
+
+    /// <summary>Keeps a downloaded .nupkg (written beside it, then moved); one that cannot be written is not kept.</summary>
+    public void SavePackage(string source, string id, string version, byte[] content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        var path = PackagePath(source, id, version);
+        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            StorageFiles.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllBytes(temporary, content);
+            File.Move(temporary, path, overwrite: true);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Delete(temporary);
+        }
+    }
+
+    private string DocumentPath(string source, string kind, string name) =>
+        Path.Combine(SourceDirectory(source), SafeName(kind), SafeName(name.ToLowerInvariant()) + ".json");
 
     public CachedVersions? Versions(string source, string id) =>
         Read(
@@ -180,8 +252,10 @@ public sealed class PackageMetadataCache(string directory)
                 return "-";
             }
 
+            // the built-in NuGet provider's folders change on its own lookups, which decide no finding
             var newest = new DirectoryInfo(directory)
                 .EnumerateDirectories("*", SearchOption.AllDirectories)
+                .Where(folder => folder.Name is not ("registrations" or "search" or "packages"))
                 .Select(folder => folder.LastWriteTimeUtc)
                 .DefaultIfEmpty(DateTime.MinValue)
                 .Max();
@@ -237,13 +311,18 @@ public sealed class PackageMetadataCache(string directory)
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            try
-            {
-                File.Delete(temporary);
-            }
-            catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
-            { /* A leftover temporary file is harmless. */
-            }
+            Delete(temporary);
+        }
+    }
+
+    private static void Delete(string temporary)
+    {
+        try
+        {
+            File.Delete(temporary);
+        }
+        catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
+        { /* A leftover temporary file is harmless. */
         }
     }
 

@@ -286,6 +286,22 @@ internal sealed class MigrateCommand(
                 );
             }
 
+            if (update.DroppedRetired)
+            {
+                group.Add(
+                    "provider",
+                    path,
+                    dryRun ? "would_update" : "updated",
+                    $"dropped [{RetiredNuGetPack.Table}]: it only started the removed nuget pack ({RetiredNuGetPack.Server}); "
+                        + "harness serves package_api itself now"
+                );
+            }
+
+            if (update.Retired.Length > 0)
+            {
+                group.Add("provider", path, "kept", update.Retired);
+            }
+
             foreach (var pin in update.Kept)
             {
                 group.Add(
@@ -397,7 +413,12 @@ internal sealed class MigrateCommand(
     /// The calls recorded for removed packs that no table of the project still names (TASK-0246): their statistics
     /// would otherwise keep being reported for a provider that no longer serves.
     /// </summary>
-    private async Task ForgetRemovedProvidersAsync(MigrateGroup group, string root, bool dryRun, CancellationToken token)
+    private async Task ForgetRemovedProvidersAsync(
+        MigrateGroup group,
+        string root,
+        bool dryRun,
+        CancellationToken token
+    )
     {
         try
         {

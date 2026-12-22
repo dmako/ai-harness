@@ -27,7 +27,19 @@ public sealed record ProviderPinUpdate(
     string Problem = ""
 )
 {
-    public bool Changed => Moved.Count > 0;
+    public bool Changed => Moved.Count > 0 || DroppedRetired;
+
+    /// <summary>
+    /// Whether the file's [providers.nuget] only set up the removed nuget pack and is dropped
+    /// (<see cref="RetiredNuGetPack.PackOnly"/>): harness serves package_api itself under that name now.
+    /// </summary>
+    public bool DroppedRetired { get; init; }
+
+    /// <summary>
+    /// What the file's [providers.nuget] still sets for the removed nuget pack, which harness keeps and reports
+    /// (<see cref="RetiredNuGetPack.Report"/>); empty for none.
+    /// </summary>
+    public string Retired { get; init; } = "";
 }
 
 /// <summary>
@@ -37,17 +49,13 @@ public sealed record ProviderPinUpdate(
 /// </summary>
 public static partial class ProviderPins
 {
-    /// <summary>The NugetMcpServer version harness writes into a nuget provider started through dnx.</summary>
-    public const string NugetMcpServerVersion = "1.1.10";
-
     /// <summary>
-    /// The versions each package was harness's default before the current one. When a pack or
-    /// <see cref="NugetMcpServerVersion"/> moves to a new version, add the one it pinned until then here.
+    /// The versions each package was harness's default before the current one. When a pack moves to a new version,
+    /// add the one it pinned until then here.
     /// </summary>
     private static readonly Dictionary<string, string[]> Earlier = new(StringComparer.OrdinalIgnoreCase)
     {
         ["Darylmcd.RoslynMcp"] = ["5.3.0", "5.4.1"],
-        ["DimonSmart.NugetMcpServer"] = [],
     };
 
     [GeneratedRegex(
@@ -62,10 +70,7 @@ public static partial class ProviderPins
 
     private static readonly Lazy<IReadOnlyDictionary<string, string>> LazyDefaults = new(() =>
     {
-        Dictionary<string, string> defaults = new(StringComparer.OrdinalIgnoreCase)
-        {
-            ["DimonSmart.NugetMcpServer"] = NugetMcpServerVersion,
-        };
+        Dictionary<string, string> defaults = new(StringComparer.OrdinalIgnoreCase);
         foreach (var pack in ConfigurationLoader.Packs)
         {
             if (
@@ -117,8 +122,9 @@ public static partial class ProviderPins
         ArgumentNullException.ThrowIfNull(text);
         List<(ProviderPin, string)> moved = [];
         List<ProviderPin> kept = [];
-        var updated = text;
-        foreach (var (name, command, args) in ConfigurationLoader.ProviderArgs(text))
+        var retired = RetiredNuGetPack.PackOnly(text);
+        var updated = retired ? ConfigurationExample.WithoutTable(text, RetiredNuGetPack.Table) : text;
+        foreach (var (name, command, args) in ConfigurationLoader.ProviderArgs(updated))
         {
             if (Find(command, args) is not { } found)
             {
@@ -140,7 +146,7 @@ public static partial class ProviderPins
             var change = ConfigurationExample.SetTable(
                 updated,
                 "providers." + name,
-                [("args", NuGetProviderCheck.Toml(WithVersion(args, pin, pin.Default)))]
+                [("args", TomlValues.Toml(WithVersion(args, pin, pin.Default)))]
             );
             if (change.Problem.Length > 0)
             {
@@ -151,7 +157,7 @@ public static partial class ProviderPins
             moved.Add((pin, pin.Default));
         }
 
-        return new(updated, moved, kept);
+        return new(updated, moved, kept) { Retired = RetiredNuGetPack.Report(text) ?? "", DroppedRetired = retired };
     }
 
     /// <summary>
@@ -173,7 +179,9 @@ public static partial class ProviderPins
         var update = Update(text);
         if (update.Changed && !dryRun)
         {
-            await Projects.ProjectLifecycle.WriteConfigurationAsync(path, bom + update.Text, token).ConfigureAwait(false);
+            await Projects
+                .ProjectLifecycle.WriteConfigurationAsync(path, bom + update.Text, token)
+                .ConfigureAwait(false);
         }
 
         return update;
@@ -211,13 +219,15 @@ public static partial class ProviderPins
             || Of(provider, configuration) is not { } pin
         )
         {
-            throw new InvalidOperationException($"[providers.{provider}] in {path} does not pin a package started by dnx");
+            throw new InvalidOperationException(
+                $"[providers.{provider}] in {path} does not pin a package started by dnx"
+            );
         }
 
         var change = ConfigurationExample.SetTable(
             text,
             "providers." + provider,
-            [("args", NuGetProviderCheck.Toml(WithVersion(configuration.Args, pin, version)))]
+            [("args", TomlValues.Toml(WithVersion(configuration.Args, pin, version)))]
         );
         if (change.Problem.Length > 0)
         {

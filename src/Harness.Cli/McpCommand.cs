@@ -49,7 +49,8 @@ internal sealed class McpCommand(
             observations: observations,
             workspaces: new Core.Providers.ProviderWorkspaces(
                 Core.Providers.ProviderWorkspaces.DirectoryFor(lifecycle.GlobalConfigurationPath)
-            )
+            ),
+            packages: BuiltInPackages.Factory(lifecycle, location.Root, location.Configuration.Value)
         );
         providers.Warm(cancellationToken);
         await using var calls = new TelemetryRecorder(
@@ -100,7 +101,8 @@ internal sealed class McpCommand(
                         light: !deep,
                         detectedLanguages: deep ? ProviderRouting.DetectLanguages(member.Root) : null,
                         builtInSearch: true,
-                        observations: observations
+                        observations: observations,
+                        packages: BuiltInPackages.Factory(lifecycle, member.Root, configuration.Value)
                     );
                 }
             ),

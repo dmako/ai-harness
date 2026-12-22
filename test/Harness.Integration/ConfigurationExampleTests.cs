@@ -37,7 +37,20 @@ public sealed class ConfigurationExampleTests
     public void EveryOptionHasACommentedExample(Type options, string table)
     {
         // options that are tables of their own have their own example
-        string[] tables = ["capabilities", "refresh", "resolve", "load", "readiness", "complexity", "overloads", "csharp", "go", "typescript", "metrics"];
+        string[] tables =
+        [
+            "capabilities",
+            "refresh",
+            "resolve",
+            "load",
+            "readiness",
+            "complexity",
+            "overloads",
+            "csharp",
+            "go",
+            "typescript",
+            "metrics",
+        ];
         var names = options
             .GetProperties(BindingFlags.Public | BindingFlags.Instance)
             .Select(property => JsonNamingPolicy.SnakeCaseLower.ConvertName(property.Name))
@@ -90,10 +103,10 @@ public sealed class ConfigurationExampleTests
             # [log]
             # level = "info"
 
-            [providers.nuget]
+            [providers.roslyn-backed-mcp]
             command = "dnx"
             args = [
-              "DimonSmart.NugetMcpServer@1.1.10",
+              "Darylmcd.RoslynMcp@5.5.0",
               "--yes",
               "--source",
               "https://api.nuget.org/v3/index.json",
@@ -110,13 +123,13 @@ public sealed class ConfigurationExampleTests
         // as if this harness had dropped these options and that table
         var update = ConfigurationExample.Update(
             Old.Replace("\r\n", "\n", StringComparison.Ordinal),
-            ["storage.retired_option", "providers.nuget.stale", "[obsolete]"]
+            ["storage.retired_option", "providers.roslyn-backed-mcp.stale", "[obsolete]"]
         );
 
         update.Problem.Should().BeEmpty();
         update
             .Removed.Should()
-            .Equal("storage.retired_option", "storage.old_example", "providers.nuget.stale", "[obsolete]");
+            .Equal("storage.retired_option", "storage.old_example", "providers.roslyn-backed-mcp.stale", "[obsolete]");
         update.Added.Should().Contain(["storage.db_path", "[sync]", "[architecture.complexity]", "[providers.<name>]"]);
         update.Added.Should().NotContain("[log]", "a commented table counts as present");
         var text = update.Text;
@@ -124,7 +137,7 @@ public sealed class ConfigurationExampleTests
         text.Should().Contain("busy_timeout_ms = 10000   # mine, kept\n# db_path = \".harness/harness.db\"");
         text.Should()
             .Contain(
-                "args = [\n  \"DimonSmart.NugetMcpServer@1.1.10\",\n  \"--yes\",\n  \"--source\",\n  \"https://api.nuget.org/v3/index.json\",\n]\n"
+                "args = [\n  \"Darylmcd.RoslynMcp@5.5.0\",\n  \"--yes\",\n  \"--source\",\n  \"https://api.nuget.org/v3/index.json\",\n]\n"
             );
         text.Should().NotContain("retired_option").And.NotContain("old_example").And.NotContain("stale");
         text.Should().NotContain("obsolete").And.NotContain("x = 1").And.NotContain("# y = 2");
@@ -132,7 +145,7 @@ public sealed class ConfigurationExampleTests
         using var directory = new Sandbox();
         var loaded = ConfigurationLoader.LoadFiles("", directory.File("config.toml", text)).Value;
         loaded.Storage.BusyTimeoutMs.Should().Be(10000);
-        loaded.Providers["nuget"].Command.Should().Be("dnx");
+        loaded.Providers["roslyn-backed-mcp"].Command.Should().Be("dnx");
     }
 
     [Fact]
@@ -142,6 +155,60 @@ public sealed class ConfigurationExampleTests
 
         update.Removed.Should().BeEmpty("a typo is not an option harness dropped");
         update.Text.Should().StartWith("[storage]\nmisspelled = 1\n");
+    }
+
+    [Fact]
+    public void TheRetiredNuGetPacksTableIsDroppedWhenItOnlySetUpThePackAndKeptOtherwise()
+    {
+        // as harness init and 'harness doctor --fix nuget-config' wrote it: the pack and nothing of the user's
+        const string PackOnly = """
+            [log]
+            level = "debug"
+
+            [providers.nuget]   # package_api for C# packages
+            command = "dnx"
+            args = ["DimonSmart.NugetMcpServer@1.1.10", "--yes", "--source", "https://api.nuget.org/v3/index.json"]
+            dir = "project"
+            """;
+        var update = ConfigurationExample.Update(PackOnly.ReplaceLineEndings("\n"));
+
+        update.Removed.Should().Contain("[providers.nuget]");
+        update.Text.Should().NotContain("DimonSmart").And.NotContain("\ncommand = \"dnx\"");
+        update
+            .Text.Should()
+            .Contain("# [providers.nuget]")
+            .And.Contain("# enabled = true", "the built-in provider's example");
+        ConfigurationExample.Update(update.Text).Changed.Should().BeFalse();
+
+        // an old example, commented out: its pack keys go, the built-in provider's are added
+        var commented = ConfigurationExample.Update(
+            "# [providers.nuget]\n# command = \"dnx\"\n# args = [\"DimonSmart.NugetMcpServer@1.1.10\", \"--yes\"]\n"
+        );
+        commented.Text.Should().NotContain("DimonSmart").And.Contain("# [providers.nuget]");
+
+        // the user turned package_api off: the table stays as written, and loads as the built-in provider's
+        const string Users = """
+            [providers.nuget]
+            enabled = false
+            command = "dnx"
+            args = ["DimonSmart.NugetMcpServer@1.1.10", "--yes"]
+            """;
+        var kept = ConfigurationExample.Update(Users.ReplaceLineEndings("\n"));
+        kept.Removed.Should().BeEmpty();
+        kept.Text.Should().StartWith(Users.ReplaceLineEndings("\n"));
+        RetiredNuGetPack.PackOnly(Users).Should().BeFalse();
+        RetiredNuGetPack.Report(Users).Should().Contain("sets command, args for the removed nuget pack");
+        RetiredNuGetPack.Report(PackOnly).Should().BeNull("init deletes that one");
+        RetiredNuGetPack
+            .Report("[providers.nuget]\nenabled = false\n")
+            .Should()
+            .BeNull("nothing of the pack's is left");
+        using var directory = new Sandbox();
+        var loaded = ConfigurationLoader.LoadFiles("", directory.File("config.toml", Users)).Value.Providers["nuget"];
+        (loaded.Type, loaded.Enabled, loaded.Command, loaded.Args.Length).Should().Be(("builtin", false, "", 0));
+        var other = () =>
+            ConfigurationLoader.LoadFiles("", directory.File("other.toml", "[providers.packages]\npack = \"nuget\"\n"));
+        other.Should().Throw<InvalidDataException>().WithMessage("*the nuget pack was removed*");
     }
 
     [Fact]

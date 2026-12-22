@@ -69,7 +69,11 @@ public static class RoslynProviderFix
     }
 
     /// <summary>The provider's running shared servers for the worktree (every worktree when root is empty).</summary>
-    public static IReadOnlyList<SharedServerRecord> Running(string globalConfigurationPath, string provider, string root)
+    public static IReadOnlyList<SharedServerRecord> Running(
+        string globalConfigurationPath,
+        string provider,
+        string root
+    )
     {
         try
         {
@@ -79,11 +83,14 @@ public static class RoslynProviderFix
                 .Running()
                 .Where(record =>
                     record.Provider == provider
-                    && (root.Length is 0 || string.Equals(
-                        Path.GetFullPath(record.Root).TrimEnd(Path.DirectorySeparatorChar),
-                        Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar),
-                        Core.Projects.PathIdentity.Comparison
-                    ))
+                    && (
+                        root.Length is 0
+                        || string.Equals(
+                            Path.GetFullPath(record.Root).TrimEnd(Path.DirectorySeparatorChar),
+                            Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar),
+                            Core.Projects.PathIdentity.Comparison
+                        )
+                    )
                 )
                 .ToArray();
         }
@@ -116,7 +123,12 @@ public static class RoslynProviderFix
         var proposed = check.Findings.Where(finding => finding.Proposed.Length > 0).ToArray();
         if (proposed.Length is 0)
         {
-            return Unchanged(project, check.Provider, $"{RoslynProviderCheck.Name}: nothing to fix ({check.Detail})", true);
+            return Unchanged(
+                project,
+                check.Provider,
+                $"{RoslynProviderCheck.Name}: nothing to fix ({check.Detail})",
+                true
+            );
         }
 
         var path = await LayerAsync(project, check.Table, cancellationToken).ConfigureAwait(false)
@@ -127,7 +139,11 @@ public static class RoslynProviderFix
             : "";
         var bom = before.StartsWith(Bom, StringComparison.Ordinal) ? Bom.ToString() : "";
         var text = before[bom.Length..];
-        var update = Write(text.Length is 0 && path == project ? ConfigurationExample.ProjectHeader : text, check.Table, proposed);
+        var update = Write(
+            text.Length is 0 && path == project ? ConfigurationExample.ProjectHeader : text,
+            check.Table,
+            proposed
+        );
         if (update.Problem.Length > 0)
         {
             return Unchanged(path, check.Provider, $"{path} {update.Problem}", false);
@@ -163,7 +179,9 @@ public static class RoslynProviderFix
             );
         }
 
-        await ProjectLifecycle.WriteConfigurationAsync(path, bom + update.Text, cancellationToken).ConfigureAwait(false);
+        await ProjectLifecycle
+            .WriteConfigurationAsync(path, bom + update.Text, cancellationToken)
+            .ConfigureAwait(false);
         return new(
             new(path, true, lines, $"Set in [providers.{check.Table}] of {path}:", true),
             check.Provider,
@@ -192,17 +210,14 @@ public static class RoslynProviderFix
     {
         ArgumentNullException.ThrowIfNull(proposed);
         var header = $"providers.{table}";
-        var keys = proposed
-            .Where(finding => !finding.Env)
-            .Select(finding => (finding.Key, finding.Proposed))
-            .ToList();
+        var keys = proposed.Where(finding => !finding.Env).Select(finding => (finding.Key, finding.Proposed)).ToList();
         var env = proposed.Where(finding => finding.Env).ToArray();
         if (env.Length > 0 && HasTable(text, header + ".env"))
         {
             var update = ConfigurationExample.SetTable(
                 text,
                 header + ".env",
-                env.Select(finding => (finding.Key, NuGetProviderCheck.Toml(finding.Proposed))).ToArray()
+                env.Select(finding => (finding.Key, TomlValues.Toml(finding.Proposed))).ToArray()
             );
             return keys.Count is 0 || update.Problem.Length > 0 ? update : Merge(update, header, keys);
         }
@@ -227,7 +242,7 @@ public static class RoslynProviderFix
                 (
                     "env",
                     "{ "
-                        + string.Join(", ", values.Select(pair => $"{pair.Key} = {NuGetProviderCheck.Toml(pair.Value)}"))
+                        + string.Join(", ", values.Select(pair => $"{pair.Key} = {TomlValues.Toml(pair.Value)}"))
                         + " }"
                 )
             );
@@ -243,9 +258,7 @@ public static class RoslynProviderFix
     }
 
     private static bool HasTable(string text, string header) =>
-        text.ReplaceLineEndings("\n")
-            .Split('\n')
-            .Any(line => line.Trim().Split('#')[0].Trim() == "[" + header + "]");
+        text.ReplaceLineEndings("\n").Split('\n').Any(line => line.Trim().Split('#')[0].Trim() == "[" + header + "]");
 
     /// <summary>What the fix said, as harness doctor prints it: the changes, then how to restart.</summary>
     public static IEnumerable<string> Report(RoslynConfigurationFix fix)
