@@ -69,7 +69,7 @@ public sealed partial class FindingSets(
             found.AddRange(await SyncedAsync(reader, own, stored, providers, refreshed, token).ConfigureAwait(false));
             found.AddRange(await PackageFindingsAsync(read.Architecture, token).ConfigureAwait(false));
         }
-        return (FindingStore.Merge(found), read.Architecture is not null);
+        return (FindingStore.Merge(DeadCodeReader.WithoutUnusedProjects(found)), read.Architecture is not null);
     }
 
     /// <summary>
@@ -143,7 +143,9 @@ public sealed partial class FindingSets(
         );
     }
 
-    /// <summary>What only a sync computes: knowledge drift, providers' cycles and duplicates, complexity.</summary>
+    /// <summary>
+    /// What only a sync computes: knowledge drift, providers' cycles, duplicates and dead code, complexity.
+    /// </summary>
     private async Task<List<ArchitectureFinding>> SyncedAsync(
         ArchitectureReader reader,
         MemoryStore? own,
@@ -154,7 +156,7 @@ public sealed partial class FindingSets(
     )
     {
         // The providers (mostly their start) answer while harness detects its own repeated code (TASK-0102).
-        var asked = Task.Run(() => ProviderFindingsAsync(stored, providers, refreshed, token), token);
+        var asked = Task.Run(() => ProviderFindingsAsync(root, stored, providers, refreshed, token), token);
         List<ArchitectureFinding> found = [];
         AnalysisRepository repo;
         try
@@ -191,10 +193,11 @@ public sealed partial class FindingSets(
     }
 
     /// <summary>
-    /// Providers' cycles and duplicates, asked once their refresh (<paramref name="refreshed"/>, run alongside by the
-    /// sync) is over; stored ones stay for a kind no provider answered.
+    /// Providers' cycles, duplicates and dead code, asked once their refresh (<paramref name="refreshed"/>, run
+    /// alongside by the sync) is over; stored ones stay for a kind no provider answered.
     /// </summary>
     private static async Task<List<ArchitectureFinding>> ProviderFindingsAsync(
+        string root,
         IReadOnlyList<Finding> stored,
         IProviderRegistry? providers,
         Task? refreshed,
@@ -215,11 +218,16 @@ public sealed partial class FindingSets(
 
         var cycles = await ArchitectureProviders.CyclesAsync(providers, token).ConfigureAwait(false);
         var duplicates = await RepeatedCodeReader.ProviderDuplicatesAsync(providers, token).ConfigureAwait(false);
-        var fresh = cycles.Findings.Concat(duplicates.Findings).ToList();
+        var dead = await DeadCodeReader.ProviderDeadCodeAsync(providers, root, stored, token).ConfigureAwait(false);
+        var fresh = cycles.Findings.Concat(duplicates.Findings).Concat(dead.Findings).ToList();
         fresh.AddRange(
             stored.Where(f =>
                 f.Source.Provider is not "harness"
-                && !(f.Kind is "cycle" && cycles.Answered || f.Kind is "duplicate" && duplicates.Answered)
+                && !(
+                    f.Kind is "cycle" && cycles.Answered
+                    || f.Kind is "duplicate" && duplicates.Answered
+                    || f.Kind is DeadCodeReader.Kind && dead.Answered
+                )
             )
         );
         return fresh;

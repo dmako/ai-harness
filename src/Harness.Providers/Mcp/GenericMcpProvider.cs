@@ -380,6 +380,20 @@ public partial class GenericMcpProvider
             throw new UnsupportedCapabilityException();
         }
 
+        if (
+            request.Capability is Core.Providers.Capabilities.ArchDeadCode
+            && _configuration.Load is not null
+            && Volatile.Read(ref _loaded) is null
+            && !await HoldsWorkspaceAsync(cancellationToken).ConfigureAwait(false)
+        )
+        {
+            // A sync asks for dead code only of a server that holds the workspace, as for complexity (TASK-0274).
+            return new()
+            {
+                Error = Failure("", "no running server holds the workspace; a later sync reads the dead code"),
+            };
+        }
+
         var limit = request.Limit > 0 ? request.Limit : 20;
         var values = Values(request, limit);
         if (_configuration.Resolve is not null)

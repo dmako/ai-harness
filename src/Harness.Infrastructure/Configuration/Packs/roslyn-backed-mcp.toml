@@ -9,7 +9,7 @@ type = "mcp"
 command = "dnx"
 args = ["Darylmcd.RoslynMcp@5.5.0", "--yes"]
 dir = "project"
-only = ["code.callers", "code.references", "code.impact"]
+only = ["code.callers", "code.references", "code.impact", "arch.dead_code"]
 context = false
 languages = ["csharp"]
 # The first call loads the solution: seconds on a small one, about two
@@ -125,6 +125,21 @@ page = "candidateOffset"
 [capabilities."code.impact"]
 walk = "code.callers"
 depth = 4
+
+# Symbols nothing in the solution references (TASK-0274), for architecture findings: asked by a sync only while a
+# running server holds the workspace (it never starts one for this). Read-only: find_unused_symbols, never
+# remove_dead_code_preview/apply. Public symbols are left out (the tool's default): a library's public member may be
+# used outside the solution, and on this repository including them gave 337 mostly low-confidence hits (XAML-bound
+# properties, serialized DTOs) in 17 to 30 s against 20 in 2.5 s. Test fixtures and convention-invoked shapes (xUnit,
+# EF snapshots, middleware, hubs) are skipped by the server; harness drops the rest of the known false positives. The
+# answer has no paging flag: asked for one more than the limit, an extra item marks it cut. The containing type is
+# the item's related name.
+[capabilities."arch.dead_code"]
+tool = "find_unused_symbols"
+args = { workspaceId = "{load}", limit = "{limit_more}", includePublic = false, excludeTests = true, excludeConventionInvoked = true }
+items = "unusedSymbols"
+fields = { name = "symbolName", label = "symbolKind", path = "filePath", start_line = "line", related_name = "containingType" }
+evidence = "exact"
 
 # Exact cyclomatic complexity of C# members (TASK-0245): a sync asks it for the C# files whose content changed, while a
 # running server holds the workspace and [architecture.complexity.metrics] is enabled. One answer holds at most 1000

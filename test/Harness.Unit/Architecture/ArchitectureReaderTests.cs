@@ -386,7 +386,7 @@ public sealed class ArchitectureReaderTests
             .Coverage(configuration)
             .Single(item => item.Capability == Capabilities.ArchDeadCode)
             .Without.Should()
-            .Contain("no provider maps dead code yet");
+            .Contain("unused C# symbols come from roslyn-backed-mcp");
     }
 
     private static Dictionary<string, string> Files(string language)

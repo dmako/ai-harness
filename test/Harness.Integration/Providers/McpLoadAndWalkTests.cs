@@ -109,7 +109,12 @@ public sealed class McpLoadAndWalkTests
             .Capabilities()
             .Select(capability => (capability.Capability, capability.Evidence))
             .Should()
-            .Equal(("code.callers", "exact"), ("code.impact", "exact"), ("code.references", "exact"));
+            .Equal(
+                ("arch.dead_code", "exact"),
+                ("code.callers", "exact"),
+                ("code.impact", "exact"),
+                ("code.references", "exact")
+            );
 
         var references = await provider.ExecuteAsync(new(Capabilities.References, "App.Core.Service.Run", Limit: 5), Token);
         references.Error.Should().BeNull();
