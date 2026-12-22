@@ -378,11 +378,7 @@ public sealed partial class ProjectPage : PageViewModel
         (Body as OverviewViewModel)?.Update(project);
         (Body as WorkViewModel)?.Update(project, route);
         (Body as KnowledgeViewModel)?.Update(project, route);
-        Tabs.Clear();
-        foreach (var tab in TabsOf(project, route.View))
-        {
-            Tabs.Add(tab);
-        }
+        Lists.Sync(Tabs, TabsOf(project, route.View));
     }
 
     /// <summary>Shows <paramref name="route"/>'s view: the same view keeps its body (its scroll, its loaded data).</summary>
@@ -794,7 +790,9 @@ public sealed partial class RenameDialog : FormDialog<RenameChange>
         var change = Change();
         await _services.Api.PostAsync(_path, change, UiJsonContext.Default.RenameChange, token);
         _services.Toasts.Show("Renamed");
-        _services.Live.RefreshAll();
+        // names live in the registry (projects.json) or workspaces.json: the shell's lists and what shows them
+        var names = What is "workspace" ? new LiveChange { Workspaces = true } : new LiveChange { Registry = true };
+        _services.Live.Refresh(names);
         return change;
     }
 

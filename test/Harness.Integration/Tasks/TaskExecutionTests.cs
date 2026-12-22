@@ -220,7 +220,7 @@ public sealed class TaskExecutionTests
         await using var client = await StartAsync(state.Directory, "codex");
         async Task<CallToolResult> CallAsync(string tool, Dictionary<string, object?> arguments) =>
             await client.CallToolAsync(tool, arguments, cancellationToken: Token);
-        Dictionary<string, object?> Task(string title, string? approvedBy, params string[] dependsOn)
+        static Dictionary<string, object?> Task(string title, string? approvedBy, params string[] dependsOn)
         {
             var arguments = new Dictionary<string, object?>
             {
@@ -371,7 +371,7 @@ public sealed class TaskExecutionTests
             return result.StructuredContent!.Value;
         }
 
-        Dictionary<string, object?> Completion(string id, string token) =>
+        static Dictionary<string, object?> Completion(string id, string token) =>
             new()
             {
                 ["id"] = id,
@@ -510,9 +510,7 @@ public sealed class TaskExecutionTests
                     ["approved_by"] = "the user",
                 }
             )
-        )
-            .GetProperty("blueprint_id")
-            .GetString()!;
+        ).GetProperty("blueprint_id").GetString()!;
         var id = (
             await CallAsync(
                 "task_propose",
@@ -525,9 +523,7 @@ public sealed class TaskExecutionTests
                     ["approved_by"] = "the user",
                 }
             )
-        )
-            .GetProperty("task_id")
-            .GetString()!;
+        ).GetProperty("task_id").GetString()!;
 
         (await CallAsync("task_get", new() { ["id"] = id }))
             .GetProperty("task")

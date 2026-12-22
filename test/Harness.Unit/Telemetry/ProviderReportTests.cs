@@ -23,7 +23,11 @@ public sealed class ProviderReportTests
         };
 
     private static LocalReport Report(params ProviderMetrics[] providers) =>
-        new() { Days = 30, Metrics = new() { Providers = providers } };
+        new()
+        {
+            Days = 30,
+            Metrics = new() { Providers = providers },
+        };
 
     [Fact]
     public void AProviderSlowInTwoCapabilitiesIsOneProblemNamingBoth()
@@ -44,8 +48,12 @@ public sealed class ProviderReportTests
         roslyn.Level.Should().Be("problem");
         roslyn
             .Message.Should()
-            .Be("roslyn-backed-mcp callers was slow: p95 30.4 s over 40 calls; also references was slow: p95 12.8 s over 40 calls");
-        roslyn.Action.Should().Be("lower its timeout or route the capability elsewhere; slow calls hold up get_context");
+            .Be(
+                "roslyn-backed-mcp callers was slow: p95 30.4 s over 40 calls; also references was slow: p95 12.8 s over 40 calls"
+            );
+        roslyn
+            .Action.Should()
+            .Be("lower its timeout or route the capability elsewhere; slow calls hold up get_context");
         providers.Single(f => f.Message.StartsWith("ripwire ", StringComparison.Ordinal)).Level.Should().Be("warn");
     }
 
@@ -61,12 +69,14 @@ public sealed class ProviderReportTests
 
         var only = findings.Should().ContainSingle(f => f.Area == "providers").Subject;
         only.Level.Should().Be("problem");
-        only.Message.Should().StartWith("roslyn-backed-mcp callers was slow").And.Contain("; also impact failed 20% of 40 calls");
+        only.Message.Should()
+            .StartWith("roslyn-backed-mcp callers was slow")
+            .And.Contain("; also impact failed 20% of 40 calls");
         only.Action.Should().Contain("lower its timeout").And.Contain("run harness doctor");
     }
 
     [Fact]
-    public void ReportsServeOnlyEnabledProvidersWhosePackShipsAndTheBuiltInSearch()
+    public void ReportsServeOnlyEnabledProvidersWhosePackShipsAndTheBuiltInSearchAndNuGet()
     {
         var serving = RemovedPacks.Serving(
             new Dictionary<string, ProviderConfiguration>
@@ -78,7 +88,11 @@ public sealed class ProviderReportTests
             }
         );
 
-        serving.Should().BeEquivalentTo("roslyn-backed-mcp", SearchTools.ProviderName);
+        serving.Should().BeEquivalentTo("roslyn-backed-mcp", SearchTools.ProviderName, PackageTools.ProviderName);
+        RemovedPacks
+            .Serving(new Dictionary<string, ProviderConfiguration> { ["nuget"] = new() { Enabled = false } })
+            .Should()
+            .BeEquivalentTo([SearchTools.ProviderName], "a table turning the built-in NuGet provider off is respected");
         RemovedPacks.Names.Should().Contain("graphify-csharp");
     }
 }

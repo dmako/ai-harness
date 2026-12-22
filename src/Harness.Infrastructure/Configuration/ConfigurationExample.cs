@@ -117,14 +117,8 @@ public static partial class ConfigurationExample
         ),
         new(
             "providers.nuget",
-            "package_api for C# packages",
-            [
-                new("command", "\"dnx\""),
-                new(
-                    "args",
-                    $"[\"DimonSmart.NugetMcpServer@{ProviderPins.NugetMcpServerVersion}\", \"--yes\", \"--source\", \"https://api.nuget.org/v3/index.json\"]"
-                ),
-            ]
+            "built-in package_api for C# packages, from the sources nuget.config names",
+            [new("enabled", "true", "false turns it off"), new("languages", "[\"csharp\"]", "where it serves")]
         ),
         new(
             "providers.<name>",
@@ -382,7 +376,12 @@ public static partial class ConfigurationExample
     /// The options ("table.key") and tables ("[table]") earlier harness versions had and this one dropped: init
     /// removes their settings from config.toml. Add an option here when removing it from the configuration.
     /// </summary>
-    public static IReadOnlyCollection<string> Dropped { get; } = [];
+    /// <remarks>
+    /// [providers.nuget] is dropped only while it is the retired nuget pack's table and nothing else
+    /// (<see cref="RetiredNuGetPack.PackOnly"/>): the built-in NuGet provider takes the name, and 'harness migrate'
+    /// reports one with settings of the user's.
+    /// </remarks>
+    public static IReadOnlyCollection<string> Dropped { get; } = ["[" + RetiredNuGetPack.Table + "]"];
 
     /// <summary>A new config.toml: the header and every option, commented out.</summary>
     public static string Text(string header)

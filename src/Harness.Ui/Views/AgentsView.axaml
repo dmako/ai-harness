@@ -177,6 +177,11 @@
                       <SelectableTextBlock Classes="mono small muted" Text="{Binding Info.Command}" TextWrapping="Wrap" />
                       <TextBlock Classes="small" Text="{Binding OnlyLine}" IsVisible="{Binding HasOnly}" TextWrapping="Wrap" />
                       <TextBlock Classes="muted small" Text="{Binding Quiet}" IsVisible="{Binding HasQuiet}" TextWrapping="Wrap" />
+                      <Border Name="ProviderDegraded" Classes="callout" IsVisible="{Binding IsDegraded}">
+                        <SelectableTextBlock TextWrapping="Wrap">
+                          <Run FontWeight="SemiBold" Text="degraded: " /><Run Text="{Binding DegradedText, Mode=OneWay}" />
+                        </SelectableTextBlock>
+                      </Border>
                       <Border Classes="callout" IsVisible="{Binding HasCheck}">
                         <StackPanel Spacing="4">
                           <SelectableTextBlock TextWrapping="Wrap">

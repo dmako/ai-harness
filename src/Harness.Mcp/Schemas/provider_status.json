@@ -1,5 +1,5 @@
 {
-  "description": "Show each configured provider's health, capabilities, suggested fix and recent call statistics, and which architecture capabilities (arch.*) have a provider and what is missing without one.",
+  "description": "Show each configured provider's health (state degraded when most of its calls in the last 24 h failed, with the dominant error under degraded), capabilities, suggested fix and recent call statistics, and which architecture capabilities (arch.*) have a provider and what is missing without one.",
   "inputSchema": {
     "type": "object",
     "additionalProperties": false
@@ -67,6 +67,41 @@
                 "errors",
                 "avg_ms",
                 "avg_bytes"
+              ],
+              "additionalProperties": false
+            },
+            "degraded": {
+              "type": [
+                "null",
+                "object"
+              ],
+              "properties": {
+                "calls": {
+                  "type": "integer"
+                },
+                "failures": {
+                  "type": "integer"
+                },
+                "error": {
+                  "type": "string"
+                },
+                "error_count": {
+                  "type": "integer"
+                },
+                "last_at": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "calls",
+                "failures",
+                "error",
+                "error_count",
+                "last_at",
+                "detail"
               ],
               "additionalProperties": false
             },

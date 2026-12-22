@@ -109,7 +109,12 @@ public sealed class McpLoadAndWalkTests
             .Capabilities()
             .Select(capability => (capability.Capability, capability.Evidence))
             .Should()
-            .Equal(("code.callers", "exact"), ("code.impact", "exact"), ("code.references", "exact"));
+            .Equal(
+                ("arch.dead_code", "exact"),
+                ("code.callers", "exact"),
+                ("code.impact", "exact"),
+                ("code.references", "exact")
+            );
 
         var references = await provider.ExecuteAsync(new(Capabilities.References, "App.Core.Service.Run", Limit: 5), Token);
         references.Error.Should().BeNull();
@@ -175,7 +180,7 @@ public sealed class McpLoadAndWalkTests
         fixture.Write("App.slnx", "<Solution />");
         fixture.Write("workspace_load.json", """{"workspaceId":"ws-1"}""");
         var service = Path.Combine(fixture.Root, "src", "Service.cs");
-        JsonObject Found(params JsonObject[] calls) => new() { ["items"] = new JsonArray(calls), ["callers"] = new JsonArray(calls.Select(call => call.DeepClone()).ToArray()) };
+        static JsonObject Found(params JsonObject[] calls) => new() { ["items"] = new JsonArray(calls), ["callers"] = new JsonArray(calls.Select(call => call.DeepClone()).ToArray()) };
         var notFound = new JsonObject { ["error"] = true, ["category"] = "NotFound" };
         var answers = new JsonObject
         {
@@ -233,8 +238,8 @@ public sealed class McpLoadAndWalkTests
         fixture.Write("App.slnx", "<Solution />");
         fixture.Write("workspace_load.json", """{"workspaceId":"ws-1"}""");
         var service = Path.Combine(fixture.Root, "src", "Service.cs");
-        JsonObject Found(JsonObject call) => new() { ["items"] = new JsonArray(call), ["callers"] = new JsonArray(call.DeepClone()) };
-        JsonObject Page(int offset, int? next, params string[] handles) =>
+        static JsonObject Found(JsonObject call) => new() { ["items"] = new JsonArray(call), ["callers"] = new JsonArray(call.DeepClone()) };
+        static JsonObject Page(int offset, int? next, params string[] handles) =>
             new()
             {
                 ["ambiguous"] = true,

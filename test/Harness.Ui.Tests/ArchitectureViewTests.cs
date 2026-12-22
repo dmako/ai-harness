@@ -292,6 +292,47 @@ public sealed class ArchitectureViewTests
     });
 
     [Fact]
+    public Task DeadCodeFromTheProviderIsAGroupOfSmellsToMarkOrMakeATask() => Ui.RunAsync(async () =>
+    {
+        var api = Api();
+        var data = JsonNode.Parse(Structure)!.AsObject();
+        static JsonObject Dead(string type, string member, int line) => new()
+        {
+            ["kind"] = "dead-code",
+            ["level"] = "info",
+            ["title"] = $"{type}.{member} is not used",
+            ["why"] = "Nothing in the solution references this method.",
+            ["fix"] = "Delete it, or use it where it was meant to be used.",
+            ["key"] = $"dead-code:src/Fixture.Core/{type}.cs#{type}.{member}",
+            ["status"] = "new",
+            ["project"] = Core,
+            ["evidence"] = new JsonArray($"src/Fixture.Core/{type}.cs:{line} ({type}.{member})"),
+            ["source"] = new JsonObject { ["provider"] = "roslyn-backed-mcp", ["tool"] = "find_unused_symbols" },
+            ["basis"] = "fact",
+        };
+        data["findings"] = new JsonArray(Dead("Rules", "Old", 9), Dead("Text", "Pad", 4), Dead("Text", "Trim", 12));
+        api.Answers[Root + "/structure"] = data.ToJsonString();
+        var (_, _, model) = await OpenAsync("architecture", api);
+        var board = Architecture(model).Structure.Board;
+
+        var group = board.Groups.Should().ContainSingle().Subject;
+        group.Kind.Should().Be("dead-code");
+        group.Title.Should().Be("3 × symbols nothing uses");
+        group.Summary.Should().Be("code to read and keep that nothing calls · e.g. Rules.Old, Text.Pad, Text.Trim");
+        var row = group.Shown[0];
+        row.FoundBy.Should().Be("Found by roslyn-backed-mcp (find_unused_symbols)");
+        row.EvidencePlaces.Should().Equal("src/Fixture.Core/Rules.cs:9 (Rules.Old)");
+        (row.CanMark, row.CanTask, row.TaskLabel).Should().Be((true, true, "Make a task…"));
+
+        _ = board.TaskCommand.ExecuteAsync(row);
+        var confirm = await DialogAsync<ConfirmDialog>(model);
+        await confirm.AcceptCommand.ExecuteAsync(null);
+        await Ui.UntilAsync(() => api.Posts.Count == 1);
+        api.Posts[^1].Path.Should().Be(Root + "/findings/task");
+        api.Posts[^1].Body.Should().Be("""{"key":"dead-code:src/Fixture.Core/Rules.cs#Rules.Old","project":""}""");
+    });
+
+    [Fact]
     public Task WithoutAProjectStructureItSaysSo() => Ui.RunAsync(async () =>
     {
         var api = Api();

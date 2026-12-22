@@ -131,7 +131,7 @@ public sealed class ProjectLifecycleTests
         inspection = await fixture.Lifecycle.InspectAsync(root, TestContext.Current.CancellationToken);
         _ = inspection.Checks("test");
         inspection.Project!.Id.Should().Be(initialized.Registration.Project.Id);
-        inspection.SchemaVersion.Should().Be(28);
+        inspection.SchemaVersion.Should().Be(29);
         fixture.Snapshot().Should().Equal(before);
 
         var config = Path.Combine(root, ".harness", "config.toml");
@@ -462,81 +462,70 @@ public sealed class ProjectLifecycleTests
     }
 
     [Fact]
-    public async Task DoctorFixWritesTheNuGetProviderOverrideOnceKeepingTheProjectConfig()
+    public async Task InitDropsTheRetiredNuGetPacksTableAndMigrateReportsOneWithSettingsOfTheUsers()
     {
+        var token = TestContext.Current.CancellationToken;
         using var fixture = new ProjectFixture();
         var root = await fixture.CreateRepositoryAsync("nuget");
         Directory.CreateDirectory(fixture.GlobalDirectory);
-        await File.WriteAllTextAsync(
-            fixture.GlobalConfig,
-            """
+        // the global config's table turns package_api off: the user's choice, kept and reported
+        const string Global = """
             [providers.nuget]
+            enabled = false
             command = "dnx"
             args = ["DimonSmart.NugetMcpServer@1.1.10", "--yes", "--source", "https://api.nuget.org/v3/index.json"]
-            timeout_ms = 90000
-            """,
-            TestContext.Current.CancellationToken
-        );
-        await File.WriteAllTextAsync(
-            Path.Combine(root, "nuget.config"),
-            """
-            <configuration>
-              <packageSources>
-                <clear />
-                <add key="company" value="https://pkgs.example.com/feed/v3/index.json" />
-              </packageSources>
-            </configuration>
-            """,
-            TestContext.Current.CancellationToken
-        );
+            """;
+        await File.WriteAllTextAsync(fixture.GlobalConfig, Global, token);
+        // the project's only set up the pack (as 'harness doctor --fix nuget-config' wrote it): init deletes it
         var config = ConfigurationPaths.ProjectPath(root);
         Directory.CreateDirectory(Path.GetDirectoryName(config)!);
-        const string Before = "# ours\n[log]\nlevel = \"debug\"  # for now\n";
-        await File.WriteAllTextAsync(config, Before, TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(
+            config,
+            "# ours\n[log]\nlevel = \"debug\"  # for now\n\n[providers.nuget]\ncommand = \"dnx\"\n"
+                + "args = [\"DimonSmart.NugetMcpServer@1.1.10\", \"--yes\", \"--source\", "
+                + "\"https://api.nuget.org/v3/index.json\"]\ndir = \"project\"\ntimeout_ms = 90000\n",
+            token
+        );
+        ConfigurationLoader
+            .LoadFiles(fixture.GlobalConfig, config)
+            .Value.Providers["nuget"]
+            .Should()
+            .Match<Harness.Core.Providers.ProviderConfiguration>(p => p.Type == "builtin" && p.Command.Length == 0);
+
+        var init = await fixture.CliAsync("init", "--project", root);
+        init.Code.Should().Be(0, init.Output + init.Error);
+        var written = await File.ReadAllTextAsync(config, token);
+        written.Should().StartWith("# ours\n[log]\nlevel = \"debug\"  # for now\n").And.NotContain("DimonSmart");
+        written.Should().NotContain("\ndir = \"project\"").And.NotContain("timeout_ms = 90000");
 
         var doctor = await fixture.CliAsync("doctor", "--project", root, "--json");
         doctor.Code.Should().Be(0, doctor.Output + doctor.Error);
-        using (var json = JsonDocument.Parse(doctor.Output))
+        doctor.Output.Should().NotContain("nuget-config");
+        (await fixture.CliAsync("doctor", "--fix", "nuget-config", "--project", root)).Code.Should().Be(2);
+
+        var migrate = await fixture.CliAsync("migrate", "--providers", "--dry-run", "--json");
+        migrate.Code.Should().Be(0, migrate.Output + migrate.Error);
+        using (var json = JsonDocument.Parse(migrate.Output))
         {
-            var check = json
-                .RootElement.GetProperty("checks")
+            var kept = json
+                .RootElement.GetProperty("machine")
+                .GetProperty("items")
                 .EnumerateArray()
-                .Single(c => c.GetProperty("name").GetString() == "nuget-config");
-            check.GetProperty("level").GetString().Should().Be("warn");
-            check.GetProperty("detail").GetString().Should().Contain("company");
-            check
-                .GetProperty("fix")
+                .Single(item => item.GetProperty("state").GetString() == "kept");
+            kept.GetProperty("detail")
                 .GetString()
                 .Should()
-                .Contain("harness doctor --fix nuget-config")
-                .And.Contain("dir = \"project\"");
+                .Contain("[providers.nuget] sets command, args")
+                .And.Contain("removed nuget pack");
         }
 
-        var dry = await fixture.CliAsync("doctor", "--fix", "nuget-config", "--project", root, "--dry-run");
-        dry.Code.Should().Be(0, dry.Output + dry.Error);
-        dry.Output.Should().Contain("+ [providers.nuget]").And.Contain("+ timeout_ms = 90000");
-        (await File.ReadAllTextAsync(config, TestContext.Current.CancellationToken)).Should().Be(Before);
-
-        var fix = await fixture.CliAsync("doctor", "--fix", "nuget-config", "--project", root);
-        fix.Code.Should().Be(0, fix.Output + fix.Error);
-        var written = await File.ReadAllTextAsync(config, TestContext.Current.CancellationToken);
-        written
+        (await File.ReadAllTextAsync(fixture.GlobalConfig, token))
+            .ReplaceLineEndings("\n")
             .Should()
-            .Be(
-                Before
-                    + "\n[providers.nuget]\ncommand = \"dnx\"\n"
-                    + "args = [\"DimonSmart.NugetMcpServer@1.1.10\", \"--yes\", \"--source\", "
-                    + "\"https://api.nuget.org/v3/index.json\"]\n"
-                    + "dir = \"project\"\ntimeout_ms = 90000\n"
+            .Contain(
+                "[providers.nuget]\nenabled = false\ncommand = \"dnx\"\nargs = [\"DimonSmart.NugetMcpServer@1.1.10\"",
+                "a table with the user's settings is reported, not deleted"
             );
-        ConfigurationLoader.LoadFiles(fixture.GlobalConfig, config).Value.Providers["nuget"].Dir.Should().Be("project");
-
-        var again = await fixture.CliAsync("doctor", "--fix", "nuget-config", "--project", root);
-        again.Code.Should().Be(0);
-        again.Output.Should().Contain("nothing to fix");
-        (await File.ReadAllTextAsync(config, TestContext.Current.CancellationToken)).Should().Be(written);
-        var after = await fixture.CliAsync("doctor", "--project", root);
-        after.Output.Should().MatchRegex(@"\[ok  \] nuget-config");
     }
 
     [Fact]
@@ -612,7 +601,13 @@ public sealed class ProjectLifecycleTests
         {
             json.RootElement.GetProperty("changes")
                 .EnumerateArray()
-                .Select(c => (c.GetProperty("key").GetString(), c.GetProperty("from").GetString(), c.GetProperty("to").GetString()))
+                .Select(c =>
+                    (
+                        c.GetProperty("key").GetString(),
+                        c.GetProperty("from").GetString(),
+                        c.GetProperty("to").GetString()
+                    )
+                )
                 .Should()
                 .Equal(
                     ("ROSLYNMCP_MAX_WORKSPACES", "0", "16"),
@@ -630,7 +625,9 @@ public sealed class ProjectLifecycleTests
             );
         (await File.ReadAllTextAsync(fixture.GlobalConfig, token)).Should().Be("[providers.roslyn-backed-mcp]\n");
         var env = ConfigurationLoader.LoadFiles(fixture.GlobalConfig, config).Value.Providers["roslyn-backed-mcp"].Env;
-        env.Should().Contain("ROSLYNMCP_SANCTIONED_ROOTS", "{root}").And.Contain("ROSLYNMCP_REQUEST_TIMEOUT_SECONDS", "600");
+        env.Should()
+            .Contain("ROSLYNMCP_SANCTIONED_ROOTS", "{root}")
+            .And.Contain("ROSLYNMCP_REQUEST_TIMEOUT_SECONDS", "600");
 
         // the recorded failure is past the new limit's reach now; nothing is left to propose
         var again = await fixture.CliAsync("doctor", "--fix", "roslyn-config", "--project", root);
@@ -657,7 +654,7 @@ public sealed class ProjectLifecycleTests
         var before = (wal.Length, wal.LastWriteTimeUtc);
         var inspection = await fixture.Lifecycle.InspectAsync(root, TestContext.Current.CancellationToken);
         inspection.Project!.Id.Should().Be(initialized.Registration!.Project.Id);
-        inspection.SchemaVersion.Should().Be(28);
+        inspection.SchemaVersion.Should().Be(29);
         wal.Refresh();
         ((wal.Length, wal.LastWriteTimeUtc)).Should().Be(before);
         using var readOnly = HarnessDatabase.OpenReadOnly(initialized.Location.DatabasePath);
@@ -880,11 +877,13 @@ public sealed class ProjectLifecycleTests
         var root = await OldProjectAsync(fixture, "pins");
         var global = fixture.Lifecycle.GlobalConfigurationPath;
         Directory.CreateDirectory(Path.GetDirectoryName(global)!);
-        var globalText = (File.Exists(global) ? await File.ReadAllTextAsync(global, token) : "")
+        var globalText =
+            (File.Exists(global) ? await File.ReadAllTextAsync(global, token) : "")
             + "\n[providers.roslyn-backed-mcp]\ncommand = \"dnx\"\nargs = [\"Darylmcd.RoslynMcp@5.3.0\", \"--yes\"]\n";
         await File.WriteAllTextAsync(global, globalText, token);
         var project = Path.Combine(root, ".harness", "config.toml");
-        var projectText = (File.Exists(project) ? await File.ReadAllTextAsync(project, token) : "")
+        var projectText =
+            (File.Exists(project) ? await File.ReadAllTextAsync(project, token) : "")
             + "\n[providers.roslyn-backed-mcp]\ncommand = \"dnx\"\nargs = [\"Darylmcd.RoslynMcp@5.2.0\", \"--yes\"]\n";
         await File.WriteAllTextAsync(project, projectText, token);
         var current = ProviderPins.DefaultOf("Darylmcd.RoslynMcp");
@@ -906,9 +905,15 @@ public sealed class ProjectLifecycleTests
         run.Output.Should()
             .Contain($"[providers.roslyn-backed-mcp] Darylmcd.RoslynMcp 5.3.0 to {current}")
             .And.Contain("pins Darylmcd.RoslynMcp 5.2.0, chosen by you");
-        (await File.ReadAllTextAsync(global, token)).Should().Be(
-            globalText.Replace("Darylmcd.RoslynMcp@5.3.0", "Darylmcd.RoslynMcp@" + current, StringComparison.Ordinal)
-        );
+        (await File.ReadAllTextAsync(global, token))
+            .Should()
+            .Be(
+                globalText.Replace(
+                    "Darylmcd.RoslynMcp@5.3.0",
+                    "Darylmcd.RoslynMcp@" + current,
+                    StringComparison.Ordinal
+                )
+            );
         (await File.ReadAllTextAsync(project, token)).Should().Be(projectText);
         using (var opened = HarnessDatabase.OpenReadOnly(Path.Combine(root, ".harness", "harness.db")))
         {
@@ -1047,27 +1052,32 @@ public sealed class ProjectLifecycleTests
         var again = await fixture.CliAsync("migrate", "--json");
         using (var json = JsonDocument.Parse(again.Output))
         {
-            States(json.RootElement.GetProperty("projects")[0]).Should().NotContain(s => s.StartsWith("telemetry", StringComparison.Ordinal));
+            States(json.RootElement.GetProperty("projects")[0])
+                .Should()
+                .NotContain(s => s.StartsWith("telemetry", StringComparison.Ordinal));
         }
     }
 
     private static List<(string, int)> Calls(string path)
     {
         using var database = HarnessDatabase.OpenReadOnly(path);
-        return database.ReadTransaction((connection, transaction) =>
-        {
-            using var command = connection.CreateCommand();
-            command.Transaction = transaction;
-            command.CommandText = "SELECT provider, COUNT(*) FROM provider_calls GROUP BY provider ORDER BY provider";
-            using var reader = command.ExecuteReader();
-            List<(string, int)> rows = [];
-            while (reader.Read())
+        return database.ReadTransaction(
+            (connection, transaction) =>
             {
-                rows.Add((reader.GetString(0), reader.GetInt32(1)));
-            }
+                using var command = connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText =
+                    "SELECT provider, COUNT(*) FROM provider_calls GROUP BY provider ORDER BY provider";
+                using var reader = command.ExecuteReader();
+                List<(string, int)> rows = [];
+                while (reader.Read())
+                {
+                    rows.Add((reader.GetString(0), reader.GetInt32(1)));
+                }
 
-            return rows;
-        });
+                return rows;
+            }
+        );
     }
 
     private static async Task<string> OldProjectAsync(ProjectFixture fixture, string name)

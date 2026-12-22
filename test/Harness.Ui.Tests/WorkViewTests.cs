@@ -235,7 +235,7 @@ public sealed class WorkViewTests
         plan.CardChips.Single(c => c.Key == "all").On = true;
         Ui.Settle();
 
-        HarnessMarkdown Shown(Visual root, string markdown) =>
+        static HarnessMarkdown Shown(Visual root, string markdown) =>
             root.GetVisualDescendants().OfType<HarnessMarkdown>().Single(m => m.Markdown == markdown);
         static bool Has(Visual viewer, string style) =>
             viewer.GetVisualDescendants().OfType<Control>().Any(c => c.Classes.Contains(style));

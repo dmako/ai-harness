@@ -483,13 +483,24 @@ public sealed class UiWriteTests
         using var fixture = await SyncFixture.CreateAsync();
         await using var server = await UiFixture.StartAsync(fixture);
         var empty = await UiTests.ReadAsync(server.Client, "/api/sidebar");
-        empty.ToJsonString().Should().Be("""{"workspaces":[],"projects":[],"members":{}}""", "nothing arranged: the name order");
-
-        await PostAsync(server.Client, "/api/sidebar", """{"workspaces":["ws_b","ws_a"],"members":{"ws_a":["p2","p1"]}}""");
-        var saved = await PostAsync(server.Client, "/api/sidebar", """{"projects":["p9"],"members":{"ws_b":["p3"]}}""");
-        saved.ToJsonString()
+        empty
+            .ToJsonString()
             .Should()
-            .Be("""{"workspaces":["ws_b","ws_a"],"projects":["p9"],"members":{"ws_a":["p2","p1"],"ws_b":["p3"]}}""", "a write changes only the lists it names");
+            .Be("""{"workspaces":[],"projects":[],"members":{}}""", "nothing arranged: the name order");
+
+        await PostAsync(
+            server.Client,
+            "/api/sidebar",
+            """{"workspaces":["ws_b","ws_a"],"members":{"ws_a":["p2","p1"]}}"""
+        );
+        var saved = await PostAsync(server.Client, "/api/sidebar", """{"projects":["p9"],"members":{"ws_b":["p3"]}}""");
+        saved
+            .ToJsonString()
+            .Should()
+            .Be(
+                """{"workspaces":["ws_b","ws_a"],"projects":["p9"],"members":{"ws_a":["p2","p1"],"ws_b":["p3"]}}""",
+                "a write changes only the lists it names"
+            );
         // kept beside the global config, where every browser and the desktop app read it
         var directory = Path.GetDirectoryName(Path.GetFullPath(fixture.Lifecycle.GlobalConfigurationPath))!;
         var order = new Harness.Infrastructure.Projects.UiPreferences(directory).Sidebar();
@@ -498,10 +509,25 @@ public sealed class UiWriteTests
         (await UiTests.ReadAsync(server.Client, "/api/sidebar")).ToJsonString().Should().Be(saved.ToJsonString());
 
         // an empty list goes; clear forgets the whole order
-        (await PostAsync(server.Client, "/api/sidebar", """{"members":{"ws_a":[]}}"""))["members"]!.AsObject().Select(m => m.Key).Should().Equal("ws_b");
-        (await PostAsync(server.Client, "/api/sidebar", """{"clear":true}""")).ToJsonString().Should().Be(empty.ToJsonString());
+        (await PostAsync(server.Client, "/api/sidebar", """{"members":{"ws_a":[]}}"""))["members"]!
+            .AsObject()
+            .Select(m => m.Key)
+            .Should()
+            .Equal("ws_b");
+        (await PostAsync(server.Client, "/api/sidebar", """{"clear":true}"""))
+            .ToJsonString()
+            .Should()
+            .Be(empty.ToJsonString());
 
-        foreach (var body in new[] { """{}""", """{"workspaces":"ws_a"}""", """{"members":{"ws_a":"p1"}}""", """{"projects":[""]}""" })
+        foreach (
+            var body in new[]
+            {
+                """{}""",
+                """{"workspaces":"ws_a"}""",
+                """{"members":{"ws_a":"p1"}}""",
+                """{"projects":[""]}""",
+            }
+        )
         {
             using var request = Request(server.Client, "/api/sidebar", body);
             using var response = await server.Client.SendAsync(request, Token);
@@ -765,7 +791,7 @@ public sealed class UiWriteTests
     }
 
     [Fact]
-    public async Task TheNuGetProviderFixIsShownFirstThenWrittenIntoTheProjectConfig()
+    public async Task TheRetiredNuGetPacksTableIsListedAsTheBuiltInProviderWithNothingToFix()
     {
         using var fixture = await SyncFixture.CreateAsync();
         var global = Path.Combine(fixture.Global, "config.toml");
@@ -782,54 +808,25 @@ public sealed class UiWriteTests
                 """,
             Token
         );
-        await File.WriteAllTextAsync(
-            Path.Combine(fixture.Root, "nuget.config"),
-            """
-            <configuration>
-              <packageSources>
-                <clear />
-                <add key="company" value="https://pkgs.example.com/feed/v3/index.json" />
-              </packageSources>
-            </configuration>
-            """,
-            Token
-        );
-        var config = Path.Combine(fixture.Root, ".harness", "config.toml");
-        var before = File.Exists(config) ? await File.ReadAllTextAsync(config, Token) : "";
         await using var server = await UiFixture.StartAsync(fixture);
         var root = $"/api/projects/{ProjectId(fixture)}";
 
-        // Agents › Tools & providers: the nuget card carries the check and offers Fix
+        // Agents � Tools & providers: the built-in provider, its four capabilities, no nuget-config check any more
         var providers = await UiTests.ReadAsync(server.Client, root + "/providers");
         var nuget = providers["providers"]!.AsArray().Single(p => p!["name"]!.GetValue<string>() == "nuget")!;
-        nuget["check"]!["level"]!.GetValue<string>().Should().Be("warn");
-        nuget["check"]!["fixable"]!.GetValue<bool>().Should().BeTrue();
+        nuget["type"]!.GetValue<string>().Should().Be("builtin");
+        nuget["command"]!.GetValue<string>().Should().BeEmpty("it starts nothing");
+        nuget["check"].Should().BeNull();
+        nuget["capabilities"]!
+            .AsArray()
+            .Select(c => c!["capability"]!.GetValue<string>())
+            .Should()
+            .Equal("package.info", "package.search", "package.skills", "package.type_definition", "package.types");
         var health = await UiTests.ReadAsync(server.Client, root + "/health");
-        health["previewed"]!.AsArray().Select(n => n!.GetValue<string>()).Should().Equal("nuget-config");
-
-        // the change first, nothing written
-        var preview = await PostAsync(server.Client, root + "/fix", """{"check":"nuget-config","preview":true}""");
-        preview["ok"]!.GetValue<bool>().Should().BeTrue(preview.ToJsonString());
-        preview["output"]!
-            .GetValue<string>()
-            .Should()
-            .Contain("+ [providers.nuget]")
-            .And.Contain("+ dir = \"project\"");
-        (File.Exists(config) ? await File.ReadAllTextAsync(config, Token) : "").Should().Be(before);
-
-        // then written, the file's other lines kept; afterwards there is nothing to fix
-        var written = await PostAsync(server.Client, root + "/fix", """{"check":"nuget-config"}""");
-        written["ok"]!.GetValue<bool>().Should().BeTrue(written.ToJsonString());
-        var after = await File.ReadAllTextAsync(config, Token);
-        after.Should().StartWith(before.TrimEnd()).And.Contain("[providers.nuget]").And.Contain("dir = \"project\"");
-        providers = await UiTests.ReadAsync(server.Client, root + "/providers");
-        providers["providers"]!.AsArray().Single(p => p!["name"]!.GetValue<string>() == "nuget")!["check"]!["level"]!
-            .GetValue<string>()
-            .Should()
-            .Be("ok");
-        using var again = Request(server.Client, root + "/fix", """{"check":"nuget-config"}""");
-        using var refused = await server.Client.SendAsync(again, Token);
-        refused.StatusCode.Should().Be(HttpStatusCode.BadRequest, "it passes now");
+        health["previewed"]!.AsArray().Select(n => n!.GetValue<string>()).Should().NotContain("nuget-config");
+        using var fix = Request(server.Client, root + "/fix", """{"check":"nuget-config"}""");
+        using var refused = await server.Client.SendAsync(fix, Token);
+        refused.StatusCode.Should().Be(HttpStatusCode.BadRequest, "there is no such check");
     }
 
     [Fact]
@@ -858,23 +855,34 @@ public sealed class UiWriteTests
         roslyn["version"]!.GetValue<string>().Should().Be("5.3.0");
         roslyn["default_version"]!.GetValue<string>().Should().Be(ProviderPins.DefaultOf("Darylmcd.RoslynMcp"));
         var versions = (await UiTests.ReadAsync(server.Client, "/api/tools/versions"))["versions"]!.AsArray();
-        versions.Select(v => (v!["name"]!.GetValue<string>(), v["version"]!.GetValue<string>()))
+        versions
+            .Select(v => (v!["name"]!.GetValue<string>(), v["version"]!.GetValue<string>()))
             .Should()
             .Equal(("roslyn-backed-mcp", "5.3.0"));
 
         var updated = await PostAsync(server.Client, "/api/tools/roslyn-backed-mcp/update", """{"version":"5.5.0"}""");
         updated["result"]!["changed"]!.GetValue<bool>().Should().BeTrue();
-        updated["result"]!["message"]!.GetValue<string>().Should().Contain("now starts Darylmcd.RoslynMcp 5.5.0 (was 5.3.0)");
+        updated["result"]!["message"]!
+            .GetValue<string>()
+            .Should()
+            .Contain("now starts Darylmcd.RoslynMcp 5.5.0 (was 5.3.0)");
         updated["running"]!.GetValue<int>().Should().Be(0, "no shared server runs in the fixture");
         var text = await File.ReadAllTextAsync(global, Token);
-        text.Should().Contain("[providers.roslyn-backed-mcp]      # compiler-exact C#").And.Contain("args = [\"Darylmcd.RoslynMcp@5.5.0\", \"--yes\"]");
+        text.Should()
+            .Contain("[providers.roslyn-backed-mcp]      # compiler-exact C#")
+            .And.Contain("args = [\"Darylmcd.RoslynMcp@5.5.0\", \"--yes\"]");
         updated["tools"]!.AsArray().Single(t => t!["name"]!.GetValue<string>() == "roslyn-backed-mcp")!["version"]!
             .GetValue<string>()
             .Should()
             .Be("5.5.0");
 
         var restarted = await PostAsync(server.Client, "/api/tools/roslyn-backed-mcp/restart", "{}");
-        restarted["result"]!["message"]!.GetValue<string>().Should().StartWith("No shared server of roslyn-backed-mcp is running: the next question starts Darylmcd.RoslynMcp 5.5.0");
+        restarted["result"]!["message"]!
+            .GetValue<string>()
+            .Should()
+            .StartWith(
+                "No shared server of roslyn-backed-mcp is running: the next question starts Darylmcd.RoslynMcp 5.5.0"
+            );
 
         using var refused = Request(server.Client, "/api/tools/ripwire/update", """{"version":"1.0.0"}""");
         using var answer = await server.Client.SendAsync(refused, Token);
@@ -896,7 +904,9 @@ public sealed class UiWriteTests
         var root = $"/api/projects/{ProjectId(fixture)}";
 
         var providers = await UiTests.ReadAsync(server.Client, root + "/providers");
-        var roslyn = providers["providers"]!.AsArray().Single(p => p!["name"]!.GetValue<string>() == "roslyn-backed-mcp")!;
+        var roslyn = providers["providers"]!
+            .AsArray()
+            .Single(p => p!["name"]!.GetValue<string>() == "roslyn-backed-mcp")!;
         roslyn["check"]!["name"]!.GetValue<string>().Should().Be("roslyn-config");
         roslyn["check"]!["level"]!.GetValue<string>().Should().Be("warn");
         roslyn["check"]!["detail"]!.GetValue<string>().Should().Contain("ROSLYNMCP_MAX_WORKSPACES is 0");

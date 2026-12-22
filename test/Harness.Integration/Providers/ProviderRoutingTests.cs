@@ -15,7 +15,7 @@ public sealed class ProviderRoutingTests
     {
         using var root = new Root();
         root.Write("App.slnx", "");
-        IProvider Forbidden() => throw new InvalidOperationException("factory must not run");
+        static IProvider Forbidden() => throw new InvalidOperationException("factory must not run");
         ProviderRegistration[] entries =
         [
             new("disabled", "mcp", Forbidden, Enabled: false),

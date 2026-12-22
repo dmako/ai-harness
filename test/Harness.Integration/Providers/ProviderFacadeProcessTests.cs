@@ -1,6 +1,8 @@
 using System.Text.Json;
 using AwesomeAssertions;
 using Harness.Core.Providers;
+using Harness.Infrastructure.Providers;
+using Harness.Infrastructure.Storage;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Xunit;
@@ -100,5 +102,70 @@ public sealed class ProviderFacadeProcessTests
         }
         File.Exists(Path.Combine(state, "harness.db")).Should().BeFalse();
         File.Exists(Path.Combine(fixture.Root, "global", "projects.json")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ProviderStatusReportsAReadyProviderWhoseCallsMostlyFailAsDegraded()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var fixture = new ProviderFixture();
+        fixture.Write("harness_provider_info.json", ProtocolProviderTests.Info);
+        var state = Directory.CreateDirectory(Path.Combine(fixture.Root, ".harness")).FullName;
+        var configuration =
+            "[providers.analyzer]\ntype = \"harness\"\ncommand = \"dotnet\"\nargs = "
+            + JsonSerializer.Serialize(new[] { ProviderFixture.Worker, "normal", fixture.Root })
+            + "\ndir = \"project\"\n";
+        await File.WriteAllTextAsync(Path.Combine(state, "config.toml"), configuration, token);
+        var databasePath = Path.Combine(state, "harness.db");
+        HarnessDatabase.Open(databasePath, cancellationToken: token).Dispose();
+        await using (var recorder = new ProviderCallRecorder(databasePath))
+        {
+            for (var i = 0; i < 6; i++)
+            {
+                recorder.Observe(
+                    new()
+                    {
+                        Provider = "analyzer",
+                        Capability = Capabilities.SymbolSearch,
+                        Error = new IOException("start: same key HOME"),
+                    },
+                    new(Capabilities.SymbolSearch)
+                );
+            }
+        }
+        var environment = StdioClientTransportOptions.GetDefaultEnvironmentVariables();
+        environment["HARNESS_CONFIG_DIR"] = Path.Combine(fixture.Root, "global");
+        var binary = Path.Combine(
+            ProviderFixture.RepositoryRoot,
+            "src",
+            "Harness.Cli",
+            "bin",
+            Directory.GetParent(ProviderFixture.Worker)!.Parent!.Name,
+            TestDirectory.TargetFramework,
+            "harness.dll"
+        );
+        var options = new StdioClientTransportOptions
+        {
+            Command = "dotnet",
+            Arguments = [binary, "mcp", "--project", fixture.Root],
+            WorkingDirectory = fixture.Root,
+            EnvironmentVariables = environment,
+            InheritEnvironmentVariables = false,
+            ShutdownTimeout = TimeSpan.FromSeconds(10),
+        };
+        await using var client = await McpClient.CreateAsync(
+            new StdioClientTransport(options),
+            cancellationToken: token
+        );
+
+        var status = await client.CallToolAsync("provider_status", cancellationToken: token);
+
+        var provider = status.StructuredContent!.Value.GetProperty("providers")[0];
+        provider.GetProperty("state").GetString().Should().Be("degraded");
+        provider.GetProperty("degraded").GetProperty("error").GetString().Should().Contain("HOME");
+        provider.GetProperty("detail").GetString().Should().Contain("6 of 6 calls");
+        ToolSchema.AssertMatches(
+            (await client.ListToolsAsync(cancellationToken: token)).Single(t => t.Name == "provider_status")
+        );
     }
 }

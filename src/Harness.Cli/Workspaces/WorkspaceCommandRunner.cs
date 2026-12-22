@@ -364,7 +364,7 @@ internal sealed class WorkspaceCommandRunner(ProjectLifecycle lifecycle, TextWri
 
     private async Task PrintProjectAsync(JsonObject project, JsonObject live)
     {
-        string Value(JsonObject row, string key) => row[key]?.GetValue<string>() ?? "";
+        static string Value(JsonObject row, string key) => row[key]?.GetValue<string>() ?? "";
         var state = Value(live, "state").Replace('_', ' ');
         if (Value(live, "detail") is { Length: > 0 } detail)
         {

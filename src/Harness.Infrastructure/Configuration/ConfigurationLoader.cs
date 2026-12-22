@@ -206,7 +206,8 @@ public static class ConfigurationLoader
     {
         try
         {
-            return Parse(text.StartsWith('\uFEFF', StringComparison.Ordinal) ? text[1..] : text)["providers"]?[name] as JsonObject;
+            return Parse(text.StartsWith('\uFEFF', StringComparison.Ordinal) ? text[1..] : text)["providers"]?[name]
+                as JsonObject;
         }
         catch (TomlException)
         {
@@ -273,6 +274,13 @@ public static class ConfigurationLoader
         foreach (var (name, value) in providers.ToArray())
         {
             var table = value!.AsObject();
+            if (RetiredNuGetPack.BuiltIn(name, table))
+            {
+                // the nuget pack's table is the built-in NuGet provider's now; what only the pack used is left out
+                providers[name] = RetiredNuGetPack.Loaded(table);
+                continue;
+            }
+
             var pack = PackOf(name, table);
             if (pack.Length == 0)
             {
@@ -319,6 +327,14 @@ public static class ConfigurationLoader
     /// <summary>The pack's mapping with the table's settings over it.</summary>
     private static JsonObject Expanded(string name, string pack, JsonObject table)
     {
+        if (pack == PackageTools.ProviderName)
+        {
+            throw new InvalidDataException(
+                $"providers.{name}.pack: the nuget pack was removed: harness serves package_api itself as "
+                    + $"[providers.{PackageTools.ProviderName}]; delete [providers.{name}]"
+            );
+        }
+
         if (!Packs.Contains(pack, StringComparer.Ordinal))
         {
             throw new InvalidDataException($"providers.{name}.pack: unknown provider pack '{pack}'");

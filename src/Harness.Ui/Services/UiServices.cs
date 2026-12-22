@@ -32,13 +32,16 @@ public sealed class UiServices : IDisposable
 
     /// <summary>
     /// A write from the page (app.js post() then afterWrite()): sent through the API's one write path, then "Done"
-    /// and every section reloaded; a refusal is a toast with the server's message and is thrown on.
+    /// and the sections showing what <paramref name="changed"/> names reloaded (<paramref name="writer"/>, the
+    /// section that wrote, with them); a refusal is a toast with the server's message and is thrown on.
     /// </summary>
     public async Task<JsonElement> WriteAsync<TBody>(
         string path,
         TBody body,
         JsonTypeInfo<TBody> type,
+        LiveChange changed,
         CancellationToken token,
+        ILiveSection? writer = null,
         string done = "Done"
     )
     {
@@ -46,7 +49,7 @@ public sealed class UiServices : IDisposable
         {
             var answer = await Api.PostAsync(path, body, type, token);
             Toasts.Show(done);
-            Live.RefreshAll();
+            Live.Refresh(changed, writer);
             return answer;
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)

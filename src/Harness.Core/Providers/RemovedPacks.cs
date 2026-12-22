@@ -23,8 +23,9 @@ public static class RemovedPacks
     public static IReadOnlyCollection<string> Names => Replacements.Keys;
 
     /// <summary>
-    /// The providers a project's reports speak of (TASK-0246): its enabled providers whose pack still ships, and the
-    /// built-in search. Calls recorded for any other name (a removed pack, a deleted or disabled table) are history.
+    /// The providers a project's reports speak of (TASK-0246): its enabled providers whose pack still ships, the
+    /// built-in search and the built-in NuGet provider unless its table turns it off. Calls recorded for any other name
+    /// (a removed pack, a deleted or disabled table) are history.
     /// </summary>
     public static IReadOnlySet<string> Serving(IReadOnlyDictionary<string, ProviderConfiguration> providers)
     {
@@ -34,6 +35,11 @@ public static class RemovedPacks
             .Select(pair => pair.Key)
             .ToHashSet(StringComparer.Ordinal);
         names.Add(SearchTools.ProviderName);
+        if (!providers.ContainsKey(PackageTools.ProviderName))
+        {
+            names.Add(PackageTools.ProviderName);
+        }
+
         return names;
     }
 

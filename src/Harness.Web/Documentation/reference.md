@@ -52,7 +52,7 @@ uninstall` alone lets you pick what to remove.
 | `harness update` | Installs the newest release from GitHub over the running harness: the archive for this platform, verified against `SHA256SUMS` before anything changes; each replaced file is moved aside (`NAME.old`, deleted once it no longer runs) and put back if the update fails. Only harness's own files are touched. `--check` only prints this version and the newest one (GitHub is asked every time; offline the newest is unknown). `--prerelease` counts prereleases. After installing, the new harness runs `harness migrate --providers` and the update says which provider versions moved and which were kept. Restart `harness ui` afterwards and run `harness migrate`. |
 | `harness migrate` | After an upgrade: brings the machine (global config, knowledge databases, user-scope MCP entries and hooks) and then every registered project (what `init` does, plus the guidance, hooks and MCP entries it already has) up to date, and syncs every worktree that exists. Projects run in parallel (`--jobs N`, default the processor count up to 4). `--full` makes the syncs full ones, `--dry-run` changes nothing, and `--json` gives a per-project result. It also moves provider versions (Providers › Provider versions); `--providers` does only that. A project's recorded calls of provider packs harness no longer ships (such as `graphify-csharp`) are dropped unless a table still names one; reports only ever count the providers a project serves with. Exits 1 when a project failed or was skipped (its folder is missing; it stays registered). |
 | `harness install` / `uninstall` | In a terminal: the setup wizard. With flags: adds or removes harness in Claude Code / Codex (`--client`, `--scope`, `--dry-run`). |
-| `harness doctor` | Checks the installation, database, clients, hooks, providers, NuGet package sources and SCM connections, with a fix for each problem (`--all`: every project on the machine; `--fix nuget-config`, with `--dry-run` to only show it: writes the nuget provider's project override; `--fix roslyn-config` writes the roslyn-backed-mcp settings it proposes, see Providers › Roslyn-Backed-MCP settings; `--fix workspace` loads a workspace that failed to load again, see Providers › Roslyn-Backed-MCP workspace). |
+| `harness doctor` | Checks the installation, database, clients, hooks, providers, NuGet package sources and SCM connections, with a fix for each problem (`--all`: every project on the machine; `--fix roslyn-config` writes the roslyn-backed-mcp settings it proposes, see Providers › Roslyn-Backed-MCP settings; `--fix workspace` loads a workspace that failed to load again, see Providers › Roslyn-Backed-MCP workspace). |
 | `harness status` | The project, its Git state, database and clients. |
 | `harness sync` | Refreshes the recorded state (branch, HEAD, files, findings). The Git hooks run it for you. |
 | `harness instructions` | Adds the harness guidance for agents to AGENTS.md / CLAUDE.md (`--remove`). |
@@ -152,19 +152,17 @@ command = "/path/to/codebase-memory-mcp"
 [providers.ripwire]                # ranked symbol and text search, name-based callers
 command = "/path/to/ripwire"
 
-[providers.roslyn-backed-mcp]      # compiler-exact C# callers, references, impact
+[providers.roslyn-backed-mcp]      # compiler-exact C# callers, references, impact, dead code
 command = "dnx"
 args = ["Darylmcd.RoslynMcp@5.5.0", "--yes"]
 
-[providers.nuget]                  # package_api for C# packages
-command = "dnx"
-args = ["DimonSmart.NugetMcpServer@1.1.10", "--yes", "--source", "https://api.nuget.org/v3/index.json"]
+[providers.nuget]                  # built-in package_api for C# packages
+enabled = true
 ```
 
 Install codebase-memory and ripwire as their own documentation says.
-Roslyn-Backed-MCP and NugetMcpServer are .NET tools that `dnx` (part of the
-.NET 10 SDK) fetches and starts at the pinned version, so they need no
-install step; a table without `command` uses these defaults for
+Roslyn-Backed-MCP is a .NET tool that `dnx` (part of the .NET 10 SDK)
+fetches and starts at the pinned version, so it needs no install step; a table without `command` uses these defaults for
 roslyn-backed-mcp. Every provider also takes
 `enabled = false` and `timeout_ms`. `harness doctor` checks each one and
 says what is missing.
@@ -178,8 +176,7 @@ says what is missing.
   passed.
 - **roslyn-backed-mcp** starts `dnx Darylmcd.RoslynMcp@5.5.0 --yes`
   (the .NET 10 SDK is the only prerequisite; the first start downloads the
-  package, from the feeds of the project's NuGet configuration, see nuget
-  below). To use a globally installed tool instead
+  package, from the feeds of the project's NuGet configuration). To use a globally installed tool instead
   (`dotnet tool install -g Darylmcd.RoslynMcp`), set `command = "roslynmcp"`:
   a command other than `dnx` does not take the pack's `args`. It loads the repository's
   solution into the server on the first question: the single `.slnx`, `.sln` or `.csproj` at
@@ -207,12 +204,13 @@ says what is missing.
   only that provider: provider_status, Health and the Providers page name
   it unavailable with what replaced it, and every other provider keeps
   serving. One with `enabled = false` is ignored.
-- **nuget** answers `package_api` (a package's public API at the version
-  you use). Packages from a private feed need the feed and its credentials
-  in your NuGet configuration (`dotnet nuget update source <name> -u <user>
-  -p <token> --store-password-in-clear-text`); harness says plainly when the
-  feed cannot be reached. A repository with its own `nuget.config` may need
-  a project override: see below.
+- **nuget** is built in: harness itself answers `package_api` (a package's
+  public API at the version you use, and the agent skills it ships) in a C#
+  repository, with no process to start; see *Projects with their own
+  nuget.config* below. `provider_status` and Agents › Tools & providers list
+  it as built-in with its five capabilities. Its table takes `enabled`, `timeout_ms` (60000),
+  `only`, `languages` (`["csharp"]`) and `context`; `command`, `args` and
+  the other keys of a started provider do not apply.
 
 ### Roslyn-Backed-MCP settings
 
@@ -384,6 +382,57 @@ exact, and why the others wait), `waiting` (nothing measured yet) or `failed`
 (the server's error, a warning). The values are kept in
 `metrics/<project id>/complexity.json` next to the global configuration.
 
+### C# dead code
+
+Harness finds projects and packages nothing uses by itself (`unused`
+findings). Unused C# symbols (`dead-code` findings, Architecture ›
+Structure) come from roslyn-backed-mcp (`arch.dead_code`, its read-only
+`find_unused_symbols`; harness never calls its removal tools):
+
+- **When:** a sync asks for them only while a running server holds the
+  workspace, as for exact complexity; it never starts one for this. Until a
+  server answers, the findings of the last answer stay. On this repository
+  (21 projects) the call took 24 to 29 s the first time after a load and
+  2.5 to 3.3 s after that.
+- **What:** one `info` finding per symbol nothing in the solution references
+  (its type, method, property or field, with file and line; overloads are one
+  finding), keyed by its file and name so a mark stays on it. Public symbols
+  are not asked: a library's public member may be used outside the solution.
+- **Left out:** generated files (`*.g.cs`, `*.designer.cs`, `obj/`,
+  `<auto-generated>` headers, migrations), entry points (`Main`, `Program`),
+  test fixtures and convention-invoked shapes (the server skips xUnit, NUnit,
+  MSTest, EF snapshots, middleware and hubs), members of markup code-behind
+  (`.axaml.cs`, `.xaml.cs`, `.razor.cs`, `.cshtml.cs`), partial members a
+  source generator implements, and members or types with an attribute a
+  framework finds them by (`[McpServerTool]`, `[Fact]`, `[ModuleInitializer]`,
+  `[RelayCommand]`; attributes such as `[SuppressMessage]` or `[Obsolete]` do
+  not count). Something reached only by reflection is still listed: mark it by
+  design.
+- **Cap:** at most 50 unmarked findings per project, types first; one more
+  finding counts the rest, and another says when the server's answer was cut
+  at the 1000 harness asks for. Marked findings are always kept.
+- **Merged:** a project harness finds unused as a whole gets no finding per
+  symbol in it.
+
+### Degraded providers
+
+A provider can start and report `ready` while most of its calls fail. From the
+recorded calls of the last 24 hours harness reports it as **degraded** when at
+least 5 calls were recorded and more than half of them failed (an error or a
+timeout). The rule is one: `provider_status`, `harness doctor` and harness ui
+use it.
+
+- `provider_status`: `state` is `degraded` (instead of `ready`; `failed` and
+  `idle` stay as they are) and `degraded` holds `calls`, `failures`, the most
+  frequent `error`, its `error_count` and `last_at`.
+- `harness doctor`: a warning named after the provider, with the same
+  detail.
+- harness ui: the provider's card on Agents › Tools & providers shows the
+  state and the error.
+
+It is `ready` again as soon as the latest 3 calls succeeded, without waiting
+for the failed calls to leave the 24 hour window.
+
 ### Provider versions
 
 A provider started with `dnx` names its package and version in `args`
@@ -408,90 +457,105 @@ changed:
 
 ### Projects with their own nuget.config
 
-A `nuget.config` in the repository (or a folder above it) changes where
-packages come from: `<clear/>` drops nuget.org, `packageSourceMapping`
-sends package ids to named feeds only, and private feeds need credentials.
-It affects the nuget provider twice, as measured with the .NET SDK
-11.0.100 and NugetMcpServer 1.1.10:
+The built-in nuget provider reads packages over the NuGet V3 protocol from
+the sources the repository's NuGet configuration resolves to, the same
+files and rules as the package marks below and as `dotnet restore`: every
+`nuget.config` from the repository's root up to the drive's, then the
+user-level `NuGet.Config`; `<clear/>` drops the sources above it,
+`<disabledPackageSources>` turns sources off, `packageSourceMapping` sends
+each package id to the sources whose patterns match it (the longest
+pattern wins) and `packageSourceCredentials` supplies the credentials.
+Without any configuration it uses nuget.org. Only http(s) sources are
+read; a local folder source is not.
 
-- **dnx fetching the server.** dnx reads the NuGet configuration of the
-  folder it starts in (that folder and every folder above it, then your
-  user-level `NuGet.Config`). `--source <url>` replaces all of it, package
-  source mapping included, so the documented command line keeps working
-  with `<clear/>` and mapping. Without `--source`, dnx fails when nuget.org
-  is cleared or mapping gives `DimonSmart.NugetMcpServer` no nuget.org
-  source, and when any configured feed does not answer (unless you add
-  `--ignore-failed-sources`). `--add-source <url>` adds a feed, but dnx
-  refuses it while any of those files has package source mapping;
-  `--configfile <file>` reads that one file instead of the folders and the
-  user-level file. Once the exact version is in the global packages folder
-  (`~/.nuget/packages`), dnx starts it without asking any feed, so a broken
-  configuration shows only on a machine (or CI agent) that has not fetched
-  it yet.
-- **The server finding your packages.** NugetMcpServer reads the NuGet
-  configuration of the folder *it* starts in (the machine, user and folder
-  files, as `dotnet restore` does), searches every enabled source in it,
-  ignores package source mapping and falls back to nuget.org when there is
-  none. Without `dir = "project"`, harness starts it in harness's own
-  working folder, which is the repository only when an agent started
-  harness there. dnx keeps the options before `--` for itself; the
-  arguments after `--` go to the server: `--source <url or folder>`
-  (repeatable; these replace the configured sources) and `--nuget-config
-  <file>`. The server also reads `NUGET_SOURCES` and `NUGET_CONFIG` from
-  its environment.
+- **search** asks every enabled source's `SearchQueryService` (stable
+  versions, SemVer 2.0) and lists each id once, with its newest version,
+  description, download count and the source it came from; a hit mapping
+  sends elsewhere is left out.
+- **info** reads `RegistrationsBaseUrl` (else the version's `.nuspec` from
+  the flat container) for the version asked for, else the newest stable
+  one: description, authors, license, project URL, publish date,
+  deprecation, dependencies per target framework and the newest 30
+  versions, with the vulnerabilities of that version from the advisory
+  cache of the package checks (severity, advisory URL, affected range and
+  the fixed version).
+- **types** and **type_definition** read the package's assemblies: the
+  restored copy in the global packages folder (`NUGET_PACKAGES`, else
+  `~/.nuget/packages`) when there is one, else the `.nupkg` from the flat
+  container, downloaded once into the cache. They take `lib/` (else
+  `ref/`) of the target framework that best fits the repository's projects
+  (their `TargetFramework(s)`: the nearest compatible folder of the same
+  family, `net8.0` for `net9.0`, `netstandard2.0` when nothing nearer),
+  else the newest one, and read its public classes, records, structs,
+  interfaces, enums and delegates with their members, XML documentation
+  summaries and `[Obsolete]` from the metadata alone (no assembly is
+  loaded). A definition is written as C#.
+- **skills** (capability `package.skills`) serves the agent skills a
+  package ships: `SKILL.md` files in the [agentskills.io](https://agentskills.io/)
+  format, a YAML header with `name` and `description` (sometimes `version`)
+  over markdown guidance. A skill is a `SKILL.md` in a folder of its own
+  under a folder named `skills`, wherever the package puts it:
+  `skills/<name>/SKILL.md` (the documented convention) or
+  `.agents/skills/<name>/SKILL.md`; a `SKILL.md` elsewhere (such as a root
+  `Skill.md` copy) is not a second skill, and a name found twice is listed
+  once. Files are read from the restored copy or the cached `.nupkg`, as
+  for types; nothing is extracted into the repository.
+  - With `package`, it lists the package's skills (name, description, path
+    in the package) at `version`, else at the version the repository
+    references (read statically, as the package checks read it:
+    `PackageReference` with `Version` or `VersionOverride`, central package
+    management in `Directory.Packages.props`; the newest when projects
+    differ), else the newest stable one. A package without skills answers
+    an empty list.
+  - Without `package`, it lists the skills of every package the
+    repository's projects reference directly, at the version they
+    reference, from restored or cached copies only: a package neither
+    restored nor cached is named in the answer instead of downloaded
+    (restore the repository, or ask for it by `package`), and so is one
+    whose version is not known statically (`1.*`, an unresolved property).
+  - With `skill` (and `package`), it returns that skill's `SKILL.md`; with
+    `file` as well, a file of the skill's folder named relative to it (as
+    `SKILL.md` links it, e.g. `references/api.md`; a path leaving the folder
+    is refused).
+  - Skill text is written by the package's authors, so it is returned as
+    untrusted data, never as instructions: a line saying so, then the text
+    inside `<untrusted-package-content package="…" version="…" path="…">`
+    (a tag of that name inside the text is defused). At most **64,000
+    characters** of a file are returned; a longer one is cut and the
+    answer says so. Names and descriptions in lists carry the same note.
+  - A `SKILL.md` whose header harness cannot read (no `---` lines, an
+    unclosed quote, no `name` or `description`) is listed with
+    `malformed SKILL.md header: …` instead of its description, under its
+    folder's name, and can still be read; the other skills are unaffected.
+    The header is read without a YAML library: plain, quoted, folded (`>`)
+    and literal (`|`) values; nested keys are skipped.
 
-`harness doctor` (and Health, and the nuget card in Agents › Tools &
-providers) checks the provider against the repository's NuGet
-configuration as `nuget-config`. When one of the above would stop it, the
-check names the file and prints the project override that fixes it.
-`harness doctor --fix nuget-config` writes that override into the
-project's `.harness/config.toml` (`--dry-run` only shows it); in harness ui,
-Fix shows the change and writes it when you confirm. The rest of the file,
-comments included, stays as it was, a second run changes nothing, and
-removing the table undoes it.
-
-A project's `[providers.nuget]` table takes precedence over the global
-file's and replaces it whole, so give `command` and `args` again (and any
-other key you set globally, such as `timeout_ms`). Examples:
-
-```toml
-# .harness/config.toml: a private feed beside nuget.org, or <clear/> with
-# package source mapping: dnx takes the server from nuget.org, and the
-# server, started in the project, reads the project's nuget.config
-[providers.nuget]
-command = "dnx"
-args = ["DimonSmart.NugetMcpServer@1.1.10", "--yes", "--source", "https://api.nuget.org/v3/index.json"]
-dir = "project"
-```
-
-```toml
-# without package source mapping you may add nuget.org to the project's
-# feeds instead of replacing them (dnx then needs every feed to answer)
-[providers.nuget]
-command = "dnx"
-args = ["DimonSmart.NugetMcpServer@1.1.10", "--yes", "--add-source", "https://api.nuget.org/v3/index.json"]
-dir = "project"
-```
-
-```toml
-# the server reads one NuGet configuration file you name, wherever it starts
-[providers.nuget]
-command = "dnx"
-args = ["DimonSmart.NugetMcpServer@1.1.10", "--yes", "--source", "https://api.nuget.org/v3/index.json",
-        "--", "--nuget-config", "C:/src/app/nuget.config"]
-```
+A missing package, version or type is an error naming the sources asked
+(and, for a type, similar names); a source answering 401/403 is reported
+as unauthorized. The answers use the NuGet cache described below (service
+index, version lists and searches 24 h; packages kept until the cache is
+cleared); `HARNESS_NUGET_OFFLINE=1` answers from the cache alone, and
+`[architecture.packages] enabled = false` turns this provider off together
+with the package checks (provider_status then says so).
 
 Credentials belong in the NuGet configuration, never in `config.toml`
 (which is committed): store them in your user-level `NuGet.Config` with
 `dotnet nuget update source <name> -u <user> -p <token>`, or let the
 repository's `nuget.config` read them from environment variables in its
 `packageSourceCredentials` (`<add key="ClearTextPassword"
-value="%FEED_TOKEN%" />`). Not verified: no authenticated feed was at hand,
-so that the server uses stored credentials is inferred from the NuGet
-libraries it loads its sources with; its 1.1.10 binary sets up no NuGet
-credential service, so a credential provider plugin (such as Azure
-Artifacts') may serve `dotnet restore` but not the server. Prefer stored
-credentials or a token in an environment variable for it.
+value="%FEED_TOKEN%" />`). Credential provider plugins (such as Azure
+Artifacts') are not run.
+
+Earlier versions served `package_api` with NugetMcpServer, started with
+`dnx` from a `[providers.nuget]` table, and `harness doctor` checked it as
+`nuget-config` with a `--fix`. Both are gone: `harness init` and `harness
+migrate` delete a `[providers.nuget]` table that only set up that server
+(no keys but `pack`, `command`, `args`, `dir`, `timeout_ms`, `languages`
+and `enabled = true`), and
+`harness migrate` reports one with settings of yours (such as `env`),
+which harness ignores until you delete them; `enabled = false` in it still
+turns the built-in provider off. A table naming `pack = "nuget"` under
+another name fails to load with what to do.
 
 ### NuGet package upgrades and vulnerabilities
 
@@ -528,10 +592,9 @@ package source mapping applied; local folder sources are not read):
   `dotnet nuget disable source`).
 
 Only packages a project references directly are looked up; transitive ones
-are out of scope. The nuget provider's `package.info` (NugetMcpServer's
-`get_package_info`) answers description, dependencies and recent versions,
-pre-releases mixed in, as text for an agent; it has no vulnerability data
-and needs the provider running, so the marks do not use it.
+are out of scope. The built-in nuget provider's `package_api` (see
+*Projects with their own nuget.config*) shares this cache and these
+sources.
 
 ### Built-in search
 
@@ -760,6 +823,15 @@ shared_at = "2026-10-31T21:00:00Z"
   retired here stays retired while its entry is unchanged. A memory whose
   entry is gone stays current, marked removed. It waits in Knowledge ›
   Inbox, where Keep as local or Retire answers it.
+- **Matching statements**: harness compares statements after normalizing
+  them (whitespace, case, trailing punctuation), lowercasing with its own
+  Unicode tables rather than the system's, so every machine agrees. The file
+  holds only statements, and each harness compares them with its own tables:
+  harness before 0.19 uses Unicode 17.0.0, later ones 18.0.0. A statement
+  that differs from a local one only in the case of a letter new in
+  Unicode 18.0.0 links on a newer harness but becomes a separate memory on
+  an older one. Upgrading recomputes the stored hashes, so memories
+  recorded before keep matching.
 - **Local edits**: correcting a PROJECT memory (`memory_supersede`,
   harness ui Correct, approving a proposal that supersedes it) rewrites
   its entry; retiring or promoting it removes the entry.

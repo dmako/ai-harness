@@ -337,6 +337,119 @@ public sealed class FindingsProcessTests
         Keys(f => f.Source.Tool == "internal/clones" && f.Kind == "duplicate").Should().Equal(copies);
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Reliability",
+        "CA2000:Dispose objects before losing scope",
+        Justification = "Register transfers provider ownership to the await-using registry."
+    )]
+    [Fact]
+    public async Task ProviderDeadCodeIsStoredBesideUnusedProjectsKeepsItsMarkAndAFailureKeepsIt()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        fixture.Write(
+            "App/App.csproj",
+            "<Project><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>"
+        );
+        fixture.Write(
+            "Lib/Lib.csproj",
+            "<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework><IsPackable>false</IsPackable></PropertyGroup></Project>"
+        );
+        fixture.Write("App/Program.cs", "static class Program { static void Main() { } }\n");
+        fixture.Write("App/Tools.cs", "static class Tools\n{\n    internal static void Unused() { }\n}\n");
+        fixture.Write("Lib/Util.cs", "static class Util\n{\n    internal static void Help() { }\n}\n");
+        static ProviderItem Unused(string path, int line, string name, string kind, string type) =>
+            new()
+            {
+                Path = path,
+                StartLine = line,
+                Name = name,
+                Label = kind,
+                Related = type.Length > 0 ? new(type, "") : null,
+                Provider = "roslyn",
+                Tool = "find_unused_symbols",
+            };
+        await using var providers = new ProviderRegistry();
+        var phase = 0;
+        providers.Register(
+            new ProviderRegistryTests.Fake(
+                "roslyn",
+                [Capabilities.ArchDeadCode],
+                execute: (request, _) =>
+                {
+                    request.Limit.Should().Be(Infrastructure.Architecture.DeadCodeReader.Asked);
+                    return Task.FromResult(
+                        phase switch
+                        {
+                            0 => new ProviderResult
+                            {
+                                Items =
+                                [
+                                    Unused("App/Tools.cs", 3, "Unused", "Method", "Tools"),
+                                    Unused("App/Program.cs", 1, "Main", "Method", "Program"),
+                                    Unused("Lib/Util.cs", 3, "Help", "Method", "Util"),
+                                ],
+                            },
+                            1 => new ProviderResult
+                            {
+                                Error = new IOException("no running server holds the workspace"),
+                            },
+                            _ => new ProviderResult(),
+                        }
+                    );
+                }
+            )
+        );
+        var sync = new ProjectSynchronizer(fixture.Lifecycle, providers: providers);
+        var project = (await sync.RunAsync(fixture.Root, Full, Token)).Registration.Project.Id;
+        using var db = fixture.Database();
+        const string Key = "dead-code:App/Tools.cs#Tools.Unused";
+        Finding[] Dead() => [.. new FindingStore(db).Current(Token).Findings.Where(f => f.Kind == "dead-code")];
+        var dead = Dead().Should().ContainSingle("Main is an entry point and Lib is unused as a whole").Subject;
+        (dead.Key, dead.Project, dead.Title).Should().Be((Key, "App/App.csproj", "Tools.Unused is not used"));
+        dead.Evidence.Should().Equal("App/Tools.cs:3 (Tools.Unused)");
+        new FindingStore(db)
+            .Current(Token)
+            .Findings.Should()
+            .Contain(f => f.Kind == "unused" && f.Project == "Lib/Lib.csproj", "harness's own finding stays");
+
+        new FindingStore(db).Put(
+            dead,
+            new()
+            {
+                State = "by_design",
+                Reason = "called by reflection",
+                MarkedBy = "test",
+            },
+            Token
+        );
+        phase = 1;
+        await sync.RunAsync(fixture.Root, Full, Token);
+        Dead()
+            .Should()
+            .ContainSingle()
+            .Which.Mark!.State.Should()
+            .Be("by_design", "an unanswered sync keeps the stored ones");
+        var sets = new FindingSets(
+            fixture.Root,
+            project,
+            db,
+            fixture.Lifecycle.GlobalConfigurationPath,
+            fixture.Lifecycle.Registry
+        );
+        (await sets.ReadAsync("project", Token))
+            .Groups.Single()
+            .Findings.Should()
+            .Contain(f => f.Key == Key && f.Mark != null, "architecture_findings lists it with its mark");
+        sets.Context(Token)
+            .Single()
+            .Findings.Should()
+            .Contain(f => f.Key == Key, "get_context's findings come from the store");
+
+        phase = 2;
+        await sync.RunAsync(fixture.Root, Full, Token);
+        Dead().Should().BeEmpty("the provider answered without it");
+    }
+
     [Fact]
     public async Task QuickReadsRetainSyncOnlyDriftUntilNextSync()
     {

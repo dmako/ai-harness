@@ -23,7 +23,8 @@
               <ItemsControl ItemsSource="{Binding Shown}" ItemTemplate="{StaticResource FindingRowTemplate}" IsVisible="{Binding !IsGroup}" />
               <!-- three or more: one row opening to the list -->
               <Border Classes="smell group" IsVisible="{Binding IsGroup}">
-                <Expander HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding Title}" c:OnDemand.Content="{Binding}">
+                <Expander Name="Group" HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding Title}" c:OnDemand.Content="{Binding}"
+                          IsExpanded="{Binding IsOpen, Mode=TwoWay}">
                   <Expander.Header>
                     <StackPanel Spacing="2">
                       <WrapPanel ItemSpacing="8" LineSpacing="4">

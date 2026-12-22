@@ -5,7 +5,7 @@ namespace Harness.Core.Telemetry;
 /// <summary>Independent bounded consumers; a full queue drops the incoming event.</summary>
 public sealed class EventBus<T> : IAsyncDisposable
 {
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly List<Subscription> _subscriptions = [];
     private Task? _closed;
 

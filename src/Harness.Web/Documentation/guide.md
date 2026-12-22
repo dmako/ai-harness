@@ -627,31 +627,37 @@ The reference (Providers) has the settings and how to turn it off.
 
 ## Projects with their own nuget.config
 
-The nuget provider (`package_api`, NugetMcpServer started with `dnx`) uses
-NuGet's own configuration, so a repository with a `nuget.config` that
-clears nuget.org, maps packages to private feeds or needs credentials can
-stop it from starting or from finding the project's packages. `harness
-doctor` reports that as `nuget-config`, naming the file, with the project
-override that fixes it:
+`package_api` (search a package, its versions and vulnerabilities, its
+public types and their definitions, and the agent skills it ships) is
+answered by harness itself in every C# repository: no server to start,
+nothing to install. It reads packages
+from the sources the repository's NuGet configuration resolves to, as
+`dotnet restore` does: the `nuget.config` files from the repository up,
+then your user-level `NuGet.Config`, with `<clear/>`, disabled sources,
+package source mapping and `packageSourceCredentials`. A repository that
+clears nuget.org for a private feed, or maps its packages to one, therefore
+needs nothing in `config.toml`; keep feed credentials in the NuGet
+configuration or in environment variables it names, never in
+`config.toml`. Without any `nuget.config`, nuget.org is used.
+
+Answers are kept in the same NuGet cache as the package marks in
+Architecture (24 h), and a package whose version is restored on the
+machine (`~/.nuget/packages`) is read from there without a download.
+`HARNESS_NUGET_OFFLINE=1` answers from the cache alone, and
+`[architecture.packages] enabled = false` turns NuGet lookups off, this
+one included. To turn only `package_api` off:
 
 ```toml
 # .harness/config.toml
 [providers.nuget]
-command = "dnx"
-args = ["DimonSmart.NugetMcpServer@1.1.10", "--yes", "--source", "https://api.nuget.org/v3/index.json"]
-dir = "project"
+enabled = false
 ```
 
-`--source` makes dnx fetch the server from nuget.org whatever the
-repository's configuration says, and `dir = "project"` starts the server in
-the repository, so it reads the repository's feeds. `harness doctor --fix
-nuget-config` writes it for you (`--dry-run` first shows it), and so does
-Fix on the nuget card in harness ui (Agents › Tools & providers) or in
-Health, after showing the change. The project table replaces the global
-one whole and is undone by removing it. Keep feed credentials in the NuGet
-configuration or in environment variables, never in `config.toml`. The
-reference (Providers › Projects with their own nuget.config) explains what
-dnx and the server do, with more examples.
+Earlier versions started NugetMcpServer with `dnx` for this; `harness init`
+and `harness migrate` remove a `[providers.nuget]` table that only set that
+server up, and `harness migrate` names the keys of one you changed, which
+harness now ignores. The reference (Providers › Projects with their own
+nuget.config) has the details.
 
 roslyn-backed-mcp (compiler-exact C# callers, references and impact) is
 started with `dnx` too, at a pinned version, so it needs only the .NET 10

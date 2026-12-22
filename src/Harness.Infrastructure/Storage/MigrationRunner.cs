@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using Harness.Core.Memory;
 using Microsoft.Data.Sqlite;
 
 namespace Harness.Infrastructure.Storage;
@@ -85,6 +86,7 @@ internal static class MigrationRunner
         var applied = Version(connection);
         var saved =
             applied > 0 && applied < migrations.Count ? DatabaseBackups.Create(connection, path, applied) : null;
+        RegisterFunctions(connection);
         foreach (var migration in migrations)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -141,6 +143,11 @@ internal static class MigrationRunner
     }
 
     private static int Progress(SqliteConnection connection) => HasLedger(connection) ? Version(connection) : -1;
+
+    // Functions migrations may call for what SQL cannot compute: harness_memory_hash(content) is MemoryText.Hash, so a
+    // migration can recompute stored content hashes when normalization changes (a new Unicode version's tables).
+    private static void RegisterFunctions(SqliteConnection connection) =>
+        connection.CreateFunction<string, string>("harness_memory_hash", MemoryText.Hash, isDeterministic: true);
 
     private static void Apply(SqliteConnection connection, Migration migration, CancellationToken cancellationToken)
     {

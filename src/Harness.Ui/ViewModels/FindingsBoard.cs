@@ -16,6 +16,7 @@ public static partial class Findings
             "layering" => "lower layers referencing higher ones",
             "deep-import" => "reaching into a feature's internals",
             "unused" => "not used",
+            "dead-code" => "symbols nothing uses",
             "duplicate" => "functions written more than once",
             "template" => "functions following one template",
             "interface-candidate" => "contracts written once per variant",
@@ -38,6 +39,7 @@ public static partial class Findings
             "layering" => "a lower layer cannot change without a higher one",
             "deep-import" => "a change inside a feature breaks what imports it",
             "unused" => "code to read and keep that nothing needs",
+            "dead-code" => "code to read and keep that nothing calls",
             "duplicate" => "a fix in one copy misses the others",
             "template" => "the same steps maintained in several places",
             "interface-candidate" => "each new variant means editing every place that chooses",
@@ -91,6 +93,14 @@ public static partial class Findings
 /// <summary>A finding as listed (app.js smellsSection item): its chips, what could help, why, its rule, evidence and triage.</summary>
 public sealed record FindingRow(Finding Finding, bool InGroup)
 {
+    /// <summary>Equal when the finding says the same, so a reload keeps the row (and its open evidence).</summary>
+    public bool Equals(FindingRow? other) =>
+        other is not null
+        && InGroup == other.InGroup
+        && Lists.Same(Finding, other.Finding, UiJsonContext.Default.Finding);
+
+    public override int GetHashCode() => HashCode.Combine(Finding.Key, Finding.Title, InGroup);
+
     public string Icon => Findings.Icon(Finding.Level);
     public bool IsProblem => Finding.Level is "problem";
     public bool IsWarn => Finding.Level is "warn";
@@ -202,27 +212,92 @@ public sealed record FindingRow(Finding Finding, bool InGroup)
 /// </summary>
 public sealed partial class FindingGroup : ObservableObject
 {
-    private readonly IReadOnlyList<Finding> _all;
-    private readonly HashSet<string> _levels;
+    private static readonly string[] Derived =
+    [
+        nameof(IsGroup),
+        nameof(HasChips),
+        nameof(SameFix),
+        nameof(HasSameFix),
+        nameof(Level),
+        nameof(Icon),
+        nameof(IsProblem),
+        nameof(IsWarn),
+        nameof(LevelClass),
+        nameof(Title),
+        nameof(Fresh),
+        nameof(HasFresh),
+        nameof(FreshTag),
+        nameof(Why),
+        nameof(Summary),
+    ];
+
+    private IReadOnlyList<Finding> _all = [];
+    private readonly HashSet<string> _levels = [];
+    private HashSet<string> _present = [];
+    private bool _taking;
 
     public FindingGroup(string kind, IReadOnlyList<Finding> findings)
     {
         Kind = kind;
-        _all = findings;
-        IsGroup = findings.Count >= 3;
-        var present = Findings.Levels.Where(l => findings.Any(f => f.Level == l.Level)).ToArray();
-        _levels = [.. present.Select(l => l.Level)];
-        Chips = present.Length < 2 ? [] : [.. present.Select(l => new FilterChip(l.Level, $"{findings.Count(f => f.Level == l.Level)} {l.Label}", 0, Toggled) { On = true })];
-        SameFix = findings.All(f => f.Fix == findings[0].Fix) ? findings[0].Fix : null;
-        Draw();
+        Take(findings);
     }
 
     public string Kind { get; }
-    public bool IsGroup { get; }
-    public IReadOnlyList<FilterChip> Chips { get; }
+
+    /// <summary>
+    /// Whether the group's row is open; kept on the group (which a reload keeps, keyed by its kind), so a reload after
+    /// a task is made from one of its findings leaves it open.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool IsOpen { get; set; }
+
+    public bool IsGroup { get; private set; }
+
+    /// <summary>A chip per level present; a reload keeps them and which are off.</summary>
+    public ObservableCollection<FilterChip> Chips { get; } = [];
     public bool HasChips => Chips.Count > 0;
-    public string? SameFix { get; }
+    public string? SameFix { get; private set; }
     public bool HasSameFix => SameFix is { Length: > 0 };
+
+    /// <summary>A reload's findings of this kind: the rows that did not change keep their controls.</summary>
+    public void Update(IReadOnlyList<Finding> findings)
+    {
+        Take(findings);
+        foreach (var name in Derived)
+        {
+            OnPropertyChanged(name);
+        }
+    }
+
+    private void Take(IReadOnlyList<Finding> findings)
+    {
+        _all = findings;
+        IsGroup = findings.Count >= 3;
+        SameFix = findings.Count > 0 && findings.All(f => f.Fix == findings[0].Fix) ? findings[0].Fix : null;
+        var present = Findings.Levels.Where(l => findings.Any(f => f.Level == l.Level)).ToArray();
+        var levels = present.Select(l => l.Level).ToHashSet(StringComparer.Ordinal);
+        // a level new to the group shows; one the user hid stays hidden while it is there
+        _levels.UnionWith(levels.Except(_present));
+        _levels.IntersectWith(levels);
+        if (_levels.Count is 0)
+        {
+            _levels.UnionWith(levels);
+        }
+        _present = levels;
+        _taking = true;
+        Lists.Sync(
+            Chips,
+            present.Length < 2 ? [] : present,
+            l => l.Level,
+            c => c.Key,
+            l => new FilterChip(l.Level, Label(l), 0, Toggled) { On = _levels.Contains(l.Level) },
+            (c, l) => c.Label = Label(l)
+        );
+        _taking = false;
+        Draw();
+
+        string Label((string Level, string Label) l) => $"{findings.Count(f => f.Level == l.Level)} {l.Label}";
+    }
     public string Level => Findings.Levels.First(l => _all.Any(f => f.Level == l.Level) || l.Level is "info").Level;
     public string Icon => Findings.Icon(Level);
     public bool IsProblem => Level is "problem";
@@ -246,6 +321,10 @@ public sealed partial class FindingGroup : ObservableObject
 
     private void Toggled(FilterChip chip)
     {
+        if (_taking)
+        {
+            return;
+        }
         if (chip.On)
         {
             _levels.Add(chip.Key);
@@ -293,6 +372,9 @@ public sealed partial class FindingsBoard(
 {
     private IReadOnlyList<Finding> _list = [];
 
+    /// <summary>The section showing the board: it reloads after the board's own writes, whatever its kinds.</summary>
+    public ILiveSection? Section { get; init; }
+
     public ObservableCollection<FindingGroup> Groups { get; } = [];
     public ObservableCollection<Finding> Gone { get; } = [];
 
@@ -338,12 +420,19 @@ public sealed partial class FindingsBoard(
         var active = _list.Where(x => x.Status is not "gone").ToArray();
         MarkedCount = active.Count(x => x.Mark?.State is "by_design");
         var shown = active.Where(x => ShowMarked || x.Mark?.State is not "by_design").ToArray();
-        // kinds in the order their first finding comes (the server's: most worth acting on first)
-        Groups.Clear();
-        foreach (var kind in shown.Select(x => x.Kind).Distinct(StringComparer.Ordinal))
-        {
-            Groups.Add(new FindingGroup(kind, [.. shown.Where(x => x.Kind == kind)]));
-        }
+        // kinds in the order their first finding comes (the server's: most worth acting on first); a kind's group is
+        // kept across reloads, open or closed as it was, its chips and unchanged rows with it
+        Lists.Sync(
+            Groups,
+            shown
+                .Select(x => x.Kind)
+                .Distinct(StringComparer.Ordinal)
+                .Select(kind => (Kind: kind, Findings: shown.Where(x => x.Kind == kind).ToArray())),
+            k => k.Kind,
+            g => g.Kind,
+            k => new FindingGroup(k.Kind, k.Findings),
+            (g, k) => g.Update(k.Findings)
+        );
         Lists.Sync(Gone, _list.Where(x => x.Status is "gone"));
         foreach (var name in new[] { nameof(HasGone), nameof(GoneHead), nameof(HasMarked), nameof(MarkedLabel), nameof(HasFindings), nameof(HasSnapshot) })
         {
@@ -355,7 +444,7 @@ public sealed partial class FindingsBoard(
     [RelayCommand]
     private Task<bool> MarkAsync(FindingRow row) =>
         services.Dialogs.ShowAsync(
-            new FindingMarkDialog(services, post, row.Finding)
+            new FindingMarkDialog(services, Posting(row.Finding), row.Finding)
             {
                 Title = row.Finding.Mark is null ? "Mark by design" : "Still by design?",
                 Sub = row.Finding.Title,
@@ -371,7 +460,7 @@ public sealed partial class FindingsBoard(
         if (members?.Invoke() is { Count: > 0 } choices)
         {
             await services.Dialogs.ShowAsync(
-                new FindingTaskDialog(services, post, row.Finding, choices)
+                new FindingTaskDialog(services, Posting(row.Finding), row.Finding, choices)
                 {
                     Title = "Make it a task?",
                     Sub = row.Finding.Title,
@@ -389,12 +478,14 @@ public sealed partial class FindingsBoard(
         };
         if (await services.Dialogs.ConfirmAsync(confirm))
         {
-            await ActAsync("task", new FindingAction { Key = row.Finding.Key!, Project = "" }, "Task made");
+            var body = new FindingAction { Key = row.Finding.Key!, Project = "" };
+            await ActAsync(row.Finding, "task", body, "Task made");
         }
     }
 
     [RelayCommand]
-    private Task UnmarkAsync(FindingRow row) => ActAsync("unmark", new FindingAction { Key = row.Finding.Key! }, "Mark taken back");
+    private Task UnmarkAsync(FindingRow row) =>
+        ActAsync(row.Finding, "unmark", new FindingAction { Key = row.Finding.Key! }, "Mark taken back");
 
     /// <summary>The knowledge a finding is about, corrected instead of the code.</summary>
     [RelayCommand]
@@ -402,6 +493,20 @@ public sealed partial class FindingsBoard(
 
     [RelayCommand]
     private Task RetireKnowledgeAsync(FindingRow row) => KnowledgeAsync(row, correct: false);
+
+    /// <summary>
+    /// A triage of <paramref name="finding"/> posted, then what it changed reloaded: the findings of the project it
+    /// belongs to (the member chosen for a task, in a workspace), with its tasks or, for a mark, its knowledge (the
+    /// reason is recorded as a decision), and the board's own section.
+    /// </summary>
+    private FindingPost Posting(Finding finding) =>
+        async (action, body, token) =>
+        {
+            await post(action, body, token);
+            var project = body.Project is { Length: > 0 } member ? member : knowledge.ProjectId ?? finding.Project;
+            var kinds = action is "task" ? LiveKinds.FindingTask : LiveKinds.FindingMark;
+            services.Live.Refresh(project is null ? new LiveChange() : LiveUpdates.Change(project, kinds), Section);
+        };
 
     private async Task KnowledgeAsync(FindingRow row, bool correct)
     {
@@ -418,13 +523,12 @@ public sealed partial class FindingsBoard(
         }
     }
 
-    private async Task ActAsync(string action, FindingAction body, string done)
+    private async Task ActAsync(Finding finding, string action, FindingAction body, string done)
     {
         try
         {
-            await post(action, body, CancellationToken.None);
+            await Posting(finding)(action, body, CancellationToken.None);
             services.Toasts.Show(done);
-            services.Live.RefreshAll();
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
@@ -448,7 +552,6 @@ public sealed partial class FindingMarkDialog(UiServices services, FindingPost p
     {
         await post("mark", new FindingAction { Key = finding.Key!, Reason = Reason.Trim() }, token);
         services.Toasts.Show("Marked by design");
-        services.Live.RefreshAll();
         return true;
     }
 }
@@ -483,7 +586,6 @@ public sealed partial class FindingTaskDialog : FormDialog<bool>
     {
         await _post("task", new FindingAction { Key = _finding.Key!, Project = Member.Id }, token);
         _services.Toasts.Show($"Task made in {Member.Name}");
-        _services.Live.RefreshAll();
         return true;
     }
 }

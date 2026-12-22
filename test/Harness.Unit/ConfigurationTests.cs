@@ -132,9 +132,7 @@ public sealed class ConfigurationTests
     [InlineData(
         "[providers.x]\ntype = 'mcp'\ncommand = 'x'\n[providers.x.capabilities.'code.text_search']\ntool = 'x'\nunknown = true"
     )]
-    [InlineData(
-        "[providers.x]\ntype = 'harness'\ncommand = 'x'\nenv = { A = '1' }"
-    )]
+    [InlineData("[providers.x]\ntype = 'harness'\ncommand = 'x'\nenv = { A = '1' }")]
     [InlineData(
         "[providers.x]\ntype = 'mcp'\ncommand = 'x'\nenv = { 'A=B' = '1' }\n[providers.x.capabilities.'code.callers']\ntool = 'x'"
     )]
@@ -156,9 +154,7 @@ public sealed class ConfigurationTests
     [InlineData(
         "[providers.x]\ntype = 'mcp'\ncommand = 'x'\n[providers.x.capabilities.'code.callers']\ntool = 'x'\n[providers.x.capabilities.'code.callers'.overloads]\ntool = 'list'\nitems = 'candidates'\nvalue = 'handle'"
     )]
-    [InlineData(
-        "[providers.x]\ntype = 'harness'\ncommand = 'x'\nshared = true"
-    )]
+    [InlineData("[providers.x]\ntype = 'harness'\ncommand = 'x'\nshared = true")]
     [InlineData(
         "[providers.x]\ntype = 'mcp'\ncommand = 'x'\nidle_minutes = 5\n[providers.x.capabilities.'code.callers']\ntool = 'x'"
     )]
@@ -243,7 +239,11 @@ public sealed class ConfigurationTests
             directory.Project,
             "[providers.roslyn-backed-mcp]\ncommand = \"dnx\"\nargs = [\"Darylmcd.RoslynMcp@5.3.0\", \"--yes\", \"--source\", \"https://api.nuget.org/v3/index.json\"]\n"
         );
-        ConfigurationLoader.LoadFiles("", directory.Project).Value.Providers["roslyn-backed-mcp"].Args.Should().HaveCount(4);
+        ConfigurationLoader
+            .LoadFiles("", directory.Project)
+            .Value.Providers["roslyn-backed-mcp"]
+            .Args.Should()
+            .HaveCount(4);
 
         File.WriteAllText(directory.Project, "[providers.ripwire]\ncommand = \"/opt/ripwire\"\n");
         ConfigurationLoader.LoadFiles("", directory.Project).Value.Providers["ripwire"].Args.Should().Equal("--mcp");
@@ -265,15 +265,17 @@ public sealed class ConfigurationTests
             """
         );
         var provider = ConfigurationLoader.LoadFiles("", directory.Project).Value.Providers["roslyn-backed-mcp"];
-        provider.Env.Should().Equal(
-            new Dictionary<string, string>
-            {
-                ["ROSLYNMCP_SANCTIONED_ROOTS"] = "{root}",
-                ["ROSLYNMCP_REQUEST_TIMEOUT_SECONDS"] = "300",
-                ["ROSLYNMCP_RATE_LIMIT_MAX_REQUESTS"] = "400",
-                ["EXTRA"] = "1",
-            }
-        );
+        provider
+            .Env.Should()
+            .Equal(
+                new Dictionary<string, string>
+                {
+                    ["ROSLYNMCP_SANCTIONED_ROOTS"] = "{root}",
+                    ["ROSLYNMCP_REQUEST_TIMEOUT_SECONDS"] = "300",
+                    ["ROSLYNMCP_RATE_LIMIT_MAX_REQUESTS"] = "400",
+                    ["EXTRA"] = "1",
+                }
+            );
         provider.Load!.Tool.Should().Be("workspace_load");
         provider.Load.Args["path"].GetString().Should().Be("src/App.slnx");
         provider.Load.Value.Should().Be("workspaceId");
@@ -290,7 +292,7 @@ public sealed class ConfigurationTests
     public void EveryEmbeddedPackLoadsAndMalformedUtf8IsRejected()
     {
         using var directory = new ConfigurationDirectory();
-        ConfigurationLoader.Packs.Count.Should().Be(5);
+        ConfigurationLoader.Packs.Count.Should().Be(4);
         foreach (var pack in ConfigurationLoader.Packs)
         {
             File.WriteAllText(directory.Project, $"[providers.\"{pack}\"]\n");

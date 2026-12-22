@@ -158,7 +158,7 @@ public sealed class FindingsToolsTests
 
         public Task<FindingsRead> ReadFindingsAsync(string scope, CancellationToken token)
         {
-            Finding F(string key, string level, string path, string? state = null, string status = "new") =>
+            static Finding F(string key, string level, string path, string? state = null, string status = "new") =>
                 new(
                     new()
                     {

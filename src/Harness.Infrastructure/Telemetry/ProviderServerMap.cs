@@ -43,7 +43,7 @@ public static partial class ProviderServerMap
                 servers.AddRange(table.Select(pair => (pair.Key, pair.Value?.Command ?? "")));
             }
         }
-        ClientConfiguration? ReadJson(string path)
+        static ClientConfiguration? ReadJson(string path)
         {
             try
             {

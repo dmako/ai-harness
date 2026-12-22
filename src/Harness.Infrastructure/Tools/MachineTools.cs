@@ -139,15 +139,17 @@ public static class MachineTools
     }
 
     /// <summary>
-    /// Each other provider of the global config started through dnx with a pinned package (Roslyn-Backed-MCP,
-    /// NugetMcpServer): listed by its table, with its package and version, set up or off.
+    /// Each other provider of the global config started through dnx with a pinned package (Roslyn-Backed-MCP): listed
+    /// by its table, with its package and version, set up or off. The built-in NuGet provider starts nothing.
     /// </summary>
     private static IEnumerable<MachineTool> DetectPinned(
         IReadOnlyDictionary<string, ProviderConfiguration> providers,
         ToolLocator locator
     ) =>
         providers
-            .Where(pair => !Definitions.Any(definition => definition.Name == pair.Key || definition.Name == pair.Value.Pack))
+            .Where(pair =>
+                !Definitions.Any(definition => definition.Name == pair.Key || definition.Name == pair.Value.Pack)
+            )
             .Select(pair => (pair.Key, pair.Value, Pin: ProviderPins.Of(pair.Key, pair.Value)))
             .Where(entry => entry.Pin is not null)
             .OrderBy(entry => entry.Key, StringComparer.Ordinal)
@@ -178,7 +180,9 @@ public static class MachineTools
     /// Each provider the global config still names with a removed pack: it is there, but it cannot run, so it is
     /// listed as broken with what replaced it, and setting it up turns it off; one turned off is listed off.
     /// </summary>
-    private static IEnumerable<MachineTool> DetectRemoved(IReadOnlyDictionary<string, ProviderConfiguration> providers) =>
+    private static IEnumerable<MachineTool> DetectRemoved(
+        IReadOnlyDictionary<string, ProviderConfiguration> providers
+    ) =>
         providers
             .Where(pair => pair.Value.Type is RemovedPacks.ProviderType)
             .OrderBy(pair => pair.Key, StringComparer.Ordinal)
@@ -365,7 +369,7 @@ public static class MachineTools
             }
             else if (tool.State is Available)
             {
-                keys.Add(("command", NuGetProviderCheck.Toml(tool.Path)));
+                keys.Add(("command", TomlValues.Toml(tool.Path)));
             }
             else
             {

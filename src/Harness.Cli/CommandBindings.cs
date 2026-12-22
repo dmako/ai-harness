@@ -110,7 +110,8 @@ internal static class CommandBindings
         var fixOption = new Option<string>("--fix")
         {
             DefaultValueFactory = _ => "",
-            Description = "Apply the fix harness can make for this check (nuget-config, roslyn-config, workspace) and show the change",
+            Description =
+                "Apply the fix harness can make for this check (roslyn-config, workspace) and show the change",
         };
         command.Options.Add(fixOption);
         var dryRunOption = new Option<bool>("--dry-run")
@@ -218,7 +219,8 @@ internal static class CommandBindings
         var providersOption = new Option<bool>("--providers")
         {
             DefaultValueFactory = _ => false,
-            Description = "Only move the provider versions harness pinned to its current ones (what harness update runs)",
+            Description =
+                "Only move the provider versions harness pinned to its current ones (what harness update runs)",
         };
         command.Options.Add(providersOption);
         return result => new Harness.Cli.Migrate.MigrateSettings

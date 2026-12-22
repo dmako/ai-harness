@@ -60,9 +60,14 @@ public static class TaskStates
 public sealed partial class FilterChip(string key, string label, int count, Action<FilterChip> changed) : ObservableObject
 {
     public string Key { get; } = key;
-    public string Label { get; } = label;
+
+    /// <summary>Its words; a reload may change them (a count in the words) while the chip keeps its state.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AccessibleName))]
+    public partial string Label { get; set; } = label;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AccessibleName))]
     public partial int Count { get; set; } = count;
 
     [ObservableProperty]
@@ -206,7 +211,51 @@ public sealed record StateCount(string Status, int Count)
 /// <summary>A blueprint's card in Work › Blueprints (app.js drawMilestones()).</summary>
 public sealed partial class BlueprintCard(BlueprintInfo info) : ObservableObject
 {
-    public BlueprintInfo Info { get; } = info;
+    private static readonly string[] Derived =
+    [
+        nameof(Info),
+        nameof(Heading),
+        nameof(Described),
+        nameof(FrameClass),
+        nameof(State),
+        nameof(Filter),
+        nameof(StateLabel),
+        nameof(StateIcon),
+        nameof(StateClass),
+        nameof(Done),
+        nameof(Progress),
+        nameof(ProgressText),
+        nameof(HasTasks),
+        nameof(ShowTasks),
+        nameof(HasGoal),
+        nameof(Counts),
+        nameof(HasExit),
+        nameof(ExitHead),
+        nameof(HasNotes),
+        nameof(ExitShown),
+        nameof(ExitMore),
+        nameof(ExitToggle),
+    ];
+
+    public BlueprintInfo Info { get; private set; } = info;
+
+    /// <summary>
+    /// A reload's copy of the blueprint: the card stays (its controls, its exit list shown in full or not) and shows
+    /// only what changed; nothing is notified when nothing did.
+    /// </summary>
+    public void Update(BlueprintInfo info)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        if (Lists.Same(info, Info, UiJsonContext.Default.BlueprintInfo))
+        {
+            return;
+        }
+        Info = info;
+        foreach (var name in Derived)
+        {
+            OnPropertyChanged(name);
+        }
+    }
     public string Id => Info.Id;
     public bool HasBlueprint => Id is not "—";
 
@@ -368,18 +417,17 @@ public sealed partial class WorkViewModel : ObservableObject, IDisposable
             _services.Host.Remembered["work.view"] = Section;
         }
         Plan.Link(Section is "tasks" && item is not ("" or "tasks") ? item : null);
-        Sections.Clear();
-        foreach (
-            var (key, label, badge) in new[]
+        Lists.Sync(
+            Sections,
+            new[]
             {
                 ("blueprints", "Blueprints", 0),
                 ("tasks", "Tasks", 0),
                 ("inbox", "Inbox", _project.Live.WorkProposals),
-            }
-        )
-        {
-            Sections.Add(new TabItem(key, label, Route.ProjectHref(_id, "work", key), badge, key == Section));
-        }
+            }.Select(t =>
+                new TabItem(t.Item1, t.Item2, Route.ProjectHref(_id, "work", t.Item1), t.Item3, t.Item1 == Section)
+            )
+        );
     }
 
     public void Update(ProjectInfo project, Route route)
@@ -409,6 +457,12 @@ public sealed partial class WorkPlan : SectionViewModel, Controls.IHoverIntent
     private List<string> _order = [];
     private string? _cardFilter;
     private bool _drawing;
+
+    /// <summary>
+    /// Every blueprint's card, shown or filtered out, kept across reloads by its id: a reload updates the cards in
+    /// place, so the Blueprints list keeps its controls and nothing flickers when one blueprint's tasks change.
+    /// </summary>
+    private readonly Dictionary<string, BlueprintCard> _cards = new(StringComparer.Ordinal);
 
     public WorkPlan(UiServices services, string projectId)
         : base("", projectId, ["tasks"])
@@ -637,9 +691,24 @@ public sealed partial class WorkPlan : SectionViewModel, Controls.IHoverIntent
             Total = _tasks.Count(t => (t.Blueprint ?? "—") == id),
         };
 
+    private BlueprintCard CardOf(string id)
+    {
+        var info = InfoOf(id);
+        if (_cards.TryGetValue(id, out var card))
+        {
+            card.Update(info);
+            return card;
+        }
+        return _cards[id] = new BlueprintCard(info);
+    }
+
     private void DrawCards()
     {
-        var cards = _order.Select(id => new BlueprintCard(InfoOf(id))).ToArray();
+        foreach (var gone in _cards.Keys.Where(id => !_order.Contains(id)).ToArray())
+        {
+            _cards.Remove(gone);
+        }
+        var cards = _order.Select(CardOf).ToArray();
         var filter = _cardFilter ?? (cards.Any(c => c.Filter is "open") ? "open" : "all");
         foreach (var chip in CardChips)
         {
@@ -656,11 +725,7 @@ public sealed partial class WorkPlan : SectionViewModel, Controls.IHoverIntent
             card.CanMoveUp = at > 0;
             card.CanMoveDown = at >= 0 && at < movable.Count - 1;
         }
-        Cards.Clear();
-        foreach (var card in shown)
-        {
-            Cards.Add(card);
-        }
+        Lists.Sync(Cards, shown);
         CardsEmpty = shown.Length > 0 ? null : "No blueprints match.";
     }
 
@@ -681,7 +746,16 @@ public sealed partial class WorkPlan : SectionViewModel, Controls.IHoverIntent
         // the blueprints with nothing shown (and "no blueprint"), as targets for a move
         Lists.Sync(
             Targets,
-            _order.Where(m => !order.Contains(m)).Concat(_order.Contains("—") ? [] : ["—"]).Select(TargetOf)
+            _order.Where(m => !order.Contains(m)).Concat(_order.Contains("—") ? [] : ["—"]),
+            m => m,
+            g => g.Id,
+            TargetOf,
+            (g, m) =>
+            {
+                var info = _blueprints.FirstOrDefault(b => b.Id == m);
+                g.Title = info?.Title;
+                g.Color = info?.Color;
+            }
         );
     }
 
@@ -697,7 +771,7 @@ public sealed partial class WorkPlan : SectionViewModel, Controls.IHoverIntent
             ? $"No open tasks: all {_tasks.Count} are done."
             : "No tasks match.";
         OffersDone = !_statuses.Contains("done") && done > 0;
-        Groups.Clear();
+        Lists.Sync(Groups, []);
         Lists.Sync(Targets, []);
     }
 
@@ -899,7 +973,7 @@ public sealed partial class WorkPlan : SectionViewModel, Controls.IHoverIntent
         {
             await _services.Api.OrderBlueprintsAsync(ProjectId!, rest, CancellationToken.None);
             _services.Toasts.Show("Blueprint order saved");
-            _services.Live.RefreshAll();
+            _services.Live.Refresh(ProjectId!, LiveKinds.Tasks, this);
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
@@ -919,7 +993,7 @@ public sealed partial class WorkPlan : SectionViewModel, Controls.IHoverIntent
         {
             await _services.Api.MoveTaskAsync(ProjectId!, taskId, to, CancellationToken.None);
             _services.Toasts.Show($"{taskId} moved to {(to.Length > 0 ? to : "no blueprint")}");
-            _services.Live.RefreshAll();
+            _services.Live.Refresh(ProjectId!, LiveKinds.Tasks, this);
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {

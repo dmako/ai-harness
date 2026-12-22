@@ -171,7 +171,7 @@ public sealed class McpSupervisorTests
 
     private sealed class Clock : TimeProvider
     {
-        private readonly object _gate = new();
+        private readonly Lock _gate = new();
         private DateTimeOffset _now = DateTimeOffset.UtcNow;
 
         public override DateTimeOffset GetUtcNow()

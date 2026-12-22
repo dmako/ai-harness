@@ -32,8 +32,7 @@ public sealed record InitResult(
 
 public sealed class ProjectLifecycle(string? globalConfigurationPath = null, string version = "dev")
 {
-    private const string IgnoreTemplate =
-        """
+    private const string IgnoreTemplate = """
         # Managed by harness: agent hosts' state and logs stay local.
         *.db
         *.db-wal
@@ -44,7 +43,10 @@ public sealed class ProjectLifecycle(string? globalConfigurationPath = null, str
     public string GlobalConfigurationPath => globalConfigurationPath ?? ConfigurationPaths.GlobalPath();
     public string Version => version;
 
-    /// <summary>The user-level NuGet.Config the nuget-config check reads: null for this system's, empty for none.</summary>
+    /// <summary>
+    /// The user-level NuGet.Config package lookups and the built-in NuGet provider read: null for this system's,
+    /// empty for none.
+    /// </summary>
     public string? NuGetUserFile { get; init; }
     public MachineRegistry Registry =>
         new(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(GlobalConfigurationPath))!, "projects.json"));
@@ -393,11 +395,6 @@ public sealed class ProjectLifecycle(string? globalConfigurationPath = null, str
         if (configError is null)
         {
             inspection = inspection with { Search = SearchCheck(loaded.Value.Providers) };
-            if (NuGetProviderFix.Check(loaded, root, NuGetUserFile) is { } nuget)
-            {
-                inspection = inspection with { NuGet = NuGetProviderFix.Health(nuget) };
-            }
-
             if (RoslynProviderFix.Check(loaded, root, GlobalConfigurationPath) is { } roslyn)
             {
                 inspection = inspection with { Roslyn = RoslynProviderFix.Health(roslyn) };
@@ -405,7 +402,10 @@ public sealed class ProjectLifecycle(string? globalConfigurationPath = null, str
 
             inspection = inspection with
             {
-                Workspaces = [.. ProviderWorkspaceState.For(loaded, root, GlobalConfigurationPath).Select(view => view.Health())],
+                Workspaces =
+                [
+                    .. ProviderWorkspaceState.For(loaded, root, GlobalConfigurationPath).Select(view => view.Health()),
+                ],
             };
         }
 
@@ -433,6 +433,7 @@ public sealed class ProjectLifecycle(string? globalConfigurationPath = null, str
                 {
                     Project = ProjectStore.Load(database),
                     Worktrees = ProjectStore.Worktrees(database),
+                    Degraded = DegradedProviders(database),
                 };
                 if (
                     inspection.Project is { } project
@@ -461,6 +462,20 @@ public sealed class ProjectLifecycle(string? globalConfigurationPath = null, str
 
         return inspection;
     }
+
+    /// <summary>Doctor's warning for each provider whose recent calls mostly fail (TASK-0267), from the recorded calls.</summary>
+    public static IReadOnlyList<HealthCheck> DegradedProviders(HarnessDatabase database) =>
+        [
+            .. new Telemetry.TelemetryStore(database)
+                .Degraded(DateTimeOffset.UtcNow)
+                .OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                .Select(pair => new HealthCheck(
+                    pair.Key,
+                    "warn",
+                    "degraded: " + pair.Value.Detail,
+                    $"see 'harness ui' Providers statistics, or fix the cause of: {pair.Value.Error}"
+                )),
+        ];
 
     /// <summary>
     /// The built-in search as doctor reports it: missing rg and fd is a warning with the install command; a

@@ -113,8 +113,50 @@ public sealed record HistoryLine(string Text, string? Code, string? Detail, bool
 /// </summary>
 public sealed partial class MemoryCard(Memory memory, KnowledgeActions actions, bool onLevel) : ObservableObject
 {
-    public Memory Memory { get; } = memory;
+    private static readonly string[] Derived =
+    [
+        nameof(Memory),
+        nameof(Lead),
+        nameof(Rest),
+        nameof(HasRest),
+        nameof(Brush),
+        nameof(Level),
+        nameof(IsLevel),
+        nameof(Inactive),
+        nameof(IsShared),
+        nameof(IsRemoved),
+        nameof(ScopeText),
+        nameof(Provenance),
+        nameof(OverridesText),
+        nameof(OverriddenText),
+        nameof(SupersededText),
+        nameof(CanChange),
+        nameof(CanPromote),
+        nameof(CanShare),
+        nameof(ShareLabel),
+        nameof(ShareTip),
+    ];
+
+    public Memory Memory { get; private set; } = memory;
     public KnowledgeActions Actions { get; } = actions;
+
+    /// <summary>
+    /// A reload's copy of the same memory: the card (its controls, its open history) stays and shows what changed,
+    /// so sharing one memory does not rebuild the list around it.
+    /// </summary>
+    public void Update(Memory memory)
+    {
+        ArgumentNullException.ThrowIfNull(memory);
+        if (Lists.Same(memory, Memory, UiJsonContext.Default.Memory))
+        {
+            return;
+        }
+        Memory = memory;
+        foreach (var name in Derived)
+        {
+            OnPropertyChanged(name);
+        }
+    }
     public string Lead => MemoryTypes.Lead(Memory.Content).Lead;
     public string Rest => MemoryTypes.Lead(Memory.Content).Remainder;
     public bool HasRest => Rest.Length > 0;
@@ -237,17 +279,46 @@ public sealed partial class MemoryCard(Memory memory, KnowledgeActions actions, 
     private Task ShareAsync() => Actions.ShareAsync(Memory);
 }
 
-/// <summary>A type's group of cards (app.js .mgroup).</summary>
-public sealed record MemoryGroup(string Type, IReadOnlyList<MemoryCard> Cards)
+/// <summary>
+/// A type's group of cards (app.js .mgroup). A reload keeps the group (keyed by its type) and its cards (keyed by
+/// the memory's id, updated in place), adding and removing only the cards that came or went.
+/// </summary>
+public sealed partial class MemoryGroup : ObservableObject
 {
+    public MemoryGroup(string type, IEnumerable<MemoryCard> cards)
+    {
+        Type = type;
+        Lists.Sync(Cards, cards);
+    }
+
+    public string Type { get; }
     public string Title => MemoryTypes.Group(Type);
     public string Brush => MemoryTypes.Brush(Type);
     public string Tip => MemoryTypes.Help(Type).Meaning;
+    public ObservableCollection<MemoryCard> Cards { get; } = [];
     public int Count => Cards.Count;
 
-    public bool Equals(MemoryGroup? other) => other is not null && Type == other.Type && Cards.SequenceEqual(other.Cards);
+    /// <summary>Shows <paramref name="memories"/>: a card per memory, those already shown kept and updated.</summary>
+    public void Show(IEnumerable<Memory> memories, Func<Memory, MemoryCard> create)
+    {
+        Lists.Sync(Cards, memories, m => m.Id, c => c.Memory.Id, create, (c, m) => c.Update(m));
+        OnPropertyChanged(nameof(Count));
+    }
 
-    public override int GetHashCode() => HashCode.Combine(Type, Cards.Count);
+    /// <summary>Shows a group per type in <paramref name="wanted"/>, keeping the groups and cards shown.</summary>
+    public static void Sync(
+        ObservableCollection<MemoryGroup> groups,
+        IEnumerable<(string Type, IReadOnlyList<Memory> Memories)> wanted,
+        Func<Memory, MemoryCard> create
+    ) =>
+        Lists.Sync(
+            groups,
+            wanted,
+            w => w.Type,
+            g => g.Type,
+            w => new MemoryGroup(w.Type, w.Memories.Select(create)),
+            (g, w) => g.Show(w.Memories, create)
+        );
 }
 
 /// <summary>
@@ -259,6 +330,25 @@ public sealed class KnowledgeActions(UiServices services, string? projectId, IRe
     public UiServices Services { get; } = services;
     public string? ProjectId { get; } = projectId;
     public bool InProject => ProjectId is not null;
+
+    /// <summary>
+    /// After a write to a memory: the sections showing this project's knowledge reload, and with
+    /// <paramref name="level"/> (workspace:&lt;name&gt;, user) the ones showing that level's.
+    /// </summary>
+    public void Written(string? level)
+    {
+        var change = ProjectId is { } id ? LiveUpdates.Change(id, LiveKinds.Knowledge) : new LiveChange();
+        Services.Live.Refresh(
+            level is null
+                ? change
+                : new LiveChange
+                {
+                    Projects = change.Projects,
+                    Kinds = change.Kinds,
+                    Levels = [level],
+                }
+        );
+    }
 
     public Task<MemoryDetail> DetailAsync(Memory memory) =>
         Services.Api.MemoryAsync(ProjectId, memory.Id, MemoryTypes.IsLevel(memory.Scope) ? memory.Scope : null, CancellationToken.None);
@@ -322,7 +412,7 @@ public sealed class KnowledgeActions(UiServices services, string? projectId, IRe
             {
                 Services.Toasts.Show(shared ? "Withdrawn from project knowledge" : "Shared with the project");
             }
-            Services.Live.RefreshAll();
+            Written(null);
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
@@ -387,7 +477,7 @@ public sealed partial class MemoryChangeDialog : FormDialog<bool>
             token
         );
         _actions.Services.Toasts.Show(Correcting ? "Corrected" : "Retired");
-        _actions.Services.Live.RefreshAll();
+        _actions.Written(level);
         return true;
     }
 }
@@ -454,7 +544,7 @@ public sealed partial class PromoteDialog : DialogViewModel<bool>
                 return;
             }
             _actions.Services.Toasts.Show("Promoted to " + MemoryTypes.LevelWord(To.Value));
-            _actions.Services.Live.RefreshAll();
+            _actions.Written(To.Value);
             Close(true);
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
@@ -521,7 +611,7 @@ public sealed partial class MemoryAddDialog : FormDialog<bool>
             throw new HarnessApiException($"Something similar is already recorded: {similar} (correct that one instead)");
         }
         _actions.Services.Toasts.Show("Added");
-        _actions.Services.Live.RefreshAll();
+        _actions.Written(Level);
         return true;
     }
 }
@@ -630,13 +720,10 @@ public sealed partial class AppliesPanel(UiServices services, string projectId, 
         {
             var a = await services.Api.AppliesAsync(projectId, scope, CancellationToken.None);
             Heading = $"What an agent is told about {a.Scope}" + (a.Branch is { Length: > 0 } b ? $" on branch {b}" : "") + ":";
-            Lists.Sync(
+            MemoryGroup.Sync(
                 Groups,
-                [
-                    new MemoryGroup("goal", [.. a.Goals.Select(m => new MemoryCard(m, actions, false))]),
-                    new MemoryGroup("constraint", [.. a.Constraints.Select(m => new MemoryCard(m, actions, false))]),
-                    new MemoryGroup("decision", [.. a.Decisions.Select(m => new MemoryCard(m, actions, false))]),
-                ]
+                [("goal", a.Goals), ("constraint", a.Constraints), ("decision", a.Decisions)],
+                m => new MemoryCard(m, actions, false)
             );
             Error = null;
         }
@@ -670,6 +757,7 @@ public sealed partial class ProjectMemories : SectionViewModel
     private IReadOnlyList<Memory> _memories = [];
     private CancellationTokenSource? _typing;
     private bool _drawing;
+    private string _sharing = "all";
 
     public ProjectMemories(UiServices services, string projectId, KnowledgeActions actions)
         : base("", projectId, ["knowledge", "levels"])
@@ -678,10 +766,19 @@ public sealed partial class ProjectMemories : SectionViewModel
         Actions = actions;
         Applies = new AppliesPanel(services, projectId, actions);
         Types = [.. MemoryTypes.All.Select(t => new TypeFilter(t, Draw))];
+        SharingChips =
+        [
+            .. new[] { ("all", "All"), ("local", "Not shared"), ("shared", "Shared") }.Select(c =>
+                new FilterChip(c.Item1, c.Item2, 0, SharingChosen) { On = c.Item1 == _sharing }
+            ),
+        ];
     }
 
     public KnowledgeActions Actions { get; }
     public AppliesPanel Applies { get; }
+
+    /// <summary>All / Not shared / Shared: what the sharing filter shows; the chip counts follow the other filters.</summary>
+    public IReadOnlyList<FilterChip> SharingChips { get; }
     public IReadOnlyList<TypeFilter> Types { get; }
     public ObservableCollection<MemoryGroup> Groups { get; } = [];
     public ObservableCollection<Choice> Scopes { get; } = [];
@@ -731,6 +828,35 @@ public sealed partial class ProjectMemories : SectionViewModel
     [RelayCommand]
     private Task AddAsync() => Actions.AddAsync(null);
 
+    private void SharingChosen(FilterChip chip)
+    {
+        if (chip.Key == _sharing)
+        {
+            // the chosen one stays on: choosing it again changes nothing
+            chip.On = true;
+            return;
+        }
+        if (!chip.On)
+        {
+            return;
+        }
+        _sharing = chip.Key;
+        foreach (var other in SharingChips.Where(c => c != chip))
+        {
+            other.On = false;
+        }
+        Draw();
+    }
+
+    /// <summary>Whether a memory belongs to the chosen sharing filter; a memory a Git change removed is local again.</summary>
+    private static bool InSharing(Memory memory, string sharing) =>
+        sharing switch
+        {
+            "local" => memory.Shared is not "project",
+            "shared" => memory.Shared is "project",
+            _ => true,
+        };
+
     protected override async Task LoadCoreAsync(CancellationToken token)
     {
         _memories = (await _services.Api.MemoriesAsync(ProjectId!, Query.Trim(), IncludeInactive, token)).Memories;
@@ -765,35 +891,53 @@ public sealed partial class ProjectMemories : SectionViewModel
         Scope = Scopes.First(c => c.Value == chosen);
         _drawing = false;
         var inScope = _memories.Where(m => chosen.Length is 0 || m.Scope == chosen).ToArray();
+        var inSharing = inScope.Where(m => InSharing(m, _sharing)).ToArray();
         foreach (var type in Types)
         {
-            type.Count = inScope.Count(m => m.Type == type.Type);
+            type.Count = inSharing.Count(m => m.Type == type.Type);
         }
         OnPropertyChanged(nameof(Bar));
         var on = Types.Where(t => t.On).Select(t => t.Type).ToHashSet(StringComparer.Ordinal);
-        var shown = inScope.Where(m => on.Contains(m.Type)).ToArray();
-        Summary = (shown.Length is 1 ? "1 memory" : $"{shown.Length} memories") + (chosen.Length > 0 ? " in " + chosen : "");
+        var inTypes = inScope.Where(m => on.Contains(m.Type)).ToArray();
+        foreach (var chip in SharingChips)
+        {
+            chip.Count = inTypes.Count(m => InSharing(m, chip.Key));
+        }
+        var shown = inTypes.Where(m => InSharing(m, _sharing)).ToArray();
+        var which = _sharing switch
+        {
+            "local" => " not shared",
+            "shared" => " shared",
+            _ => "",
+        };
+        Summary =
+            (shown.Length is 1 ? "1 memory" : $"{shown.Length} memories") + which + (chosen.Length > 0 ? " in " + chosen : "");
         if (on.Count is 0)
         {
             Empty = "Pick at least one type.";
         }
+        else if (shown.Length > 0)
+        {
+            Empty = null;
+        }
         else
         {
-            Empty = shown.Length is 0 ? "No memories match." : null;
+            Empty = _sharing switch
+            {
+                "local" when inTypes.Length > 0 => "Everything shown is already shared with the project.",
+                "shared" when inTypes.Length > 0 => "None of the memories shown is shared with the project yet.",
+                _ => "No memories match.",
+            };
         }
-        Lists.Sync(
+        // the groups and cards already shown stay (a shared memory's card only changes its words), so a reload with a
+        // filter in place keeps the list's controls and its scroll position
+        MemoryGroup.Sync(
             Groups,
             MemoryTypes.All.Where(t => shown.Any(m => m.Type == t))
-                .Select(t => new MemoryGroup(t, [.. shown.Where(m => m.Type == t).Select(m => Card(m))]))
+                .Select(t => (t, (IReadOnlyList<Memory>)shown.Where(m => m.Type == t).ToArray())),
+            m => new MemoryCard(m, Actions, false)
         );
     }
-
-    /// <summary>A card, the one already shown kept when its memory did not change (its history stays open).</summary>
-    private MemoryCard Card(Memory memory) =>
-        Groups.SelectMany(g => g.Cards).FirstOrDefault(c => c.Memory.Id == memory.Id && Same(c.Memory, memory)) ?? new MemoryCard(memory, Actions, false);
-
-    private static bool Same(Memory a, Memory b) =>
-        a.Content == b.Content && a.SupersededBy == b.SupersededBy && a.Shared == b.Shared && a.Scope == b.Scope && a.ValidUntil == b.ValidUntil;
 }
 
 /// <summary>A memory a Git change took out of project knowledge (app.js removedCard): keep it local or retire it.</summary>
@@ -942,7 +1086,7 @@ public sealed partial class MemoryInbox : SectionViewModel
         {
             await _services.Api.KeepMemoryAsync(ProjectId!, card.Memory.Id, CancellationToken.None);
             _services.Toasts.Show("Kept as local");
-            _services.Live.RefreshAll();
+            _services.Live.Refresh(ProjectId!, LiveKinds.Knowledge, this);
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
@@ -962,7 +1106,7 @@ public sealed partial class MemoryInbox : SectionViewModel
                 CancellationToken.None
             );
             _services.Toasts.Show("Retired");
-            _services.Live.RefreshAll();
+            _services.Live.Refresh(ProjectId!, LiveKinds.Knowledge, this);
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
@@ -998,7 +1142,7 @@ public sealed partial class MemoryInbox : SectionViewModel
                 );
             }
             _services.Toasts.Show("Approved");
-            _services.Live.RefreshAll();
+            _services.Live.Refresh(ProjectId!, LiveKinds.ApprovedMemory, this);
             return true;
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
@@ -1052,7 +1196,7 @@ public sealed partial class MemoryRejectDialog(UiServices services, string proje
     {
         await services.Api.RejectMemoryAsync(projectId, proposalId, Note.Trim(), token);
         services.Toasts.Show("Rejected");
-        services.Live.RefreshAll();
+        services.Live.Refresh(projectId, LiveKinds.Proposals);
         return true;
     }
 }
@@ -1088,10 +1232,11 @@ public sealed partial class LevelKnowledgeViewModel : SectionViewModel
     protected override async Task LoadCoreAsync(CancellationToken token)
     {
         var memories = (await _services.Api.LevelAsync(Level, token)).Memories;
-        Lists.Sync(
+        MemoryGroup.Sync(
             Groups,
             MemoryTypes.All.Where(t => memories.Any(m => m.Type == t))
-                .Select(t => new MemoryGroup(t, [.. memories.Where(m => m.Type == t).Select(m => new MemoryCard(m, Actions, onLevel: true))]))
+                .Select(t => (t, (IReadOnlyList<Memory>)memories.Where(m => m.Type == t).ToArray())),
+            m => new MemoryCard(m, Actions, onLevel: true)
         );
         IsEmpty = memories.Count is 0;
     }

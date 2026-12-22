@@ -311,15 +311,23 @@ public sealed class SharedBehaviourTests
     });
 
     [Fact]
-    public Task AWriteSendsTheHeadersSaysDoneAndReloadsEverySection() => Ui.RunAsync(async () =>
+    public Task AWriteSendsTheHeadersSaysDoneAndReloadsWhatItChanged() => Ui.RunAsync(async () =>
     {
         var api = new FixtureApi();
         using var http = new HttpClient(api) { BaseAddress = Ui.Server };
         using var services = Ui.Services(http, fastLive: true);
         var section = new TestSection(services, "p1", null, "p1", ["tasks"]);
+        var untouched = new TestSection(services, "p1 knowledge", null, "p1", ["knowledge"]);
         section.Follow(services.Live);
+        untouched.Follow(services.Live);
 
-        await services.WriteAsync("/api/projects/p1/rename", new Dictionary<string, string> { ["title"] = "T" }, TestJson.Default.DictionaryStringString, CancellationToken.None);
+        await services.WriteAsync(
+            "/api/projects/p1/rename",
+            new Dictionary<string, string> { ["title"] = "T" },
+            TestJson.Default.DictionaryStringString,
+            Change("p1", "tasks"),
+            CancellationToken.None
+        );
 
         var post = api.Posts.Should().ContainSingle().Subject;
         post.Ui.Should().Be("1");
@@ -327,10 +335,19 @@ public sealed class SharedBehaviourTests
         post.Body.Should().Be("""{"title":"T"}""");
         services.Toasts.Items.Should().ContainSingle(t => t.Text == "Done" && !t.Bad);
         await Ui.UntilAsync(() => section.Loads is 1);
+        untouched.Loads.Should().Be(0, "the write changed none of its kinds");
 
         api.Failures["/api/projects/p1/rename"] = HttpStatusCode.Forbidden;
         await FluentActions
-            .Awaiting(() => services.WriteAsync("/api/projects/p1/rename", new Dictionary<string, string>(), TestJson.Default.DictionaryStringString, CancellationToken.None))
+            .Awaiting(() =>
+                services.WriteAsync(
+                    "/api/projects/p1/rename",
+                    new Dictionary<string, string>(),
+                    TestJson.Default.DictionaryStringString,
+                    Change("p1", "tasks"),
+                    CancellationToken.None
+                )
+            )
             .Should()
             .ThrowAsync<HarnessApiException>();
         services.Toasts.Items.Should().Contain(t => t.Bad && t.Detail!.Contains("403", StringComparison.Ordinal));

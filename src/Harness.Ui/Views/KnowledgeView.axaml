@@ -69,6 +69,22 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
+          <!-- the sharing filter: what is already in the project's knowledge.toml, and what is left to consider -->
+          <ItemsControl Name="SharingBar" ItemsSource="{Binding SharingChips}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><WrapPanel ItemSpacing="6" LineSpacing="6" /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:FilterChip">
+                <ToggleButton Classes="chip" IsChecked="{Binding On}" AutomationProperties.Name="{Binding AccessibleName}">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <TextBlock Text="{Binding Label}" />
+                    <TextBlock Text="{Binding Count}" FontWeight="SemiBold" />
+                  </StackPanel>
+                </ToggleButton>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
           <WrapPanel ItemSpacing="10" LineSpacing="6">
             <TextBox Name="Search" Text="{Binding Query}" PlaceholderText="Search memories" MinWidth="200" AutomationProperties.Name="Search memories" />
             <ComboBox Name="ScopePicker" ItemsSource="{Binding Scopes}" SelectedItem="{Binding Scope}" MinWidth="160" MaxWidth="320"

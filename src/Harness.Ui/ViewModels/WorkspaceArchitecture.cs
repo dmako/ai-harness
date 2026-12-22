@@ -105,7 +105,7 @@ public sealed partial class SystemSection : SectionViewModel
         : base("", null, ["sync", "findings", "levels"])
     {
         _context = context;
-        Board = context.Board();
+        Board = context.Board(this);
         Board.Okay = "✓ No system smells: no circle of synchronous calls, every contract has both sides, no database is shared.";
     }
 
@@ -189,7 +189,7 @@ public sealed partial class SystemSection : SectionViewModel
             + (Count("broker") > 0 ? $" · {Shell.Plural(Count("broker"), "broker")}" : "")
             + $" · {s.Contracts.Count} gRPC contracts";
         // repeated code is Shared code's
-        IReadOnlyList<Finding> Own(IReadOnlyList<Finding> xs) => [.. xs.Where(x => x.Kind is not "shared-code")];
+        static IReadOnlyList<Finding> Own(IReadOnlyList<Finding> xs) => [.. xs.Where(x => x.Kind is not "shared-code")];
         Board.Show(s.Findings is { Count: > 0 } f ? Own(f) : Own(s.Smells), s.Snapshot, s.Findings is not null);
         Draw(s);
         DrawSide();
@@ -501,8 +501,8 @@ public sealed partial class BuildSection : SectionViewModel
         CycleNote = null;
         if (m is null || f is null || !m.Uses.ContainsKey(f))
         {
-            Uses.Clear();
-            UsedBy.Clear();
+            Lists.Sync(Uses, []);
+            Lists.Sync(UsedBy, []);
         }
         else
         {

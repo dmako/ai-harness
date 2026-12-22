@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using Harness.Core.Telemetry;
+using Harness.Infrastructure.Projects;
 using Harness.Infrastructure.Storage;
 using Harness.Infrastructure.Telemetry;
 using Microsoft.Data.Sqlite;
@@ -66,15 +67,17 @@ public sealed class ProviderStatsTests
         var callers = stats.Kinds[0];
         callers.Internal.Should().BeFalse();
         callers.Calls.Should().Be(13);
-        callers.Results.Should().BeEquivalentTo(
-            new Dictionary<string, int>
-            {
-                ["items"] = 10,
-                ["empty"] = 1,
-                ["not_found"] = 1,
-                ["timeout"] = 1,
-            }
-        );
+        callers
+            .Results.Should()
+            .BeEquivalentTo(
+                new Dictionary<string, int>
+                {
+                    ["items"] = 10,
+                    ["empty"] = 1,
+                    ["not_found"] = 1,
+                    ["timeout"] = 1,
+                }
+            );
         callers.Sampled.Should().Be(13);
         callers.P95Ms.Should().Be(100);
         callers.AverageBytes.Should().Be(100);
@@ -82,8 +85,16 @@ public sealed class ProviderStatsTests
         load.Internal.Should().BeTrue();
         load.Results.Should().BeEquivalentTo(new Dictionary<string, int> { ["ok"] = 1 });
         load.MedianMs.Should().Be(4000);
-        stats.Days.Where(d => d.Kind == "code.callers" && d.Result == "items").Should().ContainSingle().Which.Calls.Should().Be(10);
-        stats.Days.Sum(d => d.Calls).Should().Be(14, "the call 40 days ago is outside the window, the other provider's is not its");
+        stats
+            .Days.Where(d => d.Kind == "code.callers" && d.Result == "items")
+            .Should()
+            .ContainSingle()
+            .Which.Calls.Should()
+            .Be(10);
+        stats
+            .Days.Sum(d => d.Calls)
+            .Should()
+            .Be(14, "the call 40 days ago is outside the window, the other provider's is not its");
         stats.Recent.Should().HaveCount(14);
         stats.Recent[0].Kind.Should().Be("harness:workspace.load");
         stats.Recent.Should().Contain(r => r.Result == "not_found" && r.Error == "No symbol named Run");
@@ -159,18 +170,82 @@ public sealed class ProviderStatsTests
 
         using var database = HarnessDatabase.Open(directory.DatabasePath, cancellationToken: Token);
         var stats = new TelemetryStore(database).ProviderStats("roslyn", at.AddDays(-1));
-        stats.Kinds.Should().ContainSingle().Which.Results.Should().BeEquivalentTo(
-            new Dictionary<string, int>
-            {
-                ["items"] = 1,
-                ["empty"] = 1,
-                ["not_found"] = 1,
-                ["error"] = 1,
-                ["timeout"] = 1,
-            }
-        );
+        stats
+            .Kinds.Should()
+            .ContainSingle()
+            .Which.Results.Should()
+            .BeEquivalentTo(
+                new Dictionary<string, int>
+                {
+                    ["items"] = 1,
+                    ["empty"] = 1,
+                    ["not_found"] = 1,
+                    ["error"] = 1,
+                    ["timeout"] = 1,
+                }
+            );
         stats.Days.Sum(d => d.Calls).Should().Be(5);
         stats.Recent.Select(r => r.Result).Should().NotContain("");
+    }
+
+    private static void Seed(TelemetryStore store, string provider, params string[] outcomes)
+    {
+        // oldest first; "" is a success
+        var now = DateTimeOffset.UtcNow;
+        foreach (var outcome in outcomes)
+        {
+            store.RecordProvider(Call(now, provider, "code.callers", error: outcome), Token);
+        }
+    }
+
+    [Fact]
+    public void AProviderWhoseCallsMostlyFailIsDegradedWithItsDominantError()
+    {
+        using var directory = new Scratch();
+        using var database = HarnessDatabase.Open(directory.DatabasePath, cancellationToken: Token);
+        var store = new TelemetryStore(database);
+        Seed(store, "cm", "", "HOME", "HOME", "other", "HOME", "HOME", "", "HOME");
+
+        var degraded = store.Degraded(DateTimeOffset.UtcNow).Should().ContainSingle().Which;
+
+        degraded.Key.Should().Be("cm");
+        degraded.Value.Error.Should().Be("HOME");
+        degraded.Value.ErrorCount.Should().Be(5);
+        degraded.Value.Failures.Should().Be(6);
+        degraded.Value.Calls.Should().Be(8);
+        ProjectLifecycle
+            .DegradedProviders(database)
+            .Should()
+            .ContainSingle()
+            .Which.Should()
+            .BeEquivalentTo(new { Name = "cm", Level = "warn" });
+        ProjectLifecycle.DegradedProviders(database)[0].Detail.Should().Contain("HOME").And.Contain("6 of 8");
+    }
+
+    [Fact]
+    public void AProviderBelowTheThresholdOrWithTooFewCallsIsNotDegraded()
+    {
+        using var directory = new Scratch();
+        using var database = HarnessDatabase.Open(directory.DatabasePath, cancellationToken: Token);
+        var store = new TelemetryStore(database);
+        Seed(store, "half", "x", "", "x", "", "x", "", "x", "");
+        Seed(store, "few", "x", "x", "x", "x");
+
+        store.Degraded(DateTimeOffset.UtcNow).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void AProviderIsReadyAgainOnceItsLatestCallsSucceed()
+    {
+        using var directory = new Scratch();
+        using var database = HarnessDatabase.Open(directory.DatabasePath, cancellationToken: Token);
+        var store = new TelemetryStore(database);
+        Seed(store, "cm", "x", "x", "x", "x", "x", "x", "x", "");
+        store.Degraded(DateTimeOffset.UtcNow).Should().ContainKey("cm");
+
+        Seed(store, "cm", "", "");
+
+        store.Degraded(DateTimeOffset.UtcNow).Should().BeEmpty();
     }
 
     private sealed class Scratch : IDisposable

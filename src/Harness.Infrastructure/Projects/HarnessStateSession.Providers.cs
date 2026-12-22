@@ -73,7 +73,8 @@ public sealed partial class HarnessStateSession
         if (
             ProviderWorkspaceState
                 .For(location.Configuration, location.Root, globalConfigurationPath)
-                .FirstOrDefault(view => view.Provider == provider) is not { } view
+                .FirstOrDefault(view => view.Provider == provider)
+            is not { } view
         )
         {
             return null;
@@ -190,6 +191,25 @@ public sealed partial class HarnessStateSession
 
                 result["recent_24h"] = HarnessJson.SerializeToElement(stats);
             }
+            if (
+                new Telemetry.TelemetryStore(database)
+                    .Degraded(DateTimeOffset.UtcNow, provider)
+                    .GetValueOrDefault(provider) is
+                { } degraded
+            )
+            {
+                result["degraded"] = HarnessJson.SerializeToElement(
+                    new JsonObjectMap
+                    {
+                        ["calls"] = degraded.Calls,
+                        ["failures"] = degraded.Failures,
+                        ["error"] = degraded.Error,
+                        ["error_count"] = degraded.ErrorCount,
+                        ["last_at"] = degraded.LastAt,
+                        ["detail"] = degraded.Detail,
+                    }
+                );
+            }
             command.Parameters.Clear();
             command.CommandText = """
                 SELECT COUNT(DISTINCT CASE WHEN EXISTS (SELECT 1 FROM context_units h WHERE h.call_id=o.call_id AND h.provider=$provider AND h.path=o.path) THEN CAST(o.call_id AS TEXT)||':'||o.path END), COUNT(DISTINCT CAST(o.call_id AS TEXT)||':'||o.path)
@@ -246,7 +266,6 @@ public sealed partial class HarnessStateSession
         );
         return !Architecture.ArchitectureProviders.MeasuresComplexity(location.Configuration.Value, store)
             ? null
-            : store
-                .Status();
+            : store.Status();
     }
 }

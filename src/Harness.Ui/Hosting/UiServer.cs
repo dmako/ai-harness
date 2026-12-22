@@ -34,7 +34,7 @@ public interface IServerProcess : IDisposable
 {
     bool HasExited { get; }
     int ExitCode { get; }
-    IReadOnlyList<string> LastLines { get; }
+    IReadOnlyList<string> ReadLastLines();
 
     /// <summary>Stops it and everything it started.</summary>
     void Stop();
@@ -235,7 +235,7 @@ public sealed class UiServer(HttpMessageHandler handler, IServerProcessStarter s
 
     private static UiServerException Failure(string what, string command, IServerProcess process)
     {
-        var lines = process.LastLines;
+        var lines = process.ReadLastLines();
         return new UiServerException(
             $"{what}\nCommand: {command}" + (lines.Count > 0 ? "\nIts last output:\n" + string.Join('\n', lines) : "\nIt printed nothing.")
         );
@@ -296,14 +296,11 @@ public sealed class ServerProcessStarter : IServerProcessStarter
         public bool HasExited => _process.HasExited;
         public int ExitCode => _process.ExitCode;
 
-        public IReadOnlyList<string> LastLines
+        public IReadOnlyList<string> ReadLastLines()
         {
-            get
+            lock (_gate)
             {
-                lock (_gate)
-                {
-                    return [.. _lines];
-                }
+                return [.. _lines];
             }
         }
 

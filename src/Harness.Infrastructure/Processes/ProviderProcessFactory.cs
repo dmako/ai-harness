@@ -40,6 +40,15 @@ public sealed class ProviderProcessFactory(SharedServers? shared = null) : IProv
 
     internal static (string Executable, string Directory, Dictionary<string, string> Environment) Prepare(
         ProviderProcessOptions options
+    ) => Prepare(options, CurrentEnvironment());
+
+    /// <summary>
+    /// Builds the child environment from <paramref name="current"/>; names that differ only by case (Windows) are kept
+    /// once, the first one winning, then the options' overrides apply regardless of case.
+    /// </summary>
+    internal static (string Executable, string Directory, Dictionary<string, string> Environment) Prepare(
+        ProviderProcessOptions options,
+        IEnumerable<KeyValuePair<string, string>> current
     )
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -52,14 +61,15 @@ public sealed class ProviderProcessFactory(SharedServers? shared = null) : IProv
             throw new ArgumentException("Process arguments must not contain NUL.", nameof(options));
         }
 
-        var environment = System
-            .Environment.GetEnvironmentVariables()
-            .Cast<System.Collections.DictionaryEntry>()
-            .ToDictionary(
-                entry => (string)entry.Key,
-                entry => (string)entry.Value!,
-                OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal
-            );
+        ArgumentNullException.ThrowIfNull(current);
+        var environment = new Dictionary<string, string>(
+            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal
+        );
+        foreach (var (name, value) in current)
+        {
+            environment.TryAdd(name, value);
+        }
+
         foreach (var (key, value) in options.Environment)
         {
             if (
@@ -87,6 +97,21 @@ public sealed class ProviderProcessFactory(SharedServers? shared = null) : IProv
         var executable = ResolveExecutable(options.Command, environment);
         return (executable, directory, environment);
     }
+
+    /// <summary>
+    /// The harness process's environment. Windows can carry names that differ only by case (an MSYS shell passes both
+    /// HOME and home), which the case-sensitive table keeps apart; each name is read back through
+    /// <see cref="System.Environment.GetEnvironmentVariable(string)"/>, so the value is the one harness itself sees.
+    /// </summary>
+    private static IEnumerable<KeyValuePair<string, string>> CurrentEnvironment() =>
+        System
+            .Environment.GetEnvironmentVariables()
+            .Cast<System.Collections.DictionaryEntry>()
+            .Select(entry => new KeyValuePair<string, string>(
+                (string)entry.Key,
+                (OperatingSystem.IsWindows() ? System.Environment.GetEnvironmentVariable((string)entry.Key) : null)
+                    ?? (string)entry.Value!
+            ));
 
     private static string ResolveExecutable(string command, Dictionary<string, string> environment)
     {

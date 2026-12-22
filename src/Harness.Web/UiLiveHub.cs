@@ -11,7 +11,7 @@ internal sealed class UiLiveHub(Func<IUiChangeSource> source) : IAsyncDisposable
     private sealed class Subscriber
     {
         internal readonly Channel<bool> _wake = Channel.CreateBounded<bool>(1);
-        private readonly object _gate = new();
+        private readonly Lock _gate = new();
         private JsonObject _pending = [];
         private List<JsonNode> _agents = [];
 
@@ -67,7 +67,7 @@ internal sealed class UiLiveHub(Func<IUiChangeSource> source) : IAsyncDisposable
         }
     }
 
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly HashSet<Subscriber> _subscribers = [];
     private readonly List<Task> _watchers = [];
     private CancellationTokenSource? _watcherCancellation;

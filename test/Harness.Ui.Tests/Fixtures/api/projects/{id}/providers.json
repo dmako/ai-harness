@@ -25,7 +25,7 @@
     {
       "capability": "arch.dead_code",
       "providers": [],
-      "without": "only harness's own 'not used' findings for projects and packages; no provider maps dead code yet"
+      "without": "only harness's own 'not used' findings for projects and packages; unused C# symbols come from roslyn-backed-mcp when it is enabled"
     },
     {
       "capability": "arch.complexity",

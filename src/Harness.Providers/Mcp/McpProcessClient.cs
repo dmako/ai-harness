@@ -25,7 +25,7 @@ public sealed class McpProcessClient : IAsyncDisposable
     private readonly Task _stderrReader;
     private readonly Task _processExit;
     private McpClient? _client;
-    private readonly object _closeGate = new();
+    private readonly Lock _closeGate = new();
     private Task? _closeTask;
     private int _closed;
 
@@ -293,7 +293,7 @@ public sealed class McpProcessClient : IAsyncDisposable
     private sealed class ByteTail(int limit)
     {
         private readonly byte[] _bytes = new byte[limit];
-        private readonly object _gate = new();
+        private readonly Lock _gate = new();
         private int _count;
         internal string Text
         {

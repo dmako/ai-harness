@@ -39,6 +39,11 @@ public static class AgentHost
         configuration).
         """;
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Major Code Smell",
+        "S9426:Pass the CancellationToken to await foreach via WithCancellation",
+        Justification = "Cancellation is wired through run.CancelAsync (registered on the lifetime), which ends the event stream and lets the run report its outcome; WithCancellation would throw instead."
+    )]
     public static async Task<int> RunAsync(
         IReadOnlyList<string> args,
         TextReader input,

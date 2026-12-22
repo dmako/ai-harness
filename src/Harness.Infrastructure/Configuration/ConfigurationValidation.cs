@@ -21,6 +21,7 @@ internal static class ConfigurationValidation
         "package.info",
         "package.types",
         "package.type_definition",
+        "package.skills",
         "arch.dependencies",
         "arch.cycles",
         "arch.change_coupling",
@@ -170,12 +171,32 @@ internal static class ConfigurationValidation
         ValidateMcpProvider(key, provider);
     }
 
-    /// <summary>The built-in search ([providers.search]): enabled, rg, fd and the routing keys, nothing to start.</summary>
+    /// <summary>
+    /// The built-in search ([providers.search]): enabled, rg, fd and the routing keys; the built-in NuGet provider
+    /// ([providers.nuget]): enabled and the routing keys. Nothing to start.
+    /// </summary>
     private static void ValidateBuiltIn(string key, ProviderConfiguration provider)
     {
+        if (key == "providers." + PackageTools.ProviderName)
+        {
+            Require(
+                provider.Rg.Length == 0 && provider.Fd.Length == 0,
+                $"{key}: rg and fd are [providers.search] settings"
+            );
+            Require(
+                provider.Only.All(capability => PackageTools.Offered.Contains(capability, StringComparer.Ordinal)),
+                $"{key}.only: the built-in NuGet provider serves " + string.Join(", ", PackageTools.Offered)
+            );
+            Require(
+                provider.Languages.All(language => Languages.Contains(language, StringComparer.Ordinal)),
+                $"{key}.languages: unknown language"
+            );
+            return;
+        }
+
         Require(
             key == "providers." + SearchTools.ProviderName,
-            $"{key}: type = \"{SearchTools.ProviderType}\" is the built-in search, [providers.{SearchTools.ProviderName}]"
+            $"{key}: type = \"{SearchTools.ProviderType}\" is the built-in search, [providers.{SearchTools.ProviderName}], or the built-in NuGet provider, [providers.{PackageTools.ProviderName}]"
         );
         Require(
             provider.Command.Length == 0

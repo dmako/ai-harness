@@ -236,17 +236,7 @@ public sealed partial class WorkspaceTasksViewModel : SectionViewModel
         );
     }
 
-    /// <summary>Replaces <paramref name="target"/>'s items only when they differ, so a bound picker keeps its state.</summary>
-    private static void Same(ObservableCollection<Choice> target, IReadOnlyList<Choice> wanted)
-    {
-        if (target.SequenceEqual(wanted))
-        {
-            return;
-        }
-        target.Clear();
-        foreach (var item in wanted)
-        {
-            target.Add(item);
-        }
-    }
+    /// <summary>Changes only the choices that differ, so a bound picker keeps its state.</summary>
+    private static void Same(ObservableCollection<Choice> target, IReadOnlyList<Choice> wanted) =>
+        Lists.Sync(target, wanted);
 }

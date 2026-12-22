@@ -10,7 +10,8 @@ namespace Harness.Unit.Providers;
 /// The roslyn-backed-mcp pack against the protocol of the Roslyn-Backed-MCP version it pins: every tool it calls and
 /// every argument it sends are in that version's tools/list, and every answer field it reads is one that version
 /// answers with. Taken from Darylmcd.RoslynMcp 5.5.0 (tools/list, and answers to workspace_load, find_references,
-/// callers_callees and get_complexity_metrics on this repository); when the pack moves to another version, take them again from it.
+/// callers_callees, get_complexity_metrics and find_unused_symbols on this repository); when the pack moves to another
+/// version, take them again from it.
 /// </summary>
 public sealed class RoslynMcpContractTests
 {
@@ -59,6 +60,13 @@ public sealed class RoslynMcpContractTests
             "answers": ["symbol", "callers", "callers.filePath", "callers.startLine", "callers.startColumn",
               "callers.endLine", "callers.endColumn", "callers.containingMember", "callers.previewText",
               "callers.classification", "callees", "hasMoreCallers", "hasMoreCallees", "error", "category", "message"]
+          },
+          "find_unused_symbols": {
+            "inputs": ["excludeConventionInvoked", "excludeEnums", "excludeRecordProperties", "excludeTestProjects",
+              "excludeTests", "includePublic", "limit", "projectName", "workspaceId"],
+            "answers": ["count", "unusedSymbols", "unusedSymbols.symbolName", "unusedSymbols.symbolKind",
+              "unusedSymbols.filePath", "unusedSymbols.line", "unusedSymbols.column", "unusedSymbols.containingType",
+              "unusedSymbols.symbolHandle", "unusedSymbols.confidence"]
           }
         }
         """;
@@ -110,7 +118,8 @@ public sealed class RoslynMcpContractTests
                 "workspace_readiness_report",
                 "get_complexity_metrics",
                 "find_references",
-                "callers_callees"
+                "callers_callees",
+                "find_unused_symbols"
             );
         foreach (var (tool, arguments) in calls)
         {
@@ -126,8 +135,16 @@ public sealed class RoslynMcpContractTests
         {
             var answers = Answers(mapping.Tool);
             answers.Should().Contain(mapping.Items, capability);
-            answers.Should().Contain(mapping.Truncated, capability);
             answers.Should().Contain(mapping.Fields.Values.Select(field => mapping.Items + "." + field), capability);
+            if (capability is Capabilities.ArchDeadCode)
+            {
+                // Not a question about a name, and an answer without a paging flag: cut when one more than asked comes.
+                mapping.Truncated.Should().BeEmpty();
+                mapping.Miss.Should().BeEmpty();
+                continue;
+            }
+
+            answers.Should().Contain(mapping.Truncated, capability);
             mapping.Miss.Should().Contain("NotFound", "a name the workspace does not know answers category NotFound");
             if (mapping.Overloads is { } overloads)
             {
@@ -137,6 +154,30 @@ public sealed class RoslynMcpContractTests
         }
 
         Pack.Capabilities["code.impact"].Walk.Should().Be("code.callers", "impact walks the callers, not impact_analysis");
+    }
+
+    [Fact]
+    public void DeadCodeIsReadWithTheReadOnlyToolWithoutPublicSymbols()
+    {
+        Pack.Only.Should().Contain(Capabilities.ArchDeadCode);
+        var mapping = Pack.Capabilities[Capabilities.ArchDeadCode];
+        mapping.Tool.Should().Be("find_unused_symbols");
+        Pack.Capabilities.Values.Select(capability => capability.Tool)
+            .Should()
+            .NotContain(tool =>
+                tool.Contains("remove", StringComparison.Ordinal) || tool.Contains("apply", StringComparison.Ordinal)
+            );
+        mapping.Args["workspaceId"].GetString().Should().Be("{load}");
+        mapping.Args["limit"].GetString().Should().Be("{limit_more}", "one more than asked says the answer was cut");
+        mapping
+            .Args["includePublic"]
+            .GetBoolean()
+            .Should()
+            .BeFalse("a library's public member may be used outside the solution");
+        mapping.Args["excludeTests"].GetBoolean().Should().BeTrue();
+        mapping.Args["excludeConventionInvoked"].GetBoolean().Should().BeTrue();
+        mapping.Fields.Should().ContainKeys("name", "label", "path", "start_line", "related_name");
+        mapping.Evidence.Should().Be("exact");
     }
 
     [Theory]
