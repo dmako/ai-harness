@@ -425,6 +425,54 @@ public sealed class ProviderFacadeTests
             .NotContainKey("configuration", "auto_index is on");
     }
 
+    /// <summary>A machine with Codex's sandbox group and the given CBM_RUNTIME_DIR, owner-only when it exists.</summary>
+    private sealed class SandboxedMachine(string? runtime, bool exists) : IRuntimeSecurity
+    {
+        public bool IsWindows => true;
+
+        public string? Environment(string name) => name == CodebaseMemoryRuntime.Variable ? runtime : null;
+
+        public bool GroupExists(string name) => name == CodebaseMemoryRuntimeCheck.SandboxGroup;
+
+        public bool DirectoryExists(string path) => exists;
+
+        public IReadOnlyList<string> Writers(string path, bool ancestor) => [];
+
+        public string LocalAppData => "";
+
+        public string Profile => "";
+    }
+
+    [Fact]
+    public async Task ProviderStatusExplainsWhyCodebaseMemoryCannotStartNextToCodexsSandbox()
+    {
+        using var fixture = new ProviderFixture();
+        var global = Path.Combine(fixture.Root, "global", "config.toml");
+        Directory.CreateDirectory(Path.GetDirectoryName(global)!);
+        await File.WriteAllTextAsync(global, "[providers.codebase-memory]\ncommand = 'codebase-memory-mcp'\n", Token);
+        var lifecycle = new ProjectLifecycle(global);
+        var location = await lifecycle.LocateAsync(fixture.Root, allowNonGit: true, Token);
+        await using var session = new HarnessStateSession(
+            location,
+            lifecycle.Registry,
+            new("test", "", "test", "test"),
+            global
+        );
+
+        var configuration = session.RuntimeCheck("codebase-memory", new SandboxedMachine(null, false))!.Value;
+        configuration.GetProperty("level").GetString().Should().Be("warn");
+        configuration.GetProperty("detail").GetString().Should().Contain("CBM_RUNTIME_DIR is not set");
+        configuration.GetProperty("fix").GetString().Should().Contain("icacls").And.Contain("CBM_RUNTIME_DIR");
+        var finding = configuration.GetProperty("findings")[0];
+        finding.GetProperty("id").GetString().Should().Be("runtime-dir");
+        finding.GetProperty("setting").GetString().Should().Be("CBM_RUNTIME_DIR");
+        finding.GetProperty("proposed").GetString().Should().Be(CodebaseMemoryRuntime.Suggested);
+
+        var runtime = Path.Combine(fixture.Root, "cbmrt");
+        session.RuntimeCheck("codebase-memory", new SandboxedMachine(runtime, true)).Should().BeNull("it is set up");
+        session.RuntimeCheck("nuget", new SandboxedMachine(null, false)).Should().BeNull("another provider");
+    }
+
     [Fact]
     public async Task FacadeMetadataAndRecorderNeverInitializeStorageButReadExistingStatistics()
     {

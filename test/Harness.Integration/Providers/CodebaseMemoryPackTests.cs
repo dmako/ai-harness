@@ -187,4 +187,38 @@ public sealed class CodebaseMemoryPackTests
             }
         }
     }
+
+    [Fact]
+    public async Task ASecureCoordinationStartFailureSaysHowToSetCbmRuntimeDir()
+    {
+        using var fixture = new ProviderFixture();
+        var configuration = new ProviderConfiguration
+        {
+            Type = "mcp",
+            Command = "dotnet",
+            Args = [ProviderFixture.Worker, "acl-start", fixture.Root],
+            TimeoutMs = 10000,
+            Capabilities = new(StringComparer.Ordinal)
+            {
+                [Capabilities.SymbolSearch] = new() { Tool = "answer", Kind = "symbol" },
+            },
+        };
+        await using var provider = GenericMcpProvider.Build(
+            "codebase-memory",
+            configuration,
+            fixture.Root,
+            new ProviderProcessFactory()
+        );
+
+        var health = await provider.HealthAsync(true, Token);
+        health.State.Should().Be("unavailable");
+        health.Detail.Should().Contain("secure CLI coordination could not be created");
+        health.Fix.Should().Be(CodebaseMemoryRuntime.Hint, "the start failure is explained, not generic");
+        (await provider.HealthAsync(false, Token)).Fix.Should().Be(CodebaseMemoryRuntime.Hint);
+
+        var result = await provider.ExecuteAsync(new(Capabilities.SymbolSearch, "x"), Token);
+        var error = result.Error.Should().BeOfType<ProviderException>().Which;
+        error.Hint.Should().Be(CodebaseMemoryRuntime.Hint);
+        error.Message.Should().Contain("CBM_RUNTIME_DIR").And.Contain("issues/2023");
+    }
 }

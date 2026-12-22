@@ -7,8 +7,12 @@
 # index_repository by hand. harness doctor's codebase-memory-index check
 # warns while auto_index is false, and `harness doctor --fix
 # codebase-memory-index` runs `codebase-memory-mcp config set auto_index
-# true`. Since 0.11 it answers in a text tree unless asked for JSON
-# (format = "json", which earlier versions ignore), and search_graph's
+# true`. On Windows next to Codex's sandbox it refuses to start unless
+# CBM_RUNTIME_DIR names an owner-only folder outside the profile
+# (codebase-memory-mcp#2023); doctor's codebase-memory-runtime check says
+# how, and a provider env block may set it. Since 0.11 it answers in a
+# text tree unless asked for JSON (format = "json", which earlier
+# versions ignore), and search_graph's
 # rows are positional; both versions are mapped.
 type = "mcp"
 command = "codebase-memory-mcp"

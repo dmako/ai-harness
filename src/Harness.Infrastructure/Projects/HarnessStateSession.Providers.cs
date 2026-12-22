@@ -178,6 +178,49 @@ public sealed partial class HarnessStateSession
         );
     }
 
+    /// <summary>
+    /// While codebase-memory cannot start next to Codex's sandbox on Windows (TASK-0282): why, with the steps the user
+    /// takes (harness has no fix for it). Null when it can, or the check does not apply.
+    /// </summary>
+    private JsonElement? RuntimeCheck(string provider) => RuntimeCheck(provider, RuntimeSecurity.Current);
+
+    internal JsonElement? RuntimeCheck(string provider, IRuntimeSecurity security)
+    {
+        if (
+            CodebaseMemoryAutoIndex.Find(location.Configuration.Value.Providers) is not { } found
+            || found.Name != provider
+            || CodebaseMemoryRuntimeCheck.Check(location.Configuration.Value.Providers, security, location.Root)
+                is not { Level: not "ok" } check
+        )
+        {
+            return null;
+        }
+
+        return HarnessJson.SerializeToElement(
+            new JsonObjectMap
+            {
+                ["level"] = check.Level,
+                ["detail"] = check.Detail,
+                ["fix"] = check.Fix,
+                ["findings"] = new[]
+                {
+                    new JsonObjectMap
+                    {
+                        ["id"] = "runtime-dir",
+                        ["level"] = check.Level,
+                        ["setting"] = CodebaseMemoryRuntime.Variable,
+                        ["value"] =
+                            found.Provider.Env.GetValueOrDefault(CodebaseMemoryRuntime.Variable)
+                            ?? security.Environment(CodebaseMemoryRuntime.Variable)
+                            ?? "",
+                        ["proposed"] = CodebaseMemoryRuntime.Suggested,
+                        ["message"] = check.Detail,
+                    },
+                },
+            }
+        );
+    }
+
     public async Task<IReadOnlyDictionary<string, JsonElement>> ReadProviderStatisticsAsync(
         string provider,
         CancellationToken cancellationToken
@@ -187,6 +230,10 @@ public sealed partial class HarnessStateSession
         if (SettingsCheck(provider) is { } configuration)
         {
             result["configuration"] = configuration;
+        }
+        else if (RuntimeCheck(provider) is { } runtimeDir)
+        {
+            result["configuration"] = runtimeDir;
         }
         else if (await AutoIndexCheckAsync(provider, cancellationToken).ConfigureAwait(false) is { } autoIndex)
         {

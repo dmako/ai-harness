@@ -938,9 +938,30 @@ public sealed class UiWriteTests
 
         var providers = await UiTests.ReadAsync(server.Client, root + "/providers");
         var card = providers["providers"]!.AsArray().Single(p => p!["name"]!.GetValue<string>() == "codebase-memory")!;
-        card["check"]!["name"]!.GetValue<string>().Should().Be("codebase-memory-index");
+        // on a Windows machine with Codex's sandbox and no CBM_RUNTIME_DIR, that warning outweighs auto_index
+        var configured = new Dictionary<string, Harness.Core.Providers.ProviderConfiguration>(StringComparer.Ordinal)
+        {
+            ["codebase-memory"] = new() { Type = "mcp", Command = fake.Command },
+        };
+        if (
+            Harness.Infrastructure.Projects.CodebaseMemoryRuntimeCheck.Check(
+                configured,
+                Harness.Infrastructure.Projects.RuntimeSecurity.Current
+            ) is
+            { Level: "warn" } runtime
+        )
+        {
+            card["check"]!["name"]!.GetValue<string>().Should().Be(runtime.Name);
+            card["check"]!["detail"]!.GetValue<string>().Should().Contain("CBM_RUNTIME_DIR");
+            card["check"]!["fixable"]!.GetValue<bool>().Should().BeFalse("harness does not change ACLs");
+        }
+        else
+        {
+            card["check"]!["name"]!.GetValue<string>().Should().Be("codebase-memory-index");
+            card["check"]!["fixable"]!.GetValue<bool>().Should().BeTrue();
+        }
+
         card["check"]!["level"]!.GetValue<string>().Should().Be("warn");
-        card["check"]!["fixable"]!.GetValue<bool>().Should().BeTrue();
         var health = await UiTests.ReadAsync(server.Client, root + "/health");
         health["previewed"]!.AsArray().Select(n => n!.GetValue<string>()).Should().Contain("codebase-memory-index");
 

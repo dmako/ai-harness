@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using AwesomeAssertions;
 using Harness.Core.Instructions;
+using Harness.Core.Providers;
 using Harness.Infrastructure.Configuration;
 using Harness.Infrastructure.Git;
 using Harness.Infrastructure.Hooks;
@@ -660,6 +661,7 @@ public sealed class ProjectLifecycleTests
 
         var off = await CheckAsync();
         off!.Value.GetProperty("level").GetString().Should().Be("warn");
+        await DoctorAgreesWithTheRuntimeCheckAsync(fixture, root, fake.Command);
         off.Value.GetProperty("detail").GetString().Should().Contain("auto_index is false");
         off.Value.GetProperty("fix").GetString().Should().StartWith("harness doctor --fix codebase-memory-index");
 
@@ -681,6 +683,42 @@ public sealed class ProjectLifecycleTests
         again.Code.Should().Be(0, again.Output + again.Error);
         again.Output.Should().Contain("nothing to fix");
         fake.Sets.Should().Be(1, "a setting that is on is not set again");
+    }
+
+    /// <summary>
+    /// Doctor's codebase-memory-runtime check (TASK-0282) is the one this machine's groups, ACLs and environment give:
+    /// a warning with the explanation and the steps next to Codex's sandbox without CBM_RUNTIME_DIR, absent elsewhere.
+    /// </summary>
+    private static async Task DoctorAgreesWithTheRuntimeCheckAsync(ProjectFixture fixture, string root, string command)
+    {
+        var expected = CodebaseMemoryRuntimeCheck.Check(
+            new Dictionary<string, Harness.Core.Providers.ProviderConfiguration>(StringComparer.Ordinal)
+            {
+                ["codebase-memory"] = new() { Type = "mcp", Command = command },
+            },
+            RuntimeSecurity.Current,
+            root
+        );
+        var doctor = await fixture.CliAsync("doctor", "--project", root, "--json");
+        using var json = JsonDocument.Parse(doctor.Output);
+        var check = json
+            .RootElement.GetProperty("checks")
+            .EnumerateArray()
+            .Where(c => c.GetProperty("name").GetString() == CodebaseMemoryRuntime.Name)
+            .Select(c => (JsonElement?)c.Clone())
+            .SingleOrDefault();
+        if (expected is null)
+        {
+            check.Should().BeNull("off Windows or without Codex's sandbox the check is skipped");
+            return;
+        }
+
+        check!.Value.GetProperty("level").GetString().Should().Be(expected.Level);
+        check.Value.GetProperty("detail").GetString().Should().Be(expected.Detail);
+        if (expected.Level is "warn")
+        {
+            check.Value.GetProperty("fix").GetString().Should().Be(CodebaseMemoryRuntime.Steps);
+        }
     }
 
     [Fact]

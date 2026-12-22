@@ -1196,6 +1196,34 @@ unchanged, so a change to them applies to your next action.
   forget <the other id>` removes the extra one (the real one registers
   itself again at the next sync anyway).
 - **Slow or empty C# answers:** see roslyn-backed-mcp under Providers.
+- **codebase-memory does not start on Windows with Codex installed:**
+  codebase-memory-mcp (0.10.8 and later) creates its coordination endpoint
+  under `%LOCALAPPDATA%` and refuses to start when a folder on that path
+  grants write access to anyone but you, SYSTEM or Administrators. Codex's
+  sandbox grants the local group `CodexSandboxUsers` (and sometimes
+  AppContainer or orphaned SIDs) Modify on your profile and `AppData`, so
+  every codebase-memory call fails with `secure CLI coordination could not
+  be created` ([codebase-memory-mcp#2023](https://github.com/DeusData/codebase-memory-mcp/issues/2023)).
+  Set `CBM_RUNTIME_DIR` to an owner-only folder outside the profile;
+  `CBM_CACHE_DIR` alone does not help, it moves the indexes, not the
+  coordination endpoint. In PowerShell:
+
+  ```powershell
+  New-Item -ItemType Directory -Force C:\cbmrt
+  icacls C:\cbmrt /inheritance:r /grant:r "${env:USERNAME}:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F"
+  [Environment]::SetEnvironmentVariable('CBM_RUNTIME_DIR', 'C:\cbmrt', 'User')
+  ```
+
+  Then restart every client that runs codebase-memory (Claude Code, Codex,
+  editors, harness ui): the variable must reach every codebase-memory
+  process, as a persistent user or machine variable or in the `env` block
+  of each client's MCP entry. `harness doctor` checks this on Windows
+  (check **codebase-memory-runtime**, skipped without Codex's sandbox or the
+  provider) and names the folder and principal that are in the way;
+  harness ui shows it on the provider's card and `provider_status` under
+  `configuration`, and a failed start or call carries the same hint.
+  harness has no automatic fix: it would change ACLs and environment
+  variables.
 - **Windows:** use Windows Terminal, PowerShell or cmd for the wizard; Git
   hooks need Git for Windows; shell completion is PowerShell's
   (`harness completion install`).

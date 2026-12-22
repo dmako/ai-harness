@@ -104,3 +104,24 @@ without an enabled provider or a runnable executable. `harness doctor --fix
 codebase-memory-index` runs `<command> config set auto_index true` (shown first with
 `--dry-run`, and in harness ui like the Roslyn settings fix) and `provider_status`
 reports it under `configuration` while the setting is off.
+
+On Windows next to Codex's sandbox, codebase-memory-mcp (0.10.8 and later)
+refuses to create its coordination endpoint under `%LOCALAPPDATA%`, because
+Codex grants the local group `CodexSandboxUsers` Modify on the profile
+([codebase-memory-mcp#2023](https://github.com/DeusData/codebase-memory-mcp/issues/2023));
+`CBM_RUNTIME_DIR` naming an owner-only folder outside the profile works around
+it, `CBM_CACHE_DIR` does not. `CodebaseMemoryRuntimeCheck` is the doctor check
+`codebase-memory-runtime` (TASK-0282): with an enabled codebase-memory provider
+and Codex's sandbox present (the group exists, or the `%LOCALAPPDATA%` chain up
+to the profile grants write access to a principal other than the user, SYSTEM
+or Administrators), it reads `CBM_RUNTIME_DIR` as the provider process sees it
+(its `env` block, else harness's environment) and warns while it is unset,
+names a missing folder, or names a folder (or a parent) that grants write
+access to another principal. The operating-system probes sit behind
+`IRuntimeSecurity`, so tests decide every case without Codex. The warning
+gives the PowerShell steps and has no automatic fix; harness ui's provider card
+shows it ahead of the auto_index check and `provider_status` under
+`configuration`. Core's `CodebaseMemoryRuntime` recognizes codebase-memory's
+`secure CLI coordination could not be created` / `grants mutation rights ...
+to untrusted identity` error: a failed start's health and a failed call's
+`ProviderException` carry its hint instead of the generic start failure.

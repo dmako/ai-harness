@@ -322,6 +322,12 @@ internal sealed partial class UiReadService
         // whether codebase-memory indexes a repository on its own (TASK-0281), with Fix to turn it on
         var autoIndex = await CodebaseMemoryAutoIndex.CheckAsync(configuration.Providers, token);
         var autoIndexProvider = CodebaseMemoryAutoIndex.Find(configuration.Providers)?.Name;
+        // whether codebase-memory can start next to Codex's sandbox on Windows (TASK-0282); a warning outweighs auto_index
+        var runtime = CodebaseMemoryRuntimeCheck.Check(configuration.Providers, RuntimeSecurity.Current, location.Root);
+        if (runtime is { Level: not "ok" })
+        {
+            autoIndex = runtime;
+        }
         // providers whose calls in the last day mostly fail (TASK-0267), the rule doctor and provider_status share
         var degraded = store.Degraded(DateTimeOffset.UtcNow);
         var providers = Listed(configuration.Providers, languages)
