@@ -117,6 +117,28 @@ public sealed class ProviderCommandTests
             .Equal(".COM", ".EXE", ".BAT", ".CMD");
     }
 
+    [Fact]
+    public void WindowsEnvironmentNamesDifferingOnlyByCaseAreKeptOnceAndOverridesIgnoreCase()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "case-variant names are Windows'");
+        var current = new KeyValuePair<string, string>[]
+        {
+            new("HOME", "upper"),
+            new("home", "lower"),
+            new("DROP", "x"),
+            new("PATH", Environment.GetEnvironmentVariable("PATH") ?? ""),
+        };
+
+        var (_, _, plain) = ProviderProcessFactory.Prepare(new("dotnet", []), current);
+        plain.Where(entry => entry.Key.Equals("home", StringComparison.OrdinalIgnoreCase)).Should().ContainSingle();
+        plain["HOME"].Should().Be("upper");
+
+        var overrides = new Dictionary<string, string?> { ["Home"] = "set", ["drop"] = null };
+        var (_, _, changed) = ProviderProcessFactory.Prepare(new("dotnet", []) { Environment = overrides }, current);
+        changed["HOME"].Should().Be("set");
+        changed.Should().NotContainKey("DROP");
+    }
+
     private static bool Found(string directory, string command) =>
         directory.Length > 0
         && (
