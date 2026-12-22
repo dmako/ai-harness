@@ -241,7 +241,9 @@ flight or next; and what needs a person, most urgent first. Then:
   `ReferenceOutputAssembly=false`; a NuGet package with a newer stable
   version or a known vulnerability is marked, see Package upgrades and
   vulnerabilities; graphs with more than 24 projects can switch to a dependency
-  matrix, where rows reference numbered columns), Complexity (every function by cyclomatic complexity, the most
+  matrix, where rows reference numbered columns), Packages (the direct
+  packages in one table, see Package upgrades and vulnerabilities),
+  Complexity (every function by cyclomatic complexity, the most
   complex named; exact C# values from roslyn-backed-mcp where a sync measured
   them, see Exact C# complexity) and Change coupling.
 - **Knowledge:** the memories by type (the team's marked PROJECT, with
@@ -702,8 +704,9 @@ and reported, and Machine › Agents and providers offers its update.
 ## Package upgrades and vulnerabilities
 
 In a .NET repository, Architecture marks each NuGet package a project
-references directly (in the Layers side panel's package list, and in a
-workspace's Version drift table for the members' own packages):
+references directly (in the Layers side panel's package list, in
+Architecture › Packages, and in a workspace's Version drift table for the
+members' own packages):
 
 - **ⓘ** (the info colour): a newer stable version is published, e.g.
   "Newer stable version 9.0.3 available (you use 8.0.1)". Pre-releases are
@@ -730,6 +733,17 @@ read on Windows only). Answers are cached on this machine for a day, so the
 view draws at once and the marks follow; offline, or when a source cannot
 be read, the view stays as it is with a short note, and `harness doctor`
 reports the source as `package-sources` with how to fix it.
+
+Architecture › Packages lists every package referenced directly once, with
+the versions the projects use (other languages' packages are listed without
+marks): a tick when the newest stable version is used, else an exclamation
+mark with that version, and the known advisories with their severity (high
+and critical stand out). *Create task* on a row, or *Create task for all*,
+makes one ARCH task to update the outdated or vulnerable packages, with the
+versions in use, the version to move to and the advisories in its goal; the
+packages link to it (through their `vulnerable-package` and
+`outdated-package` findings), so the row shows the task's id, which opens
+it.
 
 A vulnerable package is also an architecture finding (`vulnerable-package`:
 a warning for low and moderate, a problem for high and critical), with the

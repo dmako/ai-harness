@@ -26,7 +26,7 @@
     </Border>
 
     <!-- Structure and Layers: one read, two views -->
-    <views:SectionView Name="StructureSection" DataContext="{Binding Structure}" IsVisible="{Binding $parent[views:ArchitectureView].((vm:ArchitectureViewModel)DataContext).ShowsStructureOrLayers}">
+    <views:SectionView Name="StructureSection" DataContext="{Binding Structure}" IsVisible="{Binding $parent[views:ArchitectureView].((vm:ArchitectureViewModel)DataContext).ShowsStructureRead}">
       <views:SectionView.Body>
         <StackPanel x:DataType="vm:StructureSection" Spacing="12">
           <!-- Structure -->
@@ -167,6 +167,80 @@
                 </Border>
               </Grid>
             </StackPanel>
+          </StackPanel>
+
+          <!-- Packages: the direct packages once each, their newest stable version, advisories and update task -->
+          <StackPanel Name="PackagesPanel" Spacing="8" DataContext="{Binding Dependencies}" x:DataType="vm:PackagesTable"
+                      IsVisible="{Binding $parent[views:ArchitectureView].((vm:ArchitectureViewModel)DataContext).ShowsPackages}">
+            <TextBlock Classes="hint" TextWrapping="Wrap"
+                       Text="The packages the project references directly, once each with the versions its units use: whether a newer stable version is published, and the known vulnerabilities of the versions in use." />
+            <TextBlock Name="PackagesEmpty" Classes="empty" Text="{Binding EmptyText}" IsVisible="{Binding IsEmpty}" TextWrapping="Wrap" />
+            <WrapPanel ItemSpacing="8" LineSpacing="6" IsVisible="{Binding !IsEmpty}">
+              <TextBlock Name="PackagesSummary" Classes="small" Text="{Binding Summary}" TextWrapping="Wrap" VerticalAlignment="Center" />
+              <Button Name="PkgTaskAll" Classes="ghost small" Content="{Binding TaskAllLabel}" AutomationProperties.Name="{Binding TaskAllLabel}"
+                      IsVisible="{Binding CanTaskAll}" Command="{Binding CreateAllCommand}" />
+            </WrapPanel>
+            <TextBlock Name="PackagesNotes" Classes="muted small" Text="{Binding Notes}" TextWrapping="Wrap"
+                       IsVisible="{Binding Notes, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" IsVisible="{Binding !IsEmpty}">
+              <Border Classes="card" MinWidth="720">
+                <StackPanel>
+                  <Border Classes="thead">
+                    <Grid Name="PackagesHeader" ColumnDefinitions="2*,120,1.2*,2*,130">
+                      <TextBlock Classes="th" Text="package" />
+                      <TextBlock Grid.Column="1" Classes="th" Text="version" />
+                      <TextBlock Grid.Column="2" Classes="th" Text="latest" />
+                      <TextBlock Grid.Column="3" Classes="th" Text="vulnerabilities" />
+                      <TextBlock Grid.Column="4" Classes="th" Text="action" />
+                    </Grid>
+                  </Border>
+                  <ItemsControl Name="PackageRows" ItemsSource="{Binding Rows}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:PackageDependency">
+                        <Border Classes="trow" Padding="14,6">
+                          <Grid ColumnDefinitions="2*,120,1.2*,2*,130">
+                            <SelectableTextBlock Classes="mono small" Text="{Binding Name}" TextWrapping="Wrap" Margin="0,0,8,0" ToolTip.Tip="{Binding UsedBy}" />
+                            <TextBlock Grid.Column="1" Classes="mono small" Text="{Binding Version}" TextWrapping="Wrap" Margin="0,0,8,0" />
+                            <StackPanel Grid.Column="2" Name="PkgLatest" Orientation="Horizontal" Spacing="4" Margin="0,0,8,0" VerticalAlignment="Top"
+                                        Background="Transparent" Focusable="True" ToolTip.Tip="{Binding LatestName}" AutomationProperties.Name="{Binding LatestName}">
+                              <Border Classes="pkg-mark lv-ok" IsVisible="{Binding IsCurrent}"><c:Icon Kind="st-ok" /></Border>
+                              <Border Classes="pkg-mark lv-warn" IsVisible="{Binding IsNewer}"><c:Icon Kind="st-warn" /></Border>
+                              <TextBlock Classes="mono small" Text="{Binding Latest}" IsVisible="{Binding IsNewer}" VerticalAlignment="Center" />
+                              <TextBlock Classes="muted small" Text="{Binding LatestText}" IsVisible="{Binding !IsKnown}" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <ItemsControl Grid.Column="3" Name="PkgAdvisories" ItemsSource="{Binding Advisories}" Margin="0,0,8,0"
+                                          AutomationProperties.Name="{Binding AdvisoriesName}">
+                              <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate><WrapPanel ItemSpacing="4" LineSpacing="4" /></ItemsPanelTemplate>
+                              </ItemsControl.ItemsPanel>
+                              <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:AdvisoryChip">
+                                  <Border Classes="pill advisory" Classes.lv-problem="{Binding Severe}" Classes.lv-warn="{Binding !Severe}" Classes.severe="{Binding Severe}"
+                                          ToolTip.Tip="{Binding Detail}" AutomationProperties.Name="{Binding Detail}">
+                                    <StackPanel Orientation="Horizontal">
+                                      <c:Icon Kind="st-warn" />
+                                      <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                  </Border>
+                                </DataTemplate>
+                              </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <WrapPanel Grid.Column="4" ItemSpacing="6" LineSpacing="4">
+                              <Button Name="PkgTask" Classes="ghost small" IsVisible="{Binding HasTask}" AutomationProperties.Name="{Binding TaskName}"
+                                      Command="{Binding $parent[views:ArchitectureView].((vm:ArchitectureViewModel)DataContext).Structure.Dependencies.OpenTaskCommand}" CommandParameter="{Binding}">
+                                <TextBlock Classes="mono" Text="{Binding TaskId}" />
+                              </Button>
+                              <Button Name="PkgMakeTask" Classes="ghost small" Content="Create task" AutomationProperties.Name="{Binding CreateName}" IsVisible="{Binding CanTask}"
+                                      Command="{Binding $parent[views:ArchitectureView].((vm:ArchitectureViewModel)DataContext).Structure.Dependencies.CreateCommand}" CommandParameter="{Binding}" />
+                            </WrapPanel>
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </Border>
+            </ScrollViewer>
           </StackPanel>
         </StackPanel>
       </views:SectionView.Body>

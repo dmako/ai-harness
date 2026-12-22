@@ -3,7 +3,8 @@ using System.Text.Json.Serialization;
 namespace Harness.Ui.Api;
 
 // The architecture area (UiReadService.Evidence, Providers): GET /api/projects/{id}/structure, stack, complexity,
-// coupling (from harness ui's own page: it may start providers), packages?packages=…, and POST findings/{action}.
+// coupling (from harness ui's own page: it may start providers), packages?packages=…, and POST findings/{action} and
+// packages/task.
 // Required members are always in the server's answer.
 
 /// <summary>GET …/structure: the repository's projects (or packages, folders) in layers, and its findings.</summary>
@@ -29,6 +30,10 @@ public sealed class StructureAnswer
     public IReadOnlyList<Finding>? Findings { get; init; }
 
     public FindingSnapshot? Snapshot { get; init; }
+
+    /// <summary>The update task each package is linked to (Architecture › Packages), by package name.</summary>
+    public IReadOnlyDictionary<string, FindingMark> PackageTasks { get; init; } =
+        new Dictionary<string, FindingMark>();
 }
 
 public sealed class RepositoryArchitecture
@@ -336,4 +341,17 @@ public sealed class Vulnerability
 
     public string? Versions { get; init; }
     public string? Fixed { get; init; }
+}
+
+/// <summary>POST packages/task: the packages to update in one task (those outdated or vulnerable among them).</summary>
+public sealed class PackageTaskRequest
+{
+    public required IReadOnlyList<string> Packages { get; init; }
+}
+
+/// <summary>The task made, and the packages it updates.</summary>
+public sealed class PackageTaskAnswer
+{
+    public required string Task { get; init; }
+    public IReadOnlyList<string> Packages { get; init; } = [];
 }

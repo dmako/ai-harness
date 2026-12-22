@@ -893,9 +893,196 @@ public sealed class ArchitectureViewTests
         Application.Current!.RequestedThemeVariant = ThemeVariant.Default;
     });
 
+    // Packages: the App also references Newtonsoft.Json, at the newest version, and Serilog; a private feed unreadable
+    private static string PackagesStructure(string? links = null)
+    {
+        var data = JsonNode.Parse(Structure)!;
+        data["architecture"]!["projects"]![0]!["packages"] = new JsonArray(
+            new JsonObject { ["name"] = "Newtonsoft.Json", ["version"] = "13.0.3" },
+            new JsonObject { ["name"] = "Serilog", ["version"] = "4.0.0" });
+        if (links is not null)
+        {
+            data["package_tasks"] = JsonNode.Parse(links);
+        }
+        return data.ToJsonString();
+    }
+
+    private const string PackagesMarks = """
+        {"packages":{"newtonsoft.json@13.0.1":{"version":"13.0.1","latest":"13.0.3",
+            "vulnerabilities":[{"severity":"low","url":"https://github.com/advisories/GHSA-low1-json","versions":"< 13.0.2"},
+                               {"severity":"high","url":"https://github.com/advisories/GHSA-5crp-9r3c-p9vr","versions":"< 13.0.2","fixed":"13.0.2"}]},
+          "newtonsoft.json@13.0.3":{"version":"13.0.3","vulnerabilities":[]},
+          "serilog@4.0.0":{"version":"4.0.0","vulnerabilities":[]}},
+         "notes":["https://private.test/v3/index.json could not be read (unauthorized): no marks from it; harness doctor says more"]}
+        """;
+
+    [Fact]
+    public Task PackagesListEachDirectPackageOnceAndFillTheirMarksWhenTheSourcesAnswer() => Ui.RunAsync(async () =>
+    {
+        var api = Api();
+        api.Answers[Root + "/structure"] = PackagesStructure();
+        api.Answers[Root + "/packages"] = PackagesMarks;
+        api.Delays[Root + "/packages"] = TimeSpan.FromMilliseconds(500);
+        var (window, _, model) = await OpenAsync("architecture/packages", api);
+        var architecture = Architecture(model);
+        architecture.ShowsPackages.Should().BeTrue();
+        architecture.ShowsStructure.Should().BeFalse();
+        architecture.Sections.Select(t => (t.Label, t.Href, t.Selected)).Should().Equal(
+            ("Structure", "#/p/prj_fixture/architecture", false),
+            ("Layers", "#/p/prj_fixture/architecture/layers", false),
+            ("Packages", "#/p/prj_fixture/architecture/packages", true),
+            ("Complexity", "#/p/prj_fixture/architecture/complexity", false),
+            ("Change coupling", "#/p/prj_fixture/architecture/coupling", false));
+        var table = architecture.Structure.Dependencies;
+
+        // drawn at once from the structure read: each package once, with every version referenced, still looking up
+        table.Rows.Select(r => (r.Name, r.Version, r.Units, r.State)).Should().Equal(
+            ("Newtonsoft.Json", "13.0.1, 13.0.3", "Fixture.App, Fixture.Core", "pending"),
+            ("Serilog", "4.0.0", "Fixture.App", "pending"));
+        table.Rows.Should().OnlyContain(r => r.LatestText == "…" && !r.HasAdvisories && !r.CanTask);
+        table.Summary.Should().Be("2 direct packages");
+        var view = window.GetVisualDescendants().OfType<ArchitectureView>().Single();
+        view.FindControl<StackPanel>("PackagesPanel")!.IsEffectivelyVisible.Should().BeTrue();
+        view.FindControl<Grid>("PackagesHeader")!.Children.OfType<TextBlock>().Select(t => t.Text)
+            .Should().Equal("package", "version", "latest", "vulnerabilities", "action");
+
+        // the sources answer: the newest stable version, the advisories (high first), the sources' notes
+        await Ui.UntilAsync(() => table.Rows[0].IsNewer);
+        Ui.Settle();
+        var json = table.Rows[0];
+        (json.Latest, json.LatestName).Should().Be(("13.0.3", "Newtonsoft.Json: newer stable version 13.0.3 (you use 13.0.1, 13.0.3)"));
+        json.Advisories.Select(a => (a.Label, a.Severe)).Should().Equal(("high GHSA-5crp-9r3c-p9vr", true), ("low GHSA-low1-json", false));
+        json.Advisories[0].Detail.Should().Be("Known high vulnerability: https://github.com/advisories/GHSA-5crp-9r3c-p9vr (affects < 13.0.2); fixed in 13.0.2");
+        (json.CanTask, json.HasTask).Should().Be((true, false));
+        var serilog = table.Rows[1];
+        (serilog.IsCurrent, serilog.Latest, serilog.HasAdvisories, serilog.CanTask).Should().Be((true, null, false, false));
+        serilog.LatestName.Should().Be("Serilog: 4.0.0 is the newest stable version");
+        table.Summary.Should().Be("2 direct packages · 1 with a newer stable version · 1 with known vulnerabilities");
+        table.Notes.Should().Contain("https://private.test/v3/index.json could not be read (unauthorized)");
+        table.CanTaskAll.Should().BeFalse("one package alone needs an update");
+
+        // the row shows a tick or an exclamation with the version; a high advisory stands out
+        Control[] Named(string name) =>
+            [.. view.GetVisualDescendants().OfType<Control>().Where(c => c.Name == name && c.IsEffectivelyVisible)];
+        var latest = Named("PkgLatest");
+        latest.Should().HaveCount(2);
+        latest[0].GetVisualDescendants().OfType<Border>().Single(b => b.IsEffectivelyVisible).Classes.Should().Contain("lv-warn");
+        latest[0].GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text).Should().Equal("13.0.3");
+        latest[1].GetVisualDescendants().OfType<Border>().Single(b => b.IsEffectivelyVisible).Classes.Should().Contain("lv-ok");
+        AutomationProperties.GetName(latest[1]).Should().Be(serilog.LatestName);
+        var pills = view.GetVisualDescendants().OfType<Border>().Where(b => b.Classes.Contains("advisory")).ToArray();
+        pills.Select(p => ToolTip.GetTip(p)).Should().Equal(json.Advisories.Select(a => a.Detail));
+        foreach (var theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+        {
+            Application.Current!.RequestedThemeVariant = theme;
+            Ui.Settle();
+            pills[0].Classes.Should().Contain("severe");
+            pills[0].TryFindResource("DangerEdge", theme, out var edge).Should().BeTrue();
+            pills[0].BorderBrush.Should().Be(edge);
+            pills[0].GetVisualDescendants().OfType<TextBlock>().Single().FontWeight.Should().Be(FontWeight.SemiBold);
+            pills[0].TryFindResource("Critical", theme, out var critical).Should().BeTrue();
+            pills[0].GetVisualDescendants().OfType<Icon>().Single().Foreground.Should().Be(critical);
+            pills[1].GetVisualDescendants().OfType<TextBlock>().Single().FontWeight.Should().Be(FontWeight.Normal);
+            UiChecks.Check(window).Should().BeEmpty($"the packages table should fit and remain readable in {theme}");
+        }
+        Application.Current!.RequestedThemeVariant = ThemeVariant.Default;
+        Named("PkgMakeTask").Should().ContainSingle().Which.DataContext.Should().BeSameAs(json);
+        Named("PkgTask").Should().BeEmpty();
+        window.Close();
+    });
+
+    [Fact]
+    public Task PackagesCreateTaskMakesOneLinkedTaskAndTheIdOpensIt() => Ui.RunAsync(async () =>
+    {
+        var api = Api();
+        var structure = JsonNode.Parse(PackagesStructure())!;
+        // Serilog outdated too: Create task for all offers both
+        api.Answers[Root + "/structure"] = structure.ToJsonString();
+        api.Answers[Root + "/packages"] = PackagesMarks.Replace("\"serilog@4.0.0\":{\"version\":\"4.0.0\",", "\"serilog@4.0.0\":{\"version\":\"4.0.0\",\"latest\":\"4.2.0\",", StringComparison.Ordinal);
+        api.Reply = (path, _) => path == Root + "/packages/task" ? """{"task":"ARCH-0009","packages":["Newtonsoft.Json"]}""" : null;
+        var (window, _, model) = await OpenAsync("architecture/packages", api);
+        var table = Architecture(model).Structure.Dependencies;
+        await Ui.UntilAsync(() => table.Rows.All(r => r.IsNewer));
+        Ui.Settle();
+        table.Rows.Select(r => r.CanTask).Should().Equal(true, true);
+        (table.CanTaskAll, table.TaskAllLabel).Should().Be((true, "Create task for all 2"));
+        var view = window.GetVisualDescendants().OfType<ArchitectureView>().Single();
+        Button[] Visible(string name) =>
+            [.. view.GetVisualDescendants().OfType<Button>().Where(b => b.Name == name && b.IsEffectivelyVisible)];
+        Visible("PkgTaskAll").Should().ContainSingle();
+        Visible("PkgMakeTask").Select(AutomationProperties.GetName)
+            .Should().Equal("Create a task to update Newtonsoft.Json", "Create a task to update Serilog");
+
+        // Create task on Newtonsoft.Json: confirmed, posted, the table reloads and shows the task linked to it
+        structure["package_tasks"] = JsonNode.Parse("""{"Newtonsoft.Json":{"state":"task","task_id":"ARCH-0009","task_project":"prj_fixture"}}""");
+        api.Answers[Root + "/structure"] = structure.ToJsonString();
+        var make = Visible("PkgMakeTask")[0];
+        make.Command!.Execute(make.CommandParameter);
+        var confirm = await DialogAsync<ConfirmDialog>(model);
+        (confirm.Title, confirm.Sub).Should().Be(("Make it a task?", "Update Newtonsoft.Json"));
+        confirm.Message.Should().Contain("the versions in use, the version to move to and the known advisories in its goal");
+        await confirm.AcceptCommand.ExecuteAsync(null);
+        await Ui.UntilAsync(() => table.Rows[0].HasTask);
+        Ui.Settle();
+        api.Posts.Should().ContainSingle(p => p.Path == Root + "/packages/task").Which.Body.Should().Be("""{"packages":["Newtonsoft.Json"]}""");
+        (table.Rows[0].TaskId, table.Rows[0].CanTask).Should().Be(("ARCH-0009", false));
+        table.Rows[1].CanTask.Should().BeTrue();
+        table.CanTaskAll.Should().BeFalse("one package is left to update");
+        Visible("PkgTask").Select(AutomationProperties.GetName).Should().Equal("Open task ARCH-0009");
+        Visible("PkgMakeTask").Should().ContainSingle().Which.DataContext.Should().BeSameAs(table.Rows[1]);
+
+        // the id opens the task's dialog
+        var open = Visible("PkgTask").Single();
+        open.Command!.Execute(open.CommandParameter);
+        var dialog = await DialogAsync<TaskDialog>(model);
+        (dialog.Title, dialog.Sub).Should().Be(("ARCH-0009", "Newtonsoft.Json"));
+        dialog.Cancel();
+        await Ui.UntilAsync(() => !model.Services.Dialogs.IsOpen);
+        window.Close();
+    });
+
+    [Fact]
+    public Task PackagesSayWhyMarksAreMissingInsteadOfFailing() => Ui.RunAsync(async () =>
+    {
+        // the packages endpoint refused: a note, the rows stay without marks
+        var api = Api();
+        api.Failures[Root + "/packages"] = System.Net.HttpStatusCode.InternalServerError;
+        var (window, _, model) = await OpenAsync("architecture/packages", api);
+        var table = Architecture(model).Structure.Dependencies;
+        await Ui.UntilAsync(() => table.Notes is not null);
+        table.Notes.Should().StartWith("the package sources could not be asked:");
+        table.Rows.Select(r => (r.Name, r.State, r.LatestText)).Should().Equal(("Newtonsoft.Json", "unknown", "—"));
+        Architecture(model).Structure.HasError.Should().BeFalse();
+        window.Close();
+
+        // lookups turned off: the server's note
+        api = Api();
+        api.Answers[Root + "/packages"] = """{"packages":{},"notes":["package lookups are off ([architecture.packages] enabled = false)"]}""";
+        (window, _, model) = await OpenAsync("architecture/packages", api);
+        table = Architecture(model).Structure.Dependencies;
+        await Ui.UntilAsync(() => table.Notes is not null);
+        table.Notes.Should().Be("package lookups are off ([architecture.packages] enabled = false)");
+        table.Rows.Single().State.Should().Be("unknown");
+        window.Close();
+
+        // a TypeScript project: its packages listed, none looked up
+        var data = JsonNode.Parse(Structure)!;
+        data["language"] = "typescript";
+        data["architecture"]!["language"] = "typescript";
+        api = Api();
+        api.Answers[Root + "/structure"] = data.ToJsonString();
+        (window, _, model) = await OpenAsync("architecture/packages", api);
+        table = Architecture(model).Structure.Dependencies;
+        table.Rows.Select(r => (r.Name, r.State)).Should().Equal(("Newtonsoft.Json", "none"));
+        table.Notes.Should().Be("Newer versions and vulnerabilities are looked up for NuGet packages only.");
+        api.GetsWithQuery.Should().NotContain(g => g.StartsWith(Root + "/packages", StringComparison.Ordinal));
+        window.Close();
+    });
+
     [Theory]
     [InlineData("architecture")]
     [InlineData("architecture/layers")]
+    [InlineData("architecture/packages")]
     [InlineData("architecture/complexity")]
     [InlineData("architecture/coupling")]
     public Task ArchitecturePassesTheUiChecks(string view) =>
@@ -907,6 +1094,11 @@ public sealed class ArchitectureViewTests
                 {
                     Architecture(model).Structure.Selected = Core;
                     await Ui.UntilAsync(() => Architecture(model).Structure.Packages.Any(package => package.HasVulnerable));
+                }
+                if (view.EndsWith("packages", StringComparison.Ordinal))
+                {
+                    await Ui.UntilAsync(() => Architecture(model).Structure.Dependencies.Rows.Any(row => row.HasAdvisories));
+                    Ui.Settle();
                 }
                 if (view.EndsWith("structure", StringComparison.Ordinal) || view == "architecture")
                 {

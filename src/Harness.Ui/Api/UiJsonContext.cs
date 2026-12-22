@@ -59,6 +59,8 @@ namespace Harness.Ui.Api;
 [JsonSerializable(typeof(ComplexityAnswer))]
 [JsonSerializable(typeof(CouplingAnswer))]
 [JsonSerializable(typeof(PackageMarks))]
+[JsonSerializable(typeof(PackageTaskRequest))]
+[JsonSerializable(typeof(PackageTaskAnswer))]
 [JsonSerializable(typeof(FindingAction))]
 [JsonSerializable(typeof(SystemAnswer))]
 [JsonSerializable(typeof(DependencyAnswer))]

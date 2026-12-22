@@ -42,6 +42,27 @@ public sealed partial class HarnessApi
             token
         );
 
+    /// <summary>One task to update the outdated or vulnerable ones of these packages, linked to them.</summary>
+    public async Task<PackageTaskAnswer> PackageTaskAsync(
+        string projectId,
+        IReadOnlyList<string> packages,
+        CancellationToken token
+    )
+    {
+        var answer = await PostAsync(
+            Project(projectId, "packages/task"),
+            new PackageTaskRequest { Packages = packages },
+            UiJsonContext.Default.PackageTaskRequest,
+            token
+        );
+        return answer.ValueKind is System.Text.Json.JsonValueKind.Object
+            ? System.Text.Json.JsonSerializer.Deserialize(
+                answer,
+                UiJsonContext.Default.PackageTaskAnswer
+            ) ?? throw new HarnessApiException("packages/task: empty answer")
+            : throw new HarnessApiException("packages/task: empty answer");
+    }
+
     /// <summary>A finding's triage: mark (by design, with a reason), task (in a member), or unmark.</summary>
     public Task FindingAsync(string projectId, string action, FindingAction body, CancellationToken token) =>
         PostAsync(Project(projectId, "findings/" + action), body, UiJsonContext.Default.FindingAction, token);

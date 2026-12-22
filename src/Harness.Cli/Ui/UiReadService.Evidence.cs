@@ -240,6 +240,13 @@ internal sealed partial class UiReadService
         var group = found.Groups.Count > 0 ? found.Groups[0] : null;
         result["findings"] = UiJson.Node(group?.Findings ?? []);
         result["snapshot"] = UiJson.Node(group?.Snapshot);
+        // the update tasks Architecture › Packages links to its packages, by package name (TASK-0278)
+        JsonObject links = [];
+        foreach (var (name, mark) in PackageUpdates.Links(database, read.Architecture?.Projects ?? [], token))
+        {
+            links[name] = UiJson.Node(mark);
+        }
+        result["package_tasks"] = links;
     }
 
     private static string Input(AnalysisRepository repository)

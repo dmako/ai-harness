@@ -34,7 +34,7 @@ internal sealed class UiWriteBody
             {
                 "TASK" or "EDIT" => value is JsonObject,
                 "PROJECT_IDS" or "DEPENDS_ON" or "ACCEPTANCE" or "SUPERSEDES" or "EXIT" or "ORDER" or "ALIASES"
-                or "WORKSPACES" or "PROJECTS" => Strings(value),
+                or "WORKSPACES" or "PROJECTS" or "PACKAGES" => Strings(value),
                 // the sidebar's member order: a list of ids per workspace id
                 "MEMBERS" => value is JsonObject lists && lists.All(pair => pair.Value is not null && Strings(pair.Value)),
                 // a task's paths, or a memory's one scope

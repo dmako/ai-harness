@@ -74,9 +74,9 @@ public sealed record RelatedRow(string Path, string Name);
 public sealed record UserRow(string Member, string Projects);
 
 /// <summary>
-/// A project's Architecture (app.js "architecture"): Structure, Layers, Complexity or Change coupling by the address.
-/// Structure and Layers share what they read; Complexity loads on its own; Change coupling (which may start
-/// providers) only once it is shown.
+/// A project's Architecture (app.js "architecture"): Structure, Layers, Packages, Complexity or Change coupling by the
+/// address. Structure, Layers and Packages share what they read; Complexity loads on its own; Change coupling (which
+/// may start providers) only once it is shown.
 /// </summary>
 public sealed partial class ArchitectureViewModel : ObservableObject, IDisposable
 {
@@ -99,14 +99,25 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
     public CouplingSection Coupling { get; }
     public ObservableCollection<TabItem> Sections { get; } = [];
 
-    /// <summary>structure, layers, complexity or coupling.</summary>
+    /// <summary>structure, layers, packages, complexity or coupling.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsStructure), nameof(ShowsStructureOrLayers), nameof(ShowsLayers), nameof(ShowsComplexity), nameof(ShowsCoupling))]
+    [NotifyPropertyChangedFor(
+        nameof(ShowsStructure),
+        nameof(ShowsStructureRead),
+        nameof(ShowsLayers),
+        nameof(ShowsPackages),
+        nameof(ShowsComplexity),
+        nameof(ShowsCoupling)
+    )]
     public partial string Section { get; private set; } = "structure";
 
     public bool ShowsStructure => Section is "structure";
-    public bool ShowsStructureOrLayers => Section is "structure" or "layers";
+
+    /// <summary>Structure, Layers or Packages: the sections drawn from the structure read.</summary>
+    public bool ShowsStructureRead => Section is "structure" or "layers" or "packages";
+
     public bool ShowsLayers => Section is "layers";
+    public bool ShowsPackages => Section is "packages";
     public bool ShowsComplexity => Section is "complexity";
     public bool ShowsCoupling => Section is "coupling";
 
@@ -121,12 +132,25 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
 
     public void Show(Route route)
     {
-        Section = route.Item is "layers" or "complexity" or "coupling" ? route.Item : "structure";
+        Section = route.Item is "layers" or "packages" or "complexity" or "coupling"
+            ? route.Item
+            : "structure";
         Lists.Sync(
             Sections,
-            new[] { ("structure", "Structure"), ("layers", "Layers"), ("complexity", "Complexity"), ("coupling", "Change coupling") }.Select(s =>
-                new TabItem(s.Item1, s.Item2, Route.ProjectHref(_id, "architecture", s.Item1 is "structure" ? null : s.Item1), 0, s.Item1 == Section)
-            )
+            new[]
+            {
+                ("structure", "Structure"),
+                ("layers", "Layers"),
+                ("packages", "Packages"),
+                ("complexity", "Complexity"),
+                ("coupling", "Change coupling"),
+            }.Select(s => new TabItem(
+                s.Item1,
+                s.Item2,
+                Route.ProjectHref(_id, "architecture", s.Item1 is "structure" ? null : s.Item1),
+                0,
+                s.Item1 == Section
+            ))
         );
         StartCoupling();
     }
@@ -152,9 +176,9 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
 }
 
 /// <summary>
-/// Structure and Layers (app.js viewArchitecture): what the project is built on, its units in layers and its
-/// findings with their triage; the layer graph with selection and the selected unit beside it. The NuGet marks of
-/// the packages come after the rest is drawn.
+/// Structure, Layers and Packages (app.js viewArchitecture): what the project is built on, its units in layers and its
+/// findings with their triage; the layer graph with selection and the selected unit beside it; the direct packages in
+/// one table with their update task. The NuGet marks of the packages come after the rest is drawn.
 /// </summary>
 public sealed partial class StructureSection : SectionViewModel
 {
@@ -175,10 +199,15 @@ public sealed partial class StructureSection : SectionViewModel
         {
             Section = this,
         };
+        Dependencies = new PackagesTable(services, projectId, this);
     }
 
     /// <summary>The findings and their triage.</summary>
     public FindingsBoard Board { get; }
+
+    /// <summary>Architecture › Packages: the direct packages once each, with their marks and update task.</summary>
+    public PackagesTable Dependencies { get; }
+
     public ObservableCollection<StackPart> Parts { get; } = [];
     public ObservableCollection<UseRow> Uses { get; } = [];
     public ObservableCollection<RelatedRow> References { get; } = [];
@@ -300,6 +329,7 @@ public sealed partial class StructureSection : SectionViewModel
         if (!Known)
         {
             Board.Show([], null, false);
+            Dependencies.Show(null, null, null);
             return;
         }
         var a = s.Architecture!;
@@ -328,6 +358,7 @@ public sealed partial class StructureSection : SectionViewModel
         Board.Show(s.Findings ?? a.Smells, s.Snapshot, s.Findings is not null);
         DrawGraph(a);
         DrawSide();
+        Dependencies.Show(a, s.PackageTasks, _marks);
     }
 
     private static string Solutions(RepositoryArchitecture a)
@@ -474,13 +505,7 @@ public sealed partial class StructureSection : SectionViewModel
     /// <summary>A package with its marks, once they have arrived (app.js pkgInfo, pkgMarks).</summary>
     private PackageRow Package(PackageReference p)
     {
-        PackageMark? mark = null;
-        if (_marks is { } marks && p.Version is { } version && !p.Unresolved)
-        {
-            var plain = version.Trim().TrimStart('[').TrimEnd(']');
-            var key = $"{p.Name}@{plain}";
-            mark = marks.Packages.FirstOrDefault(m => string.Equals(m.Key, key, StringComparison.OrdinalIgnoreCase)).Value;
-        }
+        var mark = _marks is { } marks ? PackagesTable.MarkOf(marks, p) : null;
         var newer = mark?.Latest is { Length: > 0 } latest ? $"Newer stable version {latest} available (you use {p.Version})" : null;
         var vulns = mark?.Vulnerabilities ?? [];
         var vulnerable = vulns.Count > 0
@@ -511,9 +536,10 @@ public sealed partial class StructureSection : SectionViewModel
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
-            _marks = new PackageMarks();
+            _marks = new PackageMarks { Notes = ["the package sources could not be asked: " + exception.Message] };
         }
         DrawSide();
+        Dependencies.Show(_structure.Architecture, _structure.PackageTasks, _marks);
     }
 }
 
