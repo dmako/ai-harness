@@ -121,6 +121,25 @@ public sealed class ProviderStatsTests
     });
 
     [Fact]
+    public Task AProviderWhoseCallsMostlyFailShowsDegradedWithItsDominantError() => Ui.RunAsync(async () =>
+    {
+        var api = Api(Stats);
+        api.Answers[Root + "/providers"] = Providers.Replace(
+            "\"pack\":\"roslyn-backed-mcp\",",
+            "\"pack\":\"roslyn-backed-mcp\",\"degraded\":{\"calls\":14,\"failures\":12,\"error\":\"start: same key HOME\",\"error_count\":12,\"last_at\":\"2026-12-21T10:00:00Z\"},",
+            StringComparison.Ordinal);
+        var (window, _, model) = await Ui.OpenMainAsync(1280, 800, api: api, address: "#/p/prj_fixture/agents/tools");
+        await Ui.UntilAsync(() => model.Page is ProjectPage { Body: AgentsViewModel { Tools.HasContent: true } });
+        Ui.Settle();
+        var card = ((AgentsViewModel)((ProjectPage)model.Page!).Body!).Tools.Used.Single();
+
+        card.IsDegraded.Should().BeTrue();
+        card.DegradedText.Should().Contain("12 of 14 calls").And.Contain("start: same key HOME (12x");
+        window.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "ProviderDegraded").IsEffectivelyVisible.Should().BeTrue();
+        window.Close();
+    });
+
+    [Fact]
     public Task AProviderWithoutCallsSaysSoAndADisabledOneHasNoCard() => Ui.RunAsync(async () =>
     {
         var (window, _, card) = await OpenAsync(Empty);

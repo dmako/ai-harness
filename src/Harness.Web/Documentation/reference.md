@@ -384,6 +384,25 @@ exact, and why the others wait), `waiting` (nothing measured yet) or `failed`
 (the server's error, a warning). The values are kept in
 `metrics/<project id>/complexity.json` next to the global configuration.
 
+### Degraded providers
+
+A provider can start and report `ready` while most of its calls fail. From the
+recorded calls of the last 24 hours harness reports it as **degraded** when at
+least 5 calls were recorded and more than half of them failed (an error or a
+timeout). The rule is one: `provider_status`, `harness doctor` and harness ui
+use it.
+
+- `provider_status`: `state` is `degraded` (instead of `ready`; `failed` and
+  `idle` stay as they are) and `degraded` holds `calls`, `failures`, the most
+  frequent `error`, its `error_count` and `last_at`.
+- `harness doctor`: a warning named after the provider, with the same
+  detail.
+- harness ui: the provider's card on Agents › Tools & providers shows the
+  state and the error.
+
+It is `ready` again as soon as the latest 3 calls succeeded, without waiting
+for the failed calls to leave the 24 hour window.
+
 ### Provider versions
 
 A provider started with `dnx` names its package and version in `args`

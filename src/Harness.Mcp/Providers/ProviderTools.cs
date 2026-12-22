@@ -528,6 +528,14 @@ public sealed class ProviderTools(
                         {
                             entry[key] = value;
                         }
+
+                        // recent calls mostly failing outweigh a ready start; other states (failed, idle) say more
+                        if (health.State is "ready" && entry.TryGetValue("degraded", out var degraded))
+                        {
+                            entry["state"] = "degraded";
+                            var reason = ((JsonElement)degraded!).GetProperty("detail").GetString() ?? "";
+                            entry["detail"] = health.Detail is { Length: > 0 } ? $"{reason}. {health.Detail}" : reason;
+                        }
                     }
 
                     return entry;

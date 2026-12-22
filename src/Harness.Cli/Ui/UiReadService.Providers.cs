@@ -316,11 +316,25 @@ internal sealed partial class UiReadService
         var nuget = NuGetProviderFix.Check(location.Configuration, location.Root, lifecycle.NuGetUserFile);
         // the roslyn-backed-mcp provider's settings against the repository, with Fix where harness proposes a value
         var roslyn = RoslynProviderFix.Check(location.Configuration, location.Root, lifecycle.GlobalConfigurationPath);
+        // providers whose calls in the last day mostly fail (TASK-0267), the rule doctor and provider_status share
+        var degraded = store.Degraded(DateTimeOffset.UtcNow);
         var providers = configuration
             .Providers.OrderBy(p => p.Key, StringComparer.Ordinal)
             .Select(p =>
             {
                 var view = ProviderView(p.Key, p.Value, languages);
+                if (degraded.TryGetValue(p.Key, out var failing))
+                {
+                    view["degraded"] = new JsonObject
+                    {
+                        ["calls"] = failing.Calls,
+                        ["failures"] = failing.Failures,
+                        ["error"] = failing.Error,
+                        ["error_count"] = failing.ErrorCount,
+                        ["last_at"] = failing.LastAt,
+                        ["detail"] = failing.Detail,
+                    };
+                }
                 view["capabilities"] = ProviderCapabilities(p.Key, p.Value, metrics, trends);
                 if (ProviderHealth(p.Key, nuget, roslyn) is { } check)
                 {

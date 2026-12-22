@@ -312,6 +312,12 @@ public sealed partial class ProviderCard(ProviderInfo info, int days, UiServices
     }
 
     public bool HasCheck => Info.Check is { Level: not "ok" };
+
+    /// <summary>Most of its calls in the last 24 h failed (TASK-0267): the state, then the dominant error.</summary>
+    public bool IsDegraded => Info.Degraded is not null;
+
+    public string DegradedText =>
+        Info.Degraded is { } d ? $"{d.Failures} of {d.Calls} calls in the last 24 h failed. Most often: {d.Error} ({d.ErrorCount}x, last {d.LastAt})" : "";
     public bool CanIndex => (Info.Capabilities ?? []).Any(c => c.Capability is "project.overview");
 
     /// <summary>While loading, or what instead of an overview ("It returned no overview.", the error).</summary>

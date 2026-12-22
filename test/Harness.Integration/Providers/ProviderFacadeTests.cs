@@ -214,9 +214,7 @@ public sealed class ProviderFacadeTests
     public async Task EmbeddedPacksMatchReviewedSourcesAndOverridesRouteCodeAndPackagesLazily()
     {
         using var fixture = new ProviderFixture();
-        ConfigurationLoader
-            .Packs.Should()
-            .Equal("codebase-memory", "nuget", "rg-fd", "ripwire", "roslyn-backed-mcp");
+        ConfigurationLoader.Packs.Should().Equal("codebase-memory", "nuget", "rg-fd", "ripwire", "roslyn-backed-mcp");
         var file = Path.Combine(fixture.Root, "config.toml");
         fixture.Write("App.csproj", "<Project />");
         fixture.Write(
@@ -327,6 +325,41 @@ public sealed class ProviderFacadeTests
         stats["recent_24h"].GetProperty("calls").GetInt32().Should().Be(2);
         stats["recent_24h"].GetProperty("errors").GetInt32().Should().Be(1);
         stats["recent_24h"].GetProperty("avg_bytes").GetInt32().Should().Be(8);
+    }
+
+    [Fact]
+    public async Task StatisticsOfAProviderWhoseCallsMostlyFailCarryTheDominantError()
+    {
+        using var fixture = new ProviderFixture();
+        var lifecycle = new ProjectLifecycle(Path.Combine(fixture.Root, "global", "config.toml"));
+        var location = await lifecycle.LocateAsync(fixture.Root, allowNonGit: true, Token);
+        await using var session = new HarnessStateSession(
+            location,
+            lifecycle.Registry,
+            new("test", "", "test", "test")
+        );
+        HarnessDatabase.Open(location.DatabasePath, cancellationToken: Token).Dispose();
+        await using (var recorder = new ProviderCallRecorder(location.DatabasePath))
+        {
+            for (var i = 0; i < 6; i++)
+            {
+                recorder.Observe(
+                    new()
+                    {
+                        Provider = "p",
+                        Capability = Capabilities.SymbolSearch,
+                        Error = new IOException("start: same key HOME"),
+                    },
+                    new(Capabilities.SymbolSearch)
+                );
+            }
+        }
+
+        var degraded = (await session.ReadProviderStatisticsAsync("p", Token))["degraded"];
+        degraded.GetProperty("failures").GetInt32().Should().Be(6);
+        degraded.GetProperty("error").GetString().Should().Contain("HOME");
+        degraded.GetProperty("error_count").GetInt32().Should().Be(6);
+        (await session.ReadProviderStatisticsAsync("other", Token)).Should().NotContainKey("degraded");
     }
 
     private sealed class Snapshot(ProviderProjectSnapshot snapshot) : IProviderProjectSession

@@ -39,6 +39,22 @@ public sealed class ProviderInfo
 
     /// <summary>A check of its configuration (the nuget provider's), with a fix harness can run.</summary>
     public ProviderCheck? Check { get; init; }
+
+    /// <summary>Set when most of its calls in the last 24 h failed (TASK-0267); it is shown as degraded, not ready.</summary>
+    public ProviderDegraded? Degraded { get; init; }
+}
+
+public sealed class ProviderDegraded
+{
+    public int Calls { get; init; }
+    public int Failures { get; init; }
+
+    /// <summary>The most frequent recent error, how many times it came and when it last did.</summary>
+    public required string Error { get; init; }
+
+    public int ErrorCount { get; init; }
+    public string? LastAt { get; init; }
+    public string? Detail { get; init; }
 }
 
 /// <summary>
