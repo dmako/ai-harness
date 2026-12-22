@@ -237,7 +237,12 @@ public sealed class LanguageComplexity
     public int Functions { get; init; }
     public int Max { get; init; }
     public required IReadOnlyList<ComplexityBin> Bins { get; init; }
+
+    /// <summary>The page of functions asked for, most complex first (the first five unless asked otherwise).</summary>
     public IReadOnlyList<ComplexFunction> Top { get; init; } = [];
+
+    /// <summary>Whether more functions follow the page.</summary>
+    public bool More { get; init; }
 
     /// <summary>Each file's most complex function.</summary>
     public IReadOnlyDictionary<string, int> Files { get; init; } = new Dictionary<string, int>();
@@ -263,6 +268,9 @@ public sealed class ComplexFunction
     public required string Path { get; init; }
     public int Line { get; init; }
     public required int Complexity { get; init; }
+
+    /// <summary>Its complexity finding (past the note threshold), with its mark: the task it is linked to.</summary>
+    public Finding? Finding { get; init; }
 }
 
 /// <summary>GET …/coupling: the files changed most over 180 days, what changes with them, and partners left out.</summary>

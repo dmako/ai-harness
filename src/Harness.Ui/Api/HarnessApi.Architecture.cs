@@ -12,6 +12,17 @@ public sealed partial class HarnessApi
     public Task<ComplexityAnswer> ComplexityAsync(string projectId, CancellationToken token) =>
         GetAsync(Project(projectId, "complexity"), UiJsonContext.Default.ComplexityAnswer, token);
 
+    /// <summary>A page of one language's functions, most complex first: <paramref name="limit"/> from <paramref name="offset"/>.</summary>
+    public Task<ComplexityAnswer> ComplexityAsync(string projectId, string language, int offset, int limit, CancellationToken token) =>
+        GetAsync(
+            Project(
+                projectId,
+                string.Create(System.Globalization.CultureInfo.InvariantCulture, $"complexity?language={Uri.EscapeDataString(language)}&offset={offset}&limit={limit}")
+            ),
+            UiJsonContext.Default.ComplexityAnswer,
+            token
+        );
+
     /// <summary>Change coupling, asked from harness ui's own page: the partners may start providers.</summary>
     public async Task<CouplingAnswer> CouplingAsync(string projectId, CancellationToken token)
     {

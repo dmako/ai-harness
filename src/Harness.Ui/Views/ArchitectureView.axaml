@@ -224,10 +224,21 @@
                                   <TextBlock Classes="num" Classes.critical="{Binding IsProblem}" Classes.gold="{Binding IsWarn}" FontWeight="SemiBold"
                                              Text="{Binding Function.Complexity}" Margin="0,0,12,0" />
                                   <SelectableTextBlock Grid.Column="1" Classes="mono small" Text="{Binding Function.Name}" TextWrapping="Wrap" Margin="0,0,8,0" />
-                                  <Button Grid.Column="2" Classes="ghost small" HorizontalContentAlignment="Left" AutomationProperties.Name="{Binding Place}"
-                                          Command="{Binding $parent[views:MainView].((vm:MainViewModel)DataContext).ShowEvidenceCommand}" CommandParameter="{Binding Place}">
-                                    <TextBlock Text="{Binding Place}" TextWrapping="Wrap" />
-                                  </Button>
+                                  <!-- the place, then its finding's task (as Smells shows it) or the offer to make one -->
+                                  <WrapPanel Grid.Column="2" Name="CxPlace" ItemSpacing="6" LineSpacing="4">
+                                    <Button Classes="ghost small" HorizontalContentAlignment="Left" AutomationProperties.Name="{Binding Place}"
+                                            Command="{Binding $parent[views:MainView].((vm:MainViewModel)DataContext).ShowEvidenceCommand}" CommandParameter="{Binding Place}">
+                                      <TextBlock Text="{Binding Place}" TextWrapping="Wrap" />
+                                    </Button>
+                                    <Button Name="CxTask" Classes="ghost small" IsVisible="{Binding HasTask}" AutomationProperties.Name="{Binding TaskName}"
+                                            Command="{Binding $parent[views:ArchitectureView].((vm:ArchitectureViewModel)DataContext).Complexity.OpenTaskCommand}" CommandParameter="{Binding}">
+                                      <TextBlock Classes="mono" Text="{Binding TaskId}" />
+                                    </Button>
+                                    <Button Name="CxUnlink" Classes="ghost small" Content="Unlink" AutomationProperties.Name="Unlink the task" IsVisible="{Binding CanUnlink}"
+                                            Command="{Binding $parent[views:ArchitectureView].((vm:ArchitectureViewModel)DataContext).Complexity.Board.UnmarkCommand}" CommandParameter="{Binding Finding}" />
+                                    <Button Name="CxMakeTask" Classes="ghost small" Content="{Binding TaskLabel}" AutomationProperties.Name="{Binding TaskLabel}" IsVisible="{Binding CanTask}"
+                                            Command="{Binding $parent[views:ArchitectureView].((vm:ArchitectureViewModel)DataContext).Complexity.Board.TaskCommand}" CommandParameter="{Binding Finding}" />
+                                  </WrapPanel>
                                 </Grid>
                               </Border>
                             </DataTemplate>
@@ -235,6 +246,8 @@
                         </ItemsControl>
                       </StackPanel>
                     </Border>
+                    <Button Name="CxLoadMore" Classes="ghost small" HorizontalAlignment="Left" Content="Load more" AutomationProperties.Name="{Binding LoadMoreName}"
+                            IsVisible="{Binding More}" Command="{Binding LoadMoreCommand}" />
                   </StackPanel>
                 </StackPanel>
               </DataTemplate>

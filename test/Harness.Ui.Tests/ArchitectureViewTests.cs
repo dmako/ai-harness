@@ -65,11 +65,29 @@ public sealed class ArchitectureViewTests
          "missing":[{"changed":"src/Fixture.Core/Rules.cs","partner":{"path":"src/Fixture.App/Program.cs","together":6,"share":0.75}}]}
         """;
 
+    // the five most complex: one linked to a task, one with a finding and no task, the rest below the thresholds
     private const string Complexity = """
-        {"languages":[{"language":"csharp","thresholds":{"note":11,"warn":21,"problem":51},"functions":3,"max":60,
-           "bins":[{"from":1,"to":5,"count":2},{"from":6,"to":10,"count":0}],
-           "top":[{"name":"Rules.Grade","path":"src/Fixture.Core/Rules.cs","line":5,"complexity":60}],
+        {"languages":[{"language":"csharp","thresholds":{"note":11,"warn":21,"problem":51},"functions":8,"max":60,"more":true,
+           "bins":[{"from":1,"to":5,"count":6},{"from":6,"to":10,"count":0}],
+           "top":[{"name":"Rules.Grade","path":"src/Fixture.Core/Rules.cs","line":5,"complexity":60,
+                   "finding":{"kind":"complexity","level":"problem","title":"Rules.Grade has cyclomatic complexity 60","key":"cx:1","status":"same","evidence":["src/Fixture.Core/Rules.cs:5 (Rules.Grade)"],
+                              "mark":{"state":"task","task_id":"ARCH-0007","task_project":"prj_fixture"}}},
+                  {"name":"Rules.Score","path":"src/Fixture.Core/Rules.cs","line":40,"complexity":25,
+                   "finding":{"kind":"complexity","level":"warn","title":"Rules.Score has cyclomatic complexity 25","key":"cx:2","status":"same","evidence":["src/Fixture.Core/Rules.cs:40 (Rules.Score)"]}},
+                  {"name":"Program.Main","path":"src/Fixture.App/Program.cs","line":5,"complexity":3},
+                  {"name":"Text.Wrap","path":"src/Fixture.Core/Text.cs","line":9,"complexity":3},
+                  {"name":"Text.Trim","path":"src/Fixture.Core/Text.cs","line":30,"complexity":2}],
            "files":{"src/Fixture.Core/Rules.cs":60,"src/Fixture.App/Program.cs":3,"src/Fixture.Core/Text.cs":12}}],"bin_width":5}
+        """;
+
+    // the next page: the last three functions
+    private const string ComplexityMore = """
+        {"languages":[{"language":"csharp","thresholds":{"note":11,"warn":21,"problem":51},"functions":8,"max":60,"more":false,
+           "bins":[{"from":1,"to":5,"count":6},{"from":6,"to":10,"count":0}],
+           "top":[{"name":"Text.Pad","path":"src/Fixture.Core/Text.cs","line":50,"complexity":2},
+                  {"name":"Text.Join","path":"src/Fixture.Core/Text.cs","line":70,"complexity":1},
+                  {"name":"Program.Run","path":"src/Fixture.App/Program.cs","line":12,"complexity":1}],
+           "files":{}}],"bin_width":5}
         """;
 
     [Fact]
@@ -638,8 +656,119 @@ public sealed class ArchitectureViewTests
         cs.Bars.Select(b => b.Count).Should().Equal(1, 0, 1);
         cs.Top.Select(t => (t.Function.Name, t.Level)).Should().Equal(("Rules.Grade", "info"), ("Program.Main", "low"));
         cs.Chips.Select(c => c.Label).Should().Equal("1 notes", "1 below the thresholds");
+        cs.Top.Select(t => (t.CanTask, t.HasTask)).Should().Equal((true, false), (false, false));
+        cs.More.Should().BeFalse("both functions are shown");
         cs.Chips[1].On = false;
         cs.Top.Select(t => t.Function.Name).Should().Equal("Rules.Grade");
+    });
+
+    [Fact]
+    public Task ComplexityRowsShowTheirFindingsTasksAndOfferToMakeOne() => Ui.RunAsync(async () =>
+    {
+        var api = Api();
+        var (window, _, model) = await OpenAsync("architecture/complexity", api);
+        var section = Architecture(model).Complexity;
+        var cs = section.Languages.Single();
+        var rows = cs.Top.ToArray();
+        rows.Select(r => (r.Function.Name, r.TaskId, r.CanTask, r.CanUnlink)).Should().Equal(
+            ("Rules.Grade", "ARCH-0007", false, true),
+            ("Rules.Score", null, true, false),
+            ("Program.Main", null, false, false),
+            ("Text.Wrap", null, false, false),
+            ("Text.Trim", null, false, false));
+        rows[2].Finding.Should().BeNull("below the thresholds a function has no finding");
+        var view = window.GetVisualDescendants().OfType<ArchitectureView>().Single();
+        Button[] Visible(string name) =>
+            [.. view.GetVisualDescendants().OfType<Button>().Where(b => b.Name == name && b.IsEffectivelyVisible)];
+        Visible("CxTask").Select(b => AutomationProperties.GetName(b)).Should().Equal("Open task ARCH-0007");
+        Visible("CxMakeTask").Should().ContainSingle().Which.DataContext.Should().BeSameAs(rows[1]);
+        Visible("CxUnlink").Should().ContainSingle().Which.DataContext.Should().BeSameAs(rows[0]);
+
+        // the task id opens the task's dialog
+        var open = Visible("CxTask").Single();
+        open.Command!.Execute(open.CommandParameter);
+        var dialog = await DialogAsync<TaskDialog>(model);
+        (dialog.Title, dialog.Sub).Should().Be(("ARCH-0007", "Rules.Grade"));
+        dialog.Cancel();
+        await Ui.UntilAsync(() => !model.Services.Dialogs.IsOpen);
+
+        // Make a task… on Rules.Score: the finding's task action, as Smells posts it; the row then shows the task
+        api.Answers[Root + "/complexity"] = Complexity.Replace(
+            "\"key\":\"cx:2\",\"status\":\"same\",",
+            "\"key\":\"cx:2\",\"status\":\"same\",\"mark\":{\"state\":\"task\",\"task_id\":\"ARCH-0008\"},",
+            StringComparison.Ordinal
+        );
+        var structureReads = api.Gets.Count(g => g == Root + "/structure");
+        var make = Visible("CxMakeTask").Single();
+        make.Command!.Execute(make.CommandParameter);
+        var confirm = await DialogAsync<ConfirmDialog>(model);
+        await confirm.AcceptCommand.ExecuteAsync(null);
+        await Ui.UntilAsync(() => cs.Top[1].HasTask);
+        Ui.Settle();
+        var post = api.Posts.Should().ContainSingle(p => p.Path == Root + "/findings/task").Subject;
+        post.Body.Should().Contain("\"key\":\"cx:2\"");
+        cs.Top[1].TaskId.Should().Be("ARCH-0008");
+        cs.Top[1].CanTask.Should().BeFalse();
+        cs.Top[0].Should().BeSameAs(rows[0], "an unchanged row is kept");
+        section.Languages.Single().Should().BeSameAs(cs);
+        await Ui.UntilAsync(() => api.Gets.Count(g => g == Root + "/structure") > structureReads);
+        Visible("CxTask").Select(b => AutomationProperties.GetName(b)).Should().Equal("Open task ARCH-0007", "Open task ARCH-0008");
+        Visible("CxMakeTask").Should().BeEmpty();
+        window.Close();
+    });
+
+    [Fact]
+    public Task ComplexityLoadsFiveMoreFunctionsAndKeepsThemAcrossAReload() => Ui.RunAsync(async () =>
+    {
+        var api = Api();
+        api.Answers[Root + "/complexity?offset=5&limit=5"] = ComplexityMore;
+        var (window, _, model) = await OpenAsync("architecture/complexity", api);
+        var section = Architecture(model).Complexity;
+        var cs = section.Languages.Single();
+        cs.Top.Should().HaveCount(5, "the first view shows five");
+        var view = window.GetVisualDescendants().OfType<ArchitectureView>().Single();
+        var more = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "CxLoadMore");
+        more.IsEffectivelyVisible.Should().BeTrue();
+        AutomationProperties.GetName(more).Should().Be("Load 5 more C# functions");
+        cs.Chips[1].On = false; // hide the warnings
+        var shown = cs.Top.ToArray();
+
+        more.Command!.Execute(more.CommandParameter);
+        await Ui.UntilAsync(() => cs.Loaded == 8);
+        Ui.Settle();
+        api.GetsWithQuery.Should().Contain(Root + "/complexity?language=csharp&offset=5&limit=5");
+        cs.Top.Select(t => t.Function.Name).Should().Equal(
+            "Rules.Grade", "Program.Main", "Text.Wrap", "Text.Trim", "Text.Pad", "Text.Join", "Program.Run");
+        cs.Top.Take(4).Should().Equal(shown, "the loaded rows stay");
+        cs.Chips.Select(c => (c.Label, c.On)).Should().Equal(("1 problems", true), ("1 warnings", false), ("6 below the thresholds", true));
+        cs.More.Should().BeFalse();
+        more.IsEffectivelyVisible.Should().BeFalse("every function is shown");
+
+        // a live reload asks as many functions again: the rows, chips and tasks stay
+        var all = JsonNode.Parse(Complexity)!;
+        var language = all["languages"]![0]!;
+        language["more"] = false;
+        foreach (var next in JsonNode.Parse(ComplexityMore)!["languages"]![0]!["top"]!.AsArray())
+        {
+            language["top"]!.AsArray().Add(next!.DeepClone());
+        }
+        api.Answers[Root + "/complexity?offset=0&limit=8"] = all.ToJsonString();
+        var rows = cs.Top.ToArray();
+        var chips = cs.Chips.ToArray();
+        await section.RefreshAsync(force: true);
+        Ui.Settle();
+        api.GetsWithQuery.Should().Contain(Root + "/complexity?language=csharp&offset=0&limit=8");
+        section.Languages.Single().Should().BeSameAs(cs);
+        cs.Loaded.Should().Be(8);
+        cs.Top.Should().Equal(rows);
+        for (var i = 0; i < rows.Length; i++)
+        {
+            cs.Top[i].Should().BeSameAs(rows[i], "an unchanged row keeps its instance");
+        }
+        cs.Chips.Should().Equal(chips);
+        cs.Chips[1].On.Should().BeFalse("a hidden level stays hidden");
+        cs.Top[0].TaskId.Should().Be("ARCH-0007");
+        window.Close();
     });
 
     [Fact]

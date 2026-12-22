@@ -284,7 +284,24 @@ public sealed class UiContractTests
         (await api.StackAsync(id, Token)).Stack!.Runtime!.Name.Should().Be(".NET");
         var complexity = (await api.ComplexityAsync(id, Token)).Languages.Should().ContainSingle().Subject;
         (complexity.Language, complexity.Max).Should().Be(("csharp", 15));
-        complexity.Top.Should().Contain(f => f.Name == "Rules.Grade");
+        complexity.Top.Select(f => f.Name).Should().Equal("Rules.Grade", "Program.Main");
+        complexity.More.Should().BeFalse();
+        complexity.Top[0].Finding.Should().NotBeNull("past the note threshold a function has its finding");
+        var grade = complexity.Top[0].Finding!;
+        grade.Kind.Should().Be("complexity");
+        grade.Mark.Should().BeNull();
+        complexity.Top[1].Finding.Should().BeNull("below the thresholds there is no finding");
+        // its finding made a task, as Smells makes it: the function shows the task
+        await api.FindingAsync(id, "task", new FindingAction { Key = grade.Key!, Project = "" }, Token);
+        var linked = (await api.ComplexityAsync(id, Token)).Languages.Single().Top[0].Finding?.Mark;
+        linked!.State.Should().Be("task");
+        linked.TaskId.Should().StartWith("ARCH-");
+        // pages: one function at a time, saying whether more follow
+        var first = (await api.ComplexityAsync(id, "csharp", 0, 1, Token)).Languages.Should().ContainSingle().Subject;
+        (first.Top.Single().Name, first.More).Should().Be(("Rules.Grade", true));
+        var second = (await api.ComplexityAsync(id, "csharp", 1, 1, Token)).Languages.Single();
+        (second.Top.Single().Name, second.More).Should().Be(("Program.Main", false));
+        (await api.ComplexityAsync(id, "go", 0, 5, Token)).Languages.Should().BeEmpty("only the language asked for answers");
         var coupling = await api.CouplingAsync(id, Token);
         coupling.Hotspots.Should().Contain(h => h.Path == "src/Fixture.Core/Rules.cs");
         (await api.PackageMarksAsync(id, [], Token)).Packages.Should().BeEmpty();

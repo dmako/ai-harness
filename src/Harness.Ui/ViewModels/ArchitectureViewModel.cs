@@ -517,10 +517,13 @@ public sealed partial class StructureSection : SectionViewModel
     }
 }
 
-/// <summary>A function among the most complex: its complexity's level, name and place.</summary>
+/// <summary>
+/// A function among the most complex: its complexity's level, name and place, and its complexity finding's task (as
+/// Structure › Smells shows it) or the offer to make one.
+/// </summary>
 public sealed record ComplexRow(ComplexFunction Function, string Level)
 {
-    /// <summary>Equal when the function reads the same, so a reload keeps the row.</summary>
+    /// <summary>Equal when the function reads the same, its finding and mark too, so a reload keeps the row.</summary>
     public bool Equals(ComplexRow? other) =>
         other is not null
         && Level == other.Level
@@ -532,11 +535,30 @@ public sealed record ComplexRow(ComplexFunction Function, string Level)
     public bool IsProblem => Level is "problem";
     public bool IsWarn => Level is "warn";
     public bool IsNote => Level is "info";
+
+    /// <summary>The function's finding as Smells lists it, for its triage (make a task, unlink); null below the thresholds.</summary>
+    public FindingRow? Finding { get; } = Function.Finding is { } finding ? new FindingRow(finding, false) : null;
+
+    /// <summary>The task the finding is linked to.</summary>
+    public string? TaskId => Function.Finding?.Mark is { State: "task", TaskId: { Length: > 0 } id } ? id : null;
+
+    public string? TaskProject => Function.Finding?.Mark?.TaskProject is { Length: > 0 } project ? project : null;
+    public bool HasTask => TaskId is not null;
+    public string TaskName => $"Open task {TaskId}";
+    public bool CanTask => Finding?.CanTask ?? false;
+    public string TaskLabel => Finding?.TaskLabel ?? "";
+    public bool CanUnlink => HasTask && (Finding?.CanUnmark ?? false);
 }
 
-/// <summary>A language's complexity (app.js complexityChart): the chart, the most complex functions by level, the table.</summary>
+/// <summary>
+/// A language's complexity (app.js complexityChart): the chart, the most complex functions by level, the table, and
+/// the next five functions on request.
+/// </summary>
 public sealed partial class LanguageCx : ObservableObject
 {
+    /// <summary>The functions shown at first, and added by each Load more.</summary>
+    public const int PageSize = 5;
+
     private static readonly (string Level, string Label)[] LevelLabels =
     [
         ("problem", "problems"),
@@ -545,18 +567,24 @@ public sealed partial class LanguageCx : ObservableObject
         ("low", "below the thresholds"),
     ];
 
+    private readonly Func<string, int, int, Task<LanguageComplexity?>>? _page;
     private IReadOnlyList<ComplexRow> _top = [];
     private readonly HashSet<string> _levels = ["problem", "warn", "info", "low"];
     private bool _taking;
 
-    public LanguageCx(LanguageComplexity l, int binWidth)
+    /// <param name="page">Asks a page of the language's functions (language, offset, limit); null offers no more.</param>
+    public LanguageCx(LanguageComplexity l, int binWidth, Func<string, int, int, Task<LanguageComplexity?>>? page = null)
     {
+        _page = page;
         Language = l;
         BinWidth = binWidth;
         Take(l);
     }
 
-    /// <summary>A reload's figures for the language: the chips keep the levels hidden, unchanged rows stay.</summary>
+    /// <summary>
+    /// A reload's figures for the language (as many functions as were loaded): the chips keep the levels hidden,
+    /// unchanged rows stay.
+    /// </summary>
     public void Update(LanguageComplexity l, int binWidth)
     {
         Language = l;
@@ -583,7 +611,14 @@ public sealed partial class LanguageCx : ObservableObject
     private void Take(LanguageComplexity l)
     {
         Bars = [.. l.Bins.Select(b => new ComplexityBar(b.From, b.To, b.Count))];
-        _top = [.. l.Top.Select(f => new ComplexRow(f, LevelOf(f.Complexity, l.Thresholds)))];
+        More = l.More && _page is not null;
+        Show([.. l.Top.Select(f => new ComplexRow(f, LevelOf(f.Complexity, l.Thresholds)))]);
+    }
+
+    /// <summary>The loaded functions, filtered by the chips: a chip per level present among them.</summary>
+    private void Show(IReadOnlyList<ComplexRow> rows)
+    {
+        _top = rows;
         var top = _top;
         var present = LevelLabels.Where(x => top.Any(t => t.Level == x.Level)).ToArray();
         _taking = true;
@@ -597,6 +632,8 @@ public sealed partial class LanguageCx : ObservableObject
         );
         _taking = false;
         Lists.Sync(Top, Chips.Count > 0 ? _top.Where(t => _levels.Contains(t.Level)) : _top);
+        OnPropertyChanged(nameof(HasChips));
+        OnPropertyChanged(nameof(HasTop));
 
         string Label((string Level, string Label) x) => $"{top.Count(t => t.Level == x.Level)} {x.Label}";
     }
@@ -611,6 +648,28 @@ public sealed partial class LanguageCx : ObservableObject
     public ObservableCollection<ComplexRow> Top { get; } = [];
     public bool HasTop => _top.Count > 0;
 
+    /// <summary>How many functions are loaded (shown or hidden by a chip): a reload asks as many again.</summary>
+    public int Loaded => _top.Count;
+
+    /// <summary>Whether more functions follow the loaded ones: Load more shows.</summary>
+    [ObservableProperty]
+    public partial bool More { get; private set; }
+
+    /// <summary>The next <see cref="PageSize"/> functions by complexity, added below the loaded ones.</summary>
+    [RelayCommand]
+    private async Task LoadMoreAsync()
+    {
+        if (_page is null || await _page(Language.Language, _top.Count, PageSize) is not { } page)
+        {
+            return;
+        }
+        var known = _top.Select(t => (t.Function.Path, t.Function.Line, t.Function.Name)).ToHashSet();
+        var added = page.Top.Where(f => !known.Contains((f.Path, f.Line, f.Name)))
+            .Select(f => new ComplexRow(f, LevelOf(f.Complexity, Language.Thresholds)));
+        More = page.More;
+        Show([.. _top, .. added]);
+    }
+
     public string Title =>
         Language.Language switch
         {
@@ -622,6 +681,7 @@ public sealed partial class LanguageCx : ObservableObject
 
     public string Line => $"{Language.Functions} functions, the most complex at {Language.Max}";
     public string Name => $"{Title}: {Line}";
+    public string LoadMoreName => $"Load {PageSize} more {Title} functions";
 
     public static string LevelOf(int complexity, ComplexityThresholds t)
     {
@@ -658,26 +718,93 @@ public sealed partial class LanguageCx : ObservableObject
     }
 }
 
-/// <summary>Complexity (app.js complexitySection): every function by cyclomatic complexity, per language reported.</summary>
-public sealed partial class ComplexitySection(UiServices services, string projectId)
-    : SectionViewModel("Complexity distribution", projectId, ["sync"])
+/// <summary>
+/// Complexity (app.js complexitySection): every function by cyclomatic complexity, per language reported; the most
+/// complex with their findings' tasks, made and unlinked as Structure › Smells does.
+/// </summary>
+public sealed partial class ComplexitySection : SectionViewModel
 {
+    private readonly UiServices _services;
+
+    public ComplexitySection(UiServices services, string projectId)
+        : base("Complexity distribution", projectId, ["sync", "findings"])
+    {
+        _services = services;
+        Board = new FindingsBoard(
+            services,
+            (action, body, token) => services.Api.FindingAsync(projectId, action, body, token),
+            new KnowledgeActions(services, projectId, [])
+        )
+        {
+            Section = this,
+        };
+    }
+
+    /// <summary>The findings' triage, as Structure › Smells has it: a row's task is made and unlinked through it.</summary>
+    public FindingsBoard Board { get; }
+
     public ObservableCollection<LanguageCx> Languages { get; } = [];
     public bool IsEmpty => Languages.Count is 0;
 
     protected override async Task LoadCoreAsync(CancellationToken token)
     {
-        var d = await services.Api.ComplexityAsync(ProjectId!, token);
+        var d = await _services.Api.ComplexityAsync(ProjectId!, token);
+        // a language keeps the functions it loaded: asked again as many, so its rows stay
+        var loaded = Languages.Where(cx => cx.Loaded > LanguageCx.PageSize).ToDictionary(cx => cx.Language.Language, cx => cx.Loaded);
+        List<LanguageComplexity> languages = [];
+        foreach (var l in d.Languages)
+        {
+            languages.Add(
+                loaded.TryGetValue(l.Language, out var count)
+                    ? (await _services.Api.ComplexityAsync(ProjectId!, l.Language, 0, count, token)).Languages.FirstOrDefault(x => x.Language == l.Language) ?? l
+                    : l
+            );
+        }
         // a language keeps its view model (its chips, its rows' controls) across reloads
         Lists.Sync(
             Languages,
-            d.Languages,
+            languages,
             l => l.Language,
             cx => cx.Language.Language,
-            l => new LanguageCx(l, d.BinWidth),
+            l => new LanguageCx(l, d.BinWidth, PageAsync),
             (cx, l) => cx.Update(l, d.BinWidth)
         );
         OnPropertyChanged(nameof(IsEmpty));
+    }
+
+    /// <summary>A page of a language's functions for Load more; a failure is told, and nothing is added.</summary>
+    private async Task<LanguageComplexity?> PageAsync(string language, int offset, int limit)
+    {
+        try
+        {
+            var page = await _services.Api.ComplexityAsync(ProjectId!, language, offset, limit, CancellationToken.None);
+            return page.Languages.FirstOrDefault(l => l.Language == language);
+        }
+        catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
+        {
+            _services.Toasts.Fail(exception.Message);
+            return null;
+        }
+    }
+
+    /// <summary>A row's task id: the task's dialog, as Work › Tasks opens it, in the project the task belongs to.</summary>
+    [RelayCommand]
+    private async Task OpenTaskAsync(ComplexRow row)
+    {
+        if (row.TaskId is not { } id)
+        {
+            return;
+        }
+        await _services.Dialogs.ShowAsync(
+            new TaskDialog(_services, row.TaskProject ?? ProjectId!, id)
+            {
+                Title = id,
+                Sub = row.Function.Name,
+                Wide = true,
+                HasCancel = false,
+                AcceptLabel = "Close",
+            }
+        );
     }
 }
 

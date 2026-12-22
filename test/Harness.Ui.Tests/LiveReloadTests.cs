@@ -460,10 +460,10 @@ public sealed class LiveReloadTests
             await Ui.UntilAsync(() => board.Groups.Single(g => g.Kind == "complexity").Shown[1].HasMark);
             Ui.Settle();
 
+            await Ui.UntilAsync(() => !architecture.Complexity.Refreshing);
             Reads("structure").Should().Be(structure + 1, "the findings' section reloads once");
-            Reads("complexity").Should().Be(complexity, "the complexity distribution shows neither findings nor tasks");
-            architecture.Complexity.Refreshing.Should().BeFalse();
-            (model.Services.Live.Refreshed - refreshed).Should().Be(1, "only the findings' section was due");
+            Reads("complexity").Should().Be(complexity + 1, "the complexity's functions show their findings' tasks: it reloads once");
+            (model.Services.Live.Refreshed - refreshed).Should().Be(2, "only the sections showing findings were due");
             window.Close();
         });
 
