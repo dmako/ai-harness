@@ -821,7 +821,7 @@ public sealed class UiWriteTests
             .AsArray()
             .Select(c => c!["capability"]!.GetValue<string>())
             .Should()
-            .Equal("package.info", "package.search", "package.type_definition", "package.types");
+            .Equal("package.info", "package.search", "package.skills", "package.type_definition", "package.types");
         var health = await UiTests.ReadAsync(server.Client, root + "/health");
         health["previewed"]!.AsArray().Select(n => n!.GetValue<string>()).Should().NotContain("nuget-config");
         using var fix = Request(server.Client, root + "/fix", """{"check":"nuget-config"}""");

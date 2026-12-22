@@ -21,6 +21,7 @@ internal static class ConfigurationValidation
         "package.info",
         "package.types",
         "package.type_definition",
+        "package.skills",
         "arch.dependencies",
         "arch.cycles",
         "arch.change_coupling",

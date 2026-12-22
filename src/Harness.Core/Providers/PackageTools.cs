@@ -1,8 +1,8 @@
 namespace Harness.Core.Providers;
 
 /// <summary>
-/// The built-in NuGet provider (type builtin, registered as 'nuget'): package_api's search, info, types and
-/// type_definition read by harness itself over NuGet V3 from the sources the repository's nuget.config resolves to.
+/// The built-in NuGet provider (type builtin, registered as 'nuget'): package_api's search, info, types,
+/// type_definition and skills read by harness itself over NuGet V3 from the sources the repository's nuget.config resolves to.
 /// It serves C# repositories by default; [providers.nuget] enabled = false turns it off.
 /// </summary>
 public static class PackageTools
@@ -26,6 +26,7 @@ public static class PackageTools
         Capabilities.PackageInfo,
         Capabilities.PackageTypes,
         Capabilities.PackageTypeDefinition,
+        Capabilities.PackageSkills,
     ];
 
     /// <summary>

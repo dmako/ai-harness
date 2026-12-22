@@ -87,9 +87,13 @@ public sealed class PackageFiles(string origin, IReadOnlyDictionary<string, Func
         return new(folder, files);
     }
 
-    /// <summary>The files the API is read from: assemblies and their documentation under lib/ and ref/, the nuspec.</summary>
+    /// <summary>
+    /// The files read: assemblies and their documentation under lib/ and ref/, the nuspec, and every file in a skills
+    /// folder (<see cref="PackageSkills"/>).
+    /// </summary>
     private static bool Wanted(string path) =>
         path.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase) && !path.Contains('/', StringComparison.Ordinal)
+        || PackageSkills.InSkillsFolder(path)
         || (
             path.StartsWith("lib/", StringComparison.OrdinalIgnoreCase)
             || path.StartsWith("ref/", StringComparison.OrdinalIgnoreCase)
@@ -340,16 +344,9 @@ public sealed class NuGetCatalog(
         ArgumentNullException.ThrowIfNull(found);
         var lower = id.ToLowerInvariant();
         var version = found.Version.ToLowerInvariant();
-        if (globalPackages.Length > 0)
+        if (Restored(lower, version) is { } restored)
         {
-            var restored = Path.Combine(globalPackages, lower, version);
-            if (
-                File.Exists(Path.Combine(restored, ".nupkg.metadata"))
-                || File.Exists(Path.Combine(restored, lower + ".nuspec"))
-            )
-            {
-                return PackageFiles.FromFolder(restored);
-            }
+            return restored;
         }
 
         var path = Cache.PackagePath(found.Source.Location, lower, version);
@@ -387,6 +384,55 @@ public sealed class NuGetCatalog(
         var files = PackageFiles.FromArchive(path, content);
         Cache.SavePackage(found.Source.Location, lower, version, content);
         return files;
+    }
+
+    /// <summary>
+    /// The files of a version already on this machine, with no source asked: its restored copy in the global packages
+    /// folder, else its .nupkg in the cache from any source the package may come from; null when neither has it.
+    /// </summary>
+    public async Task<PackageFiles?> LocalFilesAsync(string id, string version, CancellationToken token)
+    {
+        var lower = id.ToLowerInvariant();
+        var normalized = NuGetVersion.Parse(version) is { } parsed ? Normalized(parsed) : version.ToLowerInvariant();
+        if (Restored(lower, normalized) is { } restored)
+        {
+            return restored;
+        }
+
+        foreach (var source in SourcesFor(id))
+        {
+            var path = Cache.PackagePath(source.Location, lower, normalized);
+            if (File.Exists(path))
+            {
+                return PackageFiles.FromArchive(path, await File.ReadAllBytesAsync(path, token).ConfigureAwait(false));
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>A version as NuGet names its folders: three numbers at least (the fourth when not 0), lower case.</summary>
+    private static string Normalized(NuGetVersion version)
+    {
+        var numbers = version.Numbers.Take(version.Numbers[3] is 0 ? 3 : 4);
+        var text = string.Join('.', numbers.Select(n => n.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        return (version.IsPrerelease ? text + "-" + string.Join('.', version.Labels) : text).ToLowerInvariant();
+    }
+
+    /// <summary>The restored copy of a version in the global packages folder, null when it is not restored there.</summary>
+    private PackageFiles? Restored(string lower, string version)
+    {
+        if (globalPackages.Length is 0)
+        {
+            return null;
+        }
+
+        var restored = Path.Combine(globalPackages, lower, version);
+        return
+            File.Exists(Path.Combine(restored, ".nupkg.metadata"))
+            || File.Exists(Path.Combine(restored, lower + ".nuspec"))
+            ? PackageFiles.FromFolder(restored)
+            : null;
     }
 
     /// <summary>

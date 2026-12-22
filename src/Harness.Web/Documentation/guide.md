@@ -628,8 +628,9 @@ The reference (Providers) has the settings and how to turn it off.
 ## Projects with their own nuget.config
 
 `package_api` (search a package, its versions and vulnerabilities, its
-public types and their definitions) is answered by harness itself in every
-C# repository: no server to start, nothing to install. It reads packages
+public types and their definitions, and the agent skills it ships) is
+answered by harness itself in every C# repository: no server to start,
+nothing to install. It reads packages
 from the sources the repository's NuGet configuration resolves to, as
 `dotnet restore` does: the `nuget.config` files from the repository up,
 then your user-level `NuGet.Config`, with `<clear/>`, disabled sources,

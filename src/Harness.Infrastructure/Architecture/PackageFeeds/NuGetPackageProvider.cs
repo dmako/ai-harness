@@ -26,7 +26,9 @@ public sealed record NuGetProviderOptions(
 /// disabled sources, package source mapping and credentials come from the repository's nuget.config chain and the
 /// user-level file (<see cref="NuGetSettings"/>), read again for each call; answers and downloads go through the NuGet
 /// cache package checks use. A package's API is read from its assemblies' metadata (<see cref="AssemblyApi"/>), never
-/// loaded, from the lib/ (else ref/) folder of the target framework that best fits the repository's projects.
+/// loaded, from the lib/ (else ref/) folder of the target framework that best fits the repository's projects. Its
+/// skills (TASK-0270) are the agent skills a package ships (<see cref="PackageSkills"/>), at the version the repository
+/// references unless one is asked for.
 /// </summary>
 public sealed class NuGetPackageProvider(string name, string root, NuGetProviderOptions options) : IProvider
 {
@@ -110,6 +112,8 @@ public sealed class NuGetPackageProvider(string name, string root, NuGetProvider
                     .ConfigureAwait(false),
                 Core.Providers.Capabilities.PackageTypes => await TypesAsync(catalog, request, cancellationToken)
                     .ConfigureAwait(false),
+                Core.Providers.Capabilities.PackageSkills => await SkillsAsync(catalog, request, cancellationToken)
+                    .ConfigureAwait(false),
                 _ => await DefinitionAsync(catalog, request, cancellationToken).ConfigureAwait(false),
             };
         }
@@ -137,6 +141,7 @@ public sealed class NuGetPackageProvider(string name, string root, NuGetProvider
         {
             Core.Providers.Capabilities.PackageSearch => "search",
             Core.Providers.Capabilities.PackageInfo => "registration",
+            Core.Providers.Capabilities.PackageSkills => "skills",
             _ => "metadata",
         };
 
@@ -378,6 +383,188 @@ public sealed class NuGetPackageProvider(string name, string root, NuGetProvider
             }
         }
     }
+
+    /// <summary>
+    /// package.skills: without a package, the skills of every package the repository references directly (read from
+    /// restored or cached copies only, never downloaded in bulk); with one, its skills at the version asked for, else
+    /// the one the repository references, else the newest stable; with a skill name (Query), that skill's SKILL.md, or
+    /// a file of its folder (Path), as untrusted text.
+    /// </summary>
+    private async Task<ProviderResult> SkillsAsync(
+        NuGetCatalog catalog,
+        ProviderRequest request,
+        CancellationToken token
+    )
+    {
+        if (request.Package.Length is 0)
+        {
+            return await ProjectSkillsAsync(catalog, request, PackageReferences.Direct(root), token)
+                .ConfigureAwait(false);
+        }
+
+        var version =
+            request.Version.Length > 0
+                ? request.Version
+                : PackageReferences.VersionOf(PackageReferences.Direct(root), request.Package);
+        var (files, resolved) = await SkillFilesAsync(catalog, request.Package, version, token).ConfigureAwait(false);
+        var skills = PackageSkills.Find(files);
+        if (request.Query.Length is 0)
+        {
+            return new()
+            {
+                Provider = Name,
+                Capability = request.Capability,
+                Items = [.. skills.Select(skill => SkillItem(request.Package, resolved, skill))],
+                Text = skills.Count is 0
+                    ? $"{request.Package} {resolved} ships no agent skill (no skills/<name>/SKILL.md)"
+                    : "",
+            };
+        }
+
+        if (PackageSkills.Named(skills, request.Query) is not { } chosen)
+        {
+            return Failed(
+                request.Capability,
+                $"{request.Package} {resolved} has no skill named {request.Query}"
+                    + (
+                        skills.Count > 0
+                            ? "; its skills: " + string.Join(", ", skills.Select(skill => skill.Name))
+                            : "; it ships none"
+                    )
+            );
+        }
+
+        var path = request.Path.Length is 0 ? chosen.Path : PackageSkills.Within(chosen, request.Path);
+        if (path is null || !files.Has(path))
+        {
+            var available = files
+                .Paths.Where(file => file.StartsWith(chosen.Folder + "/", StringComparison.OrdinalIgnoreCase))
+                .Select(file => file[(chosen.Folder.Length + 1)..])
+                .Order(StringComparer.OrdinalIgnoreCase);
+            return Failed(
+                request.Capability,
+                $"skill {chosen.Name} of {request.Package} {resolved} has no file {request.Path} in its folder"
+                    + $" {chosen.Folder}; its files: {string.Join(", ", available)}"
+            );
+        }
+
+        if (PackageSkills.TextOf(files.Read(path)) is not { } text)
+        {
+            return Failed(request.Capability, $"{path} of {request.Package} {resolved} is not a text file");
+        }
+
+        return new()
+        {
+            Provider = Name,
+            Capability = request.Capability,
+            Text =
+                (chosen.Problem.Length > 0 ? $"malformed SKILL.md header: {chosen.Problem}\n" : "")
+                + PackageSkills.Wrap(request.Package, resolved, path, text),
+        };
+    }
+
+    /// <summary>
+    /// The skills of the repository's directly referenced packages, from their restored or cached copies; a package
+    /// that is neither, or whose version the projects do not give, is named in the text instead.
+    /// </summary>
+    private async Task<ProviderResult> ProjectSkillsAsync(
+        NuGetCatalog catalog,
+        ProviderRequest request,
+        IReadOnlyList<PackageReferenceInUse> references,
+        CancellationToken token
+    )
+    {
+        List<ProviderItem> items = [];
+        List<string> unknown = [];
+        List<string> missing = [];
+        foreach (var reference in references)
+        {
+            if (reference.Version.Length is 0)
+            {
+                unknown.Add($"{reference.Id} ({(reference.Declared.Length > 0 ? reference.Declared : "no version")})");
+                continue;
+            }
+
+            if (
+                await catalog.LocalFilesAsync(reference.Id, reference.Version, token).ConfigureAwait(false)
+                is not { } files
+            )
+            {
+                missing.Add(reference.Id + " " + reference.Version);
+                continue;
+            }
+
+            items.AddRange(
+                PackageSkills.Find(files).Select(skill => SkillItem(reference.Id, reference.Version, skill))
+            );
+        }
+
+        var text = new StringBuilder()
+            .Append(references.Count)
+            .Append(" directly referenced packages, ")
+            .Append(items.Select(item => item.QualifiedName).Distinct(StringComparer.OrdinalIgnoreCase).Count())
+            .Append(" with agent skills");
+        if (missing.Count > 0)
+        {
+            text.Append("; not restored or cached, so not read (restore the repository, or ask for one by package): ")
+                .Append(string.Join(", ", missing));
+        }
+
+        if (unknown.Count > 0)
+        {
+            text.Append("; version not known statically: ").Append(string.Join(", ", unknown));
+        }
+
+        var limit = request.Limit > 0 ? request.Limit : 50;
+        return new()
+        {
+            Provider = Name,
+            Capability = request.Capability,
+            Items = [.. items.Take(limit)],
+            Truncated = items.Count > limit,
+            Text = text.ToString(),
+        };
+    }
+
+    /// <summary>
+    /// A version's files for its skills: the restored or cached copy when the version is known, else (or when neither
+    /// has it) through the sources, which also picks the newest stable version when none is given.
+    /// </summary>
+    private static async Task<(PackageFiles Files, string Version)> SkillFilesAsync(
+        NuGetCatalog catalog,
+        string package,
+        string version,
+        CancellationToken token
+    )
+    {
+        if (
+            version.Length > 0
+            && await catalog.LocalFilesAsync(package, version, token).ConfigureAwait(false) is { } local
+        )
+        {
+            return (local, version);
+        }
+
+        var found = await catalog.FindAsync(package, version, token).ConfigureAwait(false);
+        return (await catalog.FilesAsync(package, found, token).ConfigureAwait(false), found.Version);
+    }
+
+    /// <summary>A skill as a result: its name, the package and version, its path and description (or problem).</summary>
+    private ProviderItem SkillItem(string package, string version, PackageSkill skill) =>
+        new()
+        {
+            Kind = "skill",
+            Name = skill.Name,
+            QualifiedName = package,
+            Label = package + " " + version,
+            Snippet =
+                skill.Problem.Length > 0
+                    ? "malformed SKILL.md header: " + skill.Problem
+                    : Shorten(skill.Description, 1000),
+            Path = skill.Path,
+            Provider = Name,
+            Tool = "skills",
+        };
 
     private static string NoType(ProviderRequest request, PackageVersionFound found, string folder) =>
         $"{request.Package} {found.Version} ({folder}) has no public type"

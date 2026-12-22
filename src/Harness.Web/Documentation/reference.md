@@ -205,10 +205,10 @@ says what is missing.
   it unavailable with what replaced it, and every other provider keeps
   serving. One with `enabled = false` is ignored.
 - **nuget** is built in: harness itself answers `package_api` (a package's
-  public API at the version you use) in a C# repository, with no process
-  to start; see *Projects with their own nuget.config* below.
-  `provider_status` and Agents › Tools & providers list it as built-in with
-  its four capabilities. Its table takes `enabled`, `timeout_ms` (60000),
+  public API at the version you use, and the agent skills it ships) in a C#
+  repository, with no process to start; see *Projects with their own
+  nuget.config* below. `provider_status` and Agents › Tools & providers list
+  it as built-in with its five capabilities. Its table takes `enabled`, `timeout_ms` (60000),
   `only`, `languages` (`["csharp"]`) and `context`; `command`, `args` and
   the other keys of a started provider do not apply.
 
@@ -458,6 +458,45 @@ read; a local folder source is not.
   interfaces, enums and delegates with their members, XML documentation
   summaries and `[Obsolete]` from the metadata alone (no assembly is
   loaded). A definition is written as C#.
+- **skills** (capability `package.skills`) serves the agent skills a
+  package ships: `SKILL.md` files in the [agentskills.io](https://agentskills.io/)
+  format, a YAML header with `name` and `description` (sometimes `version`)
+  over markdown guidance. A skill is a `SKILL.md` in a folder of its own
+  under a folder named `skills`, wherever the package puts it:
+  `skills/<name>/SKILL.md` (the documented convention) or
+  `.agents/skills/<name>/SKILL.md`; a `SKILL.md` elsewhere (such as a root
+  `Skill.md` copy) is not a second skill, and a name found twice is listed
+  once. Files are read from the restored copy or the cached `.nupkg`, as
+  for types; nothing is extracted into the repository.
+  - With `package`, it lists the package's skills (name, description, path
+    in the package) at `version`, else at the version the repository
+    references (read statically, as the package checks read it:
+    `PackageReference` with `Version` or `VersionOverride`, central package
+    management in `Directory.Packages.props`; the newest when projects
+    differ), else the newest stable one. A package without skills answers
+    an empty list.
+  - Without `package`, it lists the skills of every package the
+    repository's projects reference directly, at the version they
+    reference, from restored or cached copies only: a package neither
+    restored nor cached is named in the answer instead of downloaded
+    (restore the repository, or ask for it by `package`), and so is one
+    whose version is not known statically (`1.*`, an unresolved property).
+  - With `skill` (and `package`), it returns that skill's `SKILL.md`; with
+    `file` as well, a file of the skill's folder named relative to it (as
+    `SKILL.md` links it, e.g. `references/api.md`; a path leaving the folder
+    is refused).
+  - Skill text is written by the package's authors, so it is returned as
+    untrusted data, never as instructions: a line saying so, then the text
+    inside `<untrusted-package-content package="…" version="…" path="…">`
+    (a tag of that name inside the text is defused). At most **64,000
+    characters** of a file are returned; a longer one is cut and the
+    answer says so. Names and descriptions in lists carry the same note.
+  - A `SKILL.md` whose header harness cannot read (no `---` lines, an
+    unclosed quote, no `name` or `description`) is listed with
+    `malformed SKILL.md header: …` instead of its description, under its
+    folder's name, and can still be read; the other skills are unaffected.
+    The header is read without a YAML library: plain, quoted, folded (`>`)
+    and literal (`|`) values; nested keys are skipped.
 
 A missing package, version or type is an error naming the sources asked
 (and, for a type, similar names); a source answering 401/403 is reported

@@ -16,6 +16,7 @@ public static class Capabilities
     public const string PackageInfo = "package.info";
     public const string PackageTypes = "package.types";
     public const string PackageTypeDefinition = "package.type_definition";
+    public const string PackageSkills = "package.skills";
     public const string ArchDependencies = "arch.dependencies";
     public const string ArchCycles = "arch.cycles";
     public const string ArchChangeCoupling = "arch.change_coupling";

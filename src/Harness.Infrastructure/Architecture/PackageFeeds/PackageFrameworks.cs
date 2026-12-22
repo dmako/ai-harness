@@ -90,34 +90,66 @@ public static partial class PackageFrameworks
     {
         ArgumentNullException.ThrowIfNull(root);
         HashSet<string> names = new(StringComparer.OrdinalIgnoreCase);
-        var read = 0;
+        foreach (
+            var file in BuildFiles(root)
+                .Where(file =>
+                    Project(file)
+                    || Path.GetFileName(file).Equals("Directory.Build.props", StringComparison.OrdinalIgnoreCase)
+                )
+        )
+        {
+            try
+            {
+                foreach (Match match in TargetFrameworkElement.Matches(File.ReadAllText(file)))
+                {
+                    foreach (var part in match.Groups[1].Value.Split(';', StringSplitOptions.TrimEntries))
+                    {
+                        names.Add(part);
+                    }
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                // a file that cannot be read names no framework
+            }
+        }
+
+        return
+        [
+            .. names
+                .Where(name => !name.Contains('$', StringComparison.Ordinal))
+                .Select(Parse)
+                .OfType<TargetFramework>(),
+        ];
+    }
+
+    /// <summary>Whether a file is a .NET project (.csproj, .fsproj, .vbproj).</summary>
+    public static bool Project(string file) =>
+        Path.GetExtension(file).ToUpperInvariant() is ".CSPROJ" or ".FSPROJ" or ".VBPROJ";
+
+    /// <summary>
+    /// The repository's project files and Directory.Build.props files (full paths), up to 400 of them and six folders
+    /// deep; build output, dependencies and folders that cannot be read are skipped.
+    /// </summary>
+    public static IReadOnlyList<string> BuildFiles(string root)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        List<string> found = [];
         Stack<(string Folder, int Depth)> folders = new([(root, 0)]);
-        while (folders.Count > 0 && read < 400)
+        while (folders.Count > 0 && found.Count < 400)
         {
             var (folder, depth) = folders.Pop();
             try
             {
-                foreach (var file in Directory.EnumerateFiles(folder))
-                {
-                    var name = Path.GetFileName(file);
-                    if (
-                        name.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
-                        || name.EndsWith(".fsproj", StringComparison.OrdinalIgnoreCase)
-                        || name.EndsWith(".vbproj", StringComparison.OrdinalIgnoreCase)
-                        || name.Equals("Directory.Build.props", StringComparison.OrdinalIgnoreCase)
-                    )
-                    {
-                        read++;
-                        foreach (Match match in TargetFrameworkElement.Matches(File.ReadAllText(file)))
-                        {
-                            foreach (var part in match.Groups[1].Value.Split(';', StringSplitOptions.TrimEntries))
-                            {
-                                names.Add(part);
-                            }
-                        }
-                    }
-                }
-
+                found.AddRange(
+                    Directory
+                        .EnumerateFiles(folder)
+                        .Where(file =>
+                            Project(file)
+                            || Path.GetFileName(file)
+                                .Equals("Directory.Build.props", StringComparison.OrdinalIgnoreCase)
+                        )
+                );
                 if (depth < 6)
                 {
                     foreach (
@@ -134,17 +166,11 @@ public static partial class PackageFrameworks
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
-                // a folder or file that cannot be read names no framework
+                // a folder that cannot be read holds no project
             }
         }
 
-        return
-        [
-            .. names
-                .Where(name => !name.Contains('$', StringComparison.Ordinal))
-                .Select(Parse)
-                .OfType<TargetFramework>(),
-        ];
+        return found;
     }
 
     /// <summary>
