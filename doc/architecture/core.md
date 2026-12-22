@@ -13,8 +13,7 @@ content hashes use stable Unicode case and word-character tables (generated from
 Unicode Character Database by `scripts/unicode_tables.py`; a new Unicode version needs a
 migration recomputing stored content hashes, like `0029_unicode_18_content_hashes`); nanosecond
 RFC3339 timestamps retain their precision. Third-party attribution is retained in
-[the Unicode License v3 notice](../third-party-notices/unicode-license-v3.txt) for the Unicode data
-and [the Go notice](../third-party-notices/unicode-BSD.txt) for the earlier table port.
+[the Unicode License v3 notice](../third-party-notices/unicode-license-v3.txt).
 
 Task definitions include acceptance criteria, dependencies, scope and blueprints.
 Execution models distinguish claims, progress, review, blocking, deferral and

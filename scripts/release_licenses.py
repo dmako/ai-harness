@@ -15,8 +15,7 @@ def repository_notices(root, destination):
         "THIRD_PARTY_NOTICES.json and LICENSES.\n", encoding="utf-8")
     entries = []
     for package, license, name in (
-            ("Unicode Character Database", "Unicode-3.0", "unicode-license-v3.txt"),
-            ("Unicode case and character tables", "BSD-3-Clause", "unicode-BSD.txt")):
+            ("Unicode Character Database", "Unicode-3.0", "unicode-license-v3.txt"),):
         relative = Path("LICENSES") / name
         notice = destination / relative
         notice.parent.mkdir(parents=True, exist_ok=True)
