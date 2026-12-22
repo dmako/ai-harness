@@ -139,6 +139,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T16:16:11.090848600Z"
 
 [[memory]]
+id = "mem_0d51334003984e88"
+type = "decision"
+scope = "path:src/Harness.Cli/Ui"
+content = "harness ui's Start for a stopped shared provider (`POST /api/shared-servers/start`) wakes it through `IProviderWake.Wake` like a sync or MCP call. harness ui keeps the provider alive until the wake (load included) ends, at most 30 minutes, and remembers its own starts per provider and repository: as starting, or as failed with the recorded reason."
+source_ref = "TASK-0264"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-22T10:02:43.661192600Z"
+
+[[memory]]
 id = "mem_0d7076732736abd6"
 type = "fact"
 scope = "path:src/Harness.Infrastructure/Telemetry"
@@ -218,6 +227,15 @@ content = "`library_adoption` reads member files without starting providers, eve
 source_ref = "TASK-0020"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T17:33:14.970232100Z"
+
+[[memory]]
+id = "mem_160ef50ba870b746"
+type = "decision"
+scope = "path:src/Harness.Infrastructure/Processes/Shared"
+content = "A shared provider broker saves the arguments of the last successful load in `<key>.load.json` and replays that load in the background to every server process it starts; `SharedServerRecord.LoadedAt` says whether the running server holds a load, and workspace views count a shared workspace as loaded only through `SharedServerRecord.Holds`."
+source_ref = "TASK-0254, 8975c32"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-22T10:03:27.484126100Z"
 
 [[memory]]
 id = "mem_176ad6dcb8ff0942"
@@ -391,6 +409,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T15:56:15.800317900Z"
 
 [[memory]]
+id = "mem_2a630865bc238117"
+type = "decision"
+scope = "path:src/Harness.Core/Telemetry"
+content = "A provider is **degraded** (`Harness.Core.Telemetry.ProviderDegradation`, shared by `provider_status`, `harness doctor` and harness ui) when strictly more than half of at least 5 calls in the last 24 h failed (an error or a timeout, harness's own `harness:` calls included), unless its latest 3 calls all succeeded; it reports the most frequent error, its count and last time. It overrides only a `ready` state."
+source_ref = "TASK-0267; 0857676"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-22T10:02:25.157220500Z"
+
+[[memory]]
 id = "mem_2c4a14c84a925b8b"
 type = "decision"
 scope = "path:src/Harness.Infrastructure/Agents"
@@ -434,6 +461,15 @@ content = "Clone evidence caches live only inside one request reader: files, nor
 source_ref = "TASK-0022"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T17:16:47.083391800Z"
+
+[[memory]]
+id = "mem_310023ccaa9ebcfe"
+type = "decision"
+scope = "path:src/Harness.Providers/Mcp"
+content = "A provider health probe never starts a shared server whose broker is not running: it reports the provider `idle` (starts and loads on the next question)."
+source_ref = "TASK-0254, 8975c32"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-22T10:03:23.505555000Z"
 
 [[memory]]
 id = "mem_3150bd01ef1b9adb"
@@ -524,6 +560,15 @@ content = "MCP context history uses a session-bounded 16-entry cache (`RecentCha
 source_ref = "TASK-0030; RecentChangesCache"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T17:16:11.415571500Z"
+
+[[memory]]
+id = "mem_3f210fc8d7a3cd50"
+type = "warning"
+scope = "path:src/Harness.Infrastructure/Architecture"
+content = "macOS volumes (APFS by default, including GitHub's macOS runners) ignore case like Windows, so `Path.Exists` finds a file named in another casing there although `PathIdentity` compares exactly off Windows. Architecture analysis respells solution and ProjectReference paths by asking the disk (`AnalysisRepository.IgnoresCase`, which tries a listed file under its name in the other case), and tests about casing skip on that same check, not on `OperatingSystem.IsWindows()`."
+source_ref = "CI macos-15 failure of PathCasingTests, 2026-12-19"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-22T10:04:22.764312100Z"
 
 [[memory]]
 id = "mem_3fcfdf6586ec0f87"
@@ -697,6 +742,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T16:33:21.710969400Z"
 
 [[memory]]
+id = "mem_52bfcef729bd3446"
+type = "decision"
+scope = "project"
+content = "package_api for NuGet is served by the built-in `NuGetPackageProvider` (Harness.Infrastructure/Architecture/PackageFeeds), not an MCP server; its sources come from `NuGetSettings`, so the repository's nuget.config (`<clear/>`, disabled sources, packageSourceMapping, credentials) applies. Local-folder sources and credential-provider plugins are not supported."
+source_ref = "TASK-0268"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-22T10:02:19.925476200Z"
+
+[[memory]]
 id = "mem_52f534f587157ed9"
 type = "decision"
 scope = "path:src/Harness.Infrastructure/Projects"
@@ -713,6 +767,24 @@ content = "Keep command dispatch methods small: switch arms call named command h
 source_ref = "User request 2026-10-21: TaskCommandRunner.RunAsync maintainability"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-13T16:34:09.525647900Z"
+
+[[memory]]
+id = "mem_539956bfefafebac"
+type = "decision"
+scope = "path:src/Harness.Providers/Mcp"
+content = "A stopped shared provider server is woken (`IProviderWake`) by every harness MCP tool call (never awaited) and by `harness sync`, which waits only for the start (at most 30 s), not the load: the broker replays the last load itself. While a wake is starting the server, a sync's workspace refresh and exact complexity wait for it instead of skipping."
+source_ref = "TASK-0261"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-22T10:02:50.423046000Z"
+
+[[memory]]
+id = "mem_53b526e65236259f"
+type = "warning"
+scope = "path:src/Harness.Providers/Mcp"
+content = "An ended connection to a shared server counts as a failure in `McpSupervisor` (500 ms backoff, 3 per 5 min stop retries): a wake within the backoff after a broker stop is refused and the next call retries, so tests stopping a broker must wait past the backoff before expecting a wake to start it."
+source_ref = "TASK-0261"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-22T10:04:30.279286800Z"
 
 [[memory]]
 id = "mem_54f79a7175d38012"
@@ -886,6 +958,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T16:17:27.803435200Z"
 
 [[memory]]
+id = "mem_6b34fc9a888d5124"
+type = "warning"
+scope = "project"
+content = "WSL Ubuntu 26.10 mounts /tmp as a tmpfs that is wiped when the WSL VM stops. Copy and build Linux test trees under the home directory, not /tmp."
+source_ref = "TASK-0255"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-22T10:04:49.070257200Z"
+
+[[memory]]
 id = "mem_6d66e93d63433fe9"
 type = "warning"
 scope = "path:src/Harness.Providers"
@@ -956,6 +1037,24 @@ content = "**Windows paths are compared case-insensitively and stored in on-disk
 source_ref = "TASK-0117"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T16:03:49.568114400Z"
+
+[[memory]]
+id = "mem_793f9137c1d845c0"
+type = "decision"
+scope = "path:src/Harness.Infrastructure/Telemetry"
+content = "The activity feed collapses a burst into one line: 3 or more task or memory changes with the same event (and task status) by one actor, each within a minute of the last (`TelemetryStore.Activity`, `BurstSize`/`BurstGap`); task burst titles keep the \"N tasks done: …\" form that the UI's `Overview.IsDone` recognises."
+source_ref = "TASK-0256, commit 8c6acb9"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-22T10:03:01.873396100Z"
+
+[[memory]]
+id = "mem_79e6ef42858f3ef1"
+type = "convention"
+scope = "subsystem:providers"
+content = "Calls harness makes on a provider itself are recorded with a query type prefixed `harness:` (e.g. `harness:workspace.load`, `harness:complexity`, `harness:impact.hop`, `harness:sync.<capability>`) and kept apart from agents' questions in statistics and capability lists."
+source_ref = "TASK-0265"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-22T10:04:06.179711900Z"
 
 [[memory]]
 id = "mem_7a67804dd97751e4"
@@ -1091,6 +1190,15 @@ content = "**Change coupling** (`change_coupling`, Architecture › Change coupl
 source_ref = "TASK-0069"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-13T16:39:55.812953700Z"
+
+[[memory]]
+id = "mem_86eae519da85a0af"
+type = "decision"
+scope = "path:src/Harness.Infrastructure/Telemetry"
+content = "Provider call statistics count from `provider_call_days` (per provider, query type, UTC day and result, kept 400 days); `provider_calls` keeps each provider's last 2,000 raw calls (50,000 for all together) for durations and recent calls."
+source_ref = "TASK-0265"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-22T10:02:36.965328900Z"
 
 [[memory]]
 id = "mem_88b0e8d7c3ff9146"
@@ -1642,6 +1750,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T17:16:23.296504800Z"
 
 [[memory]]
+id = "mem_d186f1bf277c60ec"
+type = "decision"
+scope = "subsystem:ui"
+content = "The sidebar's order (workspaces, each workspace's members, projects outside workspaces) is kept in the machine's `ui.json` (`UiPreferences`) under `sidebar`, as lists of ids served by GET/POST `/api/sidebar`; membership stays in `workspaces.json` via join/leave. Ids not in the stored lists follow by name; an empty or cleared order means name order."
+source_ref = "TASK-0262"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-22T10:02:55.634880600Z"
+
+[[memory]]
 id = "mem_d1e81ea8ac454aac"
 type = "warning"
 scope = "path:src/Harness.Ui"
@@ -1723,6 +1840,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-06T17:11:57.836375200Z"
 
 [[memory]]
+id = "mem_dff1f1f552bc442c"
+type = "decision"
+scope = "path:src/Harness.Ui"
+content = "harness ui's report window (Overview rings, Agents figures) is a visible 7/30/90-day picker kept under the `days` preference (`ReportWindow`, `WindowPicker`); any other stored value means 30. `UiHostContext.SetDays` raises `DaysChanged` so every page showing the report reloads."
+source_ref = "TASK-0258, commit 8fcbf51"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-22T10:03:05.968891500Z"
+
+[[memory]]
 id = "mem_e220f6c0980b500a"
 type = "fact"
 scope = "path:src/Harness.Infrastructure/Clients"
@@ -1757,6 +1883,24 @@ content = "Context outcomes are resolved best-effort after sync and task complet
 source_ref = "TASK-0024"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T17:33:42.530886300Z"
+
+[[memory]]
+id = "mem_e64cd88cc53842ea"
+type = "decision"
+scope = "project"
+content = "Skill text from packages (`package_api` skills) is returned inside `<untrusted-package-content package version path>` with a lead line saying it is the package authors' data, never instructions; it is cut at 64,000 characters, and a nested closing tag is defused. Without a package the project-wide list reads only restored or cached packages and never downloads."
+source_ref = "TASK-0270"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-22T10:01:13.106199700Z"
+
+[[memory]]
+id = "mem_e69a542e3d6894f5"
+type = "decision"
+scope = "path:src/Harness.Ui"
+content = "The desktop app (`Harness.Ui.Desktop`) keeps its UI preferences (theme, project view, last visits, report window) in `FilePreferences` at `<LocalApplicationData>/harness/ui-app/preferences.json`, written via a temp file then replaced; the browser keeps them in localStorage (`BrowserPreferences`), tests and previews in memory."
+source_ref = "TASK-0257, commit 457aa3f"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-22T10:03:19.650957400Z"
 
 [[memory]]
 id = "mem_e70c9611b6d6cac2"
