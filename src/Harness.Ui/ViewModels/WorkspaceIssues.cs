@@ -113,7 +113,37 @@ public static class IssueKinds
 /// <summary>A design issue in the list: its sign, subject and summary, and whether it is the one shown.</summary>
 public sealed partial class IssueRow(DesignIssue issue) : ObservableObject
 {
-    public DesignIssue Issue { get; } = issue;
+    public DesignIssue Issue { get; private set; } = issue;
+
+    /// <summary>The row's key across reloads: the issue's kind, title and subject.</summary>
+    public string Key => KeyOf(Issue);
+
+    public static string KeyOf(DesignIssue issue) => $"{issue.Kind}\u0001{issue.Title}\u0001{issue.Subject}";
+
+    /// <summary>A reload's copy of the issue: the row stays (selected or not) and shows what changed.</summary>
+    public void Update(DesignIssue issue)
+    {
+        ArgumentNullException.ThrowIfNull(issue);
+        if (Lists.Same(issue, Issue, UiJsonContext.Default.DesignIssue))
+        {
+            return;
+        }
+        Issue = issue;
+        foreach (
+            var name in new[]
+            {
+                nameof(Issue),
+                nameof(Subject),
+                nameof(Summary),
+                nameof(Icon),
+                nameof(IsProblem),
+                nameof(IsWarn),
+            }
+        )
+        {
+            OnPropertyChanged(name);
+        }
+    }
     public string Subject => Issue.Subject ?? Issue.Title;
     public string Summary => Issue.Summary ?? "";
     public string Icon => Findings.Icon(Issue.Level);
@@ -128,11 +158,23 @@ public sealed partial class IssueRow(DesignIssue issue) : ObservableObject
 public sealed record IssueGroup(string Label, string Why, IReadOnlyList<IssueRow> Rows)
 {
     public string Count => Rows.Count.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>Equal when it holds the same rows (kept across reloads), so the group's controls stay.</summary>
+    public bool Equals(IssueGroup? other) =>
+        other is not null && Label == other.Label && Why == other.Why && Rows.SequenceEqual(other.Rows);
+
+    public override int GetHashCode() => HashCode.Combine(Label, Rows.Count);
 }
 
 /// <summary>A place an issue shows: the member, the file and line, a note.</summary>
 public sealed record IssuePlace(IssueEvidence Evidence)
 {
+    /// <summary>Equal when the place reads the same, so a reload keeps its row.</summary>
+    public bool Equals(IssuePlace? other) =>
+        other is not null && Lists.Same(Evidence, other.Evidence, UiJsonContext.Default.IssueEvidence);
+
+    public override int GetHashCode() => HashCode.Combine(Evidence.Project, Evidence.Path, Evidence.Line);
+
     public string Project => Evidence.Project;
     public string? Note => Evidence.Note is { Length: > 0 } n ? "· " + n : null;
     public string? Where => Evidence.Path is { Length: > 0 } p ? p + Line : null;
@@ -150,6 +192,7 @@ public sealed partial class DesignIssuesSection : SectionViewModel
     private readonly WorkspaceContext _context;
     private readonly string? _only;
     private IReadOnlyList<IssueRow> _all = [];
+    private bool _syncing;
 
     public DesignIssuesSection(WorkspaceContext context, string? only)
         : base(only is null ? "Design issues" : "Packages at different versions", null, ["sync", "findings", "levels"])
@@ -205,17 +248,44 @@ public sealed partial class DesignIssuesSection : SectionViewModel
         var issues = (await _context.Services.Api.IssuesAsync(_context.Name, token)).Issues
             .Where(x => x.Kind is not ("local-copy" or "duplicate") && (_only is null ? x.Kind is not "version-drift" : x.Kind == _only))
             .ToArray();
-        _all = [.. issues.Select(x => new IssueRow(x))];
+        // a row is kept by its issue (selected or not, its controls with it); only new issues get new rows
+        var kept = new Dictionary<string, IssueRow>(StringComparer.Ordinal);
+        foreach (var row in _all)
+        {
+            kept.TryAdd(row.Key, row);
+        }
+        _all =
+        [
+            .. issues.Select(x =>
+            {
+                if (kept.Remove(IssueRow.KeyOf(x), out var row))
+                {
+                    row.Update(x);
+                    return row;
+                }
+                return new IssueRow(x);
+            }),
+        ];
         var levels = new[] { ("problem", "problem"), ("warn", "warning"), ("info", "note") };
         Counts = string.Join(
             " · ",
             levels.Select(l => (Word: l.Item2, N: issues.Count(x => x.Level == l.Item1))).Where(x => x.N > 0).Select(x => Shell.Plural(x.N, x.Word))
         );
-        Chips.Clear();
-        foreach (var (kind, label, _) in IssueKinds.All.Where(k => issues.Any(x => x.Kind == k.Kind)))
-        {
-            Chips.Add(new FilterChip(kind, label, issues.Count(x => x.Kind == kind), _ => Draw()) { On = true });
-        }
+        // a kind's chip stays across reloads, on or off as the user left it
+        _syncing = true;
+        Lists.Sync(
+            Chips,
+            IssueKinds.All.Where(k => issues.Any(x => x.Kind == k.Kind)),
+            k => k.Kind,
+            c => c.Key,
+            k => new FilterChip(k.Kind, k.Label, issues.Count(x => x.Kind == k.Kind), _ => Draw()) { On = true },
+            (c, k) =>
+            {
+                c.Label = k.Label;
+                c.Count = issues.Count(x => x.Kind == k.Kind);
+            }
+        );
+        _syncing = false;
         Draw();
         OnPropertyChanged(nameof(IsEmpty));
         OnPropertyChanged(nameof(HasChips));
@@ -223,6 +293,10 @@ public sealed partial class DesignIssuesSection : SectionViewModel
 
     private void Draw()
     {
+        if (_syncing)
+        {
+            return;
+        }
         var hidden = Chips.Where(c => !c.On).Select(c => c.Key).ToHashSet(StringComparer.Ordinal);
         var shown = _all.Where(r => !hidden.Contains(r.Issue.Kind)).ToArray();
         Lists.Sync(
@@ -240,6 +314,11 @@ public sealed partial class DesignIssuesSection : SectionViewModel
                 Selection = null;
                 OnPropertyChanged(nameof(HasSelection));
             }
+        }
+        else
+        {
+            // the selected issue is still listed (a reload keeps its row): its detail shows what may have changed
+            Pick(Selection);
         }
     }
 }

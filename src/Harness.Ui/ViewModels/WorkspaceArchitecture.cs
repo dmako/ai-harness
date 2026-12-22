@@ -501,8 +501,8 @@ public sealed partial class BuildSection : SectionViewModel
         CycleNote = null;
         if (m is null || f is null || !m.Uses.ContainsKey(f))
         {
-            Uses.Clear();
-            UsedBy.Clear();
+            Lists.Sync(Uses, []);
+            Lists.Sync(UsedBy, []);
         }
         else
         {

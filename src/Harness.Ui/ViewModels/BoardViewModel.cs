@@ -429,22 +429,24 @@ public sealed partial class BoardViewModel : SectionViewModel, Controls.IHoverIn
         }
     }
 
-    /// <summary>One column per status, created once: later reloads only change the cards inside them.</summary>
+    /// <summary>
+    /// One column per status, created once and kept by its status: later reloads only change the cards inside them,
+    /// and a status that comes or goes adds or removes its own column without rebuilding the others.
+    /// </summary>
     private void ShowColumns(string[] statuses)
     {
-        if (Columns.Select(c => c.Status).SequenceEqual(statuses, StringComparer.Ordinal))
-        {
-            return;
-        }
-        foreach (var column in Columns)
+        foreach (var column in Columns.Where(c => !statuses.Contains(c.Status, StringComparer.Ordinal)).ToArray())
         {
             column.Dispose();
         }
-        Columns.Clear();
-        foreach (var status in statuses)
-        {
-            Columns.Add(new BoardColumnViewModel(status, _items.Connect(), _taskLink));
-        }
+        Lists.Sync(
+            Columns,
+            statuses,
+            s => s,
+            c => c.Status,
+            s => new BoardColumnViewModel(s, _items.Connect(), _taskLink),
+            static (_, _) => { }
+        );
     }
 
     private static BoardItem Item(
@@ -477,20 +479,9 @@ public sealed partial class BoardViewModel : SectionViewModel, Controls.IHoverIn
         );
     }
 
-    /// <summary>Replaces <paramref name="target"/>'s items only when they differ, so a bound picker keeps its state.</summary>
-    private static void Same(ObservableCollection<Choice> target, IEnumerable<Choice> items)
-    {
-        var wanted = items.ToArray();
-        if (target.SequenceEqual(wanted))
-        {
-            return;
-        }
-        target.Clear();
-        foreach (var item in wanted)
-        {
-            target.Add(item);
-        }
-    }
+    /// <summary>Changes only the choices that differ, so a bound picker keeps its state.</summary>
+    private static void Same(ObservableCollection<Choice> target, IEnumerable<Choice> items) =>
+        Lists.Sync(target, items);
 
     private static string Text(int value) => value.ToString(CultureInfo.InvariantCulture);
 }

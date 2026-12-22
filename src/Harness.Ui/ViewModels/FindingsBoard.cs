@@ -91,6 +91,14 @@ public static partial class Findings
 /// <summary>A finding as listed (app.js smellsSection item): its chips, what could help, why, its rule, evidence and triage.</summary>
 public sealed record FindingRow(Finding Finding, bool InGroup)
 {
+    /// <summary>Equal when the finding says the same, so a reload keeps the row (and its open evidence).</summary>
+    public bool Equals(FindingRow? other) =>
+        other is not null
+        && InGroup == other.InGroup
+        && Lists.Same(Finding, other.Finding, UiJsonContext.Default.Finding);
+
+    public override int GetHashCode() => HashCode.Combine(Finding.Key, Finding.Title, InGroup);
+
     public string Icon => Findings.Icon(Finding.Level);
     public bool IsProblem => Finding.Level is "problem";
     public bool IsWarn => Finding.Level is "warn";
@@ -202,27 +210,92 @@ public sealed record FindingRow(Finding Finding, bool InGroup)
 /// </summary>
 public sealed partial class FindingGroup : ObservableObject
 {
-    private readonly IReadOnlyList<Finding> _all;
-    private readonly HashSet<string> _levels;
+    private static readonly string[] Derived =
+    [
+        nameof(IsGroup),
+        nameof(HasChips),
+        nameof(SameFix),
+        nameof(HasSameFix),
+        nameof(Level),
+        nameof(Icon),
+        nameof(IsProblem),
+        nameof(IsWarn),
+        nameof(LevelClass),
+        nameof(Title),
+        nameof(Fresh),
+        nameof(HasFresh),
+        nameof(FreshTag),
+        nameof(Why),
+        nameof(Summary),
+    ];
+
+    private IReadOnlyList<Finding> _all = [];
+    private readonly HashSet<string> _levels = [];
+    private HashSet<string> _present = [];
+    private bool _taking;
 
     public FindingGroup(string kind, IReadOnlyList<Finding> findings)
     {
         Kind = kind;
-        _all = findings;
-        IsGroup = findings.Count >= 3;
-        var present = Findings.Levels.Where(l => findings.Any(f => f.Level == l.Level)).ToArray();
-        _levels = [.. present.Select(l => l.Level)];
-        Chips = present.Length < 2 ? [] : [.. present.Select(l => new FilterChip(l.Level, $"{findings.Count(f => f.Level == l.Level)} {l.Label}", 0, Toggled) { On = true })];
-        SameFix = findings.All(f => f.Fix == findings[0].Fix) ? findings[0].Fix : null;
-        Draw();
+        Take(findings);
     }
 
     public string Kind { get; }
-    public bool IsGroup { get; }
-    public IReadOnlyList<FilterChip> Chips { get; }
+
+    /// <summary>
+    /// Whether the group's row is open; kept on the group (which a reload keeps, keyed by its kind), so a reload after
+    /// a task is made from one of its findings leaves it open.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool IsOpen { get; set; }
+
+    public bool IsGroup { get; private set; }
+
+    /// <summary>A chip per level present; a reload keeps them and which are off.</summary>
+    public ObservableCollection<FilterChip> Chips { get; } = [];
     public bool HasChips => Chips.Count > 0;
-    public string? SameFix { get; }
+    public string? SameFix { get; private set; }
     public bool HasSameFix => SameFix is { Length: > 0 };
+
+    /// <summary>A reload's findings of this kind: the rows that did not change keep their controls.</summary>
+    public void Update(IReadOnlyList<Finding> findings)
+    {
+        Take(findings);
+        foreach (var name in Derived)
+        {
+            OnPropertyChanged(name);
+        }
+    }
+
+    private void Take(IReadOnlyList<Finding> findings)
+    {
+        _all = findings;
+        IsGroup = findings.Count >= 3;
+        SameFix = findings.Count > 0 && findings.All(f => f.Fix == findings[0].Fix) ? findings[0].Fix : null;
+        var present = Findings.Levels.Where(l => findings.Any(f => f.Level == l.Level)).ToArray();
+        var levels = present.Select(l => l.Level).ToHashSet(StringComparer.Ordinal);
+        // a level new to the group shows; one the user hid stays hidden while it is there
+        _levels.UnionWith(levels.Except(_present));
+        _levels.IntersectWith(levels);
+        if (_levels.Count is 0)
+        {
+            _levels.UnionWith(levels);
+        }
+        _present = levels;
+        _taking = true;
+        Lists.Sync(
+            Chips,
+            present.Length < 2 ? [] : present,
+            l => l.Level,
+            c => c.Key,
+            l => new FilterChip(l.Level, Label(l), 0, Toggled) { On = _levels.Contains(l.Level) },
+            (c, l) => c.Label = Label(l)
+        );
+        _taking = false;
+        Draw();
+
+        string Label((string Level, string Label) l) => $"{findings.Count(f => f.Level == l.Level)} {l.Label}";
+    }
     public string Level => Findings.Levels.First(l => _all.Any(f => f.Level == l.Level) || l.Level is "info").Level;
     public string Icon => Findings.Icon(Level);
     public bool IsProblem => Level is "problem";
@@ -246,6 +319,10 @@ public sealed partial class FindingGroup : ObservableObject
 
     private void Toggled(FilterChip chip)
     {
+        if (_taking)
+        {
+            return;
+        }
         if (chip.On)
         {
             _levels.Add(chip.Key);
@@ -338,12 +415,19 @@ public sealed partial class FindingsBoard(
         var active = _list.Where(x => x.Status is not "gone").ToArray();
         MarkedCount = active.Count(x => x.Mark?.State is "by_design");
         var shown = active.Where(x => ShowMarked || x.Mark?.State is not "by_design").ToArray();
-        // kinds in the order their first finding comes (the server's: most worth acting on first)
-        Groups.Clear();
-        foreach (var kind in shown.Select(x => x.Kind).Distinct(StringComparer.Ordinal))
-        {
-            Groups.Add(new FindingGroup(kind, [.. shown.Where(x => x.Kind == kind)]));
-        }
+        // kinds in the order their first finding comes (the server's: most worth acting on first); a kind's group is
+        // kept across reloads, open or closed as it was, its chips and unchanged rows with it
+        Lists.Sync(
+            Groups,
+            shown
+                .Select(x => x.Kind)
+                .Distinct(StringComparer.Ordinal)
+                .Select(kind => (Kind: kind, Findings: shown.Where(x => x.Kind == kind).ToArray())),
+            k => k.Kind,
+            g => g.Kind,
+            k => new FindingGroup(k.Kind, k.Findings),
+            (g, k) => g.Update(k.Findings)
+        );
         Lists.Sync(Gone, _list.Where(x => x.Status is "gone"));
         foreach (var name in new[] { nameof(HasGone), nameof(GoneHead), nameof(HasMarked), nameof(MarkedLabel), nameof(HasFindings), nameof(HasSnapshot) })
         {

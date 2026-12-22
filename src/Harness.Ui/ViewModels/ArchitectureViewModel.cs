@@ -517,6 +517,14 @@ public sealed partial class StructureSection : SectionViewModel
 /// <summary>A function among the most complex: its complexity's level, name and place.</summary>
 public sealed record ComplexRow(ComplexFunction Function, string Level)
 {
+    /// <summary>Equal when the function reads the same, so a reload keeps the row.</summary>
+    public bool Equals(ComplexRow? other) =>
+        other is not null
+        && Level == other.Level
+        && Lists.Same(Function, other.Function, UiJsonContext.Default.ComplexFunction);
+
+    public override int GetHashCode() => HashCode.Combine(Function.Path, Function.Line, Level);
+
     public string Place => $"{Function.Path}:{Function.Line}";
     public bool IsProblem => Level is "problem";
     public bool IsWarn => Level is "warn";
@@ -526,26 +534,76 @@ public sealed record ComplexRow(ComplexFunction Function, string Level)
 /// <summary>A language's complexity (app.js complexityChart): the chart, the most complex functions by level, the table.</summary>
 public sealed partial class LanguageCx : ObservableObject
 {
-    private readonly IReadOnlyList<ComplexRow> _top;
+    private static readonly (string Level, string Label)[] LevelLabels =
+    [
+        ("problem", "problems"),
+        ("warn", "warnings"),
+        ("info", "notes"),
+        ("low", "below the thresholds"),
+    ];
+
+    private IReadOnlyList<ComplexRow> _top = [];
     private readonly HashSet<string> _levels = ["problem", "warn", "info", "low"];
+    private bool _taking;
 
     public LanguageCx(LanguageComplexity l, int binWidth)
     {
         Language = l;
         BinWidth = binWidth;
-        Bars = [.. l.Bins.Select(b => new ComplexityBar(b.From, b.To, b.Count))];
-        _top = [.. l.Top.Select(f => new ComplexRow(f, LevelOf(f.Complexity, l.Thresholds)))];
-        var present = new[] { ("problem", "problems"), ("warn", "warnings"), ("info", "notes"), ("low", "below the thresholds") }
-            .Where(x => _top.Any(t => t.Level == x.Item1))
-            .ToArray();
-        Chips = present.Length < 2 ? [] : [.. present.Select(x => new FilterChip(x.Item1, $"{_top.Count(t => t.Level == x.Item1)} {x.Item2}", 0, Toggled) { On = true })];
-        Lists.Sync(Top, _top);
+        Take(l);
     }
 
-    public LanguageComplexity Language { get; }
-    public int BinWidth { get; }
-    public IReadOnlyList<ComplexityBar> Bars { get; }
-    public IReadOnlyList<FilterChip> Chips { get; }
+    /// <summary>A reload's figures for the language: the chips keep the levels hidden, unchanged rows stay.</summary>
+    public void Update(LanguageComplexity l, int binWidth)
+    {
+        Language = l;
+        BinWidth = binWidth;
+        Take(l);
+        foreach (
+            var name in new[]
+            {
+                nameof(Language),
+                nameof(BinWidth),
+                nameof(Bars),
+                nameof(HasChips),
+                nameof(HasTop),
+                nameof(Title),
+                nameof(Line),
+                nameof(Name),
+            }
+        )
+        {
+            OnPropertyChanged(name);
+        }
+    }
+
+    private void Take(LanguageComplexity l)
+    {
+        Bars = [.. l.Bins.Select(b => new ComplexityBar(b.From, b.To, b.Count))];
+        _top = [.. l.Top.Select(f => new ComplexRow(f, LevelOf(f.Complexity, l.Thresholds)))];
+        var top = _top;
+        var present = LevelLabels.Where(x => top.Any(t => t.Level == x.Level)).ToArray();
+        _taking = true;
+        Lists.Sync(
+            Chips,
+            present.Length < 2 ? [] : present,
+            x => x.Level,
+            c => c.Key,
+            x => new FilterChip(x.Level, Label(x), 0, Toggled) { On = _levels.Contains(x.Level) },
+            (c, x) => c.Label = Label(x)
+        );
+        _taking = false;
+        Lists.Sync(Top, Chips.Count > 0 ? _top.Where(t => _levels.Contains(t.Level)) : _top);
+
+        string Label((string Level, string Label) x) => $"{top.Count(t => t.Level == x.Level)} {x.Label}";
+    }
+
+    public LanguageComplexity Language { get; private set; }
+    public int BinWidth { get; private set; }
+    public IReadOnlyList<ComplexityBar> Bars { get; private set; } = [];
+
+    /// <summary>A chip per level present; a reload keeps them and which are off.</summary>
+    public ObservableCollection<FilterChip> Chips { get; } = [];
     public bool HasChips => Chips.Count > 0;
     public ObservableCollection<ComplexRow> Top { get; } = [];
     public bool HasTop => _top.Count > 0;
@@ -577,6 +635,10 @@ public sealed partial class LanguageCx : ObservableObject
 
     private void Toggled(FilterChip chip)
     {
+        if (_taking)
+        {
+            return;
+        }
         if (chip.On)
         {
             _levels.Add(chip.Key);
@@ -603,11 +665,15 @@ public sealed partial class ComplexitySection(UiServices services, string projec
     protected override async Task LoadCoreAsync(CancellationToken token)
     {
         var d = await services.Api.ComplexityAsync(ProjectId!, token);
-        Languages.Clear();
-        foreach (var l in d.Languages)
-        {
-            Languages.Add(new LanguageCx(l, d.BinWidth));
-        }
+        // a language keeps its view model (its chips, its rows' controls) across reloads
+        Lists.Sync(
+            Languages,
+            d.Languages,
+            l => l.Language,
+            cx => cx.Language.Language,
+            l => new LanguageCx(l, d.BinWidth),
+            (cx, l) => cx.Update(l, d.BinWidth)
+        );
         OnPropertyChanged(nameof(IsEmpty));
     }
 }
@@ -624,6 +690,16 @@ public sealed record PartnerBadge(Partner Partner)
 /// <summary>A file in Change coupling: how often it changed, its most complex function, what changes with it.</summary>
 public sealed record HotspotRow(Hotspot Hotspot, double Ratio, int? Complexity, string Level)
 {
+    /// <summary>Equal when the file's figures read the same, so a reload keeps the row.</summary>
+    public bool Equals(HotspotRow? other) =>
+        other is not null
+        && Math.Abs(Ratio - other.Ratio) < 1e-9
+        && Complexity == other.Complexity
+        && Level == other.Level
+        && Lists.Same(Hotspot, other.Hotspot, UiJsonContext.Default.Hotspot);
+
+    public override int GetHashCode() => HashCode.Combine(Hotspot.Path, Complexity, Level);
+
     public string Name => Hotspot.Path.Split('/')[^1];
     public string Folder => Hotspot.Path.Length > Name.Length ? Hotspot.Path[..^Name.Length] : "";
     public string ComplexityText => Complexity?.ToString(CultureInfo.InvariantCulture) ?? "–";

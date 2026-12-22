@@ -113,8 +113,50 @@ public sealed record HistoryLine(string Text, string? Code, string? Detail, bool
 /// </summary>
 public sealed partial class MemoryCard(Memory memory, KnowledgeActions actions, bool onLevel) : ObservableObject
 {
-    public Memory Memory { get; } = memory;
+    private static readonly string[] Derived =
+    [
+        nameof(Memory),
+        nameof(Lead),
+        nameof(Rest),
+        nameof(HasRest),
+        nameof(Brush),
+        nameof(Level),
+        nameof(IsLevel),
+        nameof(Inactive),
+        nameof(IsShared),
+        nameof(IsRemoved),
+        nameof(ScopeText),
+        nameof(Provenance),
+        nameof(OverridesText),
+        nameof(OverriddenText),
+        nameof(SupersededText),
+        nameof(CanChange),
+        nameof(CanPromote),
+        nameof(CanShare),
+        nameof(ShareLabel),
+        nameof(ShareTip),
+    ];
+
+    public Memory Memory { get; private set; } = memory;
     public KnowledgeActions Actions { get; } = actions;
+
+    /// <summary>
+    /// A reload's copy of the same memory: the card (its controls, its open history) stays and shows what changed,
+    /// so sharing one memory does not rebuild the list around it.
+    /// </summary>
+    public void Update(Memory memory)
+    {
+        ArgumentNullException.ThrowIfNull(memory);
+        if (Lists.Same(memory, Memory, UiJsonContext.Default.Memory))
+        {
+            return;
+        }
+        Memory = memory;
+        foreach (var name in Derived)
+        {
+            OnPropertyChanged(name);
+        }
+    }
     public string Lead => MemoryTypes.Lead(Memory.Content).Lead;
     public string Rest => MemoryTypes.Lead(Memory.Content).Remainder;
     public bool HasRest => Rest.Length > 0;
@@ -237,17 +279,46 @@ public sealed partial class MemoryCard(Memory memory, KnowledgeActions actions, 
     private Task ShareAsync() => Actions.ShareAsync(Memory);
 }
 
-/// <summary>A type's group of cards (app.js .mgroup).</summary>
-public sealed record MemoryGroup(string Type, IReadOnlyList<MemoryCard> Cards)
+/// <summary>
+/// A type's group of cards (app.js .mgroup). A reload keeps the group (keyed by its type) and its cards (keyed by
+/// the memory's id, updated in place), adding and removing only the cards that came or went.
+/// </summary>
+public sealed partial class MemoryGroup : ObservableObject
 {
+    public MemoryGroup(string type, IEnumerable<MemoryCard> cards)
+    {
+        Type = type;
+        Lists.Sync(Cards, cards);
+    }
+
+    public string Type { get; }
     public string Title => MemoryTypes.Group(Type);
     public string Brush => MemoryTypes.Brush(Type);
     public string Tip => MemoryTypes.Help(Type).Meaning;
+    public ObservableCollection<MemoryCard> Cards { get; } = [];
     public int Count => Cards.Count;
 
-    public bool Equals(MemoryGroup? other) => other is not null && Type == other.Type && Cards.SequenceEqual(other.Cards);
+    /// <summary>Shows <paramref name="memories"/>: a card per memory, those already shown kept and updated.</summary>
+    public void Show(IEnumerable<Memory> memories, Func<Memory, MemoryCard> create)
+    {
+        Lists.Sync(Cards, memories, m => m.Id, c => c.Memory.Id, create, (c, m) => c.Update(m));
+        OnPropertyChanged(nameof(Count));
+    }
 
-    public override int GetHashCode() => HashCode.Combine(Type, Cards.Count);
+    /// <summary>Shows a group per type in <paramref name="wanted"/>, keeping the groups and cards shown.</summary>
+    public static void Sync(
+        ObservableCollection<MemoryGroup> groups,
+        IEnumerable<(string Type, IReadOnlyList<Memory> Memories)> wanted,
+        Func<Memory, MemoryCard> create
+    ) =>
+        Lists.Sync(
+            groups,
+            wanted,
+            w => w.Type,
+            g => g.Type,
+            w => new MemoryGroup(w.Type, w.Memories.Select(create)),
+            (g, w) => g.Show(w.Memories, create)
+        );
 }
 
 /// <summary>
@@ -630,13 +701,10 @@ public sealed partial class AppliesPanel(UiServices services, string projectId, 
         {
             var a = await services.Api.AppliesAsync(projectId, scope, CancellationToken.None);
             Heading = $"What an agent is told about {a.Scope}" + (a.Branch is { Length: > 0 } b ? $" on branch {b}" : "") + ":";
-            Lists.Sync(
+            MemoryGroup.Sync(
                 Groups,
-                [
-                    new MemoryGroup("goal", [.. a.Goals.Select(m => new MemoryCard(m, actions, false))]),
-                    new MemoryGroup("constraint", [.. a.Constraints.Select(m => new MemoryCard(m, actions, false))]),
-                    new MemoryGroup("decision", [.. a.Decisions.Select(m => new MemoryCard(m, actions, false))]),
-                ]
+                [("goal", a.Goals), ("constraint", a.Constraints), ("decision", a.Decisions)],
+                m => new MemoryCard(m, actions, false)
             );
             Error = null;
         }
@@ -781,19 +849,15 @@ public sealed partial class ProjectMemories : SectionViewModel
         {
             Empty = shown.Length is 0 ? "No memories match." : null;
         }
-        Lists.Sync(
+        // the groups and cards already shown stay (a shared memory's card only changes its words), so a reload with a
+        // filter in place keeps the list's controls and its scroll position
+        MemoryGroup.Sync(
             Groups,
             MemoryTypes.All.Where(t => shown.Any(m => m.Type == t))
-                .Select(t => new MemoryGroup(t, [.. shown.Where(m => m.Type == t).Select(m => Card(m))]))
+                .Select(t => (t, (IReadOnlyList<Memory>)shown.Where(m => m.Type == t).ToArray())),
+            m => new MemoryCard(m, Actions, false)
         );
     }
-
-    /// <summary>A card, the one already shown kept when its memory did not change (its history stays open).</summary>
-    private MemoryCard Card(Memory memory) =>
-        Groups.SelectMany(g => g.Cards).FirstOrDefault(c => c.Memory.Id == memory.Id && Same(c.Memory, memory)) ?? new MemoryCard(memory, Actions, false);
-
-    private static bool Same(Memory a, Memory b) =>
-        a.Content == b.Content && a.SupersededBy == b.SupersededBy && a.Shared == b.Shared && a.Scope == b.Scope && a.ValidUntil == b.ValidUntil;
 }
 
 /// <summary>A memory a Git change took out of project knowledge (app.js removedCard): keep it local or retire it.</summary>
@@ -1088,10 +1152,11 @@ public sealed partial class LevelKnowledgeViewModel : SectionViewModel
     protected override async Task LoadCoreAsync(CancellationToken token)
     {
         var memories = (await _services.Api.LevelAsync(Level, token)).Memories;
-        Lists.Sync(
+        MemoryGroup.Sync(
             Groups,
             MemoryTypes.All.Where(t => memories.Any(m => m.Type == t))
-                .Select(t => new MemoryGroup(t, [.. memories.Where(m => m.Type == t).Select(m => new MemoryCard(m, Actions, onLevel: true))]))
+                .Select(t => (t, (IReadOnlyList<Memory>)memories.Where(m => m.Type == t).ToArray())),
+            m => new MemoryCard(m, Actions, onLevel: true)
         );
         IsEmpty = memories.Count is 0;
     }

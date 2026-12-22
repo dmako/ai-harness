@@ -48,7 +48,33 @@ public sealed partial class ScmRow(ScmEntry entry) : ObservableObject
         ["server"] = "Server error",
     };
 
-    public ScmEntry Entry { get; } = entry;
+    public ScmEntry Entry { get; private set; } = entry;
+
+    /// <summary>A reload's copy of the connection: the row stays and shows what changed, its last test too.</summary>
+    public void Update(ScmEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        if (Lists.Same(entry, Entry, UiJsonContext.Default.ScmEntry))
+        {
+            return;
+        }
+        Entry = entry;
+        Test = entry.LastTest;
+        foreach (
+            var name in new[]
+            {
+                nameof(Entry),
+                nameof(TypeLabel),
+                nameof(HasAliases),
+                nameof(Aliases),
+                nameof(TokenLine),
+            }
+        )
+        {
+            OnPropertyChanged(name);
+        }
+    }
+
     public string TypeLabel => ScmTypes.Label(Entry.Type);
     public bool HasAliases => Entry.Aliases.Count > 0;
     public string Aliases => "Also cloned from " + string.Join(", ", Entry.Aliases);
@@ -584,11 +610,7 @@ public sealed partial class ScmSection(UiServices services) : SectionViewModel("
     protected override async Task LoadCoreAsync(CancellationToken token)
     {
         var list = await services.Api.ScmAsync(token);
-        Rows.Clear();
-        foreach (var entry in list.Scm)
-        {
-            Rows.Add(new ScmRow(entry));
-        }
+        Lists.Sync(Rows, list.Scm, e => e.Name, r => r.Entry.Name, e => new ScmRow(e), (r, e) => r.Update(e));
         File = list.File;
         OnPropertyChanged(nameof(IsEmpty));
     }
@@ -1264,7 +1286,50 @@ public sealed partial class DocsPage : PageViewModel
 /// <summary>One tool on this machine (GET /api/tools): its state in words, where it is, and what to do about it.</summary>
 public sealed partial class MachineToolRow(ToolEntry entry) : ObservableObject
 {
-    public ToolEntry Entry { get; } = entry;
+    private static readonly string[] Derived =
+    [
+        nameof(Entry),
+        nameof(KindLabel),
+        nameof(StateLabel),
+        nameof(IsConfigured),
+        nameof(IsBroken),
+        nameof(IsInfo),
+        nameof(IsAvailable),
+        nameof(IsMissing),
+        nameof(SetUpLabel),
+        nameof(SetUpTip),
+        nameof(HasHint),
+        nameof(HasHomepage),
+        nameof(IsProvider),
+        nameof(IsOn),
+        nameof(ShowsButton),
+        nameof(SwitchName),
+        nameof(SwitchTip),
+        nameof(CanSetUp),
+        nameof(CanSwitch),
+        nameof(HasPin),
+        nameof(PinLine),
+        nameof(ShowsUpdate),
+        nameof(CanUpdate),
+        nameof(UpdateLabel),
+    ];
+
+    public ToolEntry Entry { get; private set; } = entry;
+
+    /// <summary>A reload's copy of the tool: the row stays (its controls with it) and shows what changed.</summary>
+    public void Update(ToolEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        if (Lists.Same(entry, Entry, UiJsonContext.Default.ToolEntry))
+        {
+            return;
+        }
+        Entry = entry;
+        foreach (var name in Derived)
+        {
+            OnPropertyChanged(name);
+        }
+    }
 
     public string KindLabel =>
         Entry.Kind switch
@@ -1477,11 +1542,19 @@ public sealed partial class MachineToolsSection(UiServices services) : SectionVi
 
     private void Show(IReadOnlyList<ToolEntry> tools, string? config, string? restart = null)
     {
-        Rows.Clear();
-        foreach (var tool in tools)
-        {
-            Rows.Add(new MachineToolRow(tool) { Latest = Latest(tool), RestartOffered = tool.Name == restart });
-        }
+        Lists.Sync(
+            Rows,
+            tools,
+            t => t.Name,
+            r => r.Entry.Name,
+            t => new MachineToolRow(t) { Latest = Latest(t), RestartOffered = t.Name == restart },
+            (r, t) =>
+            {
+                r.Update(t);
+                r.Latest = Latest(t);
+                r.RestartOffered = t.Name == restart;
+            }
+        );
         Config = config ?? Config;
         OnPropertyChanged(nameof(Offer));
         OnPropertyChanged(nameof(HasOffer));
@@ -1583,8 +1656,12 @@ public sealed partial class MachineToolsSection(UiServices services) : SectionVi
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
             services.Toasts.Fail($"Could not turn {row.Entry.Title} {(on ? "on" : "off")}", exception.Message);
-            // the switch moved on its own when clicked: put it back where the configuration is
-            Show([.. Rows.Select(r => r.Entry)], null);
+            // the switch moved on its own when clicked: a new row puts it back where the configuration is
+            var at = Rows.IndexOf(row);
+            if (at >= 0)
+            {
+                Rows[at] = new MachineToolRow(row.Entry) { Latest = row.Latest, RestartOffered = row.RestartOffered };
+            }
         }
         finally
         {

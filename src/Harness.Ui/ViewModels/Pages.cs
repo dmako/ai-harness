@@ -378,11 +378,7 @@ public sealed partial class ProjectPage : PageViewModel
         (Body as OverviewViewModel)?.Update(project);
         (Body as WorkViewModel)?.Update(project, route);
         (Body as KnowledgeViewModel)?.Update(project, route);
-        Tabs.Clear();
-        foreach (var tab in TabsOf(project, route.View))
-        {
-            Tabs.Add(tab);
-        }
+        Lists.Sync(Tabs, TabsOf(project, route.View));
     }
 
     /// <summary>Shows <paramref name="route"/>'s view: the same view keeps its body (its scroll, its loaded data).</summary>

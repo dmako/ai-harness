@@ -255,7 +255,49 @@ public sealed partial class ServingSection(UiServices services, string projectId
 /// <summary>A provider used here (app.js viewProviders card): kind, pack, command, its calls, what was not called.</summary>
 public sealed partial class ProviderCard(ProviderInfo info, int days, UiServices services, string projectId) : ObservableObject
 {
-    public ProviderInfo Info { get; } = info;
+    private static readonly string[] Derived =
+    [
+        nameof(Info),
+        nameof(Kind),
+        nameof(HasPack),
+        nameof(PackTag),
+        nameof(HasOnly),
+        nameof(OnlyLine),
+        nameof(IsShared),
+        nameof(Summary),
+        nameof(Quiet),
+        nameof(HasQuiet),
+        nameof(HasCheck),
+        nameof(IsDegraded),
+        nameof(DegradedText),
+        nameof(CanIndex),
+    ];
+
+    public ProviderInfo Info { get; private set; } = info;
+
+    /// <summary>The card's key across reloads: the provider and the report window its statistics are for.</summary>
+    public string Key => KeyOf(Info, days);
+
+    public static string KeyOf(ProviderInfo info, int days) =>
+        $"{info.Name}\u0001{days.ToString(CultureInfo.InvariantCulture)}";
+
+    /// <summary>
+    /// A reload's copy of the provider: the card stays (its Statistics and index folds open or closed as they were)
+    /// and shows what changed.
+    /// </summary>
+    public void Update(ProviderInfo info)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        if (Lists.Same(info, Info, UiJsonContext.Default.ProviderInfo))
+        {
+            return;
+        }
+        Info = info;
+        foreach (var name in Derived)
+        {
+            OnPropertyChanged(name);
+        }
+    }
     public string Kind => Info.Type is "harness" ? "provider protocol" : "MCP";
     public bool HasPack => Info.Pack is { Length: > 0 };
     public string PackTag => "pack " + Info.Pack;
@@ -411,6 +453,12 @@ public sealed partial class ProviderCard(ProviderInfo info, int days, UiServices
 /// <summary>A provider not used here: why (disabled, or serving other languages).</summary>
 public sealed record IdleProvider(ProviderInfo Info)
 {
+    /// <summary>Equal when the provider reads the same, so a reload keeps the row.</summary>
+    public bool Equals(IdleProvider? other) =>
+        other is not null && Lists.Same(Info, other.Info, UiJsonContext.Default.ProviderInfo);
+
+    public override int GetHashCode() => Info.Name.GetHashCode(StringComparison.Ordinal);
+
     public string Kind => Info.Type is "harness" ? "provider protocol" : "MCP";
     public string Reason => !Info.Enabled ? "disabled" : (Info.Inactive ?? "").Replace("not used here: ", "", StringComparison.Ordinal);
     public string Languages => string.Join(", ", Info.Languages);
@@ -445,11 +493,15 @@ public sealed partial class ToolsSection(UiServices services, string projectId) 
         var providers = v.Providers ?? [];
         Hint2 = $"Code providers harness routes agents' questions to, and how they answered over {days} days (project languages: "
             + (v.Languages.Count > 0 ? string.Join(", ", v.Languages) : "none recognized") + ").";
-        Used.Clear();
-        foreach (var p in providers.Where(p => p.Enabled && p.Inactive is null))
-        {
-            Used.Add(new ProviderCard(p, days, services, ProjectId!));
-        }
+        // a provider's card stays across reloads, its folds (Statistics, what it has indexed) as they were
+        Lists.Sync(
+            Used,
+            providers.Where(p => p.Enabled && p.Inactive is null),
+            p => ProviderCard.KeyOf(p, days),
+            c => c.Key,
+            p => new ProviderCard(p, days, services, ProjectId!),
+            (c, p) => c.Update(p)
+        );
         Lists.Sync(Idle, providers.Where(p => !p.Enabled || p.Inactive is not null).Select(p => new IdleProvider(p)));
         static bool Done(ArchitectureCoverage c) => c.Providers.Count > 0 || (c.Without ?? "").Contains("nothing is missing", StringComparison.Ordinal);
         static string Name(string capability) => capability.Replace("arch.", "", StringComparison.Ordinal).Replace('_', ' ');

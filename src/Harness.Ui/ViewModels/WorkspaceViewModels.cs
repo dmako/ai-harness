@@ -365,8 +365,43 @@ public sealed partial class GlanceSection(WorkspaceContext context)
 /// <summary>A member in Members (app.js membersManage row): chosen or not, its state, what waits, when synced and used.</summary>
 public sealed partial class MemberRow(WorkspaceMember member, ProjectInfo? project, string path, string? stack) : ObservableObject
 {
-    public WorkspaceMember Member { get; } = member;
-    public ProjectInfo? Project { get; } = project;
+    private static readonly string[] Derived =
+    [
+        nameof(Member),
+        nameof(Project),
+        nameof(Name),
+        nameof(Mark),
+        nameof(Href),
+        nameof(Registered),
+        nameof(State),
+        nameof(Kind),
+        nameof(Stack),
+        nameof(Waiting),
+        nameof(Synced),
+        nameof(Used),
+        nameof(Context),
+        nameof(Path),
+        nameof(FullPath),
+    ];
+
+    private string? _stack = stack;
+
+    public WorkspaceMember Member { get; private set; } = member;
+    public ProjectInfo? Project { get; private set; } = project;
+
+    /// <summary>A reload's figures for the same member: the row stays (chosen or not) and shows them.</summary>
+    public void Update(WorkspaceMember member, ProjectInfo? project, string path, string? stack)
+    {
+        Member = member;
+        Project = project;
+        Path = path;
+        _stack = stack;
+        foreach (var name in Derived)
+        {
+            OnPropertyChanged(name);
+        }
+    }
+
     public string Id => Member.ProjectId;
     public string Name => Project?.DisplayName ?? Member.ProjectId;
     public string Mark => ProjectInfo.MarkFor(Name);
@@ -375,12 +410,12 @@ public sealed partial class MemberRow(WorkspaceMember member, ProjectInfo? proje
     public bool Registered => Project is not null;
     public string State => Project?.Live.Words ?? "not registered";
     public string Kind => Project?.Live.Kind ?? "bad";
-    public string Stack => stack ?? "—";
+    public string Stack => _stack ?? "—";
     public string Waiting => Project is { Waiting: > 0 } p ? p.Waiting.ToString(CultureInfo.InvariantCulture) : "—";
     public string Synced => Project?.Live.SyncedAt is { Length: > 0 } at ? Shell.Ago(at) : "never";
     public string Used => Project?.LastMcp is { Length: > 0 } at ? Shell.Ago(at) : "N/A";
     public string Context => Project is { Live.ContextAnswers30d: > 0 } p ? Overview.Pct(p.Live.ContextHitRate30d) : "N/A";
-    public string Path { get; } = path;
+    public string Path { get; private set; } = path;
     public string FullPath => Member.Root ?? "";
 
     [ObservableProperty]
@@ -483,27 +518,35 @@ public sealed partial class WorkspaceMembersViewModel : ObservableObject
 
     private void Draw()
     {
-        var chosen = Rows.Where(r => r.Chosen).Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var row in Rows)
         {
             row.PropertyChanged -= Changed;
         }
         var q = Query.Trim();
-        var rows = _context.Workspace.Members.Select(m =>
+        var members = _context.Workspace.Members.Select(m =>
             {
                 var p = _context.Projects.FirstOrDefault(x => x.Id == m.ProjectId);
                 var root = (m.Root ?? "").Replace('\\', '/');
-                var path = Relative(root);
-                return new MemberRow(m, p, path, _stacks.GetValueOrDefault(m.ProjectId)?.Badge) { Chosen = chosen.Contains(m.ProjectId) };
+                return (Member: m, Project: p, Path: Relative(root), Name: p?.DisplayName ?? m.ProjectId);
             })
-            .Where(r => q.Length is 0 || r.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || r.FullPath.Contains(q, StringComparison.OrdinalIgnoreCase))
-            .OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-        Rows.Clear();
-        foreach (var row in rows)
+            .Where(r =>
+                q.Length is 0
+                || r.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || (r.Member.Root ?? "").Contains(q, StringComparison.OrdinalIgnoreCase)
+            )
+            .OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase);
+        // a member's row stays (chosen or not, its controls with it); a filter only takes rows out and puts them back
+        Lists.Sync(
+            Rows,
+            members,
+            r => r.Member.ProjectId,
+            row => row.Id,
+            r => new MemberRow(r.Member, r.Project, r.Path, _stacks.GetValueOrDefault(r.Member.ProjectId)?.Badge),
+            (row, r) => row.Update(r.Member, r.Project, r.Path, _stacks.GetValueOrDefault(r.Member.ProjectId)?.Badge)
+        );
+        foreach (var row in Rows)
         {
             row.PropertyChanged += Changed;
-            Rows.Add(row);
         }
         Count();
         OnPropertyChanged(nameof(IsEmpty));
