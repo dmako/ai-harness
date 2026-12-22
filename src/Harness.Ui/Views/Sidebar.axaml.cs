@@ -133,40 +133,38 @@ public sealed partial class Sidebar : UserControl
         var under = this.GetVisualsAt(point).SelectMany(v => v.GetSelfAndVisualAncestors()).OfType<Control>().ToArray();
         var block = under.OfType<StackPanel>().FirstOrDefault(p => p.Classes.Contains("wsblock"));
         var target = block?.DataContext as NavWorkspace;
-        if (pressed.Item is NavWorkspace workspace)
-        {
-            if (block is null || target is null || target.Name == workspace.Name)
-            {
-                return null;
-            }
-            var names = model.Workspaces.Select(w => w.Name).ToList();
-            var after = Lower(point, block);
-            var before = after ? Next(names, target.Name) : target.Name;
-            return Unchanged(names, workspace.Name, before) ? null : new(null, before, block, after, null);
-        }
+        return pressed.Item is NavWorkspace workspace
+            ? WorkspaceDrop(point, model, workspace, block, target)
+            : ProjectDrop(point, model, pressed, (NavProject)pressed.Item, under, block, target);
+    }
 
-        var project = (NavProject)pressed.Item;
+    /// <summary>A workspace dragged onto another workspace's block: before or after it.</summary>
+    private Drop? WorkspaceDrop(Point point, MainViewModel model, NavWorkspace workspace, Control? block, NavWorkspace? target)
+    {
+        if (block is null || target is null || target.Name == workspace.Name)
+        {
+            return null;
+        }
+        var names = model.Workspaces.Select(w => w.Name).ToList();
+        var after = Lower(point, block);
+        var before = after ? Next(names, target.Name) : target.Name;
+        return Unchanged(names, workspace.Name, before) ? null : new(null, before, block, after, null);
+    }
+
+    private Drop? ProjectDrop(
+        Point point,
+        MainViewModel model,
+        Dragged pressed,
+        NavProject project,
+        Control[] under,
+        Control? block,
+        NavWorkspace? target
+    )
+    {
         var row = under.OfType<AppLink>().FirstOrDefault(l => l.DataContext is NavProject && !l.Classes.Contains("ws"));
         if (row?.DataContext is NavProject over)
         {
-            if (over.Id == project.Id)
-            {
-                return null;
-            }
-            var to = target?.Name;
-            var ids = (target?.Members ?? (IEnumerable<NavProject>)model.Outside).Select(p => p.Id).ToList();
-            var after = Lower(point, row);
-            var before = after ? Next(ids, over.Id) : over.Id;
-            if (to == pressed.Workspace && Unchanged(ids, project.Id, before))
-            {
-                return null;
-            }
-            // a project another workspace already holds is not added again
-            if (to != pressed.Workspace && target?.Members.Any(p => p.Id == project.Id) is true)
-            {
-                return null;
-            }
-            return new(to, before, row, after, null);
+            return OverRowDrop(point, model, pressed, project, row, over, target);
         }
         if (target is not null)
         {
@@ -179,6 +177,37 @@ public sealed partial class Sidebar : UserControl
             return new(null, null, null, false, OutsideDrop);
         }
         return null;
+    }
+
+    /// <summary>A project dragged onto another project's row: before or after it, in its workspace or outside.</summary>
+    private Drop? OverRowDrop(
+        Point point,
+        MainViewModel model,
+        Dragged pressed,
+        NavProject project,
+        AppLink row,
+        NavProject over,
+        NavWorkspace? target
+    )
+    {
+        if (over.Id == project.Id)
+        {
+            return null;
+        }
+        var to = target?.Name;
+        var ids = (target?.Members ?? (IEnumerable<NavProject>)model.Outside).Select(p => p.Id).ToList();
+        var after = Lower(point, row);
+        var before = after ? Next(ids, over.Id) : over.Id;
+        if (to == pressed.Workspace && Unchanged(ids, project.Id, before))
+        {
+            return null;
+        }
+        // a project another workspace already holds is not added again
+        if (to != pressed.Workspace && target?.Members.Any(p => p.Id == project.Id) is true)
+        {
+            return null;
+        }
+        return new(to, before, row, after, null);
     }
 
     private bool Lower(Point point, Control target) =>
