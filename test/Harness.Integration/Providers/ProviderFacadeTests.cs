@@ -8,6 +8,7 @@ using Harness.Infrastructure.Processes;
 using Harness.Infrastructure.Projects;
 using Harness.Infrastructure.Providers;
 using Harness.Infrastructure.Storage;
+using Harness.Infrastructure.Updates;
 using Harness.Mcp.Providers;
 using Harness.Providers.Packs;
 using Harness.Providers.Registry;
@@ -423,6 +424,88 @@ public sealed class ProviderFacadeTests
         (await session.ReadProviderStatisticsAsync("codebase-memory", Token))
             .Should()
             .NotContainKey("configuration", "auto_index is on");
+    }
+
+    [Fact]
+    public async Task ProviderStatusSaysWhenCodebaseMemoryIsOlderThanItsNewestRelease()
+    {
+        using var fixture = new ProviderFixture();
+        var global = Path.Combine(fixture.Root, "global", "config.toml");
+        Directory.CreateDirectory(Path.GetDirectoryName(global)!);
+        var fake = new FakeCodebaseMemory(Path.Combine(fixture.Root, "fake"), "true", "0.12.1");
+        // GitHub is not asked from a test: the newest release known is the one harness was checked against
+        await File.WriteAllTextAsync(global, fake.Table + "[update]\ncheck = false\n", Token);
+        var lifecycle = new ProjectLifecycle(global);
+        var location = await lifecycle.LocateAsync(fixture.Root, allowNonGit: true, Token);
+        await using var session = new HarnessStateSession(
+            location,
+            lifecycle.Registry,
+            new("test", "", "test", "test"),
+            global
+        );
+
+        // before its server has started, the version its executable prints
+        var update = (await session.ReadProviderUpdateAsync("codebase-memory", "", Token))!.Value;
+        update.GetProperty("installed").GetString().Should().Be("0.12.1");
+        update.GetProperty("latest").GetString().Should().Be(CodebaseMemoryRelease.Known);
+        update.GetProperty("url").GetString().Should().Contain("github.com/DeusData/codebase-memory-mcp/releases");
+        update.GetProperty("detail").GetString().Should().Contain("0.12.1").And.Contain("older");
+        update.GetProperty("fix").GetString().Should().StartWith("install codebase-memory-mcp");
+
+        // the version its running server reported wins; an up-to-date one has no note
+        (await session.ReadProviderUpdateAsync("codebase-memory", "codebase-memory-mcp 0.13.0", Token))
+            .Should()
+            .BeNull();
+        (await session.ReadProviderUpdateAsync("codebase-memory", "codebase-memory-mcp 0.11.0", Token))!
+            .Value.GetProperty("installed")
+            .GetString()
+            .Should()
+            .Be("0.11.0");
+        (await session.ReadProviderUpdateAsync("nuget", "", Token)).Should().BeNull("only codebase-memory is followed");
+        File.Exists(Path.Combine(fixture.Root, "global", CodebaseMemoryRelease.CacheName))
+            .Should()
+            .BeFalse("[update] check = false never asks GitHub");
+    }
+
+    [Fact]
+    public async Task ProviderStatusShowsTheServerVersionAndAnUpdateNoteForIt()
+    {
+        await using var registry = new ProviderRegistry();
+        registry.Register(new Fake("codebase-memory", [Capabilities.SymbolSearch]));
+        registry.Register(new Fake("other", [Capabilities.TextSearch]));
+        var tools = new ProviderTools(registry, new Updating());
+
+        var providers = (await Call(tools, "provider_status")).GetProperty("providers").EnumerateArray().ToArray();
+
+        var memory = providers.Single(p => p.GetProperty("name").GetString() == "codebase-memory");
+        memory.GetProperty("version").GetString().Should().Be("fixture-1");
+        memory.GetProperty("update").GetProperty("latest").GetString().Should().Be("0.13.0");
+        memory.GetProperty("update").GetProperty("installed").GetString().Should().Be("fixture-1");
+        var other = providers.Single(p => p.GetProperty("name").GetString() == "other");
+        other.TryGetProperty("update", out _).Should().BeFalse("an up-to-date server shows no note");
+    }
+
+    /// <summary>A project whose codebase-memory server is older than its newest release.</summary>
+    private sealed class Updating : IProviderProjectSession
+    {
+        public Task<ProviderProjectSnapshot> ReadProviderProjectAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(new ProviderProjectSnapshot("root"));
+
+        public Task<IReadOnlyDictionary<string, JsonElement>> ReadProviderStatisticsAsync(
+            string provider,
+            CancellationToken cancellationToken
+        ) => Task.FromResult<IReadOnlyDictionary<string, JsonElement>>(new Dictionary<string, JsonElement>());
+
+        public Task<JsonElement?> ReadProviderUpdateAsync(
+            string provider,
+            string serverVersion,
+            CancellationToken cancellationToken
+        ) =>
+            Task.FromResult<JsonElement?>(
+                provider is "codebase-memory"
+                    ? JsonSerializer.SerializeToElement(new { installed = serverVersion, latest = "0.13.0" })
+                    : null
+            );
     }
 
     /// <summary>A machine with Codex's sandbox group and the given CBM_RUNTIME_DIR, owner-only when it exists.</summary>

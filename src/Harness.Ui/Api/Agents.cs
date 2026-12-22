@@ -42,6 +42,19 @@ public sealed class ProviderInfo
 
     /// <summary>Set when most of its calls in the last 24 h failed (TASK-0267); it is shown as degraded, not ready.</summary>
     public ProviderDegraded? Degraded { get; init; }
+
+    /// <summary>Set when its server is older than its newest release (codebase-memory-mcp, TASK-0279).</summary>
+    public ProviderUpdate? Update { get; init; }
+}
+
+/// <summary>A provider's server older than its newest release: the version it runs, the newer one, where to get it.</summary>
+public sealed class ProviderUpdate
+{
+    public required string Installed { get; init; }
+    public required string Latest { get; init; }
+    public Uri? Url { get; init; }
+    public string? Detail { get; init; }
+    public string? Fix { get; init; }
 }
 
 public sealed class ProviderDegraded

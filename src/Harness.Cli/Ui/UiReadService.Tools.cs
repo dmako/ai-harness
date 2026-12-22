@@ -6,7 +6,9 @@ using Harness.Core.Architecture;
 using Harness.Infrastructure.Architecture.PackageFeeds;
 using Harness.Infrastructure.Clients;
 using Harness.Infrastructure.Configuration;
+using Harness.Infrastructure.Projects;
 using Harness.Infrastructure.Tools;
+using Harness.Infrastructure.Updates;
 
 namespace Harness.Cli.Ui;
 
@@ -65,7 +67,9 @@ internal sealed partial class UiReadService
 
     /// <summary>
     /// GET /api/tools/versions: for each provider started through dnx with a pinned package, the newest stable version
-    /// above the pinned one on its package sources (null when there is none), and the sources that could not be read.
+    /// above the pinned one on its package sources (null when there is none), and the sources that could not be read;
+    /// for codebase-memory-mcp found on this machine, the version it prints and its newest release when that is newer
+    /// (TASK-0279), with where to get it.
     /// </summary>
     private async Task<JsonNode?> ToolVersionsAsync(CancellationToken token)
     {
@@ -85,6 +89,7 @@ internal sealed partial class UiReadService
                 );
         }
 
+        var released = await ReleasedVersionsAsync(token);
         return UiJson.Node(
             new JsonObjectMap
             {
@@ -98,10 +103,50 @@ internal sealed partial class UiReadService
                             .Packages.GetValueOrDefault(PackageCheck.Key(tool.Pin.Package, tool.Pin.Version))
                             ?.Latest,
                     })
+                    .Concat(released)
                     .ToArray(),
                 ["problems"] = lookup.Problems.Select(problem => problem.Source + ": " + problem.Detail).ToArray(),
             }
         );
+    }
+
+    /// <summary>
+    /// codebase-memory-mcp found on this machine (TASK-0279): the version its executable prints and, when its newest
+    /// release is newer, that release and where to get it; none when it is not found or prints no version.
+    /// </summary>
+    private async Task<JsonObjectMap[]> ReleasedVersionsAsync(CancellationToken token)
+    {
+        if (
+            DetectTools().FirstOrDefault(tool => tool.Name is "codebase-memory" && tool.Path.Length > 0)
+            is not { } memory
+        )
+        {
+            return [];
+        }
+
+        var installed = await CodebaseMemoryUpdate.InstalledAsync(memory.Path, null, token);
+        if (installed.Length is 0)
+        {
+            return [];
+        }
+
+        var release = CodebaseMemoryRelease.Check(
+            installed,
+            GlobalDirectory,
+            UpdateChecker.Configured(lifecycle.GlobalConfigurationPath).Check
+        );
+        return
+        [
+            new JsonObjectMap
+            {
+                ["name"] = memory.Name,
+                ["package"] = CodebaseMemoryRelease.Tool,
+                ["version"] = installed,
+                ["latest"] = release?.Latest,
+                ["url"] = release?.Url.ToString(),
+                ["fix"] = release?.Fix,
+            },
+        ];
     }
 
     /// <summary>

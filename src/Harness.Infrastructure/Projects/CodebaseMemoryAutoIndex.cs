@@ -178,10 +178,14 @@ public static class CodebaseMemoryAutoIndex
             : new(name, false, false, $"{command} ran, but {Setting} is not true afterwards");
     }
 
-    private sealed record Answer(int ExitCode, string Output, string Errors);
+    internal sealed record Answer(int ExitCode, string Output, string Errors);
 
     /// <summary>Runs the executable for ten seconds at most; null when it cannot be started or took longer.</summary>
-    private static async Task<Answer?> RunAsync(string command, string[] arguments, CancellationToken cancellationToken)
+    internal static async Task<Answer?> RunAsync(
+        string command,
+        string[] arguments,
+        CancellationToken cancellationToken
+    )
     {
         if (string.IsNullOrWhiteSpace(command))
         {

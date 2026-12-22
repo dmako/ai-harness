@@ -186,7 +186,8 @@
                                      Text="{Binding StateLabel}" VerticalAlignment="Center" />
                         </WrapPanel>
                         <TextBlock Classes="muted small" Text="{Binding Entry.Detail}" TextWrapping="Wrap" />
-                        <TextBlock Name="ToolPin" Classes="small" Text="{Binding PinLine}" IsVisible="{Binding HasPin}" TextWrapping="Wrap" />
+                        <TextBlock Name="ToolPin" Classes="small" Text="{Binding PinLine}" IsVisible="{Binding HasVersionLine}" TextWrapping="Wrap" />
+                        <SelectableTextBlock Name="ToolRelease" Classes="small" Text="{Binding ReleaseFix}" IsVisible="{Binding HasReleaseFix}" TextWrapping="Wrap" />
                         <SelectableTextBlock Classes="mono small" Text="{Binding Entry.Hint}" IsVisible="{Binding HasHint}" TextWrapping="Wrap" />
                         <SelectableTextBlock Classes="muted small" Text="{Binding Entry.Homepage}" IsVisible="{Binding IsMissing}" TextWrapping="Wrap" />
                       </StackPanel>

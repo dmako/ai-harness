@@ -570,6 +570,9 @@ public sealed class ProviderTools(
                         ["state"] = health.State,
                         ["capabilities"] = caps.Count is 0 ? null : caps.Select(cap => cap.Capability).ToArray(),
                     };
+                    // the version its running server reported (serverInfo), when it has started
+                    var version = (provider as IVersionedProvider)?.ServerVersion ?? "";
+                    Add(entry, "version", version);
                     Add(entry, "detail", health.Detail);
                     Add(entry, "fix", health.Fix);
                     Add(entry, "freshness", caps.Count is 0 ? null : caps[^1].Freshness);
@@ -590,6 +593,17 @@ public sealed class ProviderTools(
                             entry["state"] = "degraded";
                             var reason = ((JsonElement)degraded!).GetProperty("detail").GetString() ?? "";
                             entry["detail"] = health.Detail is { Length: > 0 } ? $"{reason}. {health.Detail}" : reason;
+                        }
+
+                        // a server older than its newest release says so, with the version and where to get it
+                        if (
+                            await project
+                                .ReadProviderUpdateAsync(provider.Name, version, token)
+                                .ConfigureAwait(false) is
+                            { } update
+                        )
+                        {
+                            entry["update"] = update;
                         }
                     }
 

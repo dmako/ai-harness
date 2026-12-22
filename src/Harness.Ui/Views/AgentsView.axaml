@@ -182,6 +182,14 @@
                           <Run FontWeight="SemiBold" Text="degraded: " /><Run Text="{Binding DegradedText, Mode=OneWay}" />
                         </SelectableTextBlock>
                       </Border>
+                      <Border Name="ProviderUpdate" Classes="callout" IsVisible="{Binding HasUpdate}">
+                        <StackPanel Spacing="4">
+                          <SelectableTextBlock TextWrapping="Wrap">
+                            <Run FontWeight="SemiBold" Text="update available: " /><Run Text="{Binding UpdateText, Mode=OneWay}" />
+                          </SelectableTextBlock>
+                          <SelectableTextBlock Classes="small" Text="{Binding UpdateFix}" TextWrapping="Wrap" />
+                        </StackPanel>
+                      </Border>
                       <Border Classes="callout" IsVisible="{Binding HasCheck}">
                         <StackPanel Spacing="4">
                           <SelectableTextBlock TextWrapping="Wrap">

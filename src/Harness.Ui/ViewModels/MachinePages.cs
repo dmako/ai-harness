@@ -1308,7 +1308,11 @@ public sealed partial class MachineToolRow(ToolEntry entry) : ObservableObject
         nameof(CanSetUp),
         nameof(CanSwitch),
         nameof(HasPin),
+        nameof(HasVersionLine),
+        nameof(FollowsReleases),
         nameof(PinLine),
+        nameof(ReleaseFix),
+        nameof(HasReleaseFix),
         nameof(ShowsUpdate),
         nameof(CanUpdate),
         nameof(UpdateLabel),
@@ -1413,8 +1417,27 @@ public sealed partial class MachineToolRow(ToolEntry entry) : ObservableObject
 
     /// <summary>The newest stable version of the pinned package above the configured one; null when there is none.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(PinLine), nameof(CanUpdate), nameof(ShowsUpdate), nameof(UpdateLabel))]
+    [NotifyPropertyChangedFor(nameof(PinLine), nameof(CanUpdate), nameof(ShowsUpdate), nameof(UpdateLabel), nameof(ReleaseFix), nameof(HasReleaseFix))]
     public partial string? Latest { get; set; }
+
+    /// <summary>
+    /// A tool harness does not pin but follows the releases of (codebase-memory-mcp found here, TASK-0279): the
+    /// versions request says which version it prints and how to update it when a newer release is out.
+    /// </summary>
+    public bool FollowsReleases => Entry.Name is "codebase-memory" && Entry.Path is { Length: > 0 } && !HasPin;
+
+    /// <summary>The version such a tool prints, from the versions request; null until it answers.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PinLine), nameof(HasVersionLine), nameof(ReleaseFix), nameof(HasReleaseFix))]
+    public partial ToolVersion? Released { get; set; }
+
+    /// <summary>The version line: a pinned package's, or the version a followed tool prints.</summary>
+    public bool HasVersionLine => HasPin || FollowsReleases && Released is not null;
+
+    /// <summary>How to update a followed tool to its newer release (harness does not install it); null when none is out.</summary>
+    public string? ReleaseFix => FollowsReleases && Latest is { Length: > 0 } ? Released?.Fix : null;
+
+    public bool HasReleaseFix => ReleaseFix is { Length: > 0 };
 
     /// <summary>"Darylmcd.RoslynMcp 5.4.1 · 5.5.0 available": the pinned package and version, and a newer one.</summary>
     public string PinLine
@@ -1423,7 +1446,12 @@ public sealed partial class MachineToolRow(ToolEntry entry) : ObservableObject
         {
             if (!HasPin)
             {
-                return "";
+                if (!FollowsReleases || Released is not { } released)
+                {
+                    return "";
+                }
+                var found = $"{released.Package} {released.Version}";
+                return Latest is { Length: > 0 } newer ? $"{found} · {newer} available" : found;
             }
             var pinned = $"{Entry.Package} {Entry.Version}";
             if (Latest is { Length: > 0 } latest)
@@ -1480,8 +1508,11 @@ public sealed partial class MachineToolsSection(UiServices services) : SectionVi
 
     public bool HasOffer => Offer is not null;
 
-    /// <summary>The newest version of each pinned package, kept across reloads: it is asked for once a load.</summary>
-    private Dictionary<string, string?> _latest = new(StringComparer.Ordinal);
+    /// <summary>
+    /// The newest version of each pinned package, and the version and newest release of each followed tool, kept
+    /// across reloads: it is asked for once a load.
+    /// </summary>
+    private Dictionary<string, ToolVersion> _versions = new(StringComparer.Ordinal);
 
     /// <summary>The versions request of the last load, while it runs (tests wait for it).</summary>
     public Task Versions { get; private set; } = Task.CompletedTask;
@@ -1491,7 +1522,7 @@ public sealed partial class MachineToolsSection(UiServices services) : SectionVi
         var list = await services.Api.ToolsAsync(token);
         Show(list.Tools, list.Config);
         // the package sources are slow: the list is shown first and the versions arrive after it
-        if (Rows.Any(row => row.HasPin))
+        if (Rows.Any(row => row.HasPin || row.FollowsReleases))
         {
             Versions = LoadVersionsAsync(token);
         }
@@ -1502,9 +1533,10 @@ public sealed partial class MachineToolsSection(UiServices services) : SectionVi
         try
         {
             var versions = await services.Api.ToolVersionsAsync(token);
-            _latest = versions.Versions.ToDictionary(v => v.Name, v => v.Latest, StringComparer.Ordinal);
+            _versions = versions.Versions.ToDictionary(v => v.Name, StringComparer.Ordinal);
             foreach (var row in Rows)
             {
+                row.Released = Released(row.Entry);
                 row.Latest = Latest(row.Entry);
             }
         }
@@ -1514,13 +1546,20 @@ public sealed partial class MachineToolsSection(UiServices services) : SectionVi
         }
     }
 
-    /// <summary>The newest version known for a tool, when it is above the version it pins now.</summary>
+    /// <summary>
+    /// The newest version known for a tool, when it is above the version it pins now (or, for a followed tool, the
+    /// version it prints).
+    /// </summary>
     private string? Latest(ToolEntry tool) =>
-        _latest.GetValueOrDefault(tool.Name) is { } latest
-        && tool.Version is { } version
+        _versions.GetValueOrDefault(tool.Name) is { Latest: { } latest } known
+        && (tool.Version ?? known.Version) is { } version
         && Compare(latest, version) > 0
             ? latest
             : null;
+
+    /// <summary>What the versions request says about a tool harness does not pin; null for a pinned one.</summary>
+    private ToolVersion? Released(ToolEntry tool) =>
+        tool.Package is null ? _versions.GetValueOrDefault(tool.Name) : null;
 
     /// <summary>Compares the numbers of two versions ("5.5.0" above "5.4.1"); labels are not compared.</summary>
     private static int Compare(string left, string right)
@@ -1547,10 +1586,11 @@ public sealed partial class MachineToolsSection(UiServices services) : SectionVi
             tools,
             t => t.Name,
             r => r.Entry.Name,
-            t => new MachineToolRow(t) { Latest = Latest(t), RestartOffered = t.Name == restart },
+            t => new MachineToolRow(t) { Released = Released(t), Latest = Latest(t), RestartOffered = t.Name == restart },
             (r, t) =>
             {
                 r.Update(t);
+                r.Released = Released(t);
                 r.Latest = Latest(t);
                 r.RestartOffered = t.Name == restart;
             }

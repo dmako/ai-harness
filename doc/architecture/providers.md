@@ -125,3 +125,20 @@ shows it ahead of the auto_index check and `provider_status` under
 `secure CLI coordination could not be created` / `grants mutation rights ...
 to untrusted identity` error: a failed start's health and a failed call's
 `ProviderException` carry its hint instead of the generic start failure.
+
+The codebase-memory pack supports codebase-memory-mcp 0.11 to 0.13 (earlier
+versions through its `chain` fallbacks) and is tested with 0.12.1 and 0.13.0
+(TASK-0279): 0.13.0 answers every tool the pack calls in 0.12.1's shapes and
+rebuilds each index in full once after upgrading. Its refresh passes
+`index_worktree = true` (0.13 and later; earlier versions ignore it), so
+codebase-memory's own `ignore_worktrees` setting does not skip a worktree index
+harness refreshes. `CodebaseMemoryRelease` says when the installed version (the
+one its running server reported in `serverInfo`, else what `--version` prints) is
+older than its newest release, never below 0.13.0: the release is read like
+harness's own (`UpdateChecker`, kept in `codebase-memory-release.json` for a day),
+but asked in the background and never waited for, and not at all offline,
+with `HARNESS_UPDATE_OFFLINE` or `[update] check = false`. `provider_status` shows
+it as the provider's `update` (with `version`, what the server reported), harness
+ui on the provider card, and Machine › Tools as the version line of
+codebase-memory-mcp with where to get the newer release; harness never installs
+it.

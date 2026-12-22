@@ -1,5 +1,5 @@
 {
-  "description": "Show each configured provider's health (state degraded when most of its calls in the last 24 h failed, with the dominant error under degraded), capabilities, suggested fix and recent call statistics, and which architecture capabilities (arch.*) have a provider and what is missing without one.",
+  "description": "Show each configured provider's health (state degraded when most of its calls in the last 24 h failed, with the dominant error under degraded), capabilities, suggested fix, recent call statistics and an update note when its server is older than its newest release, and which architecture capabilities (arch.*) have a provider and what is missing without one.",
   "inputSchema": {
     "type": "object",
     "additionalProperties": false
@@ -39,6 +39,34 @@
             },
             "freshness": {
               "type": "string"
+            },
+            "version": {
+              "type": "string",
+              "description": "The name and version its running server reported (serverInfo); absent until it has started."
+            },
+            "update": {
+              "type": [
+                "null",
+                "object"
+              ],
+              "description": "Its server is older than its newest release (codebase-memory-mcp): the version it runs, the newer one and where to get it. Absent when it is up to date or its version is unknown.",
+              "properties": {
+                "installed": {
+                  "type": "string"
+                },
+                "latest": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "fix": {
+                  "type": "string"
+                }
+              }
             },
             "recent_24h": {
               "type": [

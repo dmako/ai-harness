@@ -328,6 +328,16 @@ internal sealed partial class UiReadService
         {
             autoIndex = runtime;
         }
+        // codebase-memory-mcp older than its newest release (TASK-0279): the version, the newer one, where to get it
+        var release = autoIndexProvider is { } memory
+            ? await CodebaseMemoryUpdate.CheckAsync(
+                configuration.Providers,
+                memory,
+                null,
+                lifecycle.GlobalConfigurationPath,
+                token
+            )
+            : null;
         // providers whose calls in the last day mostly fail (TASK-0267), the rule doctor and provider_status share
         var degraded = store.Degraded(DateTimeOffset.UtcNow);
         var providers = Listed(configuration.Providers, languages)
@@ -347,6 +357,10 @@ internal sealed partial class UiReadService
                     };
                 }
                 view["capabilities"] = ProviderCapabilities(p.Key, p.Value, metrics, trends);
+                if (release is not null && p.Key == autoIndexProvider)
+                {
+                    view["update"] = UiJson.Node(CodebaseMemoryUpdate.View(release));
+                }
                 if (ProviderHealth(p.Key, roslyn, autoIndex, autoIndexProvider) is { } check)
                 {
                     view["check"] = new JsonObject

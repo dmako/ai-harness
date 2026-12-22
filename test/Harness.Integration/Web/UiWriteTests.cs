@@ -9,6 +9,7 @@ using Harness.Infrastructure.Findings;
 using Harness.Infrastructure.Memory;
 using Harness.Infrastructure.Storage;
 using Harness.Infrastructure.Tasks;
+using Harness.Infrastructure.Updates;
 using Harness.Infrastructure.Workspaces;
 using Harness.Integration.Sync;
 using Harness.Integration.Workspaces;
@@ -855,8 +856,10 @@ public sealed class UiWriteTests
         roslyn["version"]!.GetValue<string>().Should().Be("5.3.0");
         roslyn["default_version"]!.GetValue<string>().Should().Be(ProviderPins.DefaultOf("Darylmcd.RoslynMcp"));
         var versions = (await UiTests.ReadAsync(server.Client, "/api/tools/versions"))["versions"]!.AsArray();
+        // a codebase-memory-mcp on this machine's PATH adds the version it prints (TASK-0279)
         versions
             .Select(v => (v!["name"]!.GetValue<string>(), v["version"]!.GetValue<string>()))
+            .Where(v => v.Item1 is not "codebase-memory")
             .Should()
             .Equal(("roslyn-backed-mcp", "5.3.0"));
 
@@ -923,6 +926,33 @@ public sealed class UiWriteTests
         written["ok"]!.GetValue<bool>().Should().BeTrue(written.ToJsonString());
         written["restart"].Should().BeNull("no shared server of it runs");
         (await File.ReadAllTextAsync(global, Token)).Should().Contain("env = { ROSLYNMCP_MAX_WORKSPACES = \"16\" }");
+    }
+
+    [Fact]
+    public async Task ACodebaseMemoryOlderThanItsNewestReleaseSaysSoOnItsCardAndInMachineTools()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        var global = Path.Combine(fixture.Global, "config.toml");
+        var globalText = File.Exists(global) ? await File.ReadAllTextAsync(global, Token) : "";
+        var fake = new FakeCodebaseMemory(Path.Combine(fixture.Global, "fake"), "true", "0.12.1");
+        await File.WriteAllTextAsync(global, globalText + "\n" + fake.Table, Token);
+        await using var server = await UiFixture.StartAsync(fixture);
+        var root = $"/api/projects/{ProjectId(fixture)}";
+
+        // GitHub is not asked here (HARNESS_UPDATE_OFFLINE): the newest release known is the one harness was checked against
+        var providers = await UiTests.ReadAsync(server.Client, root + "/providers");
+        var card = providers["providers"]!.AsArray().Single(p => p!["name"]!.GetValue<string>() == "codebase-memory")!;
+        card["update"]!["installed"]!.GetValue<string>().Should().Be("0.12.1");
+        card["update"]!["latest"]!.GetValue<string>().Should().Be(CodebaseMemoryRelease.Known);
+        card["update"]!["url"]!.GetValue<string>().Should().Contain("DeusData/codebase-memory-mcp/releases");
+
+        var versions = (await UiTests.ReadAsync(server.Client, "/api/tools/versions"))["versions"]!.AsArray();
+        var memory = versions.Single(v => v!["name"]!.GetValue<string>() == "codebase-memory")!;
+        memory["package"]!.GetValue<string>().Should().Be("codebase-memory-mcp");
+        memory["version"]!.GetValue<string>().Should().Be("0.12.1");
+        memory["latest"]!.GetValue<string>().Should().Be(CodebaseMemoryRelease.Known);
+        memory["fix"]!.GetValue<string>().Should().StartWith("install codebase-memory-mcp");
+        File.Exists(Path.Combine(fixture.Global, CodebaseMemoryRelease.CacheName)).Should().BeFalse("offline");
     }
 
     [Fact]

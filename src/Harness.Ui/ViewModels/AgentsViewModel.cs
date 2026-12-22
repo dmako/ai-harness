@@ -358,6 +358,13 @@ public sealed partial class ProviderCard(ProviderInfo info, int days, UiServices
     /// <summary>Most of its calls in the last 24 h failed (TASK-0267): the state, then the dominant error.</summary>
     public bool IsDegraded => Info.Degraded is not null;
 
+    /// <summary>Its server is older than its newest release (codebase-memory-mcp, TASK-0279): the version and where to get it.</summary>
+    public bool HasUpdate => Info.Update is not null;
+
+    public string UpdateText => Info.Update is { } u ? $"{u.Installed} runs here; {u.Latest} is out." : "";
+
+    public string UpdateFix => Info.Update?.Fix ?? "";
+
     public string DegradedText =>
         Info.Degraded is { } d ? $"{d.Failures} of {d.Calls} calls in the last 24 h failed. Most often: {d.Error} ({d.ErrorCount}x, last {d.LastAt})" : "";
     public bool CanIndex => (Info.Capabilities ?? []).Any(c => c.Capability is "project.overview");

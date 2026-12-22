@@ -221,6 +221,29 @@ public sealed partial class HarnessStateSession
         );
     }
 
+    public async Task<JsonElement?> ReadProviderUpdateAsync(
+        string provider,
+        string serverVersion,
+        CancellationToken cancellationToken
+    )
+    {
+        if (globalConfigurationPath is null)
+        {
+            return null;
+        }
+
+        var release = await CodebaseMemoryUpdate
+            .CheckAsync(
+                location.Configuration.Value.Providers,
+                provider,
+                serverVersion,
+                globalConfigurationPath,
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+        return release is null ? null : HarnessJson.SerializeToElement(CodebaseMemoryUpdate.View(release));
+    }
+
     public async Task<IReadOnlyDictionary<string, JsonElement>> ReadProviderStatisticsAsync(
         string provider,
         CancellationToken cancellationToken
