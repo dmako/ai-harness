@@ -757,6 +757,7 @@ public sealed partial class ProjectMemories : SectionViewModel
     private IReadOnlyList<Memory> _memories = [];
     private CancellationTokenSource? _typing;
     private bool _drawing;
+    private string _sharing = "all";
 
     public ProjectMemories(UiServices services, string projectId, KnowledgeActions actions)
         : base("", projectId, ["knowledge", "levels"])
@@ -765,10 +766,19 @@ public sealed partial class ProjectMemories : SectionViewModel
         Actions = actions;
         Applies = new AppliesPanel(services, projectId, actions);
         Types = [.. MemoryTypes.All.Select(t => new TypeFilter(t, Draw))];
+        SharingChips =
+        [
+            .. new[] { ("all", "All"), ("local", "Not shared"), ("shared", "Shared") }.Select(c =>
+                new FilterChip(c.Item1, c.Item2, 0, SharingChosen) { On = c.Item1 == _sharing }
+            ),
+        ];
     }
 
     public KnowledgeActions Actions { get; }
     public AppliesPanel Applies { get; }
+
+    /// <summary>All / Not shared / Shared: what the sharing filter shows; the chip counts follow the other filters.</summary>
+    public IReadOnlyList<FilterChip> SharingChips { get; }
     public IReadOnlyList<TypeFilter> Types { get; }
     public ObservableCollection<MemoryGroup> Groups { get; } = [];
     public ObservableCollection<Choice> Scopes { get; } = [];
@@ -818,6 +828,35 @@ public sealed partial class ProjectMemories : SectionViewModel
     [RelayCommand]
     private Task AddAsync() => Actions.AddAsync(null);
 
+    private void SharingChosen(FilterChip chip)
+    {
+        if (chip.Key == _sharing)
+        {
+            // the chosen one stays on: choosing it again changes nothing
+            chip.On = true;
+            return;
+        }
+        if (!chip.On)
+        {
+            return;
+        }
+        _sharing = chip.Key;
+        foreach (var other in SharingChips.Where(c => c != chip))
+        {
+            other.On = false;
+        }
+        Draw();
+    }
+
+    /// <summary>Whether a memory belongs to the chosen sharing filter; a memory a Git change removed is local again.</summary>
+    private static bool InSharing(Memory memory, string sharing) =>
+        sharing switch
+        {
+            "local" => memory.Shared is not "project",
+            "shared" => memory.Shared is "project",
+            _ => true,
+        };
+
     protected override async Task LoadCoreAsync(CancellationToken token)
     {
         _memories = (await _services.Api.MemoriesAsync(ProjectId!, Query.Trim(), IncludeInactive, token)).Memories;
@@ -852,21 +891,43 @@ public sealed partial class ProjectMemories : SectionViewModel
         Scope = Scopes.First(c => c.Value == chosen);
         _drawing = false;
         var inScope = _memories.Where(m => chosen.Length is 0 || m.Scope == chosen).ToArray();
+        var inSharing = inScope.Where(m => InSharing(m, _sharing)).ToArray();
         foreach (var type in Types)
         {
-            type.Count = inScope.Count(m => m.Type == type.Type);
+            type.Count = inSharing.Count(m => m.Type == type.Type);
         }
         OnPropertyChanged(nameof(Bar));
         var on = Types.Where(t => t.On).Select(t => t.Type).ToHashSet(StringComparer.Ordinal);
-        var shown = inScope.Where(m => on.Contains(m.Type)).ToArray();
-        Summary = (shown.Length is 1 ? "1 memory" : $"{shown.Length} memories") + (chosen.Length > 0 ? " in " + chosen : "");
+        var inTypes = inScope.Where(m => on.Contains(m.Type)).ToArray();
+        foreach (var chip in SharingChips)
+        {
+            chip.Count = inTypes.Count(m => InSharing(m, chip.Key));
+        }
+        var shown = inTypes.Where(m => InSharing(m, _sharing)).ToArray();
+        var which = _sharing switch
+        {
+            "local" => " not shared",
+            "shared" => " shared",
+            _ => "",
+        };
+        Summary =
+            (shown.Length is 1 ? "1 memory" : $"{shown.Length} memories") + which + (chosen.Length > 0 ? " in " + chosen : "");
         if (on.Count is 0)
         {
             Empty = "Pick at least one type.";
         }
+        else if (shown.Length > 0)
+        {
+            Empty = null;
+        }
         else
         {
-            Empty = shown.Length is 0 ? "No memories match." : null;
+            Empty = _sharing switch
+            {
+                "local" when inTypes.Length > 0 => "Everything shown is already shared with the project.",
+                "shared" when inTypes.Length > 0 => "None of the memories shown is shared with the project yet.",
+                _ => "No memories match.",
+            };
         }
         // the groups and cards already shown stay (a shared memory's card only changes its words), so a reload with a
         // filter in place keeps the list's controls and its scroll position

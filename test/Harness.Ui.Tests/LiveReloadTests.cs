@@ -141,6 +141,85 @@ public sealed class LiveReloadTests
         });
 
     [Fact]
+    public Task SharingAMemoryUnderNotSharedRemovesJustItsCardAndKeepsTheScroll() =>
+        Ui.RunAsync(async () =>
+        {
+            var api = new FixtureApi();
+            api.Answers[Root + "/memories?shared=removed"] = """{"memories":[]}""";
+            api.Answers[Root + "/memories"] = Memories([]);
+            var (window, _, model) = await OpenKnowledgeAsync(api);
+            var memories = Knowledge(model).Memories;
+            memories.SharingChips.Single(c => c.Label == "Not shared").On = true;
+            memories.Types.Single(t => t.Type == "convention").On = false;
+            Ui.Settle();
+            var scroller = window.GetVisualDescendants().OfType<ScrollViewer>().Single(s => s.Name == "PageScroller");
+            scroller.Offset = new Vector(0, 1200);
+            Ui.Settle();
+            var offset = scroller.Offset.Y;
+            offset.Should().BeGreaterThan(0);
+            var group = memories.Groups.Single();
+            var before = group.Cards.ToArray();
+            var views = VisibleCards(window);
+            var shared = (MemoryCard)views[^1].DataContext!;
+            var others = views.Where(v => v.DataContext != shared).ToArray();
+
+            api.Answers[Root + "/memories"] = Memories([shared.Memory.Id]);
+            model.Services.Live.RefreshAll();
+            await Ui.UntilAsync(() => !group.Cards.Contains(shared));
+            Ui.Settle();
+
+            memories.Groups.Should().ContainSingle().Which.Should().BeSameAs(group);
+            group.Cards.Should().Equal(before.Where(c => c != shared), "just the shared memory's card went");
+            scroller.Offset.Y.Should().BeApproximately(offset, 4, "the list stays where it was");
+            var after = window.GetVisualDescendants().OfType<MemoryCardView>().ToHashSet();
+            others.Should().OnlyContain(v => after.Contains(v));
+            memories.SharingChips.Select(c => (c.Label, c.Count)).Should().Equal(("All", 40), ("Not shared", 39), ("Shared", 1));
+            memories.SharingChips.Single(c => c.Label == "Not shared").On.Should().BeTrue("the filter stays");
+            window.Close();
+        });
+
+    [Fact]
+    public Task WithdrawingAMemoryUnderSharedRemovesJustItsCardAndKeepsTheScroll() =>
+        Ui.RunAsync(async () =>
+        {
+            var api = new FixtureApi();
+            api.Answers[Root + "/memories?shared=removed"] = """{"memories":[]}""";
+            var everyDecision = Enumerable.Range(1, 40).Select(i => $"mem_{i:D4}").ToArray();
+            api.Answers[Root + "/memories"] = Memories(everyDecision);
+            var (window, _, model) = await OpenKnowledgeAsync(api);
+            var memories = Knowledge(model).Memories;
+            memories.SharingChips.Single(c => c.Label == "Shared").On = true;
+            Ui.Settle();
+            memories.Groups.Select(g => g.Type).Should().Equal("decision");
+            var scroller = window.GetVisualDescendants().OfType<ScrollViewer>().Single(s => s.Name == "PageScroller");
+            scroller.Offset = new Vector(0, 1200);
+            Ui.Settle();
+            var offset = scroller.Offset.Y;
+            offset.Should().BeGreaterThan(0);
+            var group = memories.Groups.Single();
+            var before = group.Cards.ToArray();
+            var views = VisibleCards(window);
+            var withdrawn = (MemoryCard)views[^1].DataContext!;
+            var others = views.Where(v => v.DataContext != withdrawn).ToArray();
+
+            api.Answers[Root + "/memories"] = Memories(everyDecision.Where(id => id != withdrawn.Memory.Id));
+            model.Services.Live.RefreshAll();
+            await Ui.UntilAsync(() => !group.Cards.Contains(withdrawn));
+            Ui.Settle();
+
+            memories.Groups.Should().ContainSingle().Which.Should().BeSameAs(group);
+            group.Cards.Should().Equal(before.Where(c => c != withdrawn));
+            scroller.Offset.Y.Should().BeApproximately(offset, 4);
+            var after = window.GetVisualDescendants().OfType<MemoryCardView>().ToHashSet();
+            others.Should().OnlyContain(v => after.Contains(v));
+            memories.SharingChips.Single(c => c.Label == "Shared").On.Should().BeTrue();
+            window.Close();
+        });
+
+    private static MemoryCardView[] VisibleCards(Window window) =>
+        [.. window.GetVisualDescendants().OfType<MemoryCardView>().Where(v => v.IsEffectivelyVisible)];
+
+    [Fact]
     public Task MakingATaskFromAComplexFunctionLeavesItsGroupOpen() =>
         Ui.RunAsync(async () =>
         {
@@ -453,12 +532,15 @@ public sealed class LiveReloadTests
             .OfType<Border>()
             .First(b => b.Classes.Contains("drag-task") && ReferenceEquals(b.DataContext, row));
 
-    private static string Memories(string? sharedId)
+    private static string Memories(string? sharedId) => Memories(sharedId is null ? [] : [sharedId]);
+
+    private static string Memories(IEnumerable<string> shared)
     {
+        var sharedIds = shared.ToHashSet(StringComparer.Ordinal);
         var decisions = Enumerable
             .Range(1, 40)
             .Select(i =>
-                $$"""{"id":"mem_{{i:D4}}","type":"decision","content":"Decision number {{i}}","scope":"project","source_type":"agent","source_ref":"TASK-0272","recorded_by":"test","created_at":"2026-11-13T09:00:00Z","shared":"{{(sharedId == $"mem_{i:D4}" ? "project" : "")}}"}"""
+                $$"""{"id":"mem_{{i:D4}}","type":"decision","content":"Decision number {{i}}","scope":"project","source_type":"agent","source_ref":"TASK-0272","recorded_by":"test","created_at":"2026-11-13T09:00:00Z","shared":"{{(sharedIds.Contains($"mem_{i:D4}") ? "project" : "")}}"}"""
             );
         var conventions = Enumerable
             .Range(41, 5)

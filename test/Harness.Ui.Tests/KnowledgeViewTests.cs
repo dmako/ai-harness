@@ -325,6 +325,112 @@ public sealed class KnowledgeViewTests
         );
 
     /// <summary>The fixture API with no memory removed from project knowledge (the removed list's own query).</summary>
+    [Fact]
+    public Task TheSharingFilterShowsAllNotSharedOrSharedWithCountsThatFollowTheOtherFilters() => Ui.RunAsync(async () =>
+    {
+        var (_, api, model) = await OpenAsync("knowledge");
+        var memories = Knowledge(model).Memories;
+
+        Sharing(memories).Should().Equal(("All", 6, true), ("Not shared", 5, false), ("Shared", 1, false));
+        memories.Groups.Sum(g => g.Count).Should().Be(6);
+
+        // the type selection and the scope narrow the counts
+        memories.Types.Single(t => t.Type == "warning").On = false;
+        Sharing(memories).Should().Equal(("All", 4, true), ("Not shared", 3, false), ("Shared", 1, false));
+        memories.Scope = memories.Scopes.Single(s => s.Value == "project");
+        Sharing(memories).Should().Equal(("All", 1, true), ("Not shared", 0, false), ("Shared", 1, false));
+        memories.Scope = memories.Scopes.Single(s => s.Value.Length == 0);
+        memories.Types.Single(t => t.Type == "warning").On = true;
+
+        // the query asks the server again, and the counts follow its answer
+        api.Answers[Root + "/memories?q=events"] = """
+            {"memories":[{"id":"mem_d6ff7923add57da5","type":"decision","content":"Live updates use SSE.","scope":"project","source_type":"agent","created_at":"2026-11-13T09:00:00Z","shared":"project"},
+                         {"id":"mem_x","type":"decision","content":"Events are local.","scope":"project","source_type":"agent","created_at":"2026-11-13T09:00:00Z","shared":""}]}
+            """;
+        memories.Query = "events";
+        await Ui.UntilAsync(() => Sharing(memories).SequenceEqual([("All", 2, true), ("Not shared", 1, false), ("Shared", 1, false)]));
+
+        // Not shared lists only the local ones, Shared only those in knowledge.toml
+        Choose(memories, "Not shared");
+        memories.Groups.SelectMany(g => g.Cards).Select(c => c.Memory.Id).Should().Equal("mem_x");
+        Choose(memories, "Shared");
+        memories.Groups.SelectMany(g => g.Cards).Select(c => c.Memory.Id).Should().Equal(Decision);
+        Sharing(memories).Select(c => c.On).Should().Equal(false, false, true);
+        Choose(memories, "All");
+        memories.Groups.Sum(g => g.Count).Should().Be(2);
+    });
+
+    [Fact]
+    public Task TheSharingFilterDrivesTheTypeBarTheSummaryAndTheEmptyText() => Ui.RunAsync(async () =>
+    {
+        var (_, _, model) = await OpenAsync("knowledge");
+        var memories = Knowledge(model).Memories;
+        TypeCounts(memories).Should().Equal(("decision", 2), ("convention", 2), ("warning", 2));
+
+        Choose(memories, "Not shared");
+        TypeCounts(memories).Should().Equal(("decision", 1), ("convention", 2), ("warning", 2));
+        memories.Groups.Select(g => (g.Type, g.Count)).Should().Equal(("decision", 1), ("convention", 2), ("warning", 2));
+        memories.Summary.Should().Be("5 memories not shared");
+        memories.Empty.Should().BeNull();
+        memories.Groups.SelectMany(g => g.Cards).Should().OnlyContain(c => !c.IsShared);
+
+        // everything left in the scope is already shared
+        memories.Scope = memories.Scopes.Single(s => s.Value == "project");
+        memories.Types.Single(t => t.Type == "warning").On = false;
+        memories.Groups.Should().BeEmpty();
+        memories.Summary.Should().Be("0 memories not shared in project");
+        memories.Empty.Should().Be("Everything shown is already shared with the project.");
+        Sharing(memories).Should().Equal(("All", 1, false), ("Not shared", 0, true), ("Shared", 1, false));
+        memories.Types.Single(t => t.Type == "warning").On = true;
+        memories.Scope = memories.Scopes.Single(s => s.Value.Length == 0);
+
+        Choose(memories, "Shared");
+        TypeCounts(memories).Should().Equal(("decision", 1));
+        memories.Groups.Select(g => (g.Type, g.Count)).Should().Equal(("decision", 1));
+        memories.Summary.Should().Be("1 memory shared");
+        memories.Scope = memories.Scopes.Single(s => s.Value == "user");
+        memories.Empty.Should().Be("None of the memories shown is shared with the project yet.");
+        memories.Scope = memories.Scopes.Single(s => s.Value.Length == 0);
+
+        // choosing the chosen one again keeps it
+        memories.SharingChips.Single(c => c.Label == "Shared").On = false;
+        Sharing(memories).Select(c => c.On).Should().Equal(false, false, true);
+        memories.Types.ToList().ForEach(t => t.On = false);
+        memories.Empty.Should().Be("Pick at least one type.");
+    });
+
+    [Fact]
+    public Task TheSharingFilterSurvivesAReloadAndSwitchingSections() => Ui.RunAsync(async () =>
+    {
+        var (_, _, model) = await OpenAsync("knowledge");
+        var memories = Knowledge(model).Memories;
+        Choose(memories, "Not shared");
+        var cards = memories.Groups.SelectMany(g => g.Cards).ToArray();
+
+        model.Services.Live.RefreshAll();
+        Ui.Settle();
+        Sharing(memories).Select(c => c.On).Should().Equal(false, true, false);
+        memories.Groups.SelectMany(g => g.Cards).Should().Equal(cards, "the same cards, kept");
+
+        model.Navigate("#/p/prj_fixture/knowledge/inbox");
+        await Ui.UntilAsync(() => Knowledge(model).ShowsInbox);
+        model.Navigate("#/p/prj_fixture/knowledge");
+        await Ui.UntilAsync(() => Knowledge(model).ShowsMemories);
+        Ui.Settle();
+        Knowledge(model).Memories.Should().BeSameAs(memories);
+        Sharing(Knowledge(model).Memories).Select(c => c.On).Should().Equal(false, true, false);
+        Knowledge(model).Memories.Summary.Should().Be("5 memories not shared");
+    });
+
+    private static (string Label, int Count, bool On)[] Sharing(ProjectMemories memories) =>
+        [.. memories.SharingChips.Select(c => (c.Label, c.Count, c.On))];
+
+    private static (string Type, int Count)[] TypeCounts(ProjectMemories memories) =>
+        [.. memories.Bar.Select(t => (t.Type, t.Count))];
+
+    private static void Choose(ProjectMemories memories, string label) =>
+        memories.SharingChips.Single(c => c.Label == label).On = true;
+
     private static FixtureApi Api(FixtureApi? api = null)
     {
         api ??= new FixtureApi();
