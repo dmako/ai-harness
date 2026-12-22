@@ -310,6 +310,43 @@ public sealed class ArchitectureViewTests
     });
 
     [Fact]
+    public Task CycleFindingEvidenceIsOneLinkPerEntry() => Ui.RunAsync(async () =>
+    {
+        var api = Api();
+        var data = JsonNode.Parse(Structure)!.AsObject();
+        data["findings"] = new JsonArray(new JsonObject
+        {
+            ["kind"] = "cycle",
+            ["level"] = "problem",
+            ["title"] = "2 folders depend on each other in a circle: one, two",
+            ["key"] = "cycle:one|two",
+            ["status"] = "new",
+            ["evidence"] = new JsonArray("src/one/a.ts:1 (one → two)", "src/two/b.ts:1 (two → one)"),
+        });
+        api.Answers[Root + "/structure"] = data.ToJsonString();
+        var (window, _, model) = await OpenAsync("architecture", api);
+        var row = Architecture(model).Structure.Board.Groups.Should().ContainSingle().Subject.Shown[0];
+        row.EvidencePlaces.Should().Equal("src/one/a.ts:1 (one → two)", "src/two/b.ts:1 (two → one)");
+        var evidence = window.GetVisualDescendants().OfType<Expander>()
+            .First(e => e.Header is string label && label == "Evidence (2)");
+        evidence.IsExpanded = true;
+        Ui.Settle();
+        evidence.GetVisualDescendants().OfType<Button>()
+            .Select(b => AutomationProperties.GetName(b))
+            .Where(name => name is not null && name.Contains(" → ", StringComparison.Ordinal))
+            .Should().Equal("src/one/a.ts:1 (one → two)", "src/two/b.ts:1 (two → one)");
+        window.Close();
+    });
+
+    [Theory]
+    [InlineData("src/a/x.ts:12 (src/a → src/b)", new[] { "src/a/x.ts:12 (src/a → src/b)" })]
+    [InlineData("a.cs:1 → b.cs:2 (name)", new[] { "a.cs:1", "b.cs:2 (name)" })]
+    [InlineData("@s/p/x.ts:3 (@s/p → @s/q) → y.ts:1", new[] { "@s/p/x.ts:3 (@s/p → @s/q)", "y.ts:1" })]
+    [InlineData("a → b", new[] { "a", "b" })]
+    public void EvidenceSplitsIntoPlacesOnlyOutsideParentheses(string entry, string[] places) =>
+        EvidenceText.Split(entry).Should().Equal(places);
+
+    [Fact]
     public Task DeadCodeFromTheProviderIsAGroupOfSmellsToMarkOrMakeATask() => Ui.RunAsync(async () =>
     {
         var api = Api();

@@ -16,10 +16,7 @@ public static partial class EvidenceSnippets
 
     public static EvidenceSite? Parse(string evidence)
     {
-        if (
-            evidence.Contains(" → ", StringComparison.Ordinal)
-            || evidence.StartsWith("memory ", StringComparison.Ordinal)
-        )
+        if (HasArrowOutsideParentheses(evidence) || evidence.StartsWith("memory ", StringComparison.Ordinal))
         {
             return null;
         }
@@ -32,6 +29,29 @@ public static partial class EvidenceSnippets
 
         int.TryParse(match.Groups[3].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var line);
         return new(match.Groups[2].Value, line, Empty(match.Groups[4].Value), Empty(match.Groups[1].Value));
+    }
+
+    /// <summary>A pair `A → B` is two places; the edge in a cycle's `(a → b)` label is not.</summary>
+    private static bool HasArrowOutsideParentheses(string evidence)
+    {
+        var depth = 0;
+        for (var i = 0; i < evidence.Length; i++)
+        {
+            switch (evidence[i])
+            {
+                case '(':
+                    depth++;
+                    break;
+                case ')' when depth > 0:
+                    depth--;
+                    break;
+                case ' ' when depth is 0 && string.CompareOrdinal(evidence, i, " → ", 0, 3) is 0:
+                    return true;
+                default:
+                    break;
+            }
+        }
+        return false;
     }
 
     /// <summary>The clone reader can supply a containing function; otherwise show bounded line context.</summary>

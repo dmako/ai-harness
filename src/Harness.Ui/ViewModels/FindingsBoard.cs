@@ -162,7 +162,7 @@ public sealed record FindingRow(Finding Finding, bool InGroup)
     public bool HasEvidence => Finding.Evidence.Count > 0;
     public string EvidenceHead => $"Evidence ({Finding.Evidence.Count})";
     public IReadOnlyList<string> EvidencePlaces =>
-        [.. Finding.Evidence.SelectMany(e => e.Split(" → ", StringSplitOptions.RemoveEmptyEntries))];
+        EvidenceText.Places(Finding.Evidence);
     public bool CanCompare => Finding.Kind is "duplicate" or "template" or "repeated-sequence" or "shared-code"
         && Finding.Evidence.Count >= 2;
     public bool CanCompareThree => CanCompare && Finding.Evidence.Count >= 3;
