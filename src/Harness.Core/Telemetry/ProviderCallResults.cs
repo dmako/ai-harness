@@ -24,7 +24,11 @@ public static partial class ProviderCallResults
 
     public static bool IsInternal(string kind) => kind.StartsWith(Internal, StringComparison.Ordinal);
 
-    public static string Classify(string kind, int items, bool truncated, bool timeout, string error)
+    /// <summary>
+    /// How a call turned out. A call answered with text and no items (a package's info or a type's definition,
+    /// TASK-0276) is <see cref="Ok"/>, as is a call harness makes itself that answers without items.
+    /// </summary>
+    public static string Classify(string kind, int items, bool truncated, bool timeout, string error, bool text = false)
     {
         ArgumentNullException.ThrowIfNull(kind);
         if (timeout)
@@ -47,7 +51,7 @@ public static partial class ProviderCallResults
             return Items;
         }
 
-        return IsInternal(kind) ? Ok : Empty;
+        return text || IsInternal(kind) ? Ok : Empty;
     }
 
     [GeneratedRegex(
