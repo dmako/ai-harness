@@ -19,4 +19,5 @@ code evidence between agents and a browser UI. Start with the embedded
 - [Trimming and Native AOT](native-aot.md)
 - [C# formatting conventions](csharp-formatting.md)
 - [MIT license](../LICENSE)
+- [Unicode Character Database notice (Unicode License v3)](third-party-notices/unicode-license-v3.txt)
 - [Unicode table third-party notice](third-party-notices/unicode-BSD.txt)

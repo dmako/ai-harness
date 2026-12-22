@@ -12,8 +12,9 @@ credential redaction happen before persistence. Scope matching, similarity and
 content hashes use stable Unicode case and word-character tables (generated from the
 Unicode Character Database by `scripts/unicode_tables.py`; a new Unicode version needs a
 migration recomputing stored content hashes, like `0029_unicode_18_content_hashes`); nanosecond
-RFC3339 timestamps retain their precision. Third-party table attribution is retained in
-[the Unicode notice](../third-party-notices/unicode-BSD.txt).
+RFC3339 timestamps retain their precision. Third-party attribution is retained in
+[the Unicode License v3 notice](../third-party-notices/unicode-license-v3.txt) for the Unicode data
+and [the Go notice](../third-party-notices/unicode-BSD.txt) for the earlier table port.
 
 Task definitions include acceptance criteria, dependencies, scope and blueprints.
 Execution models distinguish claims, progress, review, blocking, deferral and
