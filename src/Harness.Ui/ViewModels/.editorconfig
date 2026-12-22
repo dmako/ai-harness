@@ -1,0 +1,5 @@
+# Not the root: inherits the repository .editorconfig.
+[*.cs]
+# S2365: these view models expose read-only list properties that XAML binds (a binding needs a property, not a method)
+# and that are re-read only when the bound view model changes; the copies are small display lists.
+dotnet_diagnostic.S2365.severity = none

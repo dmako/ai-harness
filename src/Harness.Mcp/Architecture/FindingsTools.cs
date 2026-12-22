@@ -317,7 +317,7 @@ public static class FindingsTools
     private static JsonNode Clean<T>(T value)
     {
         var node = HarnessJson.SerializeToNode(value)!;
-        void Visit(JsonNode? item)
+        static void Visit(JsonNode? item)
         {
             if (item is JsonObject obj)
             {

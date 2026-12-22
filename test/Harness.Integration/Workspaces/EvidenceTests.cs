@@ -76,7 +76,7 @@ public sealed class EvidenceTests
                 "Unused/Unused.csproj",
                 "<Project><PropertyGroup><PackageId>Acme.Unused</PackageId><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>"
             );
-        async Task<IReadOnlyList<string>> UnusedAsync(IReadOnlyList<WorkspaceMember> members)
+        static async Task<IReadOnlyList<string>> UnusedAsync(IReadOnlyList<WorkspaceMember> members)
         {
             var evidence = new WorkspaceEvidenceReader(members, shared: true);
             var reader = new ArchitectureReader(members, evidence);

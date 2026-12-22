@@ -88,7 +88,7 @@ public sealed class UnifiedDiffTests
     [Fact]
     public void BudgetsKeepEveryFileListedAndCutAtLineEnds()
     {
-        ScmFileDiff File(string path, string diff, bool truncated = false) =>
+        static ScmFileDiff File(string path, string diff, bool truncated = false) =>
             new(path, path, false, false, false, false, diff, truncated);
 
         var whole = ScmDiffBudget.Apply([File("a", "12345\n"), File("b", "abc\n")], 100);

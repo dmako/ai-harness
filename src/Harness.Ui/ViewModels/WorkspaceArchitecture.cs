@@ -189,7 +189,7 @@ public sealed partial class SystemSection : SectionViewModel
             + (Count("broker") > 0 ? $" · {Shell.Plural(Count("broker"), "broker")}" : "")
             + $" · {s.Contracts.Count} gRPC contracts";
         // repeated code is Shared code's
-        IReadOnlyList<Finding> Own(IReadOnlyList<Finding> xs) => [.. xs.Where(x => x.Kind is not "shared-code")];
+        static IReadOnlyList<Finding> Own(IReadOnlyList<Finding> xs) => [.. xs.Where(x => x.Kind is not "shared-code")];
         Board.Show(s.Findings is { Count: > 0 } f ? Own(f) : Own(s.Smells), s.Snapshot, s.Findings is not null);
         Draw(s);
         DrawSide();

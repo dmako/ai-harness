@@ -6,7 +6,7 @@ public sealed class NestedWorktreeFilter(string root, TimeProvider? timeProvider
     private readonly string _inputRoot = Path.GetFullPath(root);
     private readonly string _root = ResolveRoot(root);
     private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly Dictionary<string, (bool Nested, DateTimeOffset At)> _cache = new(StringComparer.Ordinal);
 
     public bool Skip(string path)

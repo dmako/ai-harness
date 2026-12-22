@@ -321,7 +321,7 @@ public sealed class UiServerTests : IDisposable
     {
         public bool HasExited { get; init; }
         public int ExitCode { get; init; }
-        public IReadOnlyList<string> LastLines => lines;
+        public IReadOnlyList<string> ReadLastLines() => lines;
         public bool Stopped { get; private set; }
 
         public void Stop() => Stopped = true;

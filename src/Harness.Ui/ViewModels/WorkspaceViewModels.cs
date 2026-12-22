@@ -421,10 +421,10 @@ public sealed partial class WorkspaceMembersViewModel : ObservableObject
     public string CommonLine => $"Paths under {Common}";
     public bool CanRemove => ChosenCount > 0;
     public string RemoveLabel => ChosenCount > 0 ? $"Remove selected ({ChosenCount})" : "Remove selected";
-    public bool CanAdd => Others.Count > 0;
+    public bool CanAdd => OtherProjects().Count > 0;
     public bool IsEmpty => Rows.Count is 0;
 
-    private IReadOnlyList<ProjectInfo> Others => [.. _context.Projects.Where(p => _context.Workspace.Members.All(m => m.ProjectId != p.Id))];
+    private IReadOnlyList<ProjectInfo> OtherProjects() => [.. _context.Projects.Where(p => _context.Workspace.Members.All(m => m.ProjectId != p.Id))];
 
     partial void OnQueryChanged(string value) => Draw();
 
@@ -581,7 +581,7 @@ public sealed partial class WorkspaceMembersViewModel : ObservableObject
     [RelayCommand]
     private Task<bool> AddAsync() =>
         _context.Services.Dialogs.ShowAsync(
-            new AddProjectsDialog(_context.Services, _context.Workspace, Others)
+            new AddProjectsDialog(_context.Services, _context.Workspace, OtherProjects())
             {
                 Title = $"Add projects to {_context.Workspace.DisplayName}",
                 Wide = true,
