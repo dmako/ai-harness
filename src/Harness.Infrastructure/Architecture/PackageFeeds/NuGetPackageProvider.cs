@@ -123,7 +123,7 @@ public sealed class NuGetPackageProvider(string name, string root, NuGetProvider
         {
             return Failed(
                 request.Capability,
-                error is PackageSourceException source ? source.Kind + ": " + source.Message : error.Message
+                error is PackageSourceException source ? source.Explanation : error.Message
             );
         }
     }

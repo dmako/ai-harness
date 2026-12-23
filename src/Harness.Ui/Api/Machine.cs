@@ -320,8 +320,8 @@ public sealed class ToolVersions
 {
     public IReadOnlyList<ToolVersion> Versions { get; init; } = [];
 
-    /// <summary>The package sources that could not be read.</summary>
-    public IReadOnlyList<string> Problems { get; init; } = [];
+    /// <summary>The package sources that could not be read, each with why and how to fix it.</summary>
+    public IReadOnlyList<PackageSourceFailure> Problems { get; init; } = [];
 }
 
 public sealed class ToolVersion

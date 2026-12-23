@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -22,27 +21,6 @@ public sealed record NuGetService(
 /// <summary>One page the VulnerabilityInfo index lists (base, update), with when it last changed.</summary>
 public sealed record VulnerabilityPage(string Name, string Location, string Updated);
 
-/// <summary>Why a package source could not be read: unreachable, unauthorized or invalid (no NuGet V3 feed).</summary>
-public sealed record PackageSourceProblem(string Source, string Location, string Kind, string Detail);
-
-/// <summary>A source request that failed in a way that says something about the source.</summary>
-public sealed class PackageSourceException : Exception
-{
-    public PackageSourceException() { }
-
-    public PackageSourceException(string message)
-        : base(message) { }
-
-    public PackageSourceException(string message, Exception innerException)
-        : base(message, innerException) { }
-
-    public PackageSourceException(string kind, string message)
-        : base(message) => Kind = kind;
-
-    /// <summary>unreachable, unauthorized or invalid.</summary>
-    public string Kind { get; } = "unreachable";
-}
-
 /// <summary>
 /// Reads the NuGet V3 protocol: the service index (PackageBaseAddress/3.0.0, VulnerabilityInfo/6.7.0), a package's
 /// version list from the flat container ({base}/{id-lower}/index.json) and the vulnerability pages
@@ -55,25 +33,11 @@ public sealed class PackageSourceException : Exception
 )]
 public sealed class NuGetFeed(HttpClient http)
 {
-    private static readonly Lazy<HttpClient> Shared = new(() =>
-        Create(
-            new SocketsHttpHandler
-            {
-                AutomaticDecompression = DecompressionMethods.All,
-                PooledConnectionLifetime = TimeSpan.FromMinutes(5),
-            }
-        )
-    );
+    private static readonly Lazy<HttpClient> Shared = new(() => Create(new SocketsHttpHandler()));
 
     private static readonly Lazy<HttpClient> SharedDownloads = new(() =>
     {
-        var client = Create(
-            new SocketsHttpHandler
-            {
-                AutomaticDecompression = DecompressionMethods.All,
-                PooledConnectionLifetime = TimeSpan.FromMinutes(5),
-            }
-        );
+        var client = Create(new SocketsHttpHandler());
         client.Timeout = TimeSpan.FromSeconds(60);
         return client;
     });
@@ -84,8 +48,14 @@ public sealed class NuGetFeed(HttpClient http)
     /// <summary>The client the built-in NuGet provider reads through: as <see cref="Default"/>, 60 s for a download.</summary>
     public static HttpClient Downloads => SharedDownloads.Value;
 
+    /// <summary>A client over a handler, a socket one set up as <see cref="PackageConnection"/> does; 20 s per request.</summary>
     public static HttpClient Create(HttpMessageHandler handler, bool disposeHandler = true)
     {
+        if (handler is SocketsHttpHandler sockets)
+        {
+            PackageConnection.Configure(sockets);
+        }
+
         var client = new HttpClient(handler, disposeHandler) { Timeout = TimeSpan.FromSeconds(20) };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("harness");
         return client;
@@ -142,7 +112,7 @@ public sealed class NuGetFeed(HttpClient http)
         }
         catch (HttpRequestException error)
         {
-            throw new PackageSourceException("unreachable", error.Message);
+            throw PackageConnection.Explain(error, new Uri(location), http.Timeout);
         }
     }
 
@@ -161,7 +131,7 @@ public sealed class NuGetFeed(HttpClient http)
         }
         catch (HttpRequestException error)
         {
-            throw new PackageSourceException("unreachable", error.Message);
+            throw PackageConnection.Explain(error, new Uri(location), http.Timeout);
         }
     }
 
@@ -189,16 +159,11 @@ public sealed class NuGetFeed(HttpClient http)
         {
             response = await http.SendAsync(request, token).ConfigureAwait(false);
         }
-        catch (HttpRequestException error)
+        catch (Exception error)
+            when (error is HttpRequestException || error is OperationCanceledException && !token.IsCancellationRequested
+            )
         {
-            throw new PackageSourceException("unreachable", error.Message);
-        }
-        catch (TaskCanceledException error) when (!token.IsCancellationRequested)
-        {
-            throw new PackageSourceException(
-                "unreachable",
-                "no answer within " + http.Timeout.TotalSeconds + " s: " + error.Message
-            );
+            throw PackageConnection.Explain(error, new Uri(location), http.Timeout);
         }
 
         if (response.IsSuccessStatusCode)
@@ -215,22 +180,17 @@ public sealed class NuGetFeed(HttpClient http)
                 case HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden:
                     throw new PackageSourceException(
                         "unauthorized",
-                        (int)response.StatusCode
-                            + " "
-                            + response.ReasonPhrase
+                        PackageConnection.Status(response)
                             + (credential is { Problem.Length: > 0 } ? " (" + credential.Problem + ")" : "")
                     );
                 default:
-                    throw new PackageSourceException(
-                        "unreachable",
-                        ((int)response.StatusCode).ToString(CultureInfo.InvariantCulture) + " " + response.ReasonPhrase
-                    );
+                    throw PackageConnection.Answered(response, new Uri(location));
             }
         }
     }
 
     private static PackageSourceException Invalid(string location) =>
-        new("invalid", location + " was not found: not a NuGet V3 service index");
+        new("invalid", PackageSourceProblem.Shown(location) + " was not found: not a NuGet V3 service index");
 
     /// <summary>The service index's flat container and vulnerability index (empty when it offers none).</summary>
     public static NuGetService ParseService(string json)

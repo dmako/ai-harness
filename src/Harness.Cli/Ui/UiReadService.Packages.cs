@@ -19,7 +19,7 @@ internal sealed partial class UiReadService
     /// ?packages=name@version,… (NuGet) and npm:name@version (npm) from the sources and registries the project's NuGet
     /// and npm configurations resolve to (TASK-0141, npm in TASK-0288). The Architecture views ask for it after they
     /// have drawn, so they never wait for a package source; the answer is keyed by <see cref="PackageEcosystem.Key"/>
-    /// (NuGet's lower-case name@version, npm:name@version), and sources that cannot be read become notes.
+    /// (NuGet's lower-case name@version, npm:name@version), and sources that cannot be read are its problems.
     /// HARNESS_NUGET_OFFLINE and HARNESS_NPM_OFFLINE answer from the cache alone.
     /// </summary>
     private async Task<JsonNode?> PackagesAsync(JsonObject project, UiReadRequest request, CancellationToken token)
@@ -32,7 +32,12 @@ internal sealed partial class UiReadService
             .OfType<WantedPackage>()
             .Take(1000)
             .ToArray();
-        JsonObject result = new() { ["packages"] = new JsonObject(), ["notes"] = new JsonArray() };
+        JsonObject result = new()
+        {
+            ["packages"] = new JsonObject(),
+            ["problems"] = new JsonArray(),
+            ["notes"] = new JsonArray(),
+        };
         if (wanted.Length is 0 || root.Length is 0 || !Directory.Exists(root))
         {
             return result;
@@ -89,15 +94,8 @@ internal sealed partial class UiReadService
             packages[key] = mark;
         }
 
+        result["problems"] = SourceProblems(lookup.Problems);
         var notes = result["notes"]!.AsArray();
-        foreach (var problem in lookup.Problems)
-        {
-            notes.Add(
-                (JsonNode)
-                    $"{Place(problem)} could not be read ({problem.Kind}): no marks from it; harness doctor says more"
-            );
-        }
-
         foreach (var note in lookup.Notes)
         {
             notes.Add((JsonNode)note);
@@ -126,11 +124,23 @@ internal sealed partial class UiReadService
         return at > 0 && at < rest.Length - 1 ? new(ecosystem, rest[..at], rest[(at + 1)..]) : null;
     }
 
-    /// <summary>Where a lookup problem happened: an npm registry by its address and the key that names it.</summary>
-    private static string Place(PackageSourceProblem problem) =>
-        problem.Source is "registry" || problem.Source.EndsWith(":registry", StringComparison.Ordinal)
-            ? $"{problem.Location} ({problem.Source})"
-            : problem.Source;
+    /// <summary>
+    /// The sources that could not be read, each with its reason and fix in harness doctor's words (TASK-0292):
+    /// Architecture › Packages and Machine › Tools show them.
+    /// </summary>
+    internal static JsonArray SourceProblems(IEnumerable<PackageSourceProblem> problems) =>
+        new([
+            .. problems.Select(problem =>
+                (JsonNode)
+                    new JsonObject
+                    {
+                        ["source"] = problem.Label,
+                        ["kind"] = problem.Kind,
+                        ["reason"] = problem.Reason,
+                        ["fix"] = problem.Fix,
+                    }
+            ),
+        ]);
 
     private const string OfflineNote =
         "HARNESS_NUGET_OFFLINE is set: the marks come from the package cache alone, no package source is read";

@@ -197,7 +197,7 @@ public sealed class NuGetCatalog(
             }
             catch (PackageSourceException error)
             {
-                problems.Add($"{source.Key} ({source.Location}): {error.Kind}: {error.Message}");
+                problems.Add(Named(source, error).Explanation);
             }
         }
 
@@ -253,7 +253,7 @@ public sealed class NuGetCatalog(
             }
             catch (PackageSourceException error)
             {
-                problems.Add($"{source.Key} ({source.Location}): {error.Kind}: {error.Message}");
+                problems.Add(Named(source, error).Explanation);
             }
         }
 
@@ -268,9 +268,17 @@ public sealed class NuGetCatalog(
     /// A version's metadata: its registration leaf when the source has registrations, else its .nuspec; null when the
     /// source has neither (or a cache-only catalog has not stored them).
     /// </summary>
-    public async Task<PackageDetails?> DetailsAsync(string id, PackageVersionFound found, CancellationToken token)
+    public Task<PackageDetails?> DetailsAsync(string id, PackageVersionFound found, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(found);
+        return PackageSourceException.NamingAsync(
+            () => ReadDetailsAsync(id, found, token),
+            error => Named(found.Source, error)
+        );
+    }
+
+    private async Task<PackageDetails?> ReadDetailsAsync(string id, PackageVersionFound found, CancellationToken token)
+    {
         var lower = id.ToLowerInvariant();
         var wanted = NuGetVersion.Parse(found.Version);
         if (found.Service.Registrations.Length > 0)
@@ -339,9 +347,17 @@ public sealed class NuGetCatalog(
     /// The version's files: the global packages folder's copy when it is restored there, else its .nupkg from the
     /// cache, downloaded from the source the first time.
     /// </summary>
-    public async Task<PackageFiles> FilesAsync(string id, PackageVersionFound found, CancellationToken token)
+    public Task<PackageFiles> FilesAsync(string id, PackageVersionFound found, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(found);
+        return PackageSourceException.NamingAsync(
+            () => ReadFilesAsync(id, found, token),
+            error => Named(found.Source, error)
+        );
+    }
+
+    private async Task<PackageFiles> ReadFilesAsync(string id, PackageVersionFound found, CancellationToken token)
+    {
         var lower = id.ToLowerInvariant();
         var version = found.Version.ToLowerInvariant();
         if (Restored(lower, version) is { } restored)
@@ -465,6 +481,9 @@ public sealed class NuGetCatalog(
         Cache.SaveDocument(source.Location, kind, name, text ?? "");
         return text;
     }
+
+    private PackageSourceProblem Named(NuGetSource source, PackageSourceException error) =>
+        error.Problem ?? PackageSourceProblem.NuGet(source, settings.Credentials.GetValueOrDefault(source.Key), error);
 
     private string Configured() =>
         settings.Files.Count > 0 || settings.UserFile.Length > 0

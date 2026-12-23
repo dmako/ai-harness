@@ -1516,6 +1516,11 @@ public sealed partial class MachineToolsSection(UiServices services) : SectionVi
     /// </summary>
     private Dictionary<string, ToolVersion> _versions = new(StringComparer.Ordinal);
 
+    /// <summary>The package sources the newest versions could not be read from, each with why and how to fix it.</summary>
+    public ObservableCollection<PackageSourceFailure> Problems { get; } = [];
+
+    public bool HasProblems => Problems.Count > 0;
+
     /// <summary>The versions request of the last load, while it runs (tests wait for it).</summary>
     public Task Versions { get; private set; } = Task.CompletedTask;
 
@@ -1536,6 +1541,8 @@ public sealed partial class MachineToolsSection(UiServices services) : SectionVi
         {
             var versions = await services.Api.ToolVersionsAsync(token);
             _versions = versions.Versions.ToDictionary(v => v.Name, StringComparer.Ordinal);
+            Lists.Sync(Problems, versions.Problems);
+            OnPropertyChanged(nameof(HasProblems));
             foreach (var row in Rows)
             {
                 row.Released = Released(row.Entry);

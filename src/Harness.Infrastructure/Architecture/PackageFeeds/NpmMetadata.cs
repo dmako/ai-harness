@@ -156,7 +156,11 @@ public sealed class NpmMetadata(
     )
     {
         ArgumentNullException.ThrowIfNull(settings);
-        return PackumentAsync(settings, new Reading(settings.RegistryFor(name), mode, rethrow: true), name, token);
+        var registry = settings.RegistryFor(name);
+        return PackageSourceException.NamingAsync(
+            () => PackumentAsync(settings, new Reading(registry, mode, rethrow: true), name, token),
+            error => PackageSourceProblem.Npm(registry, settings, error)
+        );
     }
 
     /// <summary>A version's manifest from the registry that serves the package (cached 24 h); null when it has none.</summary>
@@ -169,7 +173,8 @@ public sealed class NpmMetadata(
     )
     {
         ArgumentNullException.ThrowIfNull(settings);
-        var registry = settings.RegistryFor(name).Location;
+        var entry = settings.RegistryFor(name);
+        var registry = entry.Location;
         var key = name + "@" + version;
         if (cache.Document(registry, "manifests", key) is { } cached && Usable(cached.Fetched, mode))
         {
@@ -181,9 +186,14 @@ public sealed class NpmMetadata(
             return null;
         }
 
-        var manifest = await Shared(
-                "manifest " + registry + " " + key,
-                () => _registry.ManifestAsync(settings, registry, name, version, token)
+        var manifest = await PackageSourceException
+            .NamingAsync(
+                () =>
+                    Shared(
+                        "manifest " + registry + " " + key,
+                        () => _registry.ManifestAsync(settings, registry, name, version, token)
+                    ),
+                error => PackageSourceProblem.Npm(entry, settings, error)
             )
             .ConfigureAwait(false);
         cache.SaveDocument(registry, "manifests", key, manifest is null ? "" : Serialize(manifest), Now);
@@ -204,7 +214,8 @@ public sealed class NpmMetadata(
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(text);
-        var registry = settings.RegistryFor(text.Trim()).Location;
+        var entry = settings.RegistryFor(text.Trim());
+        var registry = entry.Location;
         var key = text.Trim() + "|" + size;
         if (cache.Document(registry, "search", key) is { } cached && Usable(cached.Fetched, mode))
         {
@@ -216,7 +227,12 @@ public sealed class NpmMetadata(
             return null;
         }
 
-        var hits = await _registry.SearchAsync(settings, registry, text.Trim(), size, token).ConfigureAwait(false);
+        var hits = await PackageSourceException
+            .NamingAsync(
+                () => _registry.SearchAsync(settings, registry, text.Trim(), size, token),
+                error => PackageSourceProblem.Npm(entry, settings, error)
+            )
+            .ConfigureAwait(false);
         cache.SaveDocument(registry, "search", key, SerializeSearch(hits), Now);
         return hits;
     }
@@ -244,7 +260,7 @@ public sealed class NpmMetadata(
             }
             catch (PackageSourceException error)
             {
-                states.Add(new(registry, Problem(registry, error), null));
+                states.Add(new(registry, PackageSourceProblem.Npm(registry, settings, error), null));
             }
         }
 
@@ -255,9 +271,6 @@ public sealed class NpmMetadata(
         Now - fetched is var age
         && age >= TimeSpan.Zero
         && age < (mode is PackageLookupMode.CacheOnly ? PackageMetadata.KeptAtMost : PackageMetadata.Fresh);
-
-    private static PackageSourceProblem Problem(NpmRegistryEntry registry, PackageSourceException error) =>
-        new(registry.Key, NpmSettings.Display(registry.Location), error.Kind, error.Message);
 
     /// <summary>The versions up to dist-tags.latest (all of them without it): npm's latest is what it installs.</summary>
     private static IEnumerable<string> UpToLatest(NpmPackument? packument, IReadOnlyList<string> versions) =>
@@ -303,7 +316,7 @@ public sealed class NpmMetadata(
         }
         catch (PackageSourceException error) when (!reading.Rethrow)
         {
-            reading.Fail(Problem(reading.Registry, error));
+            reading.Fail(PackageSourceProblem.Npm(reading.Registry, settings, error));
             return null;
         }
     }
@@ -367,7 +380,7 @@ public sealed class NpmMetadata(
             }
             catch (PackageSourceException error)
             {
-                reading.Fail(Problem(reading.Registry, error));
+                reading.Fail(PackageSourceProblem.Npm(reading.Registry, settings, error));
                 return found;
             }
 

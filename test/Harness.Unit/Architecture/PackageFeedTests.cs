@@ -287,7 +287,7 @@ public sealed class PackageFeedTests : IDisposable
         var settings = Settings();
         var problems = await Metadata().CheckSourcesAsync(settings, Token);
 
-        var check = PackageSourcesCheck.Health(["feed"], problems, settings);
+        var check = PackageSourcesCheck.Health(["feed"], problems);
 
         check.Name.Should().Be("package-sources");
         check.Level.Should().Be("warn");
@@ -295,16 +295,12 @@ public sealed class PackageFeedTests : IDisposable
         check.Fix.Should().Contain("packageSourceCredentials").And.Contain("dotnet nuget update source feed");
 
         _feed.Fail(Source);
-        var unreachable = PackageSourcesCheck.Health(
-            ["feed"],
-            await Metadata().CheckSourcesAsync(settings, Token),
-            settings
-        );
+        var unreachable = PackageSourcesCheck.Health(["feed"], await Metadata().CheckSourcesAsync(settings, Token));
         unreachable.Fix.Should().Contain("dotnet nuget disable source feed");
 
         _feed.Answer(Source, ServiceIndex);
         PackageSourcesCheck
-            .Health(["feed"], await Metadata().CheckSourcesAsync(settings, Token), settings)
+            .Health(["feed"], await Metadata().CheckSourcesAsync(settings, Token))
             .Level.Should()
             .Be("ok");
     }

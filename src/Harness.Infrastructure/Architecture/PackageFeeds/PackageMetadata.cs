@@ -110,7 +110,7 @@ public sealed class PackageMetadata(
             }
             catch (PackageSourceException error)
             {
-                problems.Add(new(source.Key, source.Location, error.Kind, error.Message));
+                problems.Add(PackageSourceProblem.NuGet(source, credential, error));
                 sources[source.Location] = (null, []);
             }
         }
@@ -171,7 +171,9 @@ public sealed class PackageMetadata(
             }
             catch (PackageSourceException error)
             {
-                problems.Add(new(source.Key, source.Location, error.Kind, error.Message));
+                problems.Add(
+                    PackageSourceProblem.NuGet(source, settings.Credentials.GetValueOrDefault(source.Key), error)
+                );
             }
         }
 
@@ -348,7 +350,9 @@ public sealed class PackageMetadata(
             {
                 lock (problems)
                 {
-                    problems.Add(new(source.Key, source.Location, error.Kind, error.Message));
+                    problems.Add(
+                        PackageSourceProblem.NuGet(source, settings.Credentials.GetValueOrDefault(source.Key), error)
+                    );
                 }
             }
         }

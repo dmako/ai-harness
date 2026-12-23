@@ -105,7 +105,7 @@ internal sealed partial class UiReadService
                     })
                     .Concat(released)
                     .ToArray(),
-                ["problems"] = lookup.Problems.Select(problem => problem.Source + ": " + problem.Detail).ToArray(),
+                ["problems"] = SourceProblems(lookup.Problems),
             }
         );
     }

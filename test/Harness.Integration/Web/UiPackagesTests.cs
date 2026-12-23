@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Harness.Infrastructure.Architecture.PackageFeeds;
 using Harness.Infrastructure.Findings;
+using Harness.Integration.Registries;
 using Harness.Integration.Sync;
 using Harness.Ui.Api;
 using Xunit;
@@ -28,22 +29,7 @@ public sealed class UiPackagesTests
         using var fixture = await SyncFixture.CreateAsync();
         UiFixtureShapeTests.Seed(fixture);
         await UiFixtureShapeTests.CodeAsync(fixture);
-        fixture.Write(
-            "nuget.config",
-            $"""
-            <?xml version="1.0" encoding="utf-8"?>
-            <configuration>
-              <packageSources>
-                <clear />
-                <add key="feed" value="{Feed}" />
-              </packageSources>
-              <packageSourceMapping>
-                <clear />
-                <packageSource key="feed"><package pattern="*" /></packageSource>
-              </packageSourceMapping>
-            </configuration>
-            """
-        );
+        fixture.Write("nuget.config", NuGetConfig(Feed));
         var cache = PackageMetadataCache.For(Path.Combine(fixture.Global, "config.toml"));
         var at = DateTimeOffset.UtcNow.AddHours(-2);
         cache.SaveService(
@@ -310,4 +296,142 @@ public sealed class UiPackagesTests
             + task.Notes;
         raw.Should().NotContain(Secret);
     }
+
+    /// <summary>
+    /// A NuGet source and an npm registry whose certificate comes from an unknown CA (TASK-0292): the packages answer
+    /// names each with its URL, the reason and the fix, word for word as harness doctor's checks do.
+    /// </summary>
+    [Fact]
+    public async Task SourcesThatCannotBeReadSayWhyAndHowToFixItInDoctorsWords()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        UiFixtureShapeTests.Seed(fixture);
+        await UiFixtureShapeTests.CodeAsync(fixture);
+        await using var feed = new TlsPackageServer();
+        await using var registry = new TlsPackageServer();
+        fixture.Write("nuget.config", NuGetConfig(feed.Url + "index.json"));
+        fixture.Write("ClientApp/.npmrc", $"registry={registry.Url}\n");
+        fixture.Write(
+            "ClientApp/package.json",
+            """
+            { "name": "client", "private": true, "dependencies": { "left-pad": "1.0.0" } }
+            """
+        );
+        fixture.Write(
+            "ClientApp/package-lock.json",
+            """
+            { "name": "client", "lockfileVersion": 3, "requires": true,
+              "packages": {
+                "": { "name": "client", "dependencies": { "left-pad": "1.0.0" } },
+                "node_modules/left-pad": { "version": "1.0.0" }
+              } }
+            """
+        );
+        await fixture.CommitAsync("a client app");
+        var absent = Path.Combine(fixture.DirectoryRoot, "absent.npmrc");
+        await using var server = await UiFixture.StartAsync(
+            fixture,
+            environment: new Dictionary<string, string>
+            {
+                // both sources are on the loopback address
+                ["HARNESS_NUGET_OFFLINE"] = "0",
+                ["HARNESS_NPM_OFFLINE"] = "0",
+                ["npm_config_userconfig"] = absent,
+                ["npm_config_globalconfig"] = absent,
+                ["NO_PROXY"] = "127.0.0.1",
+            }
+        );
+        var id = (string)
+            JsonNode.Parse(await server.Client.GetStringAsync("/api/projects", Token))!["projects"]![0]!["id"]!;
+        var api = new HarnessApi(server.Client) { Origin = "http://" + server.Client.BaseAddress!.Authority };
+
+        var marks = await api.PackageMarksAsync(id, ["Newtonsoft.Json@13.0.1", "npm:left-pad@1.0.0"], Token);
+
+        marks.Packages.Should().BeEmpty();
+        marks.Notes.Should().BeEmpty();
+        marks
+            .Problems.Select(p => (p.Source, p.Kind))
+            .Should()
+            .Equal(($"feed ({feed.Url}index.json)", "tls"), ($"{registry.Url} (registry)", "tls"));
+        marks
+            .Problems.Should()
+            .OnlyContain(p =>
+                p.Reason.Contains("the certificate's issuer is not trusted", StringComparison.Ordinal)
+                && p.Fix.Contains("trust store", StringComparison.Ordinal)
+            );
+
+        // harness doctor's checks of the same repository, reading the same sources
+        var global = Path.Combine(fixture.DirectoryRoot, "doctor", "config.toml");
+        var nuget = await PackageSourcesCheck.CheckAsync(fixture.Root, global, "", null, Token);
+        var npm = await NpmRegistriesCheck.CheckAsync(
+            fixture.Root,
+            global,
+            "",
+            "",
+            null,
+            Token,
+            new Dictionary<string, string>()
+        );
+        foreach (var (check, problem) in new[] { (nuget!, marks.Problems[0]), (npm!, marks.Problems[1]) })
+        {
+            check.Detail.Should().Contain(problem.Source + ": " + problem.Reason);
+            check.Fix.Should().Be(problem.Fix);
+        }
+
+        (feed.Requests, registry.Requests).Should().Be((0, 0));
+    }
+
+    /// <summary>
+    /// Machine › Tools reads the newest version of a pinned provider package from the sources of the user's folder,
+    /// which the test can only point elsewhere where HOME names it.
+    /// </summary>
+    [Fact]
+    public async Task MachineToolsGiveTheSameReasonAndFixForTheirPackageSource()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows takes the user's folder from the account, not from HOME");
+        using var fixture = await SyncFixture.CreateAsync();
+        await using var feed = new TlsPackageServer();
+        var tools = Path.Combine(fixture.DirectoryRoot, "dnx-on-path");
+        Directory.CreateDirectory(tools);
+        await File.WriteAllTextAsync(Path.Combine(tools, "dnx"), "", Token);
+        await File.WriteAllTextAsync(
+            Path.Combine(fixture.DirectoryRoot, "nuget.config"),
+            NuGetConfig(feed.Url + "index.json"),
+            Token
+        );
+        await using var server = await UiFixture.StartAsync(
+            fixture,
+            environment: new Dictionary<string, string>
+            {
+                ["HARNESS_NUGET_OFFLINE"] = "0",
+                ["PATH"] = tools + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH"),
+                ["NO_PROXY"] = "127.0.0.1",
+            }
+        );
+        var api = new HarnessApi(server.Client) { Origin = "http://" + server.Client.BaseAddress!.Authority };
+        await api.SwitchToolAsync("roslyn-backed-mcp", true, Token);
+
+        var versions = await api.ToolVersionsAsync(Token);
+
+        var problem = versions.Problems.Should().ContainSingle().Subject;
+        problem.Source.Should().Be($"feed ({feed.Url}index.json)");
+        problem.Kind.Should().Be("tls");
+        problem.Reason.Should().Contain("the certificate's issuer is not trusted");
+        problem.Fix.Should().Contain("trust store");
+    }
+
+    private static string NuGetConfig(string location) =>
+        $"""
+            <?xml version="1.0" encoding="utf-8"?>
+            <configuration>
+              <packageSources>
+                <clear />
+                <add key="feed" value="{location}" />
+              </packageSources>
+              <packageSourceMapping>
+                <clear />
+                <packageSource key="feed"><package pattern="*" /></packageSource>
+              </packageSourceMapping>
+            </configuration>
+            """;
 }

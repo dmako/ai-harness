@@ -662,8 +662,8 @@ package source mapping applied; local folder sources are not read):
 - **Credentials:** `packageSourceCredentials` (Username with
   ClearTextPassword, `%VARIABLES%` expanded, or an encrypted Password,
   decrypted with DPAPI on Windows), sent as Basic authentication. A source
-  answering 401/403 is reported as unauthorized, one that does not answer as
-  unreachable, never guessed.
+  answering 401/403 is reported as unauthorized; see *When a package source
+  cannot be read* for the others.
 - **Cache:** beside the global configuration in `cache/nuget/<source
   hash>/` (`service.json`, `versions/<id>.json`, `vulnerabilities/`). A
   version list and a service index are kept 24 h; the vulnerability index
@@ -674,8 +674,7 @@ package source mapping applied; local folder sources are not read):
   never waits for a source. `HARNESS_NUGET_OFFLINE=1` keeps every lookup to
   the cache.
 - **Doctor:** `package-sources` reads each enabled source's service index
-  and names the fix for a source it cannot read (credentials, the URL, or
-  `dotnet nuget disable source`).
+  and gives the reason and fix for a source it cannot read.
 
 Only packages a project references directly are looked up; transitive ones
 are out of scope. The built-in nuget provider's `package_api` (see
@@ -753,14 +752,52 @@ folder names, as npm would; npm's own cache is never read.
   `HARNESS_NPM_OFFLINE=1` and `[architecture.packages] enabled = false`.
 - **Doctor:** `npm-registries` reads each registry of the package folders
   (up to 20, `node_modules` skipped) with `GET /-/ping` and an empty advisories
-  request, neither naming a package, and names the fix for one it cannot read
-  (a token in `.npmrc` or `npm login`, the URL, the network or proxy). It
-  says which registries do not answer the advisories endpoint and which
+  request, neither naming a package, and gives the reason and fix for one it
+  cannot read. It says which registries do not answer the advisories endpoint and which
   variables the configuration names but are not set, never a value.
 
 Proxies come from the environment (`HTTPS_PROXY`, `NO_PROXY`) or the
 system; npm's `proxy`, `https-proxy`, `ca` and `strict-ssl` settings are not
-read, and a registry URL with a user in it is not used.
+read, and a registry URL with a user in it is not used. An answer has 20 s to
+start (60 s for `package_api`).
+
+### When a package source cannot be read
+
+Architecture › Packages, Machine › Agents and providers, `harness doctor`
+(`package-sources`, `npm-registries`) and `package_api` name the source with
+its URL and give the same reason and fix, for NuGet sources and npm
+registries:
+
+| Reason | What happened | Fix |
+|---|---|---|
+| `TLS failed, the certificate's issuer is not trusted: …` | the server answers, but its certificate comes from a CA this computer does not know (a company's own CA, a proxy that inspects TLS) or is self-signed | add the root CA certificate to the trust store of the system harness runs on (below) |
+| `TLS failed, the certificate is for …, not for …` | the certificate names another host | use the name it is for, or have the certificate reissued |
+| `TLS failed, the certificate of … expired on …` | it, or a CA certificate of its chain, is out of date (`is not valid before …` for one that is not valid yet) | have it renewed; check this computer's clock |
+| `TLS failed, the TLS handshake with … failed` | no common TLS version, an http port, or a client certificate is wanted | check the port, the TLS versions and the client certificate |
+| `unreachable, the host name … cannot be resolved` | the DNS does not know the host | check the name, the DNS or the VPN |
+| `unreachable, … refused the connection` | nothing listens on that port | check the port and the server |
+| `unreachable, no connection to … in time` | the connection did not open within 10 s | check the network, VPN or firewall |
+| `unreachable, … did not answer within … s` | connected, but no answer came | try again; check the server |
+| `unreachable, the proxy … did not let the connection to … through` | the proxy refused it or wants credentials | check `HTTPS_PROXY`, `NO_PROXY` or the system's proxy |
+| `unreachable, … answered 503 …` | the server answered with an error | try again later, or ask whoever runs it |
+| `unauthorized, 401 …` | no credential, or a refused one | `packageSourceCredentials`; a token in `.npmrc` or `npm login` |
+| `invalid, …` | the address is no NuGet V3 feed or npm registry | correct the URL |
+
+A certificate with several faults gives each of them with its fix. The trust
+store is the operating system's:
+
+- **Windows:** `certutil -addstore Root <ca.crt>` as administrator, or
+  `certutil -user -addstore Root <ca.crt>` for one user.
+- **Linux:** on Debian and Ubuntu, copy the certificate as a `.crt` file in PEM
+  form to `/usr/local/share/ca-certificates` and run `sudo
+  update-ca-certificates`; on Fedora and RHEL, copy it to
+  `/etc/pki/ca-trust/source/anchors` and run `sudo update-ca-trust`.
+- **macOS:** `sudo security add-trusted-cert -d -r trustRoot -k
+  /Library/Keychains/System.keychain <ca.crt>`.
+
+Certificates are always validated, and nothing turns that off. URLs are shown
+without a user, a query or the token of a pre-authenticated feed's path
+(`…/auth/{token}/…`), and no message holds a credential.
 
 ### Built-in search
 

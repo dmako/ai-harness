@@ -3,6 +3,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:vm="using:Harness.Ui.ViewModels"
              xmlns:preview="using:Harness.Ui.Preview"
+             xmlns:api="using:Harness.Ui.Api"
              xmlns:views="using:Harness.Ui.Views"
              xmlns:c="using:Harness.Ui.Controls"
              x:Class="Harness.Ui.Views.MachineView"
@@ -197,6 +198,17 @@
               </ItemsControl.ItemTemplate>
             </ItemsControl>
           </Border>
+          <!-- the package sources the newest versions could not be read from -->
+          <ItemsControl Name="ToolProblems" ItemsSource="{Binding Problems}" IsVisible="{Binding HasProblems}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><StackPanel Spacing="6" /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="api:PackageSourceFailure">
+                <views:SourceFailureView />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
           <SelectableTextBlock Classes="muted small" Text="{Binding Config, StringFormat='Providers are set up in {0}'}" TextWrapping="Wrap"
                                IsVisible="{Binding Config, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
         </StackPanel>

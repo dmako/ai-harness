@@ -338,6 +338,26 @@ public sealed class MachinePagesTests
     });
 
     [Fact]
+    public Task APackageSourceTheVersionsCannotBeReadFromSaysWhyAndHowToFixIt() => Ui.RunAsync(() =>
+        UiChecks.AssertAsync(async (width, height) =>
+        {
+            var api = new FixtureApi();
+            api.Answers["/api/tools"] = """{"config":"config.toml","tools":[{"name":"roslyn-backed-mcp","title":"roslyn-backed-mcp","kind":"provider","executable":"dnx","state":"configured","detail":"[providers.roslyn-backed-mcp] starts Darylmcd.RoslynMcp 5.3.0 through dnx","can_set_up":false,"on":true,"package":"Darylmcd.RoslynMcp","version":"5.3.0","default_version":"5.5.0"}]}""";
+            api.Answers["/api/tools/versions"] = """{"versions":[{"name":"roslyn-backed-mcp","package":"Darylmcd.RoslynMcp","version":"5.3.0"}],"problems":[{"source":"feed (https://packages.example-corporation.test/v3/index.json)","kind":"tls","reason":"TLS failed, the certificate's issuer is not trusted: packages.example-corporation.test presents a certificate issued by \"Example Root CA\", which is not in this computer's trust store","fix":"if that is your organization's CA, or one you trust, add its root certificate to the Windows trust store: in a terminal run as administrator, certutil -addstore Root <ca.crt> (for your user alone: certutil -user -addstore Root <ca.crt>)"}]}""";
+            var (window, _, model) = await Ui.OpenMainAsync(width, height, api: api, address: "#/machine");
+            var page = model.Page.Should().BeOfType<MachinePage>().Subject;
+            await Ui.UntilAsync(() => page.Tools.HasContent);
+            await page.Tools.Versions;
+            Ui.Settle();
+            var problem = page.Tools.Problems.Should().ContainSingle().Subject;
+            var view = window.GetVisualDescendants().OfType<SourceFailureView>().Single();
+            view.IsEffectivelyVisible.Should().BeTrue();
+            view.GetVisualDescendants().OfType<SelectableTextBlock>().Select(t => t.Text)
+                .Should().Equal(problem.Title, problem.Reason, "Fix: " + problem.Fix);
+            return window;
+        }));
+
+    [Fact]
     public Task APinnedProviderShowsANewerVersionIsUpdatedAndRestartedSoItsServerStartsIt() => Ui.RunAsync(async () =>
     {
         const string Roslyn = """{"name":"roslyn-backed-mcp","title":"roslyn-backed-mcp","kind":"provider","executable":"dnx","state":"configured","detail":"[providers.roslyn-backed-mcp] starts Darylmcd.RoslynMcp {0} through dnx","can_set_up":false,"on":true,"package":"Darylmcd.RoslynMcp","version":"{0}","default_version":"5.5.0"}""";

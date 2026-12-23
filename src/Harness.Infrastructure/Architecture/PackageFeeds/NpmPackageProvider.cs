@@ -97,7 +97,10 @@ public sealed class NpmPackageProvider(string name, string root, NpmProviderOpti
             return Failed(request.Capability, "package lookups are off ([architecture.packages] enabled = false)");
         }
 
-        var metadata = new NpmMetadata(NpmMetadataCache.For(options.GlobalConfigurationPath), options.Http);
+        var metadata = new NpmMetadata(
+            NpmMetadataCache.For(options.GlobalConfigurationPath),
+            options.Http ?? NpmRegistry.Patient
+        );
         var mode = options.Offline ? PackageLookupMode.CacheOnly : PackageLookupMode.Network;
         try
         {
@@ -109,7 +112,7 @@ public sealed class NpmPackageProvider(string name, string root, NpmProviderOpti
         }
         catch (PackageSourceException error)
         {
-            return Failed(request.Capability, error.Kind + ": " + error.Message);
+            return Failed(request.Capability, error.Explanation);
         }
     }
 

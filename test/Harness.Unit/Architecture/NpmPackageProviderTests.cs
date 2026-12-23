@@ -263,7 +263,7 @@ public sealed class NpmPackageProviderTests : IDisposable
             .Error!.Message.Should()
             .Contain("left-pad has no version 9.9.9")
             .And.Contain("newest: 1.0.0, 1.1.0, 1.3.0");
-        unreachable.Error!.Message.Should().Contain("unreachable: ");
+        unreachable.Error!.Message.Should().Contain("unreachable, ");
         missing.Provider.Should().Be("npm");
     }
 

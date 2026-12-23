@@ -465,7 +465,9 @@ public sealed partial class StructureSection : SectionViewModel
         {
             UnitLine = UnitLineOf(u);
         }
-        PackageNotes = Unit is { Packages.Count: > 0 } && _marks is { Notes.Count: > 0 } m ? string.Join("; ", m.Notes) : null;
+        PackageNotes = Unit is { Packages.Count: > 0 } && _marks is { } m && m.Problems.Count + m.Notes.Count > 0
+            ? string.Join("; ", m.Problems.Select(p => $"{p.Title}: {p.Reason} (Packages says how to fix it)").Concat(m.Notes))
+            : null;
     }
 
     /// <summary>How to use the side panel: select a row or column of the matrix, or a node of the graph.</summary>

@@ -180,6 +180,17 @@
               <Button Name="PkgTaskAll" Classes="ghost small" Content="{Binding TaskAllLabel}" AutomationProperties.Name="{Binding TaskAllLabel}"
                       IsVisible="{Binding CanTaskAll}" Command="{Binding CreateAllCommand}" />
             </WrapPanel>
+            <!-- the sources that could not be read: why, and how to fix it -->
+            <ItemsControl Name="PackagesProblems" ItemsSource="{Binding Problems}" IsVisible="{Binding HasProblems}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><StackPanel Spacing="6" /></ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="api:PackageSourceFailure">
+                  <views:SourceFailureView />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
             <TextBlock Name="PackagesNotes" Classes="muted small" Text="{Binding Notes}" TextWrapping="Wrap"
                        IsVisible="{Binding Notes, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
             <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" IsVisible="{Binding !IsEmpty}">

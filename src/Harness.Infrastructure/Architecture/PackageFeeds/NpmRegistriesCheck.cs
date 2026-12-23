@@ -44,7 +44,7 @@ public static class NpmRegistriesCheck
         }
 
         var metadata = NpmMetadata.For(globalConfigurationPath, http);
-        List<(NpmRegistryState State, NpmSettings Settings)> states = [];
+        List<NpmRegistryState> states = [];
         List<string> errors = [];
         foreach (var folder in folders)
         {
@@ -53,11 +53,7 @@ public static class NpmRegistriesCheck
             var unread = settings
                 .Registries.Where(registry =>
                     !states.Any(state =>
-                        string.Equals(
-                            state.State.Registry.Location,
-                            registry.Location,
-                            StringComparison.OrdinalIgnoreCase
-                        )
+                        string.Equals(state.Registry.Location, registry.Location, StringComparison.OrdinalIgnoreCase)
                     )
                 )
                 .ToArray();
@@ -66,27 +62,20 @@ public static class NpmRegistriesCheck
                 continue;
             }
 
-            states.AddRange(
-                (await metadata.CheckRegistriesAsync(settings, token, unread).ConfigureAwait(false)).Select(state =>
-                    (state, settings)
-                )
-            );
+            states.AddRange(await metadata.CheckRegistriesAsync(settings, token, unread).ConfigureAwait(false));
         }
 
         return Health(states, errors);
     }
 
     /// <summary>The check from how each registry answered, with the configuration's errors.</summary>
-    public static HealthCheck Health(
-        IReadOnlyList<(NpmRegistryState State, NpmSettings Settings)> states,
-        IReadOnlyList<string> errors
-    )
+    public static HealthCheck Health(IReadOnlyList<NpmRegistryState> states, IReadOnlyList<string> errors)
     {
         ArgumentNullException.ThrowIfNull(states);
         ArgumentNullException.ThrowIfNull(errors);
-        var read = states.Where(item => item.State.Problem is null).ToArray();
-        var withoutAdvisories = read.Where(item => item.State.Advisories is false)
-            .Select(item => Label(item.State.Registry))
+        var read = states.Where(item => item.Problem is null).ToArray();
+        var withoutAdvisories = read.Where(item => item.Advisories is false)
+            .Select(item => Label(item.Registry))
             .ToArray();
         var configuration =
             errors.Count > 0
@@ -98,14 +87,14 @@ public static class NpmRegistriesCheck
                     + string.Join(", ", withoutAdvisories)
                     + ", which does not answer npm's advisories endpoint"
                 : "";
-        var failed = states.Where(item => item.State.Problem is not null).ToArray();
+        var failed = states.Select(item => item.Problem).OfType<PackageSourceProblem>().ToArray();
         if (failed.Length is 0)
         {
             return new(
                 Name,
                 errors.Count > 0 ? "warn" : "ok",
                 "npm versions and advisories are read from "
-                    + string.Join(", ", read.Select(item => Label(item.State.Registry)))
+                    + string.Join(", ", read.Select(item => Label(item.Registry)))
                     + advisories
                     + configuration,
                 errors.Count > 0
@@ -118,45 +107,16 @@ public static class NpmRegistriesCheck
             Name,
             "warn",
             "npm package metadata cannot be read from "
-                + string.Join(
-                    "; ",
-                    failed.Select(item =>
-                        $"{Label(item.State.Registry)}: {item.State.Problem!.Kind}, {item.State.Problem.Detail}"
-                    )
-                )
+                + string.Join("; ", failed.Select(problem => problem.Text))
                 + "; Architecture shows no newer versions or vulnerabilities from it"
                 + advisories
                 + configuration,
-            string.Join("\n", failed.Select(item => Fix(item.State, item.Settings)))
+            PackageSourcesCheck.Fixes(failed)
         );
     }
 
     private static string Label(NpmRegistryEntry registry) =>
-        $"{NpmSettings.Display(registry.Location)} ({registry.Key})";
-
-    private static string Fix(NpmRegistryState state, NpmSettings settings)
-    {
-        var registry = state.Registry;
-        var url = NpmSettings.Display(registry.Location);
-        var prefix = Uri.TryCreate(registry.Location, UriKind.Absolute, out var uri) ? NpmSettings.NerfDart(uri) : url;
-        var credential = uri is null ? null : settings.CredentialFor(uri);
-        var now = credential switch
-        {
-            { Problem.Length: > 0 } => " (its credential now: " + credential.Problem + ")",
-            not null => " (its " + credential.Kind + " credential from " + credential.Origin + " was refused)",
-            _ => "",
-        };
-        return state.Problem!.Kind switch
-        {
-            "unauthorized" => $"give {url} a credential: add '{prefix}:_authToken=${{NPM_TOKEN}}' to the project's "
-                + ".npmrc and set NPM_TOKEN, or run npm login --registry="
-                + url
-                + " (which stores it in the user's .npmrc)"
-                + now,
-            "invalid" => $"point {registry.Key} ({registry.Origin}) at an npm registry",
-            _ => $"check {registry.Key} in {registry.Origin} ({url}) and the network or proxy",
-        };
-    }
+        $"{PackageSourceProblem.Shown(registry.Location)} ({registry.Key})";
 
     /// <summary>
     /// The folders holding a package.json within four folders of the root, the root first; node_modules, hidden

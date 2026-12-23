@@ -79,21 +79,32 @@ public sealed class NpmRegistry(HttpClient http, Func<NpmCredential, HttpClient>
 
     private const int MostRedirects = 5;
 
-    private static readonly Lazy<HttpClient> Shared = new(() => Create(new SocketsHttpHandler()));
+    private static readonly Lazy<HttpClient> Shared = new(() =>
+    {
+        var client = Create(new SocketsHttpHandler());
+        client.Timeout = TimeSpan.FromSeconds(20);
+        return client;
+    });
+
+    private static readonly Lazy<HttpClient> SharedPatient = new(() => Create(new SocketsHttpHandler()));
 
     private static readonly ConcurrentDictionary<string, HttpClient> CertificateClients = new(StringComparer.Ordinal);
 
-    /// <summary>The process's client for npm registries: decompressing, redirects left to harness, 60 s per request.</summary>
+    /// <summary>
+    /// The process's client for npm registries: decompressing, redirects left to harness, 20 s until an answer starts,
+    /// so harness ui (which waits 30 s) can still name a registry that does not answer.
+    /// </summary>
     public static HttpClient Default => Shared.Value;
+
+    /// <summary>The client the built-in npm provider reads through: as <see cref="Default"/>, 60 s.</summary>
+    public static HttpClient Patient => SharedPatient.Value;
 
     /// <summary>A client over a handler: redirects are not followed by it (harness follows them), 60 s per request.</summary>
     public static HttpClient Create(SocketsHttpHandler handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
         handler.AllowAutoRedirect = false;
-        handler.AutomaticDecompression = DecompressionMethods.All;
-        handler.PooledConnectionLifetime = TimeSpan.FromMinutes(5);
-        var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(60) };
+        var client = new HttpClient(PackageConnection.Configure(handler)) { Timeout = TimeSpan.FromSeconds(60) };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("harness");
         return client;
     }
@@ -144,7 +155,7 @@ public sealed class NpmRegistry(HttpClient http, Func<NpmCredential, HttpClient>
         }
         catch (Exception error) when (error is HttpRequestException or IOException)
         {
-            throw new PackageSourceException("unreachable", error.Message);
+            throw PackageConnection.Explain(error, new Uri(registry), http.Timeout);
         }
     }
 
@@ -294,7 +305,7 @@ public sealed class NpmRegistry(HttpClient http, Func<NpmCredential, HttpClient>
         }
         catch (HttpRequestException error)
         {
-            throw new PackageSourceException("unreachable", error.Message);
+            throw PackageConnection.Explain(error, new Uri(location), http.Timeout);
         }
     }
 
@@ -345,16 +356,12 @@ public sealed class NpmRegistry(HttpClient http, Func<NpmCredential, HttpClient>
                     .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token)
                     .ConfigureAwait(false);
             }
-            catch (HttpRequestException error)
+            catch (Exception error)
+                when (error is HttpRequestException
+                    || error is OperationCanceledException && !token.IsCancellationRequested
+                )
             {
-                throw new PackageSourceException("unreachable", error.Message);
-            }
-            catch (TaskCanceledException error) when (!token.IsCancellationRequested)
-            {
-                throw new PackageSourceException(
-                    "unreachable",
-                    "no answer within " + client.Timeout.TotalSeconds + " s: " + error.Message
-                );
+                throw PackageConnection.Explain(error, url, client.Timeout);
             }
 
             if (response.IsSuccessStatusCode)
@@ -377,7 +384,7 @@ public sealed class NpmRegistry(HttpClient http, Func<NpmCredential, HttpClient>
                     {
                         throw new PackageSourceException(
                             "unreachable",
-                            "a redirect from " + NpmSettings.Display(url.AbsoluteUri) + " to an insecure URL"
+                            "a redirect from " + PackageSourceProblem.Shown(url.AbsoluteUri) + " to an insecure URL"
                         );
                     }
 
@@ -400,27 +407,24 @@ public sealed class NpmRegistry(HttpClient http, Func<NpmCredential, HttpClient>
                     case HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden:
                         throw new PackageSourceException(
                             "unauthorized",
-                            status
-                                + " "
-                                + response.ReasonPhrase
+                            PackageConnection.Status(response)
                                 + credential switch
                                 {
                                     { Problem.Length: > 0 } => " (" + credential.Problem + ")",
-                                    null => " (no credential for " + NpmSettings.NerfDart(url) + ")",
+                                    null => " (no credential for "
+                                        + PackageSourceProblem.Shown(NpmSettings.NerfDart(url))
+                                        + ")",
                                     _ => "",
                                 }
                         );
                     default:
-                        throw new PackageSourceException(
-                            "unreachable",
-                            status.ToString(CultureInfo.InvariantCulture) + " " + response.ReasonPhrase
-                        );
+                        throw PackageConnection.Answered(response, url);
                 }
             }
         }
     }
 
-    /// <summary>A client presenting the credential's client certificate, one per certificate in this process.</summary>
+    /// <summary>A client presenting the credential's client certificate, one per certificate and timeout in this process.</summary>
     private HttpClient Client(NpmCredential credential)
     {
         if (certificateClients is not null)
@@ -431,7 +435,7 @@ public sealed class NpmRegistry(HttpClient http, Func<NpmCredential, HttpClient>
         try
         {
             return CertificateClients.GetOrAdd(
-                credential.CertificateFile + "\n" + credential.KeyFile,
+                credential.CertificateFile + "\n" + credential.KeyFile + "\n" + http.Timeout,
                 _ =>
                 {
                     using var pem = X509Certificate2.CreateFromPemFile(credential.CertificateFile, credential.KeyFile);
@@ -440,7 +444,9 @@ public sealed class NpmRegistry(HttpClient http, Func<NpmCredential, HttpClient>
                     var certificate = X509CertificateLoader.LoadPkcs12(pem.Export(X509ContentType.Pkcs12), null);
                     var handler = new SocketsHttpHandler();
                     handler.SslOptions.ClientCertificates = [certificate];
-                    return Create(handler);
+                    var client = Create(handler);
+                    client.Timeout = http.Timeout;
+                    return client;
                 }
             );
         }

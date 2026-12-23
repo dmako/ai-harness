@@ -761,12 +761,28 @@ when nothing else is configured. A private feed is read with the
 credentials of its `packageSourceCredentials` (a `ClearTextPassword` may
 name an environment variable, `%FEED_TOKEN%`; an encrypted `Password` is
 read on Windows only). Answers are cached on this machine for a day, so the
-view draws at once and the marks follow; offline, or when a source cannot
-be read, the view stays as it is with a short note, and `harness doctor`
-reports the source as `package-sources` with how to fix it. npm packages
-come from the registries each package folder's npm configuration names
-(`.npmrc`, with its tokens), checked by `harness doctor` as
-`npm-registries`; see the reference's *npm registries*.
+view draws at once and the marks follow; offline, the view stays as it is
+with a short note. npm packages come from the registries each package
+folder's npm configuration names (`.npmrc`, with its tokens); see the
+reference's *npm registries*.
+
+When a source cannot be read, Architecture › Packages names it with its URL,
+says why and how to fix it, for example:
+
+> **https://npm.example.com/ (registry) could not be read**
+> TLS failed, the certificate's issuer is not trusted: npm.example.com
+> presents a certificate issued by "Example Root CA", which is not in this
+> computer's trust store
+> Fix: if that is your organization's CA, or one you trust, add its root
+> certificate to the Windows trust store: …
+
+The reason tells a refused certificate (an issuer that is not trusted,
+another host's name, an expired one) from a host name that cannot be
+resolved, a refused connection, no answer in time, a proxy, a refused
+credential and an address that is no NuGet feed or npm registry; the
+reference's *When a package source cannot be read* lists them. `harness
+doctor` (`package-sources`, `npm-registries`), Machine › Agents and
+providers and `package_api` give the same reason and fix.
 
 Architecture › Packages lists every package referenced directly once per
 ecosystem, with the versions its manifests use; when the repository has

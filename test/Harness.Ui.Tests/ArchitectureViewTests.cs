@@ -1119,7 +1119,8 @@ public sealed class ArchitectureViewTests
                                {"severity":"high","url":"https://github.com/advisories/GHSA-5crp-9r3c-p9vr","versions":"< 13.0.2","fixed":"13.0.2"}]},
           "newtonsoft.json@13.0.3":{"version":"13.0.3","vulnerabilities":[]},
           "serilog@4.0.0":{"version":"4.0.0","vulnerabilities":[]}},
-         "notes":["https://private.test/v3/index.json could not be read (unauthorized): no marks from it; harness doctor says more"]}
+         "problems":[{"source":"feed (https://private.test/v3/index.json)","kind":"unauthorized","reason":"unauthorized, 401 Unauthorized","fix":"give 'feed' credentials"}],
+         "notes":["HARNESS_NPM_OFFLINE is set"]}
         """;
 
     [Fact]
@@ -1165,7 +1166,8 @@ public sealed class ArchitectureViewTests
         (serilog.IsCurrent, serilog.Latest, serilog.HasAdvisories, serilog.CanTask).Should().Be((true, null, false, false));
         serilog.LatestName.Should().Be("Serilog: 4.0.0 is the newest stable version");
         table.Summary.Should().Be("2 direct packages · 1 with a newer stable version · 1 with known vulnerabilities");
-        table.Notes.Should().Contain("https://private.test/v3/index.json could not be read (unauthorized)");
+        table.Notes.Should().Be("HARNESS_NPM_OFFLINE is set");
+        table.Problems.Should().ContainSingle().Which.Title.Should().Be("feed (https://private.test/v3/index.json) could not be read");
         table.CanTaskAll.Should().BeFalse("one package alone needs an update");
 
         // the row shows a tick or an exclamation with the version; a high advisory stands out
@@ -1197,6 +1199,67 @@ public sealed class ArchitectureViewTests
         Named("PkgTask").Should().BeEmpty();
         window.Close();
     });
+
+    // two sources that cannot be read, in the long words an untrusted CA of a long host name gets on Linux
+    private const string UnreadableSources = """
+        [{"source":"https://artifacts.platform-engineering.example-corporation.test/repository/npm-virtual-with-a-long-name/ (@example-corporation:registry)","kind":"tls",
+          "reason":"TLS failed, the certificate's issuer is not trusted: artifacts.platform-engineering.example-corporation.test presents a certificate issued by \"Example Corporation Issuing Certificate Authority G2\", which is not in this computer's trust store",
+          "fix":"if that is your organization's CA, or one you trust, add its root certificate to the system trust store: on Debian or Ubuntu copy it as a .crt file in PEM form to /usr/local/share/ca-certificates and run sudo update-ca-certificates; on Fedora or RHEL copy it to /etc/pki/ca-trust/source/anchors and run sudo update-ca-trust"},
+         {"source":"feed (https://private.test/v3/index.json)","kind":"unauthorized","reason":"unauthorized, 401 Unauthorized",
+          "fix":"give 'feed' credentials in packageSourceCredentials of nuget.config or the user-level NuGet.Config (Username and ClearTextPassword, which may name an environment variable such as %FEED_TOKEN%): dotnet nuget update source feed --username <user> --password <token> --store-password-in-clear-text"}]
+        """;
+
+    [Fact]
+    public Task PackagesNameEachSourceThatCannotBeReadWithItsReasonAndFix() => Ui.RunAsync(async () =>
+    {
+        var api = Api();
+        api.Answers[Root + "/packages"] = $$"""{"packages":{},"problems":{{UnreadableSources}},"notes":[]}""";
+        var (window, _, model) = await OpenAsync("architecture/packages", api);
+        var table = Architecture(model).Structure.Dependencies;
+        await Ui.UntilAsync(() => table.HasProblems);
+        Ui.Settle();
+
+        string?[] Shown(string name) =>
+        [
+            .. window.GetVisualDescendants().OfType<SelectableTextBlock>()
+                .Where(t => t.Name == name && t.IsEffectivelyVisible).Select(t => t.Text),
+        ];
+        Shown("SourceFailureTitle").Should().Equal(table.Problems.Select(p => p.Source + " could not be read"));
+        Shown("SourceFailureReason").Should().Equal(table.Problems.Select(p => p.Reason));
+        Shown("SourceFailureFix").Should().Equal(table.Problems.Select(p => "Fix: " + p.Fix));
+        table.Notes.Should().BeNull();
+        window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible)
+            .Should().NotContain(t => (t.Text ?? "").Contains("harness doctor", StringComparison.Ordinal));
+
+        // read again without a problem: they go
+        api.Answers[Root + "/packages"] = """{"packages":{},"notes":[]}""";
+        await Architecture(model).Structure.LoadAsync();
+        await Ui.UntilAsync(() => !table.HasProblems);
+        Ui.Settle();
+        Shown("SourceFailureTitle").Should().BeEmpty();
+        window.Close();
+    });
+
+    /// <summary>At every size of the UI checks (1280, 390 and a short window) in both themes, nothing overflows or is clipped.</summary>
+    [Fact]
+    public Task PackagesWithLongReasonsAndFixesPassTheUiChecks() =>
+        Ui.RunAsync(() =>
+            UiChecks.AssertAsync(async (width, height) =>
+            {
+                var api = Api();
+                api.Answers[Root + "/packages"] = $$"""{"packages":{},"problems":{{UnreadableSources}},"notes":[]}""";
+                var (window, _, model) = await OpenAsync("architecture/packages", api, width, height);
+                await Ui.UntilAsync(() => Architecture(model).Structure.Dependencies.HasProblems);
+                Ui.Settle();
+                foreach (var text in window.GetVisualDescendants().OfType<SelectableTextBlock>()
+                    .Where(t => t.Name?.StartsWith("SourceFailure", StringComparison.Ordinal) == true))
+                {
+                    text.IsEffectivelyVisible.Should().BeTrue();
+                    text.Bounds.Width.Should().BeLessThanOrEqualTo(width);
+                }
+                return window;
+            })
+        );
 
     [Fact]
     public Task PackagesCreateTaskMakesOneLinkedTaskAndTheIdOpensIt() => Ui.RunAsync(async () =>

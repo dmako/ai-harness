@@ -119,7 +119,12 @@ public sealed partial class PackagesTable(UiServices services, string projectId,
     [ObservableProperty]
     public partial string Summary { get; private set; } = "";
 
-    /// <summary>Why some marks are missing: sources that could not be read, lookups turned off, offline mode.</summary>
+    /// <summary>The sources that could not be read, each with why and how to fix it.</summary>
+    public ObservableCollection<PackageSourceFailure> Problems { get; } = [];
+
+    public bool HasProblems => Problems.Count > 0;
+
+    /// <summary>Why some other marks are missing: lookups turned off, offline mode, a manifest without a lock file.</summary>
     [ObservableProperty]
     public partial string? Notes { get; private set; }
 
@@ -179,9 +184,19 @@ public sealed partial class PackagesTable(UiServices services, string projectId,
         {
             notes.AddRange(marks.Notes);
         }
+        Lists.Sync(Problems, lookedUp ? marks?.Problems ?? [] : []);
         notes = [.. notes.Distinct(StringComparer.Ordinal)];
         Notes = notes.Count > 0 ? string.Join("; ", notes) : null;
-        foreach (var name in new[] { nameof(IsEmpty), nameof(Open), nameof(CanTaskAll), nameof(TaskAllLabel) })
+        foreach (
+            var name in new[]
+            {
+                nameof(IsEmpty),
+                nameof(HasProblems),
+                nameof(Open),
+                nameof(CanTaskAll),
+                nameof(TaskAllLabel),
+            }
+        )
         {
             OnPropertyChanged(name);
         }

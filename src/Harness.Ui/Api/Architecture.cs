@@ -439,7 +439,24 @@ public sealed class MissingPartner
 public sealed class PackageMarks
 {
     public IReadOnlyDictionary<string, PackageMark> Packages { get; init; } = new Dictionary<string, PackageMark>();
+
+    /// <summary>The sources that could not be read: their packages have no marks.</summary>
+    public IReadOnlyList<PackageSourceFailure> Problems { get; init; } = [];
     public IReadOnlyList<string> Notes { get; init; } = [];
+}
+
+/// <summary>A package source that could not be read, with the reason and the fix in harness doctor's words.</summary>
+public sealed record PackageSourceFailure
+{
+    /// <summary>Its name and URL: feed (https://…), https://… (registry).</summary>
+    public required string Source { get; init; }
+
+    /// <summary>tls, unreachable, unauthorized or invalid.</summary>
+    public required string Kind { get; init; }
+    public required string Reason { get; init; }
+    public required string Fix { get; init; }
+
+    public string Title => $"{Source} could not be read";
 }
 
 public sealed class PackageMark
