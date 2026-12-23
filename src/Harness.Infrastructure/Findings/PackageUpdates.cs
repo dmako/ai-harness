@@ -14,7 +14,11 @@ public sealed record PackageUpdate(
     string? Target,
     IReadOnlyList<PackageVulnerability> Vulnerabilities,
     IReadOnlyList<string> Units
-);
+)
+{
+    /// <summary>The package's ecosystem; NuGet unless named.</summary>
+    public PackageEcosystem Ecosystem { get; init; } = PackageEcosystem.NuGet;
+}
 
 /// <summary>
 /// Architecture › Packages' update task (TASK-0278): one task to update outdated or vulnerable direct NuGet packages,
@@ -59,40 +63,39 @@ public static class PackageUpdates
 
     /// <summary>
     /// The <paramref name="names"/> among the direct packages that are outdated or vulnerable at a version in use,
-    /// by <paramref name="statuses"/> keyed by <see cref="PackageCheck.Key"/>; the target is the newest stable
-    /// version, else the highest version fixing an advisory.
+    /// by <paramref name="statuses"/> keyed by <see cref="PackageEcosystem.Key"/> of the units' packages'
+    /// <paramref name="ecosystem"/> (NuGet unless named); the target is the newest stable version, else the highest
+    /// version fixing an advisory.
     /// </summary>
     public static IReadOnlyList<PackageUpdate> Due(
         IEnumerable<BuildUnit> units,
         IReadOnlyDictionary<string, PackageStatus> statuses,
-        IReadOnlySet<string> names
+        IReadOnlySet<string> names,
+        PackageEcosystem? ecosystem = null
     )
     {
         ArgumentNullException.ThrowIfNull(units);
         ArgumentNullException.ThrowIfNull(statuses);
         ArgumentNullException.ThrowIfNull(names);
+        var rules = ecosystem ?? PackageEcosystem.NuGet;
         List<PackageUpdate> due = [];
         var uses = units
             .SelectMany(unit =>
                 unit.Packages.Where(package => names.Contains(package.Name))
                     .Select(package =>
-                        (
-                            Unit: unit.Path,
-                            package.Name,
-                            Version: NuGetVersion.InUse(package.Version, package.Unresolved)
-                        )
+                        (Unit: unit.Path, package.Name, Version: rules.InUse(package.Version, package.Unresolved))
                     )
             )
             .Where(use => use.Version is not null)
-            .GroupBy(use => use.Name, StringComparer.OrdinalIgnoreCase)
+            .GroupBy(use => use.Name, rules.Names)
             .OrderBy(group => group.Key, StringComparer.OrdinalIgnoreCase);
         foreach (var group in uses)
         {
             var found = group
-                .Select(use => statuses.GetValueOrDefault(PackageCheck.Key(use.Name, use.Version!.Text)))
+                .Select(use => statuses.GetValueOrDefault(rules.Key(use.Name, use.Version!.Text)))
                 .OfType<PackageStatus>()
                 .ToArray();
-            var latest = found.Select(status => NuGetVersion.Parse(status.Latest)).Max();
+            var latest = found.Select(status => rules.Parse(status.Latest)).Max();
             var vulnerabilities = found
                 .SelectMany(status => status.Vulnerabilities)
                 .GroupBy(vulnerability => vulnerability.Link, StringComparer.OrdinalIgnoreCase)
@@ -104,8 +107,7 @@ public static class PackageUpdates
                 continue;
             }
 
-            var target =
-                latest ?? vulnerabilities.Select(vulnerability => NuGetVersion.Parse(vulnerability.Fixed)).Max();
+            var target = latest ?? vulnerabilities.Select(vulnerability => rules.Parse(vulnerability.Fixed)).Max();
             due.Add(
                 new(
                     group.First().Name,
@@ -114,6 +116,9 @@ public static class PackageUpdates
                     vulnerabilities,
                     [.. group.Select(use => use.Unit).Distinct(StringComparer.Ordinal)]
                 )
+                {
+                    Ecosystem = rules,
+                }
             );
         }
         return due;
@@ -128,10 +133,14 @@ public static class PackageUpdates
             .Select(vulnerability => PackageCheck.Rank(vulnerability.Severity))
             .DefaultIfEmpty(-1)
             .Max();
+        var ecosystems = string.Join(
+            " and ",
+            updates.Select(update => update.Ecosystem).Distinct().Select(ecosystem => ecosystem.DisplayName)
+        );
         var goal = new StringBuilder(
             updates.Count is 1
-                ? $"Update the NuGet package {updates[0].Name}"
-                : $"Update {updates.Count} NuGet packages"
+                ? $"Update the {ecosystems} package {updates[0].Name}"
+                : $"Update {updates.Count} {ecosystems} packages"
         );
         goal.Append(", outdated or with known vulnerabilities:\n\n");
         var notes = new StringBuilder(

@@ -78,7 +78,7 @@ public sealed class PackageMetadata(
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(packages);
         var wanted = packages
-            .Select(package => (package.Name, Version: NuGetVersion.InUse(package.Version)))
+            .Select(package => (package.Name, Version: PackageEcosystem.NuGet.InUse(package.Version)))
             .Where(package => package.Name.Length > 0 && package.Version is not null)
             .DistinctBy(package => PackageCheck.Key(package.Name, package.Version!.Text))
             .ToArray();
@@ -301,7 +301,7 @@ public sealed class PackageMetadata(
         NuGetSettings settings,
         Dictionary<string, (NuGetService? Service, IReadOnlyList<VulnerabilityPage> Pages)> sources,
         string name,
-        NuGetVersion version,
+        PackageVersion version,
         PackageLookupMode mode,
         List<PackageSourceProblem> problems,
         CancellationToken token
