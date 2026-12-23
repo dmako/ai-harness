@@ -222,9 +222,12 @@ public sealed partial class HealthViewModel : SectionViewModel
         }
     }
 
-    /// <summary>Syncs the project now (the index is stale or was never synced).</summary>
+    /// <summary>
+    /// Syncs the project now (the index is stale or was never synced), on the page's one sync path: a sync already
+    /// running for it (the project page's, the sidebar's) is joined.
+    /// </summary>
     [RelayCommand]
-    private Task SyncAsync() => RunAsync(new FixRequest { Sync = true });
+    private Task SyncAsync() => _services.Syncs.SyncAsync(ProjectId!, this);
 
     protected override async Task LoadCoreAsync(CancellationToken token)
     {

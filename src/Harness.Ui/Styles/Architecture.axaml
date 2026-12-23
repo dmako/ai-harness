@@ -133,6 +133,24 @@
   <Style Selector="Button.package-vuln.severe">
     <Setter Property="Foreground" Value="{DynamicResource Critical}" />
   </Style>
+  <!-- Architecture › Packages: the Latest column's tick or exclamation (lv-ok/lv-warn colour the icon), a deprecated
+       npm version's pill like a low advisory's, and the advisories as pills, high and critical ones edged in the danger colour with their words in bold Ink -->
+  <Style Selector="Border.pkg-mark">
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Border.pill.advisory, Border.pill.deprecated">
+    <Setter Property="Padding" Value="8,1" />
+  </Style>
+  <Style Selector="Border.pill.advisory c|Icon, Border.pill.deprecated c|Icon">
+    <Setter Property="Size" Value="12" />
+  </Style>
+  <Style Selector="Border.pill.advisory.severe">
+    <Setter Property="BorderBrush" Value="{DynamicResource DangerEdge}" />
+  </Style>
+  <Style Selector="Border.pill.advisory.severe TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
   <!-- a layer graph node (style.css .anode): one 1 px Border line with its role's colour (Axis without one) as its 3 px
        left edge, drawn by NodeFrame; the button itself draws nothing. The rules follow style.css's order, as the later
        one wins in both: hovering outlines it in Accent but keeps the role's edge; the selected node, what it references

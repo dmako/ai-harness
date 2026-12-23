@@ -38,6 +38,15 @@ if (mode is "stderr")
     await Console.Error.WriteLineAsync("line-4\nlast-line");
     await Console.Error.FlushAsync();
 }
+if (mode is "acl-start")
+{
+    // codebase-memory-mcp refusing to start next to Codex's sandbox ACLs on Windows (TASK-0282)
+    await Console.Error.WriteLineAsync(
+        "error: secure CLI coordination could not be created: C:\\Users\\me\\AppData grants mutation rights to untrusted identity S-1-5-21-1-2-3-1009"
+    );
+    await Console.Error.FlushAsync();
+    Environment.Exit(1);
+}
 if (mode is "startup-spawn-exit")
 {
     await SpawnAsync(directory);

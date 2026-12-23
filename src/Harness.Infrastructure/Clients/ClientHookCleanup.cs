@@ -10,6 +10,13 @@ public static class ClientHookCleanup
     public const string CodexTrustNote =
         "Codex runs new hooks only after you trust them: run /hooks in Codex and approve harness's.";
 
+    /// <summary>The Windows-only command key harness writes; Codex also reads <c>commandWindows</c>.</summary>
+    public const string WindowsKey = "command_windows";
+
+    public const string CodexWindowsProblem =
+        "no command_windows: Codex runs hooks through PowerShell on Windows, where this command does not start harness;"
+        + " run 'harness hooks install', then re-approve it in Codex /hooks";
+
     public static IReadOnlyList<ClientTarget> Targets(ClientPaths paths, string client, string scope, string root)
     {
         if (client is not ("claude-code" or "codex"))
@@ -68,16 +75,15 @@ public static class ClientHookCleanup
         return quoted + " hook event --client " + client;
     }
 
-    public static string Installed(string path, string subcommand = "event")
+    public static string Installed(string path, string subcommand = "event") =>
+        File.Exists(path) && InstalledItem(FileEditor.Read(path), subcommand) is { } item ? Text(item["command"]) : "";
+
+    /// <summary>The harness hook item of the subcommand in the settings text, or null.</summary>
+    private static JsonObject? InstalledItem(string text, string subcommand)
     {
-        if (!File.Exists(path))
-        {
-            return "";
-        }
-        var text = FileEditor.Read(path);
         if (string.IsNullOrWhiteSpace(text))
         {
-            return "";
+            return null;
         }
         var root = JsonConfigurationEditor.ParseObject(text);
         if (
@@ -85,9 +91,46 @@ public static class ClientHookCleanup
             || hooks[subcommand is "session" ? "SessionStart" : "PostToolUse"] is not JsonArray groups
         )
         {
+            return null;
+        }
+        return HarnessItem(groups, subcommand);
+    }
+
+    /// <summary>
+    /// The PowerShell form of a hook command for Codex's <c>command_windows</c>: the call operator and the
+    /// executable single-quoted (<c>'</c> doubled), the arguments as they are.
+    /// </summary>
+    public static string WindowsCommand(string command)
+    {
+        var (exe, rest) = SplitExecutable(command);
+        return "& '" + exe.Replace("'", "''", StringComparison.Ordinal) + "' " + rest.TrimStart();
+    }
+
+    /// <summary>
+    /// What is wrong with the installed tool-event hook in the file, or empty: the command's own problem, a
+    /// Codex entry on Windows without <c>command_windows</c>, or a broken <c>command_windows</c>.
+    /// </summary>
+    public static string Problem(string path, string client, bool? windows = null)
+    {
+        var item = File.Exists(path) ? InstalledItem(FileEditor.Read(path), "event") : null;
+        if (item is null)
+        {
             return "";
         }
-        return HarnessCommand(groups, subcommand);
+        if (CommandProblem(Text(item["command"])) is { Length: > 0 } problem)
+        {
+            return problem;
+        }
+        if (client is not "codex" || !(windows ?? OperatingSystem.IsWindows()))
+        {
+            return "";
+        }
+        var powershell = WindowsText(item);
+        if (powershell.Length is 0)
+        {
+            return CodexWindowsProblem;
+        }
+        return CommandProblem(powershell) is { Length: > 0 } broken ? WindowsKey + ": " + broken : "";
     }
 
     public static string CommandProblem(string command)
@@ -97,7 +140,7 @@ public static class ClientHookCleanup
             return "";
         }
         var (exe, _) = SplitExecutable(command);
-        if (command[0] is not ('"' or '\'') && exe.Contains('\\', StringComparison.Ordinal))
+        if (command[0] is not ('"' or '\'' or '&') && exe.Contains('\\', StringComparison.Ordinal))
         {
             return "the executable's path is not quoted: Git Bash drops its backslashes; run 'harness hooks install' again";
         }
@@ -132,7 +175,8 @@ public static class ClientHookCleanup
     {
         var (exe, rest) = SplitExecutable(command);
         var words = rest.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        var name = Path.GetFileName(exe);
+        // Both separators on every OS: a Windows entry (C:\...\harness.exe) is read on POSIX hosts too.
+        var name = exe[(exe.LastIndexOfAny(['/', '\\']) + 1)..];
         return name is "harness" or "harness.exe" && words.Length >= 2 && words[0] is "hook" && words[1] == subcommand;
     }
 
@@ -142,6 +186,10 @@ public static class ClientHookCleanup
         if (command.Length is 0)
         {
             return ("", "");
+        }
+        if (command[0] is '&' && command.Length > 1 && char.IsWhiteSpace(command[1]))
+        {
+            return SplitPowerShell(command[1..].TrimStart());
         }
 
         if (command[0] is not ('\'' or '"'))
@@ -173,6 +221,35 @@ public static class ClientHookCleanup
 
             result.Append(command[i]);
             i++;
+        }
+        return (result.ToString(), "");
+    }
+
+    /// <summary>The executable after PowerShell's call operator: single-quoted with <c>''</c>, or as a shell would.</summary>
+    private static (string Executable, string Remainder) SplitPowerShell(string command)
+    {
+        if (command.Length is 0 || command[0] is not '\'')
+        {
+            return SplitExecutable(command);
+        }
+        var result = new StringBuilder();
+        var i = 1;
+        while (i < command.Length)
+        {
+            if (command[i] is not '\'')
+            {
+                result.Append(command[i]);
+                i++;
+            }
+            else if (i + 1 < command.Length && command[i + 1] is '\'')
+            {
+                result.Append('\'');
+                i += 2;
+            }
+            else
+            {
+                return (result.ToString(), command[(i + 1)..]);
+            }
         }
         return (result.ToString(), "");
     }
@@ -230,13 +307,19 @@ public static class ClientHookCleanup
     {
         var root = JsonConfigurationEditor.ParseObject(source);
         var groups = EventGroups(root, eventName);
-        var current = HarnessCommand(groups, subcommand);
+        var item = HarnessItem(groups, subcommand);
+        var current = item is null ? "" : Text(item["command"]);
         var rest = WithoutHarness(groups, subcommand);
-        if (wanted.Length is 0 && current.Length is 0)
+        if (wanted.Length is 0 && item is null)
         {
             return new(source, "absent");
         }
-        if (wanted.Length > 0 && current == wanted && rest.Count == groups.Count - 1)
+        if (
+            wanted.Length > 0
+            && current == wanted
+            && WindowsText(item!) == WantedWindows(client, wanted)
+            && rest.Count == groups.Count - 1
+        )
         {
             return new(source, "unchanged");
         }
@@ -247,7 +330,7 @@ public static class ClientHookCleanup
         var output = WithGroups(source, root["hooks"] is null, eventName, rest);
         EnsureOnlyHarnessChanged(root, output, eventName, subcommand);
         var action = wanted.Length is 0 ? "remove" : "add";
-        return new(output, current.Length > 0 && wanted.Length > 0 ? "update" : action);
+        return new(output, item is not null && wanted.Length > 0 ? "update" : action);
     }
 
     /// <summary>The event's hook groups; hooks must be an object and the event an array.</summary>
@@ -266,16 +349,29 @@ public static class ClientHookCleanup
         return raw as JsonArray ?? [];
     }
 
-    /// <summary>The first harness command hook of the subcommand in the groups; empty when there is none.</summary>
-    private static string HarnessCommand(JsonArray groups, string subcommand) =>
+    /// <summary>The first harness command hook of the subcommand in the groups; null when there is none.</summary>
+    private static JsonObject? HarnessItem(JsonArray groups, string subcommand) =>
         groups
             .OfType<JsonObject>()
             .SelectMany(g => g["hooks"] is JsonArray items ? items : [])
             .OfType<JsonObject>()
-            .Where(h => Text(h["type"]) is "command" && IsHarness(Text(h["command"]), subcommand))
-            .Select(h => Text(h["command"]))
-            .FirstOrDefault()
-        ?? "";
+            .FirstOrDefault(h => IsHarnessItem(h, subcommand));
+
+    /// <summary>A command hook running harness's subcommand, in its command or its Windows command.</summary>
+    private static bool IsHarnessItem(JsonObject hook, string subcommand) =>
+        Text(hook["type"]) is "command"
+        && (IsHarness(Text(hook["command"]), subcommand) || IsHarness(WindowsText(hook), subcommand));
+
+    /// <summary>The item's Windows-only command (<c>command_windows</c> or <c>commandWindows</c>); empty when none.</summary>
+    private static string WindowsText(JsonObject hook) =>
+        Text(hook[WindowsKey]) is { Length: > 0 } text ? text : Text(hook["commandWindows"]);
+
+    /// <summary>
+    /// The <c>command_windows</c> harness writes: for Codex when the command is the Windows form (a double-quoted
+    /// executable, as <see cref="Command"/> writes on Windows); otherwise none.
+    /// </summary>
+    private static string WantedWindows(string client, string command) =>
+        client is "codex" && command.StartsWith('"', StringComparison.Ordinal) ? WindowsCommand(command) : "";
 
     private static JsonObject HookGroup(string client, string command)
     {
@@ -285,8 +381,13 @@ public static class ClientHookCleanup
             ["command"] = command,
             ["timeout"] = 10,
         };
+        if (WantedWindows(client, command) is { Length: > 0 } windows)
+        {
+            item[WindowsKey] = windows;
+        }
         if (client is "codex")
         {
+            // Codex runs async command hooks in the background (TASK-0280); the event needs no answer.
             item["async"] = true;
         }
         return new JsonObject { ["matcher"] = "", ["hooks"] = new JsonArray(item) };
@@ -358,11 +459,7 @@ public static class ClientHookCleanup
                 continue;
             }
             var rest = items
-                .Where(item =>
-                    item is not JsonObject hook
-                    || Text(hook["type"]) is not "command"
-                    || !IsHarness(Text(hook["command"]), subcommand)
-                )
+                .Where(item => item is not JsonObject hook || !IsHarnessItem(hook, subcommand))
                 .Select(item => item?.DeepClone())
                 .ToArray();
             if (rest.Length == items.Count)

@@ -240,6 +240,34 @@ public sealed class UiTests
         invalidDays.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
+    [Fact]
+    public async Task EveryCycleEvidenceEntryOfATypeScriptFixtureOpensItsSnippet()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        fixture.Write("package.json", """{"name":"web","private":true}""");
+        fixture.Write("src/one/a.ts", "import '../two/b';\n");
+        fixture.Write("src/two/b.ts", "import '../one/a';\n");
+        await fixture.CommitAsync("cycle fixture");
+        await using var server = await UiFixture.StartAsync(fixture);
+        var projects = await ReadAsync(server.Client, "/api/projects");
+        var id = projects["projects"]![0]!["id"]!.GetValue<string>();
+        var structure = await ReadAsync(server.Client, $"/api/projects/{id}/structure");
+        var evidence = structure["findings"]!
+            .AsArray()
+            .Where(finding => finding!["kind"]!.GetValue<string>() is "cycle")
+            .SelectMany(finding => finding!["evidence"]!.AsArray().Select(e => e!.GetValue<string>()))
+            .ToArray();
+        evidence.Should().NotBeEmpty();
+        foreach (var at in evidence)
+        {
+            using var response = await server.Client.GetAsync(
+                $"/api/projects/{id}/snippet?at={Uri.EscapeDataString(at)}",
+                Token
+            );
+            response.StatusCode.Should().Be(HttpStatusCode.OK, at + ": " + await response.Content.ReadAsStringAsync(Token));
+        }
+    }
+
     internal static async Task<JsonNode> ReadAsync(HttpClient client, string path)
     {
         using var response = await client.GetAsync(path, Token);
@@ -318,7 +346,7 @@ public sealed class UiTests
     public async Task ExistingReadStateIsNotCreatedOrMigratedAndMachineMetadataExcludesTokens()
     {
         using var fixture = await SyncFixture.CreateAsync();
-        fixture.Sql("DELETE FROM schema_migrations WHERE version=29");
+        fixture.Sql("DELETE FROM schema_migrations WHERE version=30");
         await File.WriteAllTextAsync(
             Path.Combine(fixture.Global, "telemetry.json"),
             """{"enabled":true,"endpoint":"https://telemetry.invalid","token":"must-stay-private","projects":{}}""",
@@ -341,7 +369,7 @@ public sealed class UiTests
         Convert
             .ToInt32(await command.ExecuteScalarAsync(Token), System.Globalization.CultureInfo.InvariantCulture)
             .Should()
-            .Be(28);
+            .Be(29);
     }
 
     [Fact]

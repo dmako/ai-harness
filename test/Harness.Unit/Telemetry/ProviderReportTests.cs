@@ -88,11 +88,28 @@ public sealed class ProviderReportTests
             }
         );
 
-        serving.Should().BeEquivalentTo("roslyn-backed-mcp", SearchTools.ProviderName, PackageTools.ProviderName);
+        serving
+            .Should()
+            .BeEquivalentTo(
+                "roslyn-backed-mcp",
+                SearchTools.ProviderName,
+                PackageTools.ProviderName,
+                PackageTools.NpmProviderName
+            );
         RemovedPacks
             .Serving(new Dictionary<string, ProviderConfiguration> { ["nuget"] = new() { Enabled = false } })
             .Should()
-            .BeEquivalentTo([SearchTools.ProviderName], "a table turning the built-in NuGet provider off is respected");
+            .BeEquivalentTo(
+                [SearchTools.ProviderName, PackageTools.NpmProviderName],
+                "a table turning the built-in NuGet provider off is respected"
+            );
+        RemovedPacks
+            .Serving(new Dictionary<string, ProviderConfiguration> { ["npm"] = new() { Enabled = false } })
+            .Should()
+            .BeEquivalentTo(
+                [SearchTools.ProviderName, PackageTools.ProviderName],
+                "a table turning the built-in npm provider off is respected"
+            );
         RemovedPacks.Names.Should().Contain("graphify-csharp");
     }
 }

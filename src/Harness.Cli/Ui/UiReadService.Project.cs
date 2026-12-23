@@ -27,8 +27,12 @@ internal sealed partial class UiReadService
             "coupling" => await ViewAsync(project, endpoint, () => CouplingAsync(project, token), token),
             "snippet" => await SnippetAsync(project, request, token),
             "structure" => await ViewAsync(project, endpoint, () => StructureAsync(project, token), token),
-            "complexity" => await ViewAsync(project, endpoint, () => ComplexityAsync(project, token), token),
+            "complexity" => ComplexityPage(
+                await ViewAsync(project, endpoint, () => ComplexityAsync(project, token), token),
+                request
+            ),
             "stack" => await ViewAsync(project, endpoint, () => ProjectStackAsync(project, token), token),
+            "side-effects" => SideEffects(project, request),
             "packages" => await PackagesAsync(project, request, token),
             "agents/{key}/log" => AgentLog(project, request),
             "agent-models" => await AgentModelsAsync(project, request, token),

@@ -111,7 +111,7 @@ internal static class CommandBindings
         {
             DefaultValueFactory = _ => "",
             Description =
-                "Apply the fix harness can make for this check (roslyn-config, workspace) and show the change",
+                "Apply the fix harness can make for this check (roslyn-config, workspace, codebase-memory-index) and show the change",
         };
         command.Options.Add(fixOption);
         var dryRunOption = new Option<bool>("--dry-run")
@@ -443,30 +443,6 @@ internal static class CommandBindings
         {
             Project = result.GetValue(projectOption) ?? "",
             Id = result.GetValue(idOption) ?? "",
-        };
-    }
-
-    internal static Func<ParseResult, Harness.Cli.Telemetry.TelemetrySettings> BindTelemetrySettings(Command command)
-    {
-        var projectOption = new Option<string>("--project")
-        {
-            DefaultValueFactory = _ => ".",
-            Description = "Directory inside the repository",
-        };
-        command.Options.Add(projectOption);
-        var jsonOption = new Option<bool>("--json")
-        {
-            DefaultValueFactory = _ => false,
-            Description = "Machine-readable output",
-        };
-        command.Options.Add(jsonOption);
-        var daysOption = new Option<int>("--days") { DefaultValueFactory = _ => 30, Description = "Window in days" };
-        command.Options.Add(daysOption);
-        return result => new Harness.Cli.Telemetry.TelemetrySettings
-        {
-            Project = result.GetValue(projectOption) ?? "",
-            Json = result.GetValue(jsonOption),
-            Days = result.GetValue(daysOption),
         };
     }
 

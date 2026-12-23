@@ -434,6 +434,10 @@ public sealed partial class FindingStore(HarnessDatabase database, TimeProvider?
     public FindingMark? MarkOf(string key, CancellationToken token = default) =>
         database.ReadTransaction((c, t) => Marks(c, t).GetValueOrDefault(key), token);
 
+    /// <summary>Every mark by its finding's key, whether or not the finding is found now.</summary>
+    public IReadOnlyDictionary<string, FindingMark> AllMarks(CancellationToken token = default) =>
+        database.ReadTransaction((c, t) => Marks(c, t), token);
+
     public FindingMark Put(ArchitectureFinding f, FindingMark mark, CancellationToken token = default)
     {
         mark = mark with { Level = f.Level, Measure = f.Measure, MarkedAt = Stamp(), ReviewReason = "" };

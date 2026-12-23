@@ -178,6 +178,19 @@ public sealed class AgentServerTests : IDisposable
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASessionEndedBeforeTheClientTookItsPromptClosesCleanly(bool closed)
+    {
+        await using var host = await Host.StartAsync(this, "codex", "", "unanswered");
+        await host.WaitAsync(e => Is(e, "status") && Text(e, "status") == "running");
+        await (closed ? host.Pipe.SendAsync(new JsonObject { ["op"] = "close" }, Token) : host.StopAsync());
+        (await host.Exit.WaitAsync(TimeSpan.FromSeconds(30), Token)).Should().Be(AgentHost.Completed);
+        Text(AgentHostFiles.ReadState(State, host.Key)!, "status").Should().Be("closed");
+        await ProviderFixture.GoneAsync(ClientPid());
+    }
+
+    [Theory]
     [InlineData("", "--permission-mode auto")]
     [InlineData("auto", "--permission-mode auto")]
     [InlineData("manual", "")]

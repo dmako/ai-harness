@@ -1,0 +1,146 @@
+using Harness.Core.Architecture;
+using Harness.Infrastructure.Configuration;
+
+namespace Harness.Infrastructure.Architecture.PackageFeeds;
+
+/// <summary>A package at the version in use, with the ecosystem that reads it.</summary>
+public readonly record struct WantedPackage(PackageEcosystem Ecosystem, string Name, string Version)
+{
+    public string Key => Ecosystem.Key(Name, Version);
+}
+
+/// <summary>
+/// Package lookups for a repository's package inventory, every ecosystem at once (TASK-0288): NuGet packages from the
+/// sources the repository's NuGet configuration names, npm packages from the registries each package folder's npm
+/// configuration names (the folders' settings loaded once each). The answer's statuses are keyed by
+/// <see cref="PackageEcosystem.Key"/>, so equal names in NuGet and npm stay apart.
+/// </summary>
+public static class InventoryLookup
+{
+    /// <summary>
+    /// The inventory's registry packages with a version in use, each once per ecosystem, name and version; the
+    /// manifest folder of each npm one comes along so its npm configuration decides the registry.
+    /// </summary>
+    public static IEnumerable<(WantedPackage Package, string Manifest)> InUse(PackageInventory inventory)
+    {
+        ArgumentNullException.ThrowIfNull(inventory);
+        return Used(inventory);
+    }
+
+    private static IEnumerable<(WantedPackage Package, string Manifest)> Used(PackageInventory inventory)
+    {
+        foreach (var manifest in inventory.Manifests)
+        {
+            var rules = manifest.Rules;
+            foreach (var package in manifest.Packages)
+            {
+                if (
+                    package.Source is PackageSources.Registry
+                    && rules.InUse(package.Version, package.Unresolved) is { } version
+                )
+                {
+                    yield return (new(rules, package.Name, version.Text), manifest.Path);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// The statuses of <paramref name="wanted"/> (every package in use when null): NuGet's read in
+    /// <paramref name="nugetMode"/>, npm's in <paramref name="npmMode"/>; problems and notes of both together.
+    /// </summary>
+    /// <param name="root">The repository's root: NuGet settings and each npm package folder are read below it.</param>
+    /// <param name="nugetUserFile">The user's NuGet.Config: null for this system's, empty for none.</param>
+    public static async Task<PackageLookup> LookupAsync(
+        string root,
+        PackageInventory inventory,
+        IReadOnlyCollection<WantedPackage>? wanted,
+        string globalConfigurationPath,
+        string? nugetUserFile,
+        PackageLookupMode nugetMode,
+        PackageLookupMode npmMode,
+        CancellationToken token
+    )
+    {
+        ArgumentNullException.ThrowIfNull(inventory);
+        var used = InUse(inventory).ToArray();
+        var asked = wanted ?? [.. used.Select(use => use.Package)];
+        var keys = asked.Select(package => package.Key).ToHashSet(StringComparer.Ordinal);
+        Dictionary<string, PackageStatus> statuses = new(StringComparer.Ordinal);
+        List<PackageSourceProblem> problems = [];
+        List<string> notes = [];
+
+        var nuget = asked
+            .Where(package => ReferenceEquals(package.Ecosystem, PackageEcosystem.NuGet))
+            .Select(package => (package.Name, package.Version))
+            .ToArray();
+        if (nuget.Length > 0)
+        {
+            var lookup = await PackageMetadata
+                .For(globalConfigurationPath)
+                .LookupAsync(NuGetSettings.Load(root, nugetUserFile), nuget, nugetMode, token)
+                .ConfigureAwait(false);
+            Merge(lookup, statuses, problems, notes);
+        }
+
+        // npm: each package with the settings of the first package folder using it, else the repository root's
+        var npm = asked.Where(package => ReferenceEquals(package.Ecosystem, PackageEcosystem.Npm)).ToArray();
+        if (npm.Length > 0)
+        {
+            var folders = used.Where(use => keys.Contains(use.Package.Key))
+                .GroupBy(use => use.Package.Key, StringComparer.Ordinal)
+                .ToDictionary(
+                    group => group.Key,
+                    group => Folder(root, group.First().Manifest),
+                    StringComparer.Ordinal
+                );
+            var metadata = NpmMetadata.For(globalConfigurationPath);
+            Dictionary<string, NpmSettings> settings = new(StringComparer.Ordinal);
+            foreach (
+                var group in npm.GroupBy(
+                    package => folders.GetValueOrDefault(package.Key) ?? Folder(root, ""),
+                    StringComparer.Ordinal
+                )
+            )
+            {
+                var folder = NpmSettings.ProjectFolder(group.Key);
+                if (!settings.TryGetValue(folder, out var loaded))
+                {
+                    loaded = NpmSettings.Load(folder);
+                    settings[folder] = loaded;
+                    notes.AddRange(loaded.Errors.Select(error => "npm configuration: " + error));
+                }
+
+                var lookup = await metadata
+                    .LookupAsync(loaded, group.Select(package => (package.Name, package.Version)), npmMode, token)
+                    .ConfigureAwait(false);
+                Merge(lookup, statuses, problems, notes);
+            }
+        }
+
+        return new(
+            statuses,
+            problems.DistinctBy(problem => problem.Location, StringComparer.OrdinalIgnoreCase).ToArray(),
+            notes.Distinct(StringComparer.Ordinal).ToArray()
+        );
+    }
+
+    private static string Folder(string root, string manifest) =>
+        Path.GetFullPath(Path.Combine(root, Path.GetDirectoryName(manifest) ?? ""));
+
+    private static void Merge(
+        PackageLookup lookup,
+        Dictionary<string, PackageStatus> statuses,
+        List<PackageSourceProblem> problems,
+        List<string> notes
+    )
+    {
+        foreach (var (key, status) in lookup.Packages)
+        {
+            statuses.TryAdd(key, status);
+        }
+
+        problems.AddRange(lookup.Problems);
+        notes.AddRange(lookup.Notes);
+    }
+}

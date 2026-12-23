@@ -158,3 +158,25 @@ type = "containingType"
 kind = "symbolKind"
 value = "cyclomaticComplexity"
 maintainability = "maintainabilityIndex"
+
+# Potential side effects (TASK-0283): each C# type's mutating members (settable properties, methods writing its state)
+# with their mutation scopes (FieldWrite, CollectionWrite, IO, Network, Process, Database) and their callers outside the
+# type. A sync asks it about the types (classes, records, structs; not static ones, which hold no state) of the C# files
+# whose content changed, while a running server holds the workspace and [architecture.mutations] is enabled. Read-only.
+# The tool answers about one type, named by the position of its name; batch types are asked at once. It lists at most
+# limit mutating members of a type (hasMore says more were left out). On this repository a type took 10 ms to 13 s,
+# most of it finding the callers.
+[mutations]
+tool = "find_type_mutations"
+args = { workspaceId = "{load}", filePath = "{file}", line = "{line}", column = "{column}", limit = 100 }
+batch = 4
+type = "type.fullyQualifiedName"
+items = "mutatingMembers"
+truncated = "hasMore"
+name = "name"
+kind = "kind"
+path = "filePath"
+line = "line"
+scopes = "mutationScopes"
+callers = "externalCallers"
+phase = "callerPhase"

@@ -281,6 +281,7 @@ internal sealed partial class UiReadService : IUiWriteApi
             "task-proposals/{pid}/approve" => ApproveTask(database, request, human, token),
             "task-proposals/{pid}/reject" => RejectTask(database, request, human, token),
             "findings/{action}" => await TriageProjectAsync(project, database, request, human, token),
+            "packages/task" => await PackageTaskAsync(project, database, request, human, token),
             "arch-proposals/{pid}/approve" => await ApproveFindingAsync(project, database, request, human, token),
             "arch-proposals/{pid}/reject" => UiJson.Node(
                 new JsonObjectMap

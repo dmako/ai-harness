@@ -1,0 +1,14 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:api="using:Harness.Ui.Api"
+             x:Class="Harness.Ui.Views.SourceFailureView"
+             x:DataType="api:PackageSourceFailure">
+  <!-- a package source that could not be read: its name and URL, why, and how to fix it (selectable, to copy a command) -->
+  <Border Name="SourceFailure" Classes="callout">
+    <StackPanel Spacing="4">
+      <SelectableTextBlock Name="SourceFailureTitle" Classes="small" FontWeight="SemiBold" Text="{Binding Title}" TextWrapping="Wrap" />
+      <SelectableTextBlock Name="SourceFailureReason" Classes="small" Text="{Binding Reason}" TextWrapping="Wrap" />
+      <SelectableTextBlock Name="SourceFailureFix" Classes="small" Text="{Binding Fix, StringFormat='Fix: {0}'}" TextWrapping="Wrap" />
+    </StackPanel>
+  </Border>
+</UserControl>

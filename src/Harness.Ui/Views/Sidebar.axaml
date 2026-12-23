@@ -8,7 +8,8 @@
              x:DataType="vm:MainViewModel"
              d:DataContext="{x:Static preview:PreviewData.Main}">
   <!-- the sidebar (app.js renderProjects): Home and Search, the workspaces with their first projects, the projects
-       outside workspaces, then your knowledge, the machine and the docs; each row with its state and what waits.
+       outside workspaces, then your knowledge, the machine and the docs; each row with its state and what waits (the state's tip
+       says why it is not synced), Sync in its context menu.
        Rows are placed by dragging (Sidebar.axaml.cs), which also moves projects into, out of and between workspaces -->
   <DockPanel>
     <StackPanel Name="SidebarFooter" DockPanel.Dock="Bottom" Margin="0,0,0,12">
@@ -93,7 +94,8 @@
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:NavProject">
                     <c:AppLink Classes="nav member" Classes.current="{Binding Current}" Href="{Binding Href}"
-                               AutomationProperties.Name="{Binding Name}">
+                               AutomationProperties.Name="{Binding Name}" MenuCommandHeader="Sync" MenuCommandParameter="{Binding Id}"
+                               MenuCommand="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).SyncProjectCommand}">
                       <DockPanel>
                         <Border DockPanel.Dock="Right" Classes="badge" IsVisible="{Binding HasWaiting}" ToolTip.Tip="{Binding WaitingTip}">
                           <TextBlock Text="{Binding Waiting}" />
@@ -102,7 +104,7 @@
                                 Classes.g-stale="{Binding StateKind, Converter={x:Static c:Converters.Is}, ConverterParameter=stale}"
                                 Classes.g-warn="{Binding StateKind, Converter={x:Static c:Converters.Is}, ConverterParameter=warn}"
                                 Classes.g-bad="{Binding StateKind, Converter={x:Static c:Converters.Is}, ConverterParameter=bad}"
-                                Kind="{Binding StateIcon}" Margin="6,0" ToolTip.Tip="{Binding StateWords}" />
+                                Kind="{Binding StateIcon}" Margin="6,0" ToolTip.Tip="{Binding Sync.Tip}" AutomationProperties.Name="{Binding Sync.Tip}" />
                         <Grid ColumnDefinitions="Auto,*"><Border Classes="project-mark compact" Classes.pc0="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=0}" Classes.pc1="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=1}" Classes.pc2="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=2}" Classes.pc3="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=3}" Classes.pc4="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=4}" Classes.pc5="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=5}" Classes.pc6="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=6}" Classes.pc7="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=7}"><TextBlock Text="{Binding Mark}" /></Border><TextBlock Grid.Column="1" Margin="6,0,0,0" Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" VerticalAlignment="Center" /></Grid>
                       </DockPanel>
                     </c:AppLink>
@@ -124,7 +126,8 @@
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:NavProject">
             <c:AppLink Classes="nav" Classes.current="{Binding Current}" Href="{Binding Href}"
-                       AutomationProperties.Name="{Binding Name}">
+                       AutomationProperties.Name="{Binding Name}" MenuCommandHeader="Sync" MenuCommandParameter="{Binding Id}"
+                       MenuCommand="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).SyncProjectCommand}">
               <DockPanel>
                 <Border DockPanel.Dock="Right" Classes="badge" IsVisible="{Binding HasWaiting}" ToolTip.Tip="{Binding WaitingTip}">
                   <TextBlock Text="{Binding Waiting}" />
@@ -133,7 +136,7 @@
                         Classes.g-stale="{Binding StateKind, Converter={x:Static c:Converters.Is}, ConverterParameter=stale}"
                         Classes.g-warn="{Binding StateKind, Converter={x:Static c:Converters.Is}, ConverterParameter=warn}"
                         Classes.g-bad="{Binding StateKind, Converter={x:Static c:Converters.Is}, ConverterParameter=bad}"
-                        Kind="{Binding StateIcon}" Margin="6,0" ToolTip.Tip="{Binding StateWords}" />
+                        Kind="{Binding StateIcon}" Margin="6,0" ToolTip.Tip="{Binding Sync.Tip}" AutomationProperties.Name="{Binding Sync.Tip}" />
                 <Grid ColumnDefinitions="Auto,*"><Border Classes="project-mark compact" Classes.pc0="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=0}" Classes.pc1="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=1}" Classes.pc2="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=2}" Classes.pc3="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=3}" Classes.pc4="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=4}" Classes.pc5="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=5}" Classes.pc6="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=6}" Classes.pc7="{Binding MarkColor, Converter={x:Static c:Converters.Is}, ConverterParameter=7}"><TextBlock Text="{Binding Mark}" /></Border><TextBlock Grid.Column="1" Margin="6,0,0,0" Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" VerticalAlignment="Center" /></Grid>
               </DockPanel>
             </c:AppLink>

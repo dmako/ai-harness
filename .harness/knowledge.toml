@@ -346,6 +346,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-13T16:40:23.395809700Z"
 
 [[memory]]
+id = "mem_2353e6cd81dcb8de"
+type = "decision"
+scope = "path:src/Harness.Mcp/Providers"
+content = "package_api's `ecosystem` (nuget|npm, or an npm:/nuget: package prefix) asks only the provider of that name; without it, info asks the provider of the one ecosystem whose manifests reference the package (IProviderProjectSession.ReadPackageEcosystemsAsync over a 30 s cached PackageInventory), else every package provider. A [providers.npm] without a type and with only the built-in keys is the built-in provider; any other type stays the user's own."
+source_ref = "TASK-0289, commit d80f625"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-23T08:54:33.430441100Z"
+
+[[memory]]
 id = "mem_24935c87ea5987ce"
 type = "warning"
 scope = "path:src/Harness.Providers"
@@ -353,6 +362,15 @@ content = "`McpClientTool.InvokeAsync` (measured on MCP SDK 2.3.0, the AIFunctio
 source_ref = "TASK-0111; GenericMcpProvider.cs"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T17:05:30.580317500Z"
+
+[[memory]]
+id = "mem_2534bcff96ffe7e1"
+type = "decision"
+scope = "path:src/Harness.Core/Telemetry"
+content = "A provider call answered with text and no items (package info, a type definition) is recorded with result `ok`, not `empty` (ProviderCallResults.Classify text flag)."
+source_ref = "TASK-0276, commit 9387d85"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-23T08:56:40.823950400Z"
 
 [[memory]]
 id = "mem_2606ce7edd1b7979"
@@ -436,6 +454,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-13T16:34:41.401451100Z"
 
 [[memory]]
+id = "mem_2c96045506902702"
+type = "decision"
+scope = "path:src/Harness.Infrastructure/Clients"
+content = "Harness's Codex hook entry keeps `async: true`: Codex runs async command hooks in the background (docs: hooks `async`; codex-rs hooks discovery `runs_async`, only SessionEnd is forced synchronous), and the tool-event hook needs no answer. On Windows the entry also carries `command_windows` (`& '<harness.exe>' hook event --client codex`), written whenever the command is the Windows (double-quoted) form; Codex reads `commandWindows` with alias `command_windows`. `ClientHookCleanup.Problem` flags a Codex entry on Windows without it (hooks status, doctor, the Hooks setup step, harness ui)."
+source_ref = "TASK-0280; learn.chatgpt.com/docs/hooks; openai/codex codex-rs/hooks/src/engine/discovery.rs, codex-rs/protocol/src/hooks.rs"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-23T08:56:44.671895000Z"
+
+[[memory]]
 id = "mem_2ce09ed1dee1358d"
 type = "goal"
 scope = "path:src/Harness.Ui"
@@ -499,6 +526,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-13T17:16:51.135209500Z"
 
 [[memory]]
+id = "mem_33c5b00fac2fe323"
+type = "decision"
+scope = "path:src/Harness.Infrastructure/Projects"
+content = "Doctor check `codebase-memory-index` (CodebaseMemoryAutoIndex) warns while codebase-memory's per-user `auto_index` is false and is skipped without an enabled provider or runnable executable; `harness doctor --fix codebase-memory-index` runs `<command> config set auto_index true` once (shown first with --dry-run / in harness ui). provider_status reports it under `configuration` only while off."
+source_ref = "TASK-0281, commit 98cadb8"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-23T08:56:37.274414700Z"
+
+[[memory]]
 id = "mem_33dbc9e615a4d6db"
 type = "decision"
 scope = "path:src/Harness.Ui"
@@ -506,6 +542,15 @@ content = "The Avalonia harness ui (`Harness.Ui`) uses `CommunityToolkit.Mvvm` f
 source_ref = "harness ui correction"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-26T14:21:08.621952800Z"
+
+[[memory]]
+id = "mem_34fda0a17763385c"
+type = "decision"
+scope = "project"
+content = "C# dead code comes from roslyn-backed-mcp's read-only `find_unused_symbols` (public symbols excluded, tests and convention-invoked shapes skipped), asked by a sync only while a server already holds the workspace. `DeadCodeReader` drops generated files, entry points, markup code-behind, partial and attribute-discovered members, keys findings `dead-code:<file>#<Type.Member>` (no line, so marks survive edits) and caps each project at 50 unmarked findings."
+source_ref = "TASK-0274, commit 94428cf"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-22T14:50:05.852659700Z"
 
 [[memory]]
 id = "mem_358f9c1fd5b68859"
@@ -535,6 +580,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-18T21:47:01.119658300Z"
 
 [[memory]]
+id = "mem_3b6b0a2988aac6f9"
+type = "decision"
+scope = "path:src/Harness.Ui"
+content = "Architecture › Packages (`PackagesTable`, owned by `StructureSection`) draws from the structure read and the same packages marks Layers uses; its update task is made by POST `/api/projects/{id}/packages/task` {packages:[names]} (one ARCH task for the outdated/vulnerable ones) and linked by task marks on each package's `vulnerable-package:` and `outdated-package:` finding keys in every unit (`PackageUpdates`), which the structure answer returns as `package_tasks` by package name."
+source_ref = "TASK-0278, commit afd1a07"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-23T08:55:30.628163000Z"
+
+[[memory]]
 id = "mem_3bee8aa1a0d69a74"
 type = "convention"
 scope = "path:src/Harness.Ui"
@@ -542,6 +596,15 @@ content = "**Text colours in the Avalonia UI:**\n- `Critical` text is drawn only
 source_ref = "TASK-0147"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-19T23:39:23.527810500Z"
+
+[[memory]]
+id = "mem_3c2f9c0522ab66dd"
+type = "warning"
+scope = "path:src/Harness.Infrastructure/Clients"
+content = "On Windows, Codex runs hook commands through PowerShell. A command starting with a quoted path (`\"…\\harness.exe\" hook event …`) is a PowerShell parse error (exit 1), and with `async: true` the failure is silent. Codex hook entries need `command_windows` with the call operator, e.g. `& '…\\harness.exe' hook event --client codex`. Changing an entry needs re-approval in Codex `/hooks`."
+source_ref = "TASK-0280; diagnosed 2026-12-22, fix confirmed by the user"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-23T08:56:56.868398200Z"
 
 [[memory]]
 id = "mem_3cf42c183308312a"
@@ -589,6 +652,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T17:06:35.118586100Z"
 
 [[memory]]
+id = "mem_4158f5e0a23e93ac"
+type = "decision"
+scope = "path:src/Harness.Infrastructure/Architecture"
+content = "The package inventory (`PackageInventoryReader`) takes an npm version in use only from the nearest lock file covering the manifest (its own folder's or its workspace root's: npm-shrinkwrap.json > package-lock.json > yarn.lock); a lock of an unrelated project above does not cover it. pnpm-lock.yaml, Yarn 2+ and package-lock lockfileVersion > 3 are reported as unsupported in the manifest's notes, with declared ranges kept. Lock files up to 64 MiB are read straight from disk, not through the 4 MiB analysis read."
+source_ref = "TASK-0286, commit c0d3be2"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-23T08:55:06.906328500Z"
+
+[[memory]]
 id = "mem_424996d1d964b7fa"
 type = "decision"
 scope = "path:src/Harness.Providers"
@@ -605,6 +677,15 @@ content = "Which agent clients can be started comes from `Harness.Core.Agents.Ag
 source_ref = "TASK-0239, f5d058a"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T16:41:58.249087700Z"
+
+[[memory]]
+id = "mem_44cb420d62d4e687"
+type = "warning"
+scope = "path:src/Harness.Infrastructure/Architecture/Mutations"
+content = "Side-effect callers (externalCallers) are counted as of when the member's file was last asked: a new caller in another file shows only once the member's own file changes and is asked again."
+source_ref = "TASK-0283"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-23T08:56:50.778212300Z"
 
 [[memory]]
 id = "mem_459617066395b8e1"
@@ -704,6 +785,15 @@ content = "`UiLiveHub` sends initial SSE frames before the background change-sou
 source_ref = "macOS CI artifact 2026-10-23; UiLiveLifecycleTests.PagesShareOneWatcherAndLastDisconnectDisposesItBeforeReconnect; Windows and WSL SSE regression tests"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-19T23:58:16.230429400Z"
+
+[[memory]]
+id = "mem_4f0219c765cec375"
+type = "decision"
+scope = "path:src/Harness.Cli/Ui/UiReadService.Providers.cs"
+content = "On the harness ui codebase-memory provider card, a warning from `codebase-memory-runtime` (CBM_RUNTIME_DIR next to Codex's sandbox) replaces the auto_index check; in provider_status it fills `configuration` ahead of auto_index. It is never fixable by harness."
+source_ref = "TASK-0282, commit ab7f6ed"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-23T08:56:25.425435600Z"
 
 [[memory]]
 id = "mem_5045ea97eb52ee98"
@@ -823,6 +913,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-13T16:33:35.497882300Z"
 
 [[memory]]
+id = "mem_5a9e064ca3012c25"
+type = "decision"
+scope = "path:src/Harness.Infrastructure/Findings"
+content = "Package lookups over a repository's inventory go through `InventoryLookup.LookupAsync` (PackageFeeds): NuGet with the root's NuGet settings, npm with the npm settings of the first package folder using each package (loaded once per project folder); a sync calls it CacheOnly for both and its findings fingerprint includes `NpmMetadataCache.Stamp()`."
+source_ref = "TASK-0288, commit 46610f2"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-23T08:54:45.128498300Z"
+
+[[memory]]
 id = "mem_5eefefa0be687db9"
 type = "convention"
 scope = "path:src/Harness.Ui"
@@ -871,7 +970,7 @@ shared_at = "2026-11-19T23:35:39.848282900Z"
 id = "mem_618d19cfa8926cf2"
 type = "convention"
 scope = "path:src/Harness.Ui"
-content = "Lists in `Harness.Ui` that live updates reload are kept in a DynamicData `SourceCache` keyed by id and updated with `EditDiff` over value-equal records; views bind to `TransformWithInlineUpdate` + `SortAndBind` output, never `Clear()`-and-refill collections, so reloads keep controls, scroll position and selection."
+content = "Lists in `Harness.Ui` that live updates reload are never cleared and refilled. Small bound lists go through `Lists.Sync`: by value for immutable rows, keyed (`Lists.Sync(target, wanted, keyOfData, keyOfItem, create, update)`) for item view models, which keeps the instance and updates it in place. API DTOs compare through `Lists.Same` (JSON). Large lists may use a DynamicData `SourceCache` + `EditDiff` as the Board does. Per-item UI state (expanded, hidden levels, selection) lives on the kept item view model."
 source_ref = "TASK-0165"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-19T23:38:58.873179300Z"
@@ -884,6 +983,15 @@ content = "`StaticWebAssetsEnabled=false` by default in `Directory.Build.props` 
 source_ref = "TASK-0164; Directory.Build.props; src/Harness.Ui.Browser/Harness.Ui.Browser.csproj"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-06T16:45:39.060309200Z"
+
+[[memory]]
+id = "mem_631ebd9f98e6cc9e"
+type = "decision"
+scope = "path:src/Harness.Infrastructure/Architecture/Mutations"
+content = "C# side effects come from roslyn-backed-mcp's find_type_mutations asked per class/record/struct by the position of its name (static classes, interfaces and enums are not asked), cached per file hash in metrics/<project id>/mutations.json; findings are kind side-effect keyed path#Type.Member, with [architecture.mutations] defaults io/network/process/database = info and field/collection = off."
+source_ref = "TASK-0283"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-23T08:55:21.370053000Z"
 
 [[memory]]
 id = "mem_647f301725c154c6"
@@ -1010,6 +1118,15 @@ content = "The `roslyn-backed-mcp` pack loads its workspace with `prewarm = true
 source_ref = "TASK-0244"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T16:41:00.813600900Z"
+
+[[memory]]
+id = "mem_7115ef06180fe631"
+type = "decision"
+scope = "path:src/Harness.Ui"
+content = "Architecture › Packages identifies a package by id: a NuGet package by its name (as before npm), an npm one as `npm:name` (`PackageUpdates.Id/Parse`). The packages endpoint takes `name@version` / `npm:name@version` and answers keyed by `PackageEcosystem.Key`; POST packages/task takes ids; the structure answer carries the package `inventory` and `package_tasks` by id. npm finding keys are `kind:<package.json path>|<name>`."
+source_ref = "TASK-0288, commit 46610f2"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-23T08:54:50.566437400Z"
 
 [[memory]]
 id = "mem_73a0f52adce6a42a"
@@ -1147,6 +1264,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T16:09:27.050137100Z"
 
 [[memory]]
+id = "mem_813e1f142fa6dacc"
+type = "decision"
+scope = "path:src/Harness.Core/Architecture"
+content = "npm semver (`NpmVersion`, `NpmRange`) follows node-semver: advisories are read with `NpmRange.Advisory` (loose + includePrerelease, as npm audit), and the fixed version is the lowest published version above the one in use outside the range (stable unless the one in use is a pre-release), else the range's single exclusive upper bound (`<x`; `<x-0` gives x). An npm version in use is one exact version; a declared range is none."
+source_ref = "TASK-0285, commit 3ca0a74"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-23T08:55:12.491852900Z"
+
+[[memory]]
 id = "mem_8192e5c76c838547"
 type = "fact"
 scope = "path:src/Harness.Infrastructure/Workspaces"
@@ -1226,6 +1352,15 @@ content = "The MCP SDK (observed from 2.2.0) suppresses replies for client-cance
 source_ref = "TASK-0007; src/Harness.Mcp/CompatibleStdioTransport.cs"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T17:06:28.770650000Z"
+
+[[memory]]
+id = "mem_8e119df778817e0e"
+type = "decision"
+scope = "path:src/Harness.Infrastructure/Architecture"
+content = "**npm package support** is built into harness beside NuGet:\n- **Lock files:** `package-lock.json` v1-v3 and `yarn.lock` v1 from the start.\n- **Direct dependencies only**, as for NuGet; transitive packages are out of scope.\n- **`.npmrc`:** `${VAR}` credentials in a repository's own file are trusted for now, as npm does.\n- **Out of scope:** package skills and `.d.ts` types for npm."
+source_ref = "harness ui correction"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-23T08:56:10.420783000Z"
 
 [[memory]]
 id = "mem_8ef1f84c207c6b3d"
@@ -1444,6 +1579,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T16:08:20.009637100Z"
 
 [[memory]]
+id = "mem_a722c1c00b113893"
+type = "fact"
+scope = "path:src/Harness.Infrastructure/Configuration/Packs"
+content = "The codebase-memory pack supports codebase-memory-mcp 0.11 to 0.13 (older versions through its chain fallbacks) and is tested with 0.12.1 and 0.13.0: 0.13.0 answers list_projects, index_repository, search_graph, search_code, get_architecture and query_graph in 0.12.1's shapes, keeps the same index layout in CBM_CACHE_DIR, and rebuilds each index in full once after the upgrade. Its refresh passes `index_worktree = true` (0.13+, ignored by older versions) so codebase-memory's `ignore_worktrees` cannot skip a worktree index harness refreshes. provider_status, harness ui's providers card and Machine › Tools say when the installed version is older than the newest release (`CodebaseMemoryRelease`, floor 0.13.0; GitHub asked in the background at most daily, kept in codebase-memory-release.json)."
+source_ref = "TASK-0279"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-23T08:57:10.947047500Z"
+
+[[memory]]
 id = "mem_a722c5fcf92dd84c"
 type = "decision"
 scope = "path:src/Harness.Infrastructure/Tasks"
@@ -1579,6 +1723,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-19T23:39:52.770308400Z"
 
 [[memory]]
+id = "mem_b6dc2fa93e79ce9f"
+type = "decision"
+scope = "path:src/Harness.Providers/Registry"
+content = "Language detection (ProviderRouting.DetectLanguages) lists each folder once; when the root and its direct subfolders hold no package.json/tsconfig.json it looks breadth-first at folders two and three levels down for one, skipping hidden, node_modules, bin, obj, dist, build, out, target, vendor, packages and reparse points, at most 1000 folders (MCP start unchanged within noise)."
+source_ref = "TASK-0289, commit d80f625"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-23T08:54:25.974517000Z"
+
+[[memory]]
 id = "mem_b8afdf11820c8fb3"
 type = "convention"
 scope = "path:src/Harness.Ui"
@@ -1604,6 +1757,15 @@ content = "Regexes with a constant pattern are [GeneratedRegex] static partial p
 source_ref = "task:TASK-0045"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-13T16:33:20.301055200Z"
+
+[[memory]]
+id = "mem_b957eef78c136dd0"
+type = "convention"
+scope = "path:src/Harness.Ui"
+content = "After its own write, harness ui reloads only what the write changed: `LiveUpdates.Refresh(projectId, kinds, writer)` (kind lists in `LiveKinds`) reloads the sections that `Wants` the change plus the writing section, and forces only the writer. `RefreshAll()` is only for changes whose effect cannot be named. The server's follow-up event is harmless because lists are updated by key (`Lists.Sync`)."
+source_ref = "TASK-0273, commit ed8d6cc"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-22T14:49:20.942730400Z"
 
 [[memory]]
 id = "mem_ba010b6a565b9a08"
@@ -1669,6 +1831,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-06T16:42:37.771001100Z"
 
 [[memory]]
+id = "mem_c2fcdc7230d27cdb"
+type = "fact"
+scope = "path:src/Harness.Infrastructure/Storage/Migrations"
+content = "Migration 0030 tells the retired nuget pack's calls from the built-in NuGet provider's by time: nuget rows recorded before migration 0029's applied_at are the pack's, because 0029 shipped in the same release (v19) as the built-in provider."
+source_ref = "TASK-0276, commit 9387d85"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-23T08:57:16.659828400Z"
+
+[[memory]]
 id = "mem_c608721bff27c63e"
 type = "warning"
 scope = "path:test/Harness.Ui.Tests"
@@ -1676,6 +1847,15 @@ content = "`Avalonia.Headless.XUnit` (12.1.6, and 12.2.1 is still built against 
 source_ref = "TASK-0221"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-06T17:11:05.160207400Z"
+
+[[memory]]
+id = "mem_c64078f6ce33d323"
+type = "decision"
+scope = "path:src/Harness.Infrastructure/Architecture/PackageFeeds"
+content = "**npm registry lookups**: `NpmSettings` reads `npm_config_*`, then the project's .npmrc (nearest package.json/node_modules folder or its workspace root), user and global npmrc; credentials by npm's nerf-dart walk-up, never sent to another host (harness follows redirects itself, never https→http). `NpmMetadata` caches in `<global config dir>/cache/npm/<sha256(registry)[..16]>/` (registry.json, packuments/ with versions, dist-tags and deprecations only, advisories/, manifests/, search/), 24 h, a week for cache-only. Newer = highest stable above the one in use up to dist-tags.latest. A registry answering 404/405/501 to the bulk advisories endpoint gives a note, npmjs is never asked instead. `HARNESS_NPM_OFFLINE=1` keeps npm to the cache (UiFixture sets it); doctor check `npm-registries`."
+source_ref = "TASK-0287, commit 9d73903"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-23T08:54:57.182153700Z"
 
 [[memory]]
 id = "mem_c681d790f6d04ad3"
@@ -1694,6 +1874,15 @@ content = "Every configuration option has a commented example in `ConfigurationE
 source_ref = "TASK-0068"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-19T23:38:09.667805500Z"
+
+[[memory]]
+id = "mem_c96224e2719849c9"
+type = "decision"
+scope = "path:src/Harness.Infrastructure/Configuration/Packs"
+content = "The codebase-memory pack's refresh always passes `index_worktree = true` (codebase-memory-mcp 0.13+), so codebase-memory's per-user `ignore_worktrees` cannot skip a worktree index that harness refreshes (it only refreshes an existing index, or creates one with `index_worktrees = true`)."
+source_ref = "TASK-0279, cfc0988"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-23T08:56:19.747641500Z"
 
 [[memory]]
 id = "mem_ca5bacc344ee8e0c"
@@ -1786,6 +1975,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T17:33:22.951599200Z"
 
 [[memory]]
+id = "mem_d4783f01d6da10df"
+type = "decision"
+scope = "path:src/Harness.Infrastructure/Projects/CodebaseMemoryRuntimeCheck.cs"
+content = "doctor's `codebase-memory-runtime` check (Windows, codebase-memory provider, Codex sandbox present) treats a folder above CBM_RUNTIME_DIR as foreign-writable only for WriteData, DeleteSubdirectoriesAndFiles, Delete, ChangePermissions or TakeOwnership (or generic write/all) granted to someone other than the user, SYSTEM or Administrators, ignoring inherit-only entries, so the default `C:\\` grant of AppendData to Authenticated Users does not warn; the folder itself also counts AppendData and attribute writes."
+source_ref = "TASK-0282, commit ab7f6ed"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-23T08:56:31.464333100Z"
+
+[[memory]]
 id = "mem_d696fa1768285525"
 type = "warning"
 scope = "path:test/Harness.Packaging"
@@ -1795,6 +1993,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T17:12:33.369812600Z"
 
 [[memory]]
+id = "mem_d841a0ce5630e5a1"
+type = "decision"
+scope = "path:src/Harness.Cli/Ui/UiReadService.Complexity.cs"
+content = "`/api/projects/{id}/complexity` caches every function per language (most complex first, then path, line), each with its annotated complexity finding matched by evidence (`ComplexityReader.Place`). It answers a page: `offset` (default 0), `limit` (default 5, at most 500), an optional `language`, and `more` on each language. harness ui's Load more asks the next 5, and a reload asks again for as many as were loaded."
+source_ref = "TASK-0277, commit 155dba1"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-23T08:56:15.071125700Z"
+
+[[memory]]
 id = "mem_d859b90eb125d144"
 type = "fact"
 scope = "path:src/Harness.Infrastructure/Git"
@@ -1802,6 +2009,15 @@ content = "Ordinary Git repository discovery and HEAD/ref reads parse Git metada
 source_ref = "TASK-0030"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T17:30:03.586742100Z"
+
+[[memory]]
+id = "mem_da4532d43979385c"
+type = "decision"
+scope = "path:src/Harness.Cli/Ui/UiReadService.Packages.cs"
+content = "The packages endpoint adds a note when HARNESS_NUGET_OFFLINE is set (marks from the package cache alone), and harness ui turns a failed packages request into a note instead of an error."
+source_ref = "TASK-0278, commit afd1a07"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-23T08:55:25.324858400Z"
 
 [[memory]]
 id = "mem_db60db4e1b1b110b"
@@ -1820,6 +2036,15 @@ content = "Local telemetry uses independent bounded `Channels` consumers: publis
 source_ref = "TASK-0024"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T17:33:32.104947300Z"
+
+[[memory]]
+id = "mem_ddae60931a1eff09"
+type = "decision"
+scope = "path:src/Harness.Infrastructure/Architecture/PackageFeeds"
+content = "package_api's built-in npm provider (`NpmPackageProvider`, 'npm') answers search and info only; info reads the package with the npm configuration of the package folder whose package.json references it, describes the lock file's version, else the newest the declared range allows, else dist-tags.latest, and shows a publish date only for dist-tags.latest (from the registry search; the abbreviated packument has no times)."
+source_ref = "TASK-0289, commit d80f625"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-23T08:54:39.542366700Z"
 
 [[memory]]
 id = "mem_de29f3f1420e597f"
@@ -1973,6 +2198,15 @@ content = "**dnx and NugetMcpServer 1.1.10 with a project's nuget.config** (meas
 source_ref = "TASK-0140 (local dnx experiments; NugetMcpServer 1.1.10 README and binary strings)"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T17:29:02.105539100Z"
+
+[[memory]]
+id = "mem_ee59007abd341c25"
+type = "decision"
+scope = "path:src/Harness.Core/Architecture"
+content = "Package versions are ecosystem-neutral: `PackageEcosystem` (NuGet, npm) in Harness.Core/Architecture supplies version parsing, the version in use, advisory ranges and status keys; `NuGetVersion` and `NpmVersion` derive from `PackageVersion` (non-generic IComparable, so AwesomeAssertions still sees each type's IComparable<T>). NuGet status keys stay lower-case `name@version`; other ecosystems' are `<ecosystem>:name@version` and keep case. Finding keys stay `kind:<manifest path>|<name>`."
+source_ref = "TASK-0285, commit 3ca0a74"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-23T08:55:16.718622900Z"
 
 [[memory]]
 id = "mem_ef5f201354d2840d"

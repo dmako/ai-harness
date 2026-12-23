@@ -75,10 +75,24 @@ public static partial class ConfigurationExample
             ]
         ),
         new(
-            "architecture.packages",
-            "newer stable versions and known vulnerabilities of NuGet packages",
+            "architecture.mutations",
+            "potential side effects: C# members that change state, from roslyn-backed-mcp's workspace",
             [
-                new("enabled", "true", "false: no package source is read"),
+                new("enabled", "true", "false: no type is asked"),
+                new("timeout_ms", "120000", "how long one sync asks; the rest waits for the next sync"),
+                new("field", "\"off\"", "a member writing its type's fields: off | info | warn | problem"),
+                new("collection", "\"off\"", "... a collection its type holds"),
+                new("io", "\"info\"", "... files"),
+                new("network", "\"info\"", "... the network"),
+                new("process", "\"info\"", "... other processes"),
+                new("database", "\"info\"", "... a database"),
+            ]
+        ),
+        new(
+            "architecture.packages",
+            "newer stable versions and known vulnerabilities of NuGet and npm packages",
+            [
+                new("enabled", "true", "false: no package source or npm registry is read"),
                 new("outdated", "false", "true: a package with a newer stable version is an info finding"),
             ]
         ),
@@ -119,6 +133,11 @@ public static partial class ConfigurationExample
             "providers.nuget",
             "built-in package_api for C# packages, from the sources nuget.config names",
             [new("enabled", "true", "false turns it off"), new("languages", "[\"csharp\"]", "where it serves")]
+        ),
+        new(
+            "providers.npm",
+            "built-in package_api search and info for npm packages, from the registries .npmrc names",
+            [new("enabled", "true", "false turns it off"), new("languages", "[\"typescript\"]", "where it serves")]
         ),
         new(
             "providers.<name>",
@@ -232,6 +251,29 @@ public static partial class ConfigurationExample
             ]
         ),
         new(
+            "providers.<name>.mutations",
+            "a C# type's mutating members and their mutation scopes, asked by syncs ([architecture.mutations])",
+            [
+                new("tool", "\"find_type_mutations\""),
+                new(
+                    "args",
+                    "{ workspaceId = \"{load}\", filePath = \"{file}\", line = \"{line}\", column = \"{column}\", limit = 100 }",
+                    "{file}, {line}, {column}: where the type's name is"
+                ),
+                new("batch", "4", "types asked at once"),
+                new("type", "\"type.fullyQualifiedName\""),
+                new("items", "\"mutatingMembers\""),
+                new("truncated", "\"hasMore\"", "true when the type has more than limit"),
+                new("name", "\"name\""),
+                new("kind", "\"kind\""),
+                new("path", "\"filePath\""),
+                new("line", "\"line\""),
+                new("scopes", "\"mutationScopes\""),
+                new("callers", "\"externalCallers\""),
+                new("phase", "\"callerPhase\"", "a caller's phase: PostConstruction counts as later"),
+            ]
+        ),
+        new(
             "providers.<name>.resolve",
             "finds the index of a worktree",
             [
@@ -271,13 +313,17 @@ public static partial class ConfigurationExample
         ("sync", ["ignore"]),
         ("update", ["check", "prerelease"]),
         ("mcp", ["response_bytes"]),
-        ("architecture", ["complexity", "packages"]),
+        ("architecture", ["complexity", "packages", "mutations"]),
         ("architecture.complexity", ["languages", "note", "warn", "problem", "csharp", "go", "typescript", "metrics"]),
         ("architecture.complexity.csharp", Levels),
         ("architecture.complexity.go", Levels),
         ("architecture.complexity.typescript", Levels),
         ("architecture.complexity.metrics", ["enabled", "timeout_ms"]),
         ("architecture.packages", ["enabled", "outdated"]),
+        (
+            "architecture.mutations",
+            ["enabled", "timeout_ms", "field", "collection", "io", "network", "process", "database"]
+        ),
         ("providers", null),
         (
             "providers.*",
@@ -301,6 +347,7 @@ public static partial class ConfigurationExample
                 "load",
                 "readiness",
                 "complexity",
+                "mutations",
                 "shared",
                 "idle_minutes",
                 "memory_mb",
@@ -348,6 +395,25 @@ public static partial class ConfigurationExample
             ]
         ),
         ("providers.*.complexity.args", null),
+        (
+            "providers.*.mutations",
+            [
+                "tool",
+                "args",
+                "batch",
+                "type",
+                "items",
+                "truncated",
+                "name",
+                "kind",
+                "path",
+                "line",
+                "scopes",
+                "callers",
+                "phase",
+            ]
+        ),
+        ("providers.*.mutations.args", null),
     ];
 
     private static string[] Levels => ["note", "warn", "problem"];

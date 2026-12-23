@@ -51,6 +51,9 @@ that passes `BrowseAsync` a profile gets a browser of its own on that profile.
 The whole-UI check runs its theme/width passes on parallel pages.
 
 `.github/workflows/tests.yml` runs standalone tests on Windows, Linux and macOS.
+It sets `HARNESS_REAL_ROSLYN=1`, so the `RealRoslyn*` tests start the pinned
+Roslyn-Backed-MCP through `dnx`, which downloads it from nuget.org; without the
+variable they are skipped.
 The release workflow adds native publish, repeat hashes and archive probes for
 all four supported RIDs. Local execution does not imply those CI jobs ran.
 

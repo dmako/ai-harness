@@ -65,11 +65,56 @@ public sealed class ArchitectureViewTests
          "missing":[{"changed":"src/Fixture.Core/Rules.cs","partner":{"path":"src/Fixture.App/Program.cs","together":6,"share":0.75}}]}
         """;
 
+    // the five most complex: one linked to a task, one with a finding and no task, the rest below the thresholds
     private const string Complexity = """
-        {"languages":[{"language":"csharp","thresholds":{"note":11,"warn":21,"problem":51},"functions":3,"max":60,
-           "bins":[{"from":1,"to":5,"count":2},{"from":6,"to":10,"count":0}],
-           "top":[{"name":"Rules.Grade","path":"src/Fixture.Core/Rules.cs","line":5,"complexity":60}],
+        {"languages":[{"language":"csharp","thresholds":{"note":11,"warn":21,"problem":51},"functions":8,"max":60,"more":true,
+           "bins":[{"from":1,"to":5,"count":6},{"from":6,"to":10,"count":0}],
+           "top":[{"name":"Rules.Grade","path":"src/Fixture.Core/Rules.cs","line":5,"complexity":60,
+                   "finding":{"kind":"complexity","level":"problem","title":"Rules.Grade has cyclomatic complexity 60","key":"cx:1","status":"same","evidence":["src/Fixture.Core/Rules.cs:5 (Rules.Grade)"],
+                              "mark":{"state":"task","task_id":"ARCH-0007","task_project":"prj_fixture"}}},
+                  {"name":"Rules.Score","path":"src/Fixture.Core/Rules.cs","line":40,"complexity":25,
+                   "finding":{"kind":"complexity","level":"warn","title":"Rules.Score has cyclomatic complexity 25","key":"cx:2","status":"same","evidence":["src/Fixture.Core/Rules.cs:40 (Rules.Score)"]}},
+                  {"name":"Program.Main","path":"src/Fixture.App/Program.cs","line":5,"complexity":3},
+                  {"name":"Text.Wrap","path":"src/Fixture.Core/Text.cs","line":9,"complexity":3},
+                  {"name":"Text.Trim","path":"src/Fixture.Core/Text.cs","line":30,"complexity":2}],
            "files":{"src/Fixture.Core/Rules.cs":60,"src/Fixture.App/Program.cs":3,"src/Fixture.Core/Text.cs":12}}],"bin_width":5}
+        """;
+
+    // the next page: the last three functions
+    private const string ComplexityMore = """
+        {"languages":[{"language":"csharp","thresholds":{"note":11,"warn":21,"problem":51},"functions":8,"max":60,"more":false,
+           "bins":[{"from":1,"to":5,"count":6},{"from":6,"to":10,"count":0}],
+           "top":[{"name":"Text.Pad","path":"src/Fixture.Core/Text.cs","line":50,"complexity":2},
+                  {"name":"Text.Join","path":"src/Fixture.Core/Text.cs","line":70,"complexity":1},
+                  {"name":"Program.Run","path":"src/Fixture.App/Program.cs","line":12,"complexity":1}],
+           "files":{}}],"bin_width":5}
+        """;
+
+    // side effects: a page of two members (more follow), the scopes with their counts and levels
+    private const string SideEffects = """
+        {"state":"partial","reason":"asked for 2 of 3 C# files; the rest wait for a later sync: no running roslyn-backed-mcp server holds the workspace",
+         "fix":"harness doctor --fix workspace","source":"roslyn-backed-mcp find_type_mutations 5.5.0","measured_at":"2026-12-22T10:00:00Z","commit":"abc1234",
+         "files":2,"total":3,"types":2,"cut":0,
+         "scopes":[{"scope":"FieldWrite","members":2,"level":"off"},{"scope":"CollectionWrite","members":0,"level":"off"},{"scope":"IO","members":1,"level":"info"},
+                   {"scope":"Network","members":1,"level":"warn"},{"scope":"Process","members":0,"level":"info"},{"scope":"Database","members":0,"level":"info"}],
+         "members":3,
+         "rows":[{"type":"Fixture.Core.Uploader","name":"Send","kind":"Method","path":"src/Fixture.Core/Uploader.cs","line":12,"scopes":["Network","FieldWrite"],"callers":3,"later":3,"level":"warn"},
+                 {"type":"Fixture.Core.Store","name":"Save","kind":"Method","path":"src/Fixture.Core/Store.cs","line":43,"scopes":["IO"],"callers":1,"later":1,"level":"info"}],
+         "more":true}
+        """;
+
+    private const string SideEffectsMore = """
+        {"state":"partial","files":2,"total":3,"types":2,"scopes":[{"scope":"FieldWrite","members":2,"level":"off"},{"scope":"IO","members":1,"level":"info"},{"scope":"Network","members":1,"level":"warn"}],
+         "members":3,
+         "rows":[{"type":"Fixture.Core.Store","name":"Name","kind":"Property","path":"src/Fixture.Core/Store.cs","line":20,"scopes":["FieldWrite"],"callers":0,"later":0}],
+         "more":false}
+        """;
+
+    private const string SideEffectsIo = """
+        {"state":"partial","files":2,"total":3,"types":2,"scopes":[{"scope":"FieldWrite","members":2,"level":"off"},{"scope":"IO","members":1,"level":"info"},{"scope":"Network","members":1,"level":"warn"}],
+         "members":1,
+         "rows":[{"type":"Fixture.Core.Store","name":"Save","kind":"Method","path":"src/Fixture.Core/Store.cs","line":43,"scopes":["IO"],"callers":1,"later":1,"level":"info"}],
+         "more":false}
         """;
 
     [Fact]
@@ -290,6 +335,43 @@ public sealed class ArchitectureViewTests
         api.Posts[^1].Should().Be((Root + "/findings/unmark", """{"key":"u:1"}""", api.Posts[^1].Origin, "1"));
         await Ui.UntilAsync(() => model.Services.Toasts.Items.Any(t => t.Text == "Mark taken back"));
     });
+
+    [Fact]
+    public Task CycleFindingEvidenceIsOneLinkPerEntry() => Ui.RunAsync(async () =>
+    {
+        var api = Api();
+        var data = JsonNode.Parse(Structure)!.AsObject();
+        data["findings"] = new JsonArray(new JsonObject
+        {
+            ["kind"] = "cycle",
+            ["level"] = "problem",
+            ["title"] = "2 folders depend on each other in a circle: one, two",
+            ["key"] = "cycle:one|two",
+            ["status"] = "new",
+            ["evidence"] = new JsonArray("src/one/a.ts:1 (one → two)", "src/two/b.ts:1 (two → one)"),
+        });
+        api.Answers[Root + "/structure"] = data.ToJsonString();
+        var (window, _, model) = await OpenAsync("architecture", api);
+        var row = Architecture(model).Structure.Board.Groups.Should().ContainSingle().Subject.Shown[0];
+        row.EvidencePlaces.Should().Equal("src/one/a.ts:1 (one → two)", "src/two/b.ts:1 (two → one)");
+        var evidence = window.GetVisualDescendants().OfType<Expander>()
+            .First(e => e.Header is string label && label == "Evidence (2)");
+        evidence.IsExpanded = true;
+        Ui.Settle();
+        evidence.GetVisualDescendants().OfType<Button>()
+            .Select(b => AutomationProperties.GetName(b))
+            .Where(name => name is not null && name.Contains(" → ", StringComparison.Ordinal))
+            .Should().Equal("src/one/a.ts:1 (one → two)", "src/two/b.ts:1 (two → one)");
+        window.Close();
+    });
+
+    [Theory]
+    [InlineData("src/a/x.ts:12 (src/a → src/b)", new[] { "src/a/x.ts:12 (src/a → src/b)" })]
+    [InlineData("a.cs:1 → b.cs:2 (name)", new[] { "a.cs:1", "b.cs:2 (name)" })]
+    [InlineData("@s/p/x.ts:3 (@s/p → @s/q) → y.ts:1", new[] { "@s/p/x.ts:3 (@s/p → @s/q)", "y.ts:1" })]
+    [InlineData("a → b", new[] { "a", "b" })]
+    public void EvidenceSplitsIntoPlacesOnlyOutsideParentheses(string entry, string[] places) =>
+        EvidenceText.Split(entry).Should().Equal(places);
 
     [Fact]
     public Task DeadCodeFromTheProviderIsAGroupOfSmellsToMarkOrMakeATask() => Ui.RunAsync(async () =>
@@ -638,8 +720,119 @@ public sealed class ArchitectureViewTests
         cs.Bars.Select(b => b.Count).Should().Equal(1, 0, 1);
         cs.Top.Select(t => (t.Function.Name, t.Level)).Should().Equal(("Rules.Grade", "info"), ("Program.Main", "low"));
         cs.Chips.Select(c => c.Label).Should().Equal("1 notes", "1 below the thresholds");
+        cs.Top.Select(t => (t.CanTask, t.HasTask)).Should().Equal((true, false), (false, false));
+        cs.More.Should().BeFalse("both functions are shown");
         cs.Chips[1].On = false;
         cs.Top.Select(t => t.Function.Name).Should().Equal("Rules.Grade");
+    });
+
+    [Fact]
+    public Task ComplexityRowsShowTheirFindingsTasksAndOfferToMakeOne() => Ui.RunAsync(async () =>
+    {
+        var api = Api();
+        var (window, _, model) = await OpenAsync("architecture/complexity", api);
+        var section = Architecture(model).Complexity;
+        var cs = section.Languages.Single();
+        var rows = cs.Top.ToArray();
+        rows.Select(r => (r.Function.Name, r.TaskId, r.CanTask, r.CanUnlink)).Should().Equal(
+            ("Rules.Grade", "ARCH-0007", false, true),
+            ("Rules.Score", null, true, false),
+            ("Program.Main", null, false, false),
+            ("Text.Wrap", null, false, false),
+            ("Text.Trim", null, false, false));
+        rows[2].Finding.Should().BeNull("below the thresholds a function has no finding");
+        var view = window.GetVisualDescendants().OfType<ArchitectureView>().Single();
+        Button[] Visible(string name) =>
+            [.. view.GetVisualDescendants().OfType<Button>().Where(b => b.Name == name && b.IsEffectivelyVisible)];
+        Visible("CxTask").Select(b => AutomationProperties.GetName(b)).Should().Equal("Open task ARCH-0007");
+        Visible("CxMakeTask").Should().ContainSingle().Which.DataContext.Should().BeSameAs(rows[1]);
+        Visible("CxUnlink").Should().ContainSingle().Which.DataContext.Should().BeSameAs(rows[0]);
+
+        // the task id opens the task's dialog
+        var open = Visible("CxTask").Single();
+        open.Command!.Execute(open.CommandParameter);
+        var dialog = await DialogAsync<TaskDialog>(model);
+        (dialog.Title, dialog.Sub).Should().Be(("ARCH-0007", "Rules.Grade"));
+        dialog.Cancel();
+        await Ui.UntilAsync(() => !model.Services.Dialogs.IsOpen);
+
+        // Make a task… on Rules.Score: the finding's task action, as Smells posts it; the row then shows the task
+        api.Answers[Root + "/complexity"] = Complexity.Replace(
+            "\"key\":\"cx:2\",\"status\":\"same\",",
+            "\"key\":\"cx:2\",\"status\":\"same\",\"mark\":{\"state\":\"task\",\"task_id\":\"ARCH-0008\"},",
+            StringComparison.Ordinal
+        );
+        var structureReads = api.Gets.Count(g => g == Root + "/structure");
+        var make = Visible("CxMakeTask").Single();
+        make.Command!.Execute(make.CommandParameter);
+        var confirm = await DialogAsync<ConfirmDialog>(model);
+        await confirm.AcceptCommand.ExecuteAsync(null);
+        await Ui.UntilAsync(() => cs.Top[1].HasTask);
+        Ui.Settle();
+        var post = api.Posts.Should().ContainSingle(p => p.Path == Root + "/findings/task").Subject;
+        post.Body.Should().Contain("\"key\":\"cx:2\"");
+        cs.Top[1].TaskId.Should().Be("ARCH-0008");
+        cs.Top[1].CanTask.Should().BeFalse();
+        cs.Top[0].Should().BeSameAs(rows[0], "an unchanged row is kept");
+        section.Languages.Single().Should().BeSameAs(cs);
+        await Ui.UntilAsync(() => api.Gets.Count(g => g == Root + "/structure") > structureReads);
+        Visible("CxTask").Select(b => AutomationProperties.GetName(b)).Should().Equal("Open task ARCH-0007", "Open task ARCH-0008");
+        Visible("CxMakeTask").Should().BeEmpty();
+        window.Close();
+    });
+
+    [Fact]
+    public Task ComplexityLoadsFiveMoreFunctionsAndKeepsThemAcrossAReload() => Ui.RunAsync(async () =>
+    {
+        var api = Api();
+        api.Answers[Root + "/complexity?offset=5&limit=5"] = ComplexityMore;
+        var (window, _, model) = await OpenAsync("architecture/complexity", api);
+        var section = Architecture(model).Complexity;
+        var cs = section.Languages.Single();
+        cs.Top.Should().HaveCount(5, "the first view shows five");
+        var view = window.GetVisualDescendants().OfType<ArchitectureView>().Single();
+        var more = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "CxLoadMore");
+        more.IsEffectivelyVisible.Should().BeTrue();
+        AutomationProperties.GetName(more).Should().Be("Load 5 more C# functions");
+        cs.Chips[1].On = false; // hide the warnings
+        var shown = cs.Top.ToArray();
+
+        more.Command!.Execute(more.CommandParameter);
+        await Ui.UntilAsync(() => cs.Loaded == 8);
+        Ui.Settle();
+        api.GetsWithQuery.Should().Contain(Root + "/complexity?language=csharp&offset=5&limit=5");
+        cs.Top.Select(t => t.Function.Name).Should().Equal(
+            "Rules.Grade", "Program.Main", "Text.Wrap", "Text.Trim", "Text.Pad", "Text.Join", "Program.Run");
+        cs.Top.Take(4).Should().Equal(shown, "the loaded rows stay");
+        cs.Chips.Select(c => (c.Label, c.On)).Should().Equal(("1 problems", true), ("1 warnings", false), ("6 below the thresholds", true));
+        cs.More.Should().BeFalse();
+        more.IsEffectivelyVisible.Should().BeFalse("every function is shown");
+
+        // a live reload asks as many functions again: the rows, chips and tasks stay
+        var all = JsonNode.Parse(Complexity)!;
+        var language = all["languages"]![0]!;
+        language["more"] = false;
+        foreach (var next in JsonNode.Parse(ComplexityMore)!["languages"]![0]!["top"]!.AsArray())
+        {
+            language["top"]!.AsArray().Add(next!.DeepClone());
+        }
+        api.Answers[Root + "/complexity?offset=0&limit=8"] = all.ToJsonString();
+        var rows = cs.Top.ToArray();
+        var chips = cs.Chips.ToArray();
+        await section.RefreshAsync(force: true);
+        Ui.Settle();
+        api.GetsWithQuery.Should().Contain(Root + "/complexity?language=csharp&offset=0&limit=8");
+        section.Languages.Single().Should().BeSameAs(cs);
+        cs.Loaded.Should().Be(8);
+        cs.Top.Should().Equal(rows);
+        for (var i = 0; i < rows.Length; i++)
+        {
+            cs.Top[i].Should().BeSameAs(rows[i], "an unchanged row keeps its instance");
+        }
+        cs.Chips.Should().Equal(chips);
+        cs.Chips[1].On.Should().BeFalse("a hidden level stays hidden");
+        cs.Top[0].TaskId.Should().Be("ARCH-0007");
+        window.Close();
     });
 
     [Fact]
@@ -662,6 +855,148 @@ public sealed class ArchitectureViewTests
         c.Rows[0].Partners[0].Detail.Should().Contain("src/Fixture.App/Program.cs: 6 commits together");
         c.HasChart.Should().BeTrue();
         c.Points.Where(p => p.Named).Select(p => p.Name).Should().Contain("Rules.cs");
+    });
+
+    [Fact]
+    public Task SideEffectsLoadOnlyOnceShownAndFollowLiveUpdates() => Ui.RunAsync(async () =>
+    {
+        var api = Api();
+        var (window, _, model) = await OpenAsync("architecture", api);
+        api.GetsWithQuery.Should().NotContain(g => g.StartsWith(Root + "/side-effects", StringComparison.Ordinal));
+        Architecture(model).Sections.Select(s => s.Label).Should().Contain("Side effects");
+
+        model.Navigate("#/p/prj_fixture/architecture/side-effects");
+        await Ui.UntilAsync(() => Architecture(model).ShowsSideEffects && Architecture(model).SideEffects.HasContent);
+        Ui.Settle();
+        var s = Architecture(model).SideEffects;
+        api.GetsWithQuery.Should().Contain(Root + "/side-effects?offset=0&limit=20");
+        s.State.Should().Be("partial");
+        s.Reason.Should().Contain("no running roslyn-backed-mcp server holds the workspace");
+        s.Fix.Should().Be("harness doctor --fix workspace");
+        s.Summary.Should().Be("2 types asked in 2 of 3 C# files");
+        s.Chips.Select(c => c.Label).Should().Equal("fields 2", "files 1", "network 1");
+        s.Rows.Select(r => (r.Name, r.Level, r.Callers)).Should().Equal(
+            ("Uploader.Send", "warning", "3 callers, 3 after construction"),
+            ("Store.Save", "note", "1 caller, after construction"));
+        s.Rows[0].Scopes.Select(p => p.Label).Should().Equal("network", "fields");
+        s.Rows[0].Detail.Should().Be("method of Fixture.Core.Uploader");
+        s.Rows[1].Place.Should().Be("src/Fixture.Core/Store.cs:43");
+        var view = window.GetVisualDescendants().OfType<ArchitectureView>().Single();
+        view.FindControl<Border>("SideEffectsReason")!.IsEffectivelyVisible.Should().BeTrue();
+
+        // a live change to the findings reloads it: the rows stay the same instances
+        var rows = s.Rows.ToArray();
+        var reads = api.GetsWithQuery.Count(g => g.StartsWith(Root + "/side-effects", StringComparison.Ordinal));
+        api.Change("""{"projects":["prj_fixture"],"kinds":{"prj_fixture":["findings"]}}""");
+        await Ui.UntilAsync(() => api.GetsWithQuery.Count(g => g.StartsWith(Root + "/side-effects", StringComparison.Ordinal)) > reads);
+        Ui.Settle();
+        s.Rows.Should().Equal(rows);
+        s.Rows[0].Should().BeSameAs(rows[0]);
+
+        // Load more adds the next page below
+        api.Answers[Root + "/side-effects?offset=2&limit=20"] = SideEffectsMore;
+        var more = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "SideEffectsMore");
+        more.IsEffectivelyVisible.Should().BeTrue();
+        more.Command!.Execute(more.CommandParameter);
+        await Ui.UntilAsync(() => s.Rows.Count == 3);
+        s.Rows[2].Name.Should().Be("Store.Name");
+        s.Rows[2].HasLevel.Should().BeFalse("fields are not reported by default");
+        s.More.Should().BeFalse();
+
+        // a scope's chip shows only its members, and off again all of them
+        api.Answers[Root + "/side-effects?offset=0&limit=20&scope=IO"] = SideEffectsIo;
+        s.Chips.Single(c => c.Key == "IO").On = true;
+        await Ui.UntilAsync(() => s.Rows.Count == 1);
+        api.GetsWithQuery.Should().Contain(Root + "/side-effects?offset=0&limit=20&scope=IO");
+        s.Chips.Select(c => c.On).Should().Equal(false, true, false);
+        s.Rows.Single().Name.Should().Be("Store.Save");
+        window.Close();
+    });
+
+    [Theory]
+    [InlineData("unavailable", "they come from roslyn-backed-mcp's find_type_mutations, and no enabled provider here answers it", false)]
+    [InlineData("off", "turned off in the configuration ([architecture.mutations] enabled = false)", false)]
+    [InlineData("failed", "asked for 0 of 3 C# files; then it failed: the server does not offer find_type_mutations", true)]
+    public Task SideEffectsSayWhyTheyAreUnavailable(string state, string reason, bool asked) => Ui.RunAsync(async () =>
+    {
+        var api = Api();
+        api.Answers[Root + "/side-effects"] = new JsonObject
+        {
+            ["state"] = state, ["reason"] = reason, ["files"] = 0, ["total"] = asked ? 3 : 0, ["rows"] = new JsonArray(), ["scopes"] = new JsonArray(),
+        }.ToJsonString();
+        var (window, _, model) = await OpenAsync("architecture/side-effects", api);
+        var s = Architecture(model).SideEffects;
+        s.HasError.Should().BeFalse();
+        (s.State, s.Reason, s.HasRows, s.HasChips).Should().Be((state, reason, false, false));
+        s.IsEmpty.Should().Be(asked, "only an answer that asked says nothing changes state");
+        s.HasSummary.Should().Be(asked);
+        var view = window.GetVisualDescendants().OfType<ArchitectureView>().Single();
+        view.FindControl<Border>("SideEffectsReason")!.IsEffectivelyVisible.Should().BeTrue();
+        window.Close();
+    });
+
+    [Theory]
+    [InlineData(390, false)]
+    [InlineData(390, true)]
+    [InlineData(1280, false)]
+    [InlineData(1280, true)]
+    public Task SideEffectsEnableRoslynOnceConfirmed(int width, bool dark) => Ui.RunAsync(async () =>
+    {
+        const string Endpoint = "/api/tools/roslyn-backed-mcp/enabled";
+        var api = Api();
+        api.Answers[Root + "/side-effects"] = """
+            {"state":"unavailable","reason":"no enabled provider here answers it","files":0,"total":0,"rows":[],"scopes":[],
+             "enable":{"tool":"roslyn-backed-mcp","config":"/home/me/.config/harness/config.toml"}}
+            """;
+        var (window, _, model) = await OpenAsync("architecture/side-effects", api, width);
+        window.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
+        Ui.Settle();
+        var s = Architecture(model).SideEffects;
+        var view = window.GetVisualDescendants().OfType<ArchitectureView>().Single();
+        var button = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "SideEffectsEnable");
+        button.IsEffectivelyVisible.Should().BeTrue();
+        button.IsEffectivelyEnabled.Should().BeTrue();
+        UiChecks.Check(window).Should().BeEmpty();
+
+        // cancelled: nothing is written
+        button.Command!.Execute(button.CommandParameter);
+        var confirm = await DialogAsync<ConfirmDialog>(model);
+        confirm.Message.Should().Contain("/home/me/.config/harness/config.toml").And.Contain("every C# project");
+        confirm.Cancel();
+        await Ui.UntilAsync(() => !model.Services.Dialogs.IsOpen);
+        api.Posts.Should().BeEmpty();
+
+        // a refused write is shown on the page with its reason
+        api.Failures[Endpoint] = System.Net.HttpStatusCode.InternalServerError;
+        button.Command.Execute(button.CommandParameter);
+        await (await DialogAsync<ConfirmDialog>(model)).AcceptCommand.ExecuteAsync(null);
+        await Ui.UntilAsync(() => s.HasEnableError && !s.Enabling);
+        Ui.Settle();
+        var error = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "SideEffectsEnableError");
+        error.IsEffectivelyVisible.Should().BeTrue();
+        error.Text.Should().Contain("fixture failure 500");
+        UiChecks.Check(window).Should().BeEmpty();
+
+        // switched on: the section reads again and waits for a sync
+        api.Failures.Remove(Endpoint);
+        api.Reply = (_, _) =>
+        {
+            api.Answers[Root + "/side-effects"] = """
+                {"state":"waiting","reason":"no sync has asked yet","fix":"harness doctor --fix workspace","rows":[],"scopes":[]}
+                """;
+            return """{"result":{"name":"roslyn-backed-mcp","changed":true,"path":"config.toml","message":"set it"},"tools":[]}""";
+        };
+        button.Command.Execute(button.CommandParameter);
+        await (await DialogAsync<ConfirmDialog>(model)).AcceptCommand.ExecuteAsync(null);
+        await Ui.UntilAsync(() => s.State == "waiting");
+        Ui.Settle();
+        api.Posts[^1].Path.Should().Be(Endpoint);
+        api.Posts[^1].Body.Should().Be("""{"enabled":true}""");
+        button.IsEffectivelyVisible.Should().BeFalse();
+        s.HasEnableError.Should().BeFalse();
+        s.Fix.Should().Be("harness doctor --fix workspace");
+        model.Services.Toasts.Items.Should().Contain(t => t.Text == "set it");
+        window.Close();
     });
 
     [Theory]
@@ -764,11 +1099,383 @@ public sealed class ArchitectureViewTests
         Application.Current!.RequestedThemeVariant = ThemeVariant.Default;
     });
 
+    // Packages: the App also references Newtonsoft.Json, at the newest version, and Serilog; a private feed unreadable
+    private static string PackagesStructure(string? links = null)
+    {
+        var data = JsonNode.Parse(Structure)!;
+        data["architecture"]!["projects"]![0]!["packages"] = new JsonArray(
+            new JsonObject { ["name"] = "Newtonsoft.Json", ["version"] = "13.0.3" },
+            new JsonObject { ["name"] = "Serilog", ["version"] = "4.0.0" });
+        if (links is not null)
+        {
+            data["package_tasks"] = JsonNode.Parse(links);
+        }
+        return data.ToJsonString();
+    }
+
+    private const string PackagesMarks = """
+        {"packages":{"newtonsoft.json@13.0.1":{"version":"13.0.1","latest":"13.0.3",
+            "vulnerabilities":[{"severity":"low","url":"https://github.com/advisories/GHSA-low1-json","versions":"< 13.0.2"},
+                               {"severity":"high","url":"https://github.com/advisories/GHSA-5crp-9r3c-p9vr","versions":"< 13.0.2","fixed":"13.0.2"}]},
+          "newtonsoft.json@13.0.3":{"version":"13.0.3","vulnerabilities":[]},
+          "serilog@4.0.0":{"version":"4.0.0","vulnerabilities":[]}},
+         "problems":[{"source":"feed (https://private.test/v3/index.json)","kind":"unauthorized","reason":"unauthorized, 401 Unauthorized","fix":"give 'feed' credentials"}],
+         "notes":["HARNESS_NPM_OFFLINE is set"]}
+        """;
+
+    [Fact]
+    public Task PackagesListEachDirectPackageOnceAndFillTheirMarksWhenTheSourcesAnswer() => Ui.RunAsync(async () =>
+    {
+        var api = Api();
+        api.Answers[Root + "/structure"] = PackagesStructure();
+        api.Answers[Root + "/packages"] = PackagesMarks;
+        api.Delays[Root + "/packages"] = TimeSpan.FromSeconds(2);
+        var (window, _, model) = await OpenAsync("architecture/packages", api);
+        var architecture = Architecture(model);
+        architecture.ShowsPackages.Should().BeTrue();
+        architecture.ShowsStructure.Should().BeFalse();
+        architecture.Sections.Select(t => (t.Label, t.Href, t.Selected)).Should().Equal(
+            ("Structure", "#/p/prj_fixture/architecture", false),
+            ("Layers", "#/p/prj_fixture/architecture/layers", false),
+            ("Packages", "#/p/prj_fixture/architecture/packages", true),
+            ("Complexity", "#/p/prj_fixture/architecture/complexity", false),
+            ("Change coupling", "#/p/prj_fixture/architecture/coupling", false),
+            ("Side effects", "#/p/prj_fixture/architecture/side-effects", false));
+        var table = architecture.Structure.Dependencies;
+
+        // drawn at once from the structure read: each package once, with every version referenced, still looking up
+        table.Rows.Select(r => (r.Name, r.Version, r.Units, r.State)).Should().Equal(
+            ("Newtonsoft.Json", "13.0.1, 13.0.3", "Fixture.App, Fixture.Core", "pending"),
+            ("Serilog", "4.0.0", "Fixture.App", "pending"));
+        table.Rows.Should().OnlyContain(r => r.LatestText == "…" && !r.HasAdvisories && !r.CanTask);
+        table.Summary.Should().Be("2 direct packages");
+        var view = window.GetVisualDescendants().OfType<ArchitectureView>().Single();
+        view.FindControl<StackPanel>("PackagesPanel")!.IsEffectivelyVisible.Should().BeTrue();
+        view.FindControl<Grid>("PackagesHeader")!.Children.OfType<TextBlock>().Select(t => t.Text)
+            .Should().Equal("package", "version", "latest", "vulnerabilities", "action");
+
+        // the sources answer: the newest stable version, the advisories (high first), the sources' notes
+        await Ui.UntilAsync(() => table.Rows[0].IsNewer);
+        Ui.Settle();
+        var json = table.Rows[0];
+        (json.Latest, json.LatestName).Should().Be(("13.0.3", "Newtonsoft.Json: newer stable version 13.0.3 (you use 13.0.1, 13.0.3)"));
+        json.Advisories.Select(a => (a.Label, a.Severe)).Should().Equal(("high GHSA-5crp-9r3c-p9vr", true), ("low GHSA-low1-json", false));
+        json.Advisories[0].Detail.Should().Be("Known high vulnerability: https://github.com/advisories/GHSA-5crp-9r3c-p9vr (affects < 13.0.2); fixed in 13.0.2");
+        (json.CanTask, json.HasTask).Should().Be((true, false));
+        var serilog = table.Rows[1];
+        (serilog.IsCurrent, serilog.Latest, serilog.HasAdvisories, serilog.CanTask).Should().Be((true, null, false, false));
+        serilog.LatestName.Should().Be("Serilog: 4.0.0 is the newest stable version");
+        table.Summary.Should().Be("2 direct packages · 1 with a newer stable version · 1 with known vulnerabilities");
+        table.Notes.Should().Be("HARNESS_NPM_OFFLINE is set");
+        table.Problems.Should().ContainSingle().Which.Title.Should().Be("feed (https://private.test/v3/index.json) could not be read");
+        table.CanTaskAll.Should().BeFalse("one package alone needs an update");
+
+        // the row shows a tick or an exclamation with the version; a high advisory stands out
+        Control[] Named(string name) =>
+            [.. view.GetVisualDescendants().OfType<Control>().Where(c => c.Name == name && c.IsEffectivelyVisible)];
+        var latest = Named("PkgLatest");
+        latest.Should().HaveCount(2);
+        latest[0].GetVisualDescendants().OfType<Border>().Single(b => b.IsEffectivelyVisible).Classes.Should().Contain("lv-warn");
+        latest[0].GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text).Should().Equal("13.0.3");
+        latest[1].GetVisualDescendants().OfType<Border>().Single(b => b.IsEffectivelyVisible).Classes.Should().Contain("lv-ok");
+        AutomationProperties.GetName(latest[1]).Should().Be(serilog.LatestName);
+        var pills = view.GetVisualDescendants().OfType<Border>().Where(b => b.Classes.Contains("advisory")).ToArray();
+        pills.Select(p => ToolTip.GetTip(p)).Should().Equal(json.Advisories.Select(a => a.Detail));
+        foreach (var theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+        {
+            Application.Current!.RequestedThemeVariant = theme;
+            Ui.Settle();
+            pills[0].Classes.Should().Contain("severe");
+            pills[0].TryFindResource("DangerEdge", theme, out var edge).Should().BeTrue();
+            pills[0].BorderBrush.Should().Be(edge);
+            pills[0].GetVisualDescendants().OfType<TextBlock>().Single().FontWeight.Should().Be(FontWeight.SemiBold);
+            pills[0].TryFindResource("Critical", theme, out var critical).Should().BeTrue();
+            pills[0].GetVisualDescendants().OfType<Icon>().Single().Foreground.Should().Be(critical);
+            pills[1].GetVisualDescendants().OfType<TextBlock>().Single().FontWeight.Should().Be(FontWeight.Normal);
+            UiChecks.Check(window).Should().BeEmpty($"the packages table should fit and remain readable in {theme}");
+        }
+        Application.Current!.RequestedThemeVariant = ThemeVariant.Default;
+        Named("PkgMakeTask").Should().ContainSingle().Which.DataContext.Should().BeSameAs(json);
+        Named("PkgTask").Should().BeEmpty();
+        window.Close();
+    });
+
+    // two sources that cannot be read, in the long words an untrusted CA of a long host name gets on Linux
+    private const string UnreadableSources = """
+        [{"source":"https://artifacts.platform-engineering.example-corporation.test/repository/npm-virtual-with-a-long-name/ (@example-corporation:registry)","kind":"tls",
+          "reason":"TLS failed, the certificate's issuer is not trusted: artifacts.platform-engineering.example-corporation.test presents a certificate issued by \"Example Corporation Issuing Certificate Authority G2\", which is not in this computer's trust store",
+          "fix":"if that is your organization's CA, or one you trust, add its root certificate to the system trust store: on Debian or Ubuntu copy it as a .crt file in PEM form to /usr/local/share/ca-certificates and run sudo update-ca-certificates; on Fedora or RHEL copy it to /etc/pki/ca-trust/source/anchors and run sudo update-ca-trust"},
+         {"source":"feed (https://private.test/v3/index.json)","kind":"unauthorized","reason":"unauthorized, 401 Unauthorized",
+          "fix":"give 'feed' credentials in packageSourceCredentials of nuget.config or the user-level NuGet.Config (Username and ClearTextPassword, which may name an environment variable such as %FEED_TOKEN%): dotnet nuget update source feed --username <user> --password <token> --store-password-in-clear-text"}]
+        """;
+
+    [Fact]
+    public Task PackagesNameEachSourceThatCannotBeReadWithItsReasonAndFix() => Ui.RunAsync(async () =>
+    {
+        var api = Api();
+        api.Answers[Root + "/packages"] = $$"""{"packages":{},"problems":{{UnreadableSources}},"notes":[]}""";
+        var (window, _, model) = await OpenAsync("architecture/packages", api);
+        var table = Architecture(model).Structure.Dependencies;
+        await Ui.UntilAsync(() => table.HasProblems);
+        Ui.Settle();
+
+        string?[] Shown(string name) =>
+        [
+            .. window.GetVisualDescendants().OfType<SelectableTextBlock>()
+                .Where(t => t.Name == name && t.IsEffectivelyVisible).Select(t => t.Text),
+        ];
+        Shown("SourceFailureTitle").Should().Equal(table.Problems.Select(p => p.Source + " could not be read"));
+        Shown("SourceFailureReason").Should().Equal(table.Problems.Select(p => p.Reason));
+        Shown("SourceFailureFix").Should().Equal(table.Problems.Select(p => "Fix: " + p.Fix));
+        table.Notes.Should().BeNull();
+        window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible)
+            .Should().NotContain(t => (t.Text ?? "").Contains("harness doctor", StringComparison.Ordinal));
+
+        // read again without a problem: they go
+        api.Answers[Root + "/packages"] = """{"packages":{},"notes":[]}""";
+        await Architecture(model).Structure.LoadAsync();
+        await Ui.UntilAsync(() => !table.HasProblems);
+        Ui.Settle();
+        Shown("SourceFailureTitle").Should().BeEmpty();
+        window.Close();
+    });
+
+    /// <summary>At every size of the UI checks (1280, 390 and a short window) in both themes, nothing overflows or is clipped.</summary>
+    [Fact]
+    public Task PackagesWithLongReasonsAndFixesPassTheUiChecks() =>
+        Ui.RunAsync(() =>
+            UiChecks.AssertAsync(async (width, height) =>
+            {
+                var api = Api();
+                api.Answers[Root + "/packages"] = $$"""{"packages":{},"problems":{{UnreadableSources}},"notes":[]}""";
+                var (window, _, model) = await OpenAsync("architecture/packages", api, width, height);
+                await Ui.UntilAsync(() => Architecture(model).Structure.Dependencies.HasProblems);
+                Ui.Settle();
+                foreach (var text in window.GetVisualDescendants().OfType<SelectableTextBlock>()
+                    .Where(t => t.Name?.StartsWith("SourceFailure", StringComparison.Ordinal) == true))
+                {
+                    text.IsEffectivelyVisible.Should().BeTrue();
+                    text.Bounds.Width.Should().BeLessThanOrEqualTo(width);
+                }
+                return window;
+            })
+        );
+
+    [Fact]
+    public Task PackagesCreateTaskMakesOneLinkedTaskAndTheIdOpensIt() => Ui.RunAsync(async () =>
+    {
+        var api = Api();
+        var structure = JsonNode.Parse(PackagesStructure())!;
+        // Serilog outdated too: Create task for all offers both
+        api.Answers[Root + "/structure"] = structure.ToJsonString();
+        api.Answers[Root + "/packages"] = PackagesMarks.Replace("\"serilog@4.0.0\":{\"version\":\"4.0.0\",", "\"serilog@4.0.0\":{\"version\":\"4.0.0\",\"latest\":\"4.2.0\",", StringComparison.Ordinal);
+        api.Reply = (path, _) => path == Root + "/packages/task" ? """{"task":"ARCH-0009","packages":["Newtonsoft.Json"]}""" : null;
+        var (window, _, model) = await OpenAsync("architecture/packages", api);
+        var table = Architecture(model).Structure.Dependencies;
+        await Ui.UntilAsync(() => table.Rows.All(r => r.IsNewer));
+        Ui.Settle();
+        table.Rows.Select(r => r.CanTask).Should().Equal(true, true);
+        (table.CanTaskAll, table.TaskAllLabel).Should().Be((true, "Create task for all 2"));
+        var view = window.GetVisualDescendants().OfType<ArchitectureView>().Single();
+        Button[] Visible(string name) =>
+            [.. view.GetVisualDescendants().OfType<Button>().Where(b => b.Name == name && b.IsEffectivelyVisible)];
+        Visible("PkgTaskAll").Should().ContainSingle();
+        Visible("PkgMakeTask").Select(AutomationProperties.GetName)
+            .Should().Equal("Create a task to update Newtonsoft.Json", "Create a task to update Serilog");
+
+        // Create task on Newtonsoft.Json: confirmed, posted, the table reloads and shows the task linked to it
+        structure["package_tasks"] = JsonNode.Parse("""{"Newtonsoft.Json":{"state":"task","task_id":"ARCH-0009","task_project":"prj_fixture"}}""");
+        api.Answers[Root + "/structure"] = structure.ToJsonString();
+        var make = Visible("PkgMakeTask")[0];
+        make.Command!.Execute(make.CommandParameter);
+        var confirm = await DialogAsync<ConfirmDialog>(model);
+        (confirm.Title, confirm.Sub).Should().Be(("Make it a task?", "Update Newtonsoft.Json"));
+        confirm.Message.Should().Contain("the versions in use, the version to move to and the known advisories in its goal");
+        await confirm.AcceptCommand.ExecuteAsync(null);
+        await Ui.UntilAsync(() => table.Rows[0].HasTask);
+        Ui.Settle();
+        api.Posts.Should().ContainSingle(p => p.Path == Root + "/packages/task").Which.Body.Should().Be("""{"packages":["Newtonsoft.Json"]}""");
+        (table.Rows[0].TaskId, table.Rows[0].CanTask).Should().Be(("ARCH-0009", false));
+        table.Rows[1].CanTask.Should().BeTrue();
+        table.CanTaskAll.Should().BeFalse("one package is left to update");
+        Visible("PkgTask").Select(AutomationProperties.GetName).Should().Equal("Open task ARCH-0009");
+        Visible("PkgMakeTask").Should().ContainSingle().Which.DataContext.Should().BeSameAs(table.Rows[1]);
+
+        // the id opens the task's dialog
+        var open = Visible("PkgTask").Single();
+        open.Command!.Execute(open.CommandParameter);
+        var dialog = await DialogAsync<TaskDialog>(model);
+        (dialog.Title, dialog.Sub).Should().Be(("ARCH-0009", "Newtonsoft.Json"));
+        dialog.Cancel();
+        await Ui.UntilAsync(() => !model.Services.Dialogs.IsOpen);
+        window.Close();
+    });
+
+    [Fact]
+    public Task PackagesSayWhyMarksAreMissingInsteadOfFailing() => Ui.RunAsync(async () =>
+    {
+        // the packages endpoint refused: a note, the rows stay without marks
+        var api = Api();
+        api.Failures[Root + "/packages"] = System.Net.HttpStatusCode.InternalServerError;
+        var (window, _, model) = await OpenAsync("architecture/packages", api);
+        var table = Architecture(model).Structure.Dependencies;
+        await Ui.UntilAsync(() => table.Notes is not null);
+        table.Notes.Should().StartWith("the package sources could not be asked:");
+        table.Rows.Select(r => (r.Name, r.State, r.LatestText)).Should().Equal(("Newtonsoft.Json", "unknown", "—"));
+        Architecture(model).Structure.HasError.Should().BeFalse();
+        window.Close();
+
+        // lookups turned off: the server's note
+        api = Api();
+        api.Answers[Root + "/packages"] = """{"packages":{},"notes":["package lookups are off ([architecture.packages] enabled = false)"]}""";
+        (window, _, model) = await OpenAsync("architecture/packages", api);
+        table = Architecture(model).Structure.Dependencies;
+        await Ui.UntilAsync(() => table.Notes is not null);
+        table.Notes.Should().Be("package lookups are off ([architecture.packages] enabled = false)");
+        table.Rows.Single().State.Should().Be("unknown");
+        window.Close();
+
+        // a TypeScript project: its packages listed, none looked up
+        var data = JsonNode.Parse(Structure)!;
+        data["language"] = "typescript";
+        data["architecture"]!["language"] = "typescript";
+        api = Api();
+        api.Answers[Root + "/structure"] = data.ToJsonString();
+        (window, _, model) = await OpenAsync("architecture/packages", api);
+        table = Architecture(model).Structure.Dependencies;
+        table.Rows.Select(r => (r.Name, r.State)).Should().Equal(("Newtonsoft.Json", "none"));
+        table.Notes.Should().Be("Newer versions and vulnerabilities are looked up for NuGet packages only.");
+        api.GetsWithQuery.Should().NotContain(g => g.StartsWith(Root + "/packages", StringComparison.Ordinal));
+        window.Close();
+    });
+
+    // A mixed repository (TASK-0288): Fixture.Core's NuGet package, a ClientApp's npm packages from its lock file
+    // (left-pad deprecated, outdated and vulnerable; lodash current) and a tools folder without a lock file
+    private static string MixedStructure(string? links = null)
+    {
+        var data = JsonNode.Parse(Structure)!;
+        data["inventory"] = JsonNode.Parse("""
+            {"manifests":[
+              {"path":"ClientApp/package.json","name":"client","ecosystem":"npm","lock":"ClientApp/package-lock.json","packages":[
+                {"name":"left-pad","declared":"^1.0.0","version":"1.0.0","source":"registry","section":"dependencies"},
+                {"name":"lodash","declared":"^4.17.0","version":"4.17.21","source":"registry","section":"dependencies"},
+                {"name":"ui-kit","declared":"workspace:*","source":"workspace","section":"dependencies"}]},
+              {"path":"src/Fixture.Core/Fixture.Core.csproj","name":"Fixture.Core","ecosystem":"nuget","packages":[
+                {"name":"Newtonsoft.Json","declared":"13.0.1","version":"13.0.1","source":"registry"}]},
+              {"path":"tools/package.json","name":"tools","ecosystem":"npm","packages":[
+                {"name":"typescript","declared":"^5.4.0","source":"registry","section":"devDependencies"}]}]}
+            """);
+        if (links is not null)
+        {
+            data["package_tasks"] = JsonNode.Parse(links);
+        }
+        return data.ToJsonString();
+    }
+
+    private const string MixedMarks = """
+        {"packages":{"newtonsoft.json@13.0.1":{"version":"13.0.1","latest":"13.0.3","vulnerabilities":[]},
+          "npm:left-pad@1.0.0":{"name":"left-pad","version":"1.0.0","latest":"1.3.0","ecosystem":"npm",
+            "deprecated":"use String.prototype.padStart()",
+            "vulnerabilities":[{"severity":"high","url":"https://github.com/advisories/GHSA-test-lpad","versions":"<1.1.0","fixed":"1.1.0"}]},
+          "npm:lodash@4.17.21":{"name":"lodash","version":"4.17.21","ecosystem":"npm","vulnerabilities":[]}},
+         "notes":["HARNESS_NPM_OFFLINE is set: the npm marks come from the package cache alone, no registry is read"]}
+        """;
+
+    private static FixtureApi MixedApi()
+    {
+        var api = Api();
+        api.Answers[Root + "/structure"] = MixedStructure();
+        api.Answers[Root + "/packages"] = MixedMarks;
+        return api;
+    }
+
+    [Fact]
+    public Task PackagesOfAMixedRepositoryNameTheirEcosystemAndMarkDeprecatedNpmVersions() => Ui.RunAsync(async () =>
+    {
+        var api = MixedApi();
+        api.Reply = (path, _) => path == Root + "/packages/task" ? """{"task":"ARCH-0010","packages":["npm:left-pad"]}""" : null;
+        var (window, _, model) = await OpenAsync("architecture/packages", api);
+        var table = Architecture(model).Structure.Dependencies;
+        await Ui.UntilAsync(() => table.Rows.Any(r => r.IsNewer));
+        Ui.Settle();
+
+        // every manifest's packages once per ecosystem, each naming its own; asked by ecosystem key
+        table.Rows.Select(r => (r.Id, r.Ecosystem, r.Version, r.Units, r.State)).Should().Equal(
+            ("npm:left-pad", "npm", "1.0.0", "client", "newer"),
+            ("npm:lodash", "npm", "4.17.21", "client", "current"),
+            ("Newtonsoft.Json", "NuGet", "13.0.1", "Fixture.Core", "newer"),
+            ("npm:typescript", "npm", "^5.4.0", "tools", "none"),
+            ("npm:ui-kit", "npm", "workspace:*", "client", "none"));
+        table.Rows.Should().OnlyContain(r => r.ShowsEcosystem);
+        table.Summary.Should().Be("5 direct packages (4 npm, 1 NuGet) · 2 with a newer stable version · 1 with known vulnerabilities · 1 deprecated");
+        table.Notes.Should().Contain("HARNESS_NPM_OFFLINE");
+        var asked = api.GetsWithQuery.Single(g => g.StartsWith(Root + "/packages", StringComparison.Ordinal));
+        Uri.UnescapeDataString(asked).Should().Contain("Newtonsoft.Json@13.0.1").And.Contain("npm:left-pad@1.0.0")
+            .And.Contain("npm:lodash@4.17.21").And.NotContain("typescript").And.NotContain("ui-kit");
+
+        // left-pad: its own latest version and advisory, and its deprecation with the registry's message
+        var pad = table.Rows[0];
+        (pad.Latest, pad.Deprecation, pad.CanTask).Should().Be(("1.3.0", "1.0.0: use String.prototype.padStart()", true));
+        pad.Advisories.Select(a => a.Label).Should().Equal("high GHSA-test-lpad");
+        pad.CreateName.Should().Be("Create a task to update left-pad (npm)");
+
+        // no version in use: the declared range, no marks, and why
+        var typescript = table.Rows[3];
+        (typescript.Reason, typescript.HasAdvisories, typescript.IsDeprecated, typescript.LatestText)
+            .Should().Be(("no lock file names the version installed", false, false, "—"));
+        typescript.LatestName.Should().Be("typescript: not looked up, no lock file names the version installed");
+        table.Rows[4].Reason.Should().Be("a workspace dependency, not from the registry");
+
+        var view = window.GetVisualDescendants().OfType<ArchitectureView>().Single();
+        Control[] Named(string name) =>
+            [.. view.GetVisualDescendants().OfType<Control>().Where(c => c.Name == name && c.IsEffectivelyVisible)];
+        Named("PkgEcosystem").OfType<TextBlock>().Select(t => t.Text).Should().Equal("npm", "npm", "NuGet", "npm", "npm");
+        Named("PkgReason").OfType<TextBlock>().Select(t => t.Text).Should().Equal(
+            "no lock file names the version installed", "a workspace dependency, not from the registry");
+        var deprecated = Named("PkgDeprecated").Should().ContainSingle().Subject;
+        ToolTip.GetTip(deprecated).Should().Be("left-pad: deprecated: 1.0.0: use String.prototype.padStart()");
+        AutomationProperties.GetName(deprecated).Should().Be(pad.DeprecationName);
+
+        // Create task on left-pad: posted by its npm id; the link comes back under that id
+        api.Answers[Root + "/structure"] = MixedStructure("""{"npm:left-pad":{"state":"task","task_id":"ARCH-0010","task_project":"prj_fixture"}}""");
+        var make = Named("PkgMakeTask").OfType<Button>().First(b => ReferenceEquals(b.DataContext, pad));
+        make.Command!.Execute(make.CommandParameter);
+        var confirm = await DialogAsync<ConfirmDialog>(model);
+        confirm.Sub.Should().Be("Update left-pad");
+        await confirm.AcceptCommand.ExecuteAsync(null);
+        await Ui.UntilAsync(() => table.Rows[0].HasTask);
+        Ui.Settle();
+        api.Posts.Should().ContainSingle(p => p.Path == Root + "/packages/task").Which.Body.Should().Be("""{"packages":["npm:left-pad"]}""");
+        (table.Rows[0].TaskId, table.Rows[2].TaskId).Should().Be(("ARCH-0010", null));
+        foreach (var theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+        {
+            Application.Current!.RequestedThemeVariant = theme;
+            Ui.Settle();
+            UiChecks.Check(window).Should().BeEmpty($"the mixed packages table should fit and remain readable in {theme}");
+        }
+        Application.Current!.RequestedThemeVariant = ThemeVariant.Default;
+        window.Close();
+    });
+
+    [Fact]
+    public Task PackagesOfAMixedRepositoryPassTheUiChecks() =>
+        Ui.RunAsync(() =>
+            UiChecks.AssertAsync(async (width, height) =>
+            {
+                var (window, _, model) = await OpenAsync("architecture/packages", MixedApi(), width, height);
+                await Ui.UntilAsync(() => Architecture(model).Structure.Dependencies.Rows.Any(row => row.IsDeprecated));
+                Ui.Settle();
+                return window;
+            })
+        );
+
     [Theory]
     [InlineData("architecture")]
     [InlineData("architecture/layers")]
+    [InlineData("architecture/packages")]
     [InlineData("architecture/complexity")]
     [InlineData("architecture/coupling")]
+    [InlineData("architecture/side-effects")]
     public Task ArchitecturePassesTheUiChecks(string view) =>
         Ui.RunAsync(() =>
             UiChecks.AssertAsync(async (width, height) =>
@@ -778,6 +1485,11 @@ public sealed class ArchitectureViewTests
                 {
                     Architecture(model).Structure.Selected = Core;
                     await Ui.UntilAsync(() => Architecture(model).Structure.Packages.Any(package => package.HasVulnerable));
+                }
+                if (view.EndsWith("packages", StringComparison.Ordinal))
+                {
+                    await Ui.UntilAsync(() => Architecture(model).Structure.Dependencies.Rows.Any(row => row.HasAdvisories));
+                    Ui.Settle();
                 }
                 if (view.EndsWith("structure", StringComparison.Ordinal) || view == "architecture")
                 {
@@ -794,6 +1506,7 @@ public sealed class ArchitectureViewTests
         api.Answers[Root + "/structure"] = Structure;
         api.Answers[Root + "/packages"] = Marks;
         api.Answers[Root + "/coupling"] = Coupling;
+        api.Answers[Root + "/side-effects"] = SideEffects;
         if (complexity)
         {
             api.Answers[Root + "/complexity"] = Complexity;
@@ -819,6 +1532,7 @@ public sealed class ArchitectureViewTests
         await Ui.UntilAsync(() =>
             opened.Model.Page is ProjectPage { Body: ArchitectureViewModel { Structure.HasContent: true, Complexity.HasContent: true } a }
             && (!a.ShowsCoupling || a.Coupling.HasContent)
+            && (!a.ShowsSideEffects || a.SideEffects.HasContent)
         );
         Ui.Settle();
         return opened;

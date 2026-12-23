@@ -93,6 +93,8 @@ internal sealed class UiFixture : IAsyncDisposable
         start.Environment["CODEX_HOME"] = Path.Combine(fixture.DirectoryRoot, "codex");
         // NuGet package marks come from the package cache alone: tests never read a package source (TASK-0141)
         start.Environment["HARNESS_NUGET_OFFLINE"] = "1";
+        // npm marks likewise come from the cache alone: tests never read an npm registry (TASK-0287)
+        start.Environment["HARNESS_NPM_OFFLINE"] = "1";
         // the agents' model catalog is only read: tests never probe a real claude or codex (TASK-0142)
         start.Environment["HARNESS_AGENT_MODELS_OFFLINE"] = "1";
         // GitHub's releases are never asked: GET /api/update answers the newest version unknown (TASK-0004)

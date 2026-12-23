@@ -110,6 +110,13 @@ public sealed class ComplexityReader(CloneExtractor extractor)
     /// <summary>How many lines of attributes and signature may lie between a declaration's start and its name.</summary>
     private const int Reach = 60;
 
+    /// <summary>A member's finding evidence, "path:line (name)": how the complexity view finds a function's finding.</summary>
+    public static string Place(ComplexityMember member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        return $"{member.Path}:{member.Line.ToString(CultureInfo.InvariantCulture)} ({member.Name})";
+    }
+
     private static string Short(string name) => name[(name.LastIndexOf('.', StringComparison.Ordinal) + 1)..];
 
     private static ArchitectureFinding Finding(
@@ -148,7 +155,7 @@ public sealed class ComplexityReader(CloneExtractor extractor)
                     : "Extract its separate steps into methods of their own, and return early with guard clauses"
                         + " instead of nesting conditions.",
             Project = Path.GetDirectoryName(member.Path)?.Replace('\\', '/') is { Length: > 0 } dir ? dir : ".",
-            Evidence = [$"{member.Path}:{member.Line.ToString(CultureInfo.InvariantCulture)} ({member.Name})"],
+            Evidence = [Place(member)],
             Language = member.Language,
             Basis = "fact",
             Source = ArchitectureAnalyzer.Harness(measured is null ? "internal/complexity" : Measured),

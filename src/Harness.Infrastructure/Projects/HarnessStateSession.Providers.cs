@@ -139,6 +139,111 @@ public sealed partial class HarnessStateSession
         }
     }
 
+    /// <summary>
+    /// While codebase-memory's auto_index is off (TASK-0281): why a repository nobody indexed by hand has no graph,
+    /// with the fix the user can run. Null when it is on, or the provider or its executable is not there.
+    /// </summary>
+    private async Task<JsonElement?> AutoIndexCheckAsync(string provider, CancellationToken cancellationToken)
+    {
+        if (
+            CodebaseMemoryAutoIndex.Find(location.Configuration.Value.Providers) is not { } found
+            || found.Name != provider
+            || await CodebaseMemoryAutoIndex.ReadAsync(found.Provider, cancellationToken).ConfigureAwait(false)
+                is not AutoIndexState.Off
+            || CodebaseMemoryAutoIndex.Health(found.Name, AutoIndexState.Off) is not { } check
+        )
+        {
+            return null;
+        }
+
+        return HarnessJson.SerializeToElement(
+            new JsonObjectMap
+            {
+                ["level"] = check.Level,
+                ["detail"] = check.Detail,
+                ["fix"] = check.Fix,
+                ["findings"] = new[]
+                {
+                    new JsonObjectMap
+                    {
+                        ["id"] = "auto-index",
+                        ["level"] = check.Level,
+                        ["setting"] = CodebaseMemoryAutoIndex.Setting,
+                        ["value"] = "false",
+                        ["proposed"] = "true",
+                        ["message"] = check.Detail,
+                    },
+                },
+            }
+        );
+    }
+
+    /// <summary>
+    /// While codebase-memory cannot start next to Codex's sandbox on Windows (TASK-0282): why, with the steps the user
+    /// takes (harness has no fix for it). Null when it can, or the check does not apply.
+    /// </summary>
+    private JsonElement? RuntimeCheck(string provider) => RuntimeCheck(provider, RuntimeSecurity.Current);
+
+    internal JsonElement? RuntimeCheck(string provider, IRuntimeSecurity security)
+    {
+        if (
+            CodebaseMemoryAutoIndex.Find(location.Configuration.Value.Providers) is not { } found
+            || found.Name != provider
+            || CodebaseMemoryRuntimeCheck.Check(location.Configuration.Value.Providers, security, location.Root)
+                is not { Level: not "ok" } check
+        )
+        {
+            return null;
+        }
+
+        return HarnessJson.SerializeToElement(
+            new JsonObjectMap
+            {
+                ["level"] = check.Level,
+                ["detail"] = check.Detail,
+                ["fix"] = check.Fix,
+                ["findings"] = new[]
+                {
+                    new JsonObjectMap
+                    {
+                        ["id"] = "runtime-dir",
+                        ["level"] = check.Level,
+                        ["setting"] = CodebaseMemoryRuntime.Variable,
+                        ["value"] =
+                            found.Provider.Env.GetValueOrDefault(CodebaseMemoryRuntime.Variable)
+                            ?? security.Environment(CodebaseMemoryRuntime.Variable)
+                            ?? "",
+                        ["proposed"] = CodebaseMemoryRuntime.Suggested,
+                        ["message"] = check.Detail,
+                    },
+                },
+            }
+        );
+    }
+
+    public async Task<JsonElement?> ReadProviderUpdateAsync(
+        string provider,
+        string serverVersion,
+        CancellationToken cancellationToken
+    )
+    {
+        if (globalConfigurationPath is null)
+        {
+            return null;
+        }
+
+        var release = await CodebaseMemoryUpdate
+            .CheckAsync(
+                location.Configuration.Value.Providers,
+                provider,
+                serverVersion,
+                globalConfigurationPath,
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+        return release is null ? null : HarnessJson.SerializeToElement(CodebaseMemoryUpdate.View(release));
+    }
+
     public async Task<IReadOnlyDictionary<string, JsonElement>> ReadProviderStatisticsAsync(
         string provider,
         CancellationToken cancellationToken
@@ -148,6 +253,14 @@ public sealed partial class HarnessStateSession
         if (SettingsCheck(provider) is { } configuration)
         {
             result["configuration"] = configuration;
+        }
+        else if (RuntimeCheck(provider) is { } runtimeDir)
+        {
+            result["configuration"] = runtimeDir;
+        }
+        else if (await AutoIndexCheckAsync(provider, cancellationToken).ConfigureAwait(false) is { } autoIndex)
+        {
+            result["configuration"] = autoIndex;
         }
 
         if (WorkspaceOf(provider) is { } workspace)
@@ -244,6 +357,17 @@ public sealed partial class HarnessStateSession
         }
         return result;
     }
+
+    public async Task<IReadOnlyList<string>> ReadPackageEcosystemsAsync(
+        string package,
+        CancellationToken cancellationToken
+    ) =>
+        Architecture.PackageFeeds.RepositoryPackages.Ecosystems(
+            await Architecture
+                .PackageFeeds.RepositoryPackages.InventoryAsync(location.Root, cancellationToken)
+                .ConfigureAwait(false),
+            package
+        );
 
     public async Task<Core.Architecture.ComplexityMetricsStatus?> ReadComplexityMetricsAsync(
         CancellationToken cancellationToken

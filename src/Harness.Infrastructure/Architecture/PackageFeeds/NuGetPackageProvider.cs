@@ -104,29 +104,47 @@ public sealed class NuGetPackageProvider(string name, string root, NuGetProvider
         );
         try
         {
-            return request.Capability switch
-            {
-                Core.Providers.Capabilities.PackageSearch => await SearchAsync(catalog, request, cancellationToken)
-                    .ConfigureAwait(false),
-                Core.Providers.Capabilities.PackageInfo => await InfoAsync(catalog, request, cancellationToken)
-                    .ConfigureAwait(false),
-                Core.Providers.Capabilities.PackageTypes => await TypesAsync(catalog, request, cancellationToken)
-                    .ConfigureAwait(false),
-                Core.Providers.Capabilities.PackageSkills => await SkillsAsync(catalog, request, cancellationToken)
-                    .ConfigureAwait(false),
-                _ => await DefinitionAsync(catalog, request, cancellationToken).ConfigureAwait(false),
-            };
+            return Sized(
+                request.Capability switch
+                {
+                    Core.Providers.Capabilities.PackageSearch => await SearchAsync(catalog, request, cancellationToken)
+                        .ConfigureAwait(false),
+                    Core.Providers.Capabilities.PackageInfo => await InfoAsync(catalog, request, cancellationToken)
+                        .ConfigureAwait(false),
+                    Core.Providers.Capabilities.PackageTypes => await TypesAsync(catalog, request, cancellationToken)
+                        .ConfigureAwait(false),
+                    Core.Providers.Capabilities.PackageSkills => await SkillsAsync(catalog, request, cancellationToken)
+                        .ConfigureAwait(false),
+                    _ => await DefinitionAsync(catalog, request, cancellationToken).ConfigureAwait(false),
+                }
+            );
         }
         catch (Exception error) when (error is PackageNotFoundException or PackageSourceException)
         {
             return Failed(
                 request.Capability,
-                error is PackageSourceException source ? source.Kind + ": " + source.Message : error.Message
+                error is PackageSourceException source ? source.Explanation : error.Message
             );
         }
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+    /// <summary>
+    /// The answer with its size, the UTF-8 bytes of its text and items, which the provider statistics show as an MCP
+    /// provider's response size (TASK-0276).
+    /// </summary>
+    private static ProviderResult Sized(ProviderResult result) =>
+        result with
+        {
+            Bytes =
+                Size(result.Text)
+                + result.Items.Sum(item =>
+                    Size(item.Name) + Size(item.QualifiedName) + Size(item.Label) + Size(item.Snippet) + Size(item.Path)
+                ),
+        };
+
+    private static int Size(string? text) => string.IsNullOrEmpty(text) ? 0 : Encoding.UTF8.GetByteCount(text);
 
     private ProviderResult Failed(string capability, string message) =>
         new()

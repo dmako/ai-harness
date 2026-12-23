@@ -1,9 +1,28 @@
 # codebase-memory-mcp: indexed code graph (symbol search, code search,
 # architecture overview). The repository must be indexed in
 # codebase-memory; harness refreshes that index after syncs but never
-# creates one. Since 0.11 it answers in a text tree unless asked for JSON
-# (format = "json", which earlier versions ignore), and search_graph's
+# creates one. A repository gets its first index from codebase-memory
+# itself: either its per-user auto_index setting is on (it then indexes a
+# repository it is opened in; off is its default), or someone runs
+# index_repository by hand. harness doctor's codebase-memory-index check
+# warns while auto_index is false, and `harness doctor --fix
+# codebase-memory-index` runs `codebase-memory-mcp config set auto_index
+# true`. On Windows next to Codex's sandbox it refuses to start unless
+# CBM_RUNTIME_DIR names an owner-only folder outside the profile
+# (codebase-memory-mcp#2023); doctor's codebase-memory-runtime check says
+# how, and a provider env block may set it. Since 0.11 it answers in a
+# text tree unless asked for JSON (format = "json", which earlier
+# versions ignore), and search_graph's
 # rows are positional; both versions are mapped.
+#
+# Supported versions: 0.11 to 0.13 (earlier ones through the fallbacks
+# below); harness is tested with 0.12.1 and
+# 0.13.0 (TASK-0279). 0.13.0 answers every tool this pack calls
+# (list_projects, index_repository, search_graph, search_code,
+# get_architecture, query_graph) in 0.12.1's shapes; its index format
+# changed, so the first refresh after upgrading rebuilds each index in full.
+# provider_status, harness ui's providers and Machine › Tools say when the
+# installed version is older than its newest release (at least 0.13.0).
 type = "mcp"
 command = "codebase-memory-mcp"
 freshness = "indexed"
@@ -24,9 +43,12 @@ fix = "index it with codebase-memory's index_repository tool (repo_path={root})"
 # again only when a file is added or removed here (or after a day).
 index = ["$CBM_CACHE_DIR", "~/.cache/codebase-memory-mcp"]
 
+# index_worktree (0.13 and later; earlier versions ignore it): refresh a
+# linked worktree's index even with codebase-memory's ignore_worktrees on,
+# since harness only refreshes an index someone already made.
 [refresh]
 tool = "index_repository"
-args = { repo_path = "{root}" }
+args = { repo_path = "{root}", index_worktree = true }
 
 # 0.11 and later: rows of [qualified name, label, file, "start-end", rank];
 # then the results of earlier versions (a version that has no rows moves

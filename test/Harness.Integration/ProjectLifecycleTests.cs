@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using AwesomeAssertions;
 using Harness.Core.Instructions;
+using Harness.Core.Providers;
 using Harness.Infrastructure.Configuration;
 using Harness.Infrastructure.Git;
 using Harness.Infrastructure.Hooks;
@@ -131,7 +132,7 @@ public sealed class ProjectLifecycleTests
         inspection = await fixture.Lifecycle.InspectAsync(root, TestContext.Current.CancellationToken);
         _ = inspection.Checks("test");
         inspection.Project!.Id.Should().Be(initialized.Registration.Project.Id);
-        inspection.SchemaVersion.Should().Be(29);
+        inspection.SchemaVersion.Should().Be(30);
         fixture.Snapshot().Should().Equal(before);
 
         var config = Path.Combine(root, ".harness", "config.toml");
@@ -636,6 +637,123 @@ public sealed class ProjectLifecycleTests
     }
 
     [Fact]
+    public async Task DoctorWarnsWhileCodebaseMemoryAutoIndexIsOffAndItsFixTurnsItOnOnce()
+    {
+        using var fixture = new ProjectFixture();
+        var token = TestContext.Current.CancellationToken;
+        var root = await fixture.CreateRepositoryAsync("auto-index");
+        Directory.CreateDirectory(fixture.GlobalDirectory);
+        var fake = new FakeCodebaseMemory(Path.Combine(fixture.Root, "fake"), "false");
+        await File.WriteAllTextAsync(fixture.GlobalConfig, fake.Table, token);
+
+        async Task<JsonElement?> CheckAsync()
+        {
+            var doctor = await fixture.CliAsync("doctor", "--project", root, "--json");
+            doctor.Code.Should().Be(0, doctor.Output + doctor.Error);
+            using var json = JsonDocument.Parse(doctor.Output);
+            return json
+                .RootElement.GetProperty("checks")
+                .EnumerateArray()
+                .Where(c => c.GetProperty("name").GetString() == "codebase-memory-index")
+                .Select(c => (JsonElement?)c.Clone())
+                .SingleOrDefault();
+        }
+
+        var off = await CheckAsync();
+        off!.Value.GetProperty("level").GetString().Should().Be("warn");
+        await DoctorAgreesWithTheRuntimeCheckAsync(fixture, root, fake.Command);
+        off.Value.GetProperty("detail").GetString().Should().Contain("auto_index is false");
+        off.Value.GetProperty("fix").GetString().Should().StartWith("harness doctor --fix codebase-memory-index");
+
+        var dry = await fixture.CliAsync("doctor", "--fix", "codebase-memory-index", "--project", root, "--dry-run");
+        dry.Code.Should().Be(0, dry.Output + dry.Error);
+        dry.Output.Should().Contain("Would run:").And.Contain("config set auto_index true").And.Contain("Dry run");
+        fake.Sets.Should().Be(0);
+
+        var fix = await fixture.CliAsync("doctor", "--fix", "codebase-memory-index", "--project", root);
+        fix.Code.Should().Be(0, fix.Output + fix.Error);
+        fix.Output.Should().Contain("Ran:");
+        fake.AutoIndex.Should().Be("true");
+        fake.Sets.Should().Be(1);
+
+        var on = await CheckAsync();
+        on!.Value.GetProperty("level").GetString().Should().Be("ok");
+
+        var again = await fixture.CliAsync("doctor", "--fix", "codebase-memory-index", "--project", root);
+        again.Code.Should().Be(0, again.Output + again.Error);
+        again.Output.Should().Contain("nothing to fix");
+        fake.Sets.Should().Be(1, "a setting that is on is not set again");
+    }
+
+    /// <summary>
+    /// Doctor's codebase-memory-runtime check (TASK-0282) is the one this machine's groups, ACLs and environment give:
+    /// a warning with the explanation and the steps next to Codex's sandbox without CBM_RUNTIME_DIR, absent elsewhere.
+    /// </summary>
+    private static async Task DoctorAgreesWithTheRuntimeCheckAsync(ProjectFixture fixture, string root, string command)
+    {
+        var expected = CodebaseMemoryRuntimeCheck.Check(
+            new Dictionary<string, Harness.Core.Providers.ProviderConfiguration>(StringComparer.Ordinal)
+            {
+                ["codebase-memory"] = new() { Type = "mcp", Command = command },
+            },
+            RuntimeSecurity.Current,
+            root
+        );
+        var doctor = await fixture.CliAsync("doctor", "--project", root, "--json");
+        using var json = JsonDocument.Parse(doctor.Output);
+        var check = json
+            .RootElement.GetProperty("checks")
+            .EnumerateArray()
+            .Where(c => c.GetProperty("name").GetString() == CodebaseMemoryRuntime.Name)
+            .Select(c => (JsonElement?)c.Clone())
+            .SingleOrDefault();
+        if (expected is null)
+        {
+            check.Should().BeNull("off Windows or without Codex's sandbox the check is skipped");
+            return;
+        }
+
+        check!.Value.GetProperty("level").GetString().Should().Be(expected.Level);
+        check.Value.GetProperty("detail").GetString().Should().Be(expected.Detail);
+        if (expected.Level is "warn")
+        {
+            check.Value.GetProperty("fix").GetString().Should().Be(CodebaseMemoryRuntime.Steps);
+        }
+    }
+
+    [Fact]
+    public async Task DoctorSkipsTheCodebaseMemoryAutoIndexCheckWithoutTheProviderOrItsExecutable()
+    {
+        using var fixture = new ProjectFixture();
+        var token = TestContext.Current.CancellationToken;
+        var root = await fixture.CreateRepositoryAsync("auto-index-skipped");
+        Directory.CreateDirectory(fixture.GlobalDirectory);
+
+        async Task<bool> HasCheckAsync()
+        {
+            var doctor = await fixture.CliAsync("doctor", "--project", root, "--json");
+            doctor.Code.Should().Be(0, doctor.Output + doctor.Error);
+            using var json = JsonDocument.Parse(doctor.Output);
+            return json
+                .RootElement.GetProperty("checks")
+                .EnumerateArray()
+                .Any(c => c.GetProperty("name").GetString() == "codebase-memory-index");
+        }
+
+        (await HasCheckAsync()).Should().BeFalse("no codebase-memory provider is configured");
+        var missing = Path.Combine(fixture.Root, "missing", "codebase-memory-mcp");
+        await File.WriteAllTextAsync(
+            fixture.GlobalConfig,
+            $"[providers.codebase-memory]\ncommand = '{missing}'\n",
+            token
+        );
+        (await HasCheckAsync()).Should().BeFalse("its executable is missing: skipped, not failed");
+        var fix = await fixture.CliAsync("doctor", "--fix", "codebase-memory-index", "--project", root);
+        fix.Code.Should().Be(1, "the setting cannot be read");
+        fix.Output.Should().Contain("cannot read auto_index");
+    }
+
+    [Fact]
     public async Task InspectionReadsCommittedLiveWalAndDoesNotChangeDatabaseRows()
     {
         using var fixture = new ProjectFixture();
@@ -654,7 +772,7 @@ public sealed class ProjectLifecycleTests
         var before = (wal.Length, wal.LastWriteTimeUtc);
         var inspection = await fixture.Lifecycle.InspectAsync(root, TestContext.Current.CancellationToken);
         inspection.Project!.Id.Should().Be(initialized.Registration!.Project.Id);
-        inspection.SchemaVersion.Should().Be(29);
+        inspection.SchemaVersion.Should().Be(30);
         wal.Refresh();
         ((wal.Length, wal.LastWriteTimeUtc)).Should().Be(before);
         using var readOnly = HarnessDatabase.OpenReadOnly(initialized.Location.DatabasePath);

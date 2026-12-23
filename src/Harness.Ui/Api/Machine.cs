@@ -320,8 +320,8 @@ public sealed class ToolVersions
 {
     public IReadOnlyList<ToolVersion> Versions { get; init; } = [];
 
-    /// <summary>The package sources that could not be read.</summary>
-    public IReadOnlyList<string> Problems { get; init; } = [];
+    /// <summary>The package sources that could not be read, each with why and how to fix it.</summary>
+    public IReadOnlyList<PackageSourceFailure> Problems { get; init; } = [];
 }
 
 public sealed class ToolVersion
@@ -332,6 +332,15 @@ public sealed class ToolVersion
 
     /// <summary>The newest stable version above <see cref="Version"/>; null when there is none.</summary>
     public string? Latest { get; init; }
+
+    /// <summary>
+    /// Where to get <see cref="Latest"/> for a tool harness does not pin (codebase-memory-mcp's release, TASK-0279);
+    /// null for a pinned package, which Update pins instead.
+    /// </summary>
+    public Uri? Url { get; init; }
+
+    /// <summary>How to update a tool harness does not pin; null for a pinned package.</summary>
+    public string? Fix { get; init; }
 }
 
 /// <summary>POST /api/tools/{name}/update: pins the provider's package to this version.</summary>

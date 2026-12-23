@@ -3,7 +3,8 @@ using System.Text.Json.Serialization;
 namespace Harness.Ui.Api;
 
 // The architecture area (UiReadService.Evidence, Providers): GET /api/projects/{id}/structure, stack, complexity,
-// coupling (from harness ui's own page: it may start providers), packages?packages=…, and POST findings/{action}.
+// coupling (from harness ui's own page: it may start providers), packages?packages=…, and POST findings/{action} and
+// packages/task.
 // Required members are always in the server's answer.
 
 /// <summary>GET …/structure: the repository's projects (or packages, folders) in layers, and its findings.</summary>
@@ -29,6 +30,48 @@ public sealed class StructureAnswer
     public IReadOnlyList<Finding>? Findings { get; init; }
 
     public FindingSnapshot? Snapshot { get; init; }
+
+    /// <summary>
+    /// The update task each package is linked to (Architecture › Packages), by package id: a NuGet package's name, an
+    /// npm package's npm:name.
+    /// </summary>
+    public IReadOnlyDictionary<string, FindingMark> PackageTasks { get; init; } =
+        new Dictionary<string, FindingMark>();
+
+    /// <summary>Every manifest's direct packages (.csproj NuGet, package.json npm), whichever language this is.</summary>
+    public PackageInventory? Inventory { get; init; }
+}
+
+/// <summary>The repository's package manifests, each with its ecosystem and direct packages.</summary>
+public sealed class PackageInventory
+{
+    public IReadOnlyList<PackageManifest> Manifests { get; init; } = [];
+}
+
+/// <summary>A .csproj or package.json: its ecosystem (nuget, npm), the lock file its versions came from, its notes.</summary>
+public sealed class PackageManifest
+{
+    public required string Path { get; init; }
+    public required string Name { get; init; }
+    public required string Ecosystem { get; init; }
+    public IReadOnlyList<InventoryPackage> Packages { get; init; } = [];
+    public string? Lock { get; init; }
+    public IReadOnlyList<string>? Notes { get; init; }
+}
+
+/// <summary>A direct package: what the manifest declares and the version in use, when one is known.</summary>
+public sealed class InventoryPackage
+{
+    public required string Name { get; init; }
+    public string Declared { get; init; } = "";
+    public string? Version { get; init; }
+
+    /// <summary>registry, workspace, file, git or url.</summary>
+    public string Source { get; init; } = "registry";
+
+    public string? Alias { get; init; }
+    public string? Section { get; init; }
+    public bool Unresolved { get; init; }
 }
 
 public sealed class RepositoryArchitecture
@@ -237,7 +280,12 @@ public sealed class LanguageComplexity
     public int Functions { get; init; }
     public int Max { get; init; }
     public required IReadOnlyList<ComplexityBin> Bins { get; init; }
+
+    /// <summary>The page of functions asked for, most complex first (the first five unless asked otherwise).</summary>
     public IReadOnlyList<ComplexFunction> Top { get; init; } = [];
+
+    /// <summary>Whether more functions follow the page.</summary>
+    public bool More { get; init; }
 
     /// <summary>Each file's most complex function.</summary>
     public IReadOnlyDictionary<string, int> Files { get; init; } = new Dictionary<string, int>();
@@ -263,6 +311,88 @@ public sealed class ComplexFunction
     public required string Path { get; init; }
     public int Line { get; init; }
     public required int Complexity { get; init; }
+
+    /// <summary>Its complexity finding (past the note threshold), with its mark: the task it is linked to.</summary>
+    public Finding? Finding { get; init; }
+}
+
+/// <summary>The provider to switch on (POST /api/tools/{tool}/enabled) and the global configuration it changes.</summary>
+public sealed class SideEffectsEnable
+{
+    public required string Tool { get; init; }
+    public required string Config { get; init; }
+}
+
+/// <summary>
+/// GET …/side-effects: the C# members that change state (roslyn-backed-mcp's find_type_mutations), a page of them,
+/// highest level first; State and Reason say why none or only some are there.
+/// </summary>
+public sealed class SideEffectsAnswer
+{
+    /// <summary>ready, partial, waiting, failed, unavailable or off.</summary>
+    public required string State { get; init; }
+
+    /// <summary>Why the members are missing or incomplete; null when all are there.</summary>
+    public string? Reason { get; init; }
+
+    /// <summary>What to run to get them (harness doctor --fix workspace), if anything.</summary>
+    public string? Fix { get; init; }
+
+    /// <summary>The provider switch that would get them; null when there is none that would work.</summary>
+    public SideEffectsEnable? Enable { get; init; }
+
+    public string Source { get; init; } = "";
+    public string MeasuredAt { get; init; } = "";
+    public string Commit { get; init; } = "";
+
+    /// <summary>The C# files asked about, of the total with a type to ask.</summary>
+    public int Files { get; init; }
+
+    public int Total { get; init; }
+    public int Types { get; init; }
+
+    /// <summary>Types with more mutating members than one answer lists.</summary>
+    public int Cut { get; init; }
+
+    /// <summary>Every mutation scope with its member count and configured level.</summary>
+    public IReadOnlyList<MutationScopeCount> Scopes { get; init; } = [];
+
+    /// <summary>How many members there are (with the scope asked for, if any).</summary>
+    public int Members { get; init; }
+
+    public IReadOnlyList<MutatingMemberRow> Rows { get; init; } = [];
+
+    /// <summary>Whether more members follow the page.</summary>
+    public bool More { get; init; }
+}
+
+public sealed class MutationScopeCount
+{
+    public required string Scope { get; init; }
+    public int Members { get; init; }
+
+    /// <summary>off, info, warn or problem.</summary>
+    public required string Level { get; init; }
+}
+
+public sealed class MutatingMemberRow
+{
+    /// <summary>The type's full name.</summary>
+    public required string Type { get; init; }
+
+    public required string Name { get; init; }
+    public string Kind { get; init; } = "";
+    public required string Path { get; init; }
+    public int Line { get; init; }
+    public IReadOnlyList<string> Scopes { get; init; } = [];
+
+    /// <summary>Places outside the type calling it, of them after construction.</summary>
+    public int Callers { get; init; }
+
+    public int Later { get; init; }
+
+    /// <summary>Its finding's level; null when its scopes are off.</summary>
+    public string? Level { get; init; }
 }
 
 /// <summary>GET …/coupling: the files changed most over 180 days, what changes with them, and partners left out.</summary>
@@ -302,11 +432,31 @@ public sealed class MissingPartner
     public required Partner Partner { get; init; }
 }
 
-/// <summary>GET …/packages?packages=name@version,…: newer stable versions and known vulnerabilities.</summary>
+/// <summary>
+/// GET …/packages?packages=name@version,…,npm:name@version: newer stable versions, deprecations and known
+/// vulnerabilities, keyed by lower-case name@version (NuGet) and npm:name@version (npm).
+/// </summary>
 public sealed class PackageMarks
 {
     public IReadOnlyDictionary<string, PackageMark> Packages { get; init; } = new Dictionary<string, PackageMark>();
+
+    /// <summary>The sources that could not be read: their packages have no marks.</summary>
+    public IReadOnlyList<PackageSourceFailure> Problems { get; init; } = [];
     public IReadOnlyList<string> Notes { get; init; } = [];
+}
+
+/// <summary>A package source that could not be read, with the reason and the fix in harness doctor's words.</summary>
+public sealed record PackageSourceFailure
+{
+    /// <summary>Its name and URL: feed (https://…), https://… (registry).</summary>
+    public required string Source { get; init; }
+
+    /// <summary>tls, unreachable, unauthorized or invalid.</summary>
+    public required string Kind { get; init; }
+    public required string Reason { get; init; }
+    public required string Fix { get; init; }
+
+    public string Title => $"{Source} could not be read";
 }
 
 public sealed class PackageMark
@@ -315,6 +465,9 @@ public sealed class PackageMark
 
     /// <summary>A newer stable version, when there is one.</summary>
     public string? Latest { get; init; }
+
+    /// <summary>Why the version in use is deprecated, when its registry says so (npm).</summary>
+    public string? Deprecated { get; init; }
 
     public IReadOnlyList<Vulnerability> Vulnerabilities { get; init; } = [];
 }
@@ -328,4 +481,20 @@ public sealed class Vulnerability
 
     public string? Versions { get; init; }
     public string? Fixed { get; init; }
+}
+
+/// <summary>
+/// POST packages/task: the packages to update in one task (those outdated or vulnerable among them), by id: a NuGet
+/// package's name, an npm package's npm:name.
+/// </summary>
+public sealed class PackageTaskRequest
+{
+    public required IReadOnlyList<string> Packages { get; init; }
+}
+
+/// <summary>The task made, and the packages it updates.</summary>
+public sealed class PackageTaskAnswer
+{
+    public required string Task { get; init; }
+    public IReadOnlyList<string> Packages { get; init; } = [];
 }

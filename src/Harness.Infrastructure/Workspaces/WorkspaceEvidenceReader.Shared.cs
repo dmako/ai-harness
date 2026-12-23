@@ -39,6 +39,7 @@ public sealed partial class WorkspaceEvidenceReader
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly ConcurrentDictionary<string, ProjectBuild?> _builds = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, PackageInventory> _inventories = new(StringComparer.Ordinal);
     private WorkspaceDependencyGraph? _dependencies;
     private WorkspaceDependencyGraph? _summary;
     private WorkspaceStackSummary? _workspaceStack;
@@ -80,6 +81,11 @@ public sealed partial class WorkspaceEvidenceReader
         foreach (var pair in _builds)
         {
             reader._builds.TryAdd(pair.Key, pair.Value);
+        }
+
+        foreach (var pair in _inventories)
+        {
+            reader._inventories.TryAdd(pair.Key, pair.Value);
         }
 
         foreach (var pair in _declarations)
@@ -167,6 +173,19 @@ public sealed partial class WorkspaceEvidenceReader
         var (repository, ecosystem) = await RepositoryAsync(member, token).ConfigureAwait(false);
         Counts.Build();
         return _builds.GetOrAdd(member.Id, new BuildReader(repository, ecosystem).Read());
+    }
+
+    /// <summary>A member's package inventory (every manifest's direct packages), read once.</summary>
+    internal async Task<PackageInventory> InventoryAsync(WorkspaceMember member, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (_inventories.TryGetValue(member.Id, out var inventory))
+        {
+            return inventory;
+        }
+
+        var (repository, ecosystem) = await RepositoryAsync(member, token).ConfigureAwait(false);
+        return _inventories.GetOrAdd(member.Id, new PackageInventoryReader(repository, ecosystem).Read());
     }
 
     public async Task<WorkspaceDependencyGraph> DependenciesAsync(CancellationToken token) =>

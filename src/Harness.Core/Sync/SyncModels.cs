@@ -76,6 +76,28 @@ public static class SyncFreshness
             _ => "",
         };
 
+    /// <summary>
+    /// Why the index may be out of date although HEAD has not moved since the last recorded sync: a later sync failed
+    /// before it could record its state (<paramref name="lastStatus"/> failed), or a provider's refresh failed in the
+    /// last one (<see cref="SyncState.ProvidersStale"/>). "" when neither.
+    /// </summary>
+    public static string Failure(SyncState? state, string lastStatus, string lastError) =>
+        (state, lastStatus) switch
+        {
+            (_, "failed") => "the last sync failed"
+                + (FirstLine(lastError) is { Length: > 0 } error ? ": " + error : "")
+                + "; indexed results may be out of date (run 'harness sync')",
+            ({ ProvidersStale: true }, _) =>
+                "a provider's index refresh failed in the last sync; indexed results may be out of date (run 'harness sync')",
+            _ => "",
+        };
+
+    private static string FirstLine(string text)
+    {
+        var line = text.ReplaceLineEndings("\n").Split('\n')[0].Trim();
+        return line.Length > 160 ? line[..160] + "…" : line;
+    }
+
     public static string DescribeBranch(string branch, bool detached) =>
         detached || branch.Length is 0 ? "detached HEAD" : branch;
 

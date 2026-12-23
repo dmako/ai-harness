@@ -49,27 +49,6 @@ public sealed class SharedBrowser : IAsyncDisposable
         }
     }
 
-    /// <summary>Ends the shared browser's process tree at once, as a crash would (for the restart test).</summary>
-    internal async Task CrashAsync()
-    {
-        await _gate.WaitAsync(CancellationToken.None);
-        try
-        {
-            if (_edge is { } edge)
-            {
-                edge.Process.KillTree();
-                await edge.Process.Completion.WaitAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
-            }
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
-
-    /// <summary>The id of the shared browser's main process, or null when none is running.</summary>
-    internal int? ProcessId => _edge?.Process.Id;
-
     public async ValueTask DisposeAsync()
     {
         await _gate.WaitAsync(CancellationToken.None);
@@ -264,18 +243,6 @@ public sealed class SharedBrowser : IAsyncDisposable
                 await edge.DisposeAsync();
                 throw;
             }
-        }
-
-        /// <summary>The browser's first page, for a browser started for one test.</summary>
-        internal async Task<ClientWebSocket> FirstPageAsync(HttpClient client, CancellationToken token)
-        {
-            using var targets = JsonDocument.Parse(
-                await client.GetStringAsync("http://127.0.0.1:" + Port + "/json/list", token)
-            );
-            var target = targets.RootElement.EnumerateArray().First(t => t.GetProperty("type").GetString() is "page");
-            var socket = new ClientWebSocket();
-            await socket.ConnectAsync(new(target.GetProperty("webSocketDebuggerUrl").GetString()!), token);
-            return socket;
         }
 
         internal async Task<IsolatedPage> OpenPageAsync(SharedBrowser owner, CancellationToken token)

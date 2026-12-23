@@ -7,7 +7,7 @@ namespace Harness.Core.Architecture;
 /// optional pre-release labels after '-', build metadata after '+' ignored; labels compare case-insensitively,
 /// numeric labels numerically and below alphanumeric ones, and a release ranks above its pre-releases.
 /// </summary>
-public sealed class NuGetVersion : IComparable<NuGetVersion>, IEquatable<NuGetVersion>
+public sealed class NuGetVersion : PackageVersion, IComparable<NuGetVersion>, IEquatable<NuGetVersion>
 {
     private readonly long[] _numbers;
     private readonly string[] _labels;
@@ -19,14 +19,16 @@ public sealed class NuGetVersion : IComparable<NuGetVersion>, IEquatable<NuGetVe
         Text = text;
     }
 
+    public override PackageEcosystem Ecosystem => PackageEcosystem.NuGet;
+
     /// <summary>The version as written, without build metadata.</summary>
-    public string Text { get; }
+    public override string Text { get; }
 
     public IReadOnlyList<long> Numbers => _numbers;
 
     public IReadOnlyList<string> Labels => _labels;
 
-    public bool IsPrerelease => _labels.Length > 0;
+    public override bool IsPrerelease => _labels.Length > 0;
 
     /// <summary>The version, or null when the text is no single version (a range, a float, a property).</summary>
     public static NuGetVersion? Parse(string? text)
@@ -97,6 +99,8 @@ public sealed class NuGetVersion : IComparable<NuGetVersion>, IEquatable<NuGetVe
         };
     }
 
+    protected override int CompareSame(PackageVersion other) => CompareTo((NuGetVersion)other);
+
     private static int CompareLabels(string[] left, string[] right)
     {
         for (var index = 0; index < Math.Min(left.Length, right.Length); index++)
@@ -138,8 +142,6 @@ public sealed class NuGetVersion : IComparable<NuGetVersion>, IEquatable<NuGetVe
 
         return hash.ToHashCode();
     }
-
-    public override string ToString() => Text;
 
     public static bool operator <(NuGetVersion? left, NuGetVersion? right) =>
         left is null ? right is not null : left.CompareTo(right) < 0;
@@ -196,8 +198,11 @@ public sealed record NuGetVersionRange(
     NuGetVersion? Max,
     bool MaxInclusive,
     string Text
-)
+) : IPackageVersionRange
 {
+    /// <summary>The upper bound when it is exclusive.</summary>
+    public PackageVersion? ExclusiveMax => MaxInclusive ? null : Max;
+
     public static NuGetVersionRange? Parse(string? text)
     {
         var value = (text ?? "").Trim();
@@ -243,6 +248,8 @@ public sealed record NuGetVersionRange(
         return version is not null || part.Trim().Length is 0;
     }
 
+    public bool Contains(PackageVersion version) => version is NuGetVersion nuget && Contains(nuget);
+
     public bool Contains(NuGetVersion version)
     {
         ArgumentNullException.ThrowIfNull(version);
@@ -275,7 +282,17 @@ public sealed record PackageStatus(
     string Version,
     string? Latest,
     IReadOnlyList<PackageVulnerability> Vulnerabilities
-);
+)
+{
+    /// <summary>The package's ecosystem; NuGet unless named.</summary>
+    public PackageEcosystem Ecosystem { get; init; } = PackageEcosystem.NuGet;
+
+    /// <summary>Why the version in use is deprecated, when its registry says so (npm).</summary>
+    public string? Deprecation { get; init; }
+
+    /// <summary>The status's key among statuses: <see cref="PackageEcosystem.Key"/>.</summary>
+    public string Key => Ecosystem.Key(Name, Version);
+}
 
 /// <summary>Compares the version in use with a package's versions and advisories.</summary>
 [System.Diagnostics.CodeAnalysis.SuppressMessage(
@@ -289,45 +306,46 @@ public static class PackageCheck
     /// The highest stable version above the one in use, or null: pre-releases are never offered, and a package on a
     /// pre-release is compared with the stable versions above it (2.0.0 is above 2.0.0-beta).
     /// </summary>
-    public static NuGetVersion? NewerStable(NuGetVersion current, IEnumerable<string> available)
+    public static PackageVersion? NewerStable(PackageVersion current, IEnumerable<string> available)
     {
         ArgumentNullException.ThrowIfNull(current);
         ArgumentNullException.ThrowIfNull(available);
         return available
-            .Select(NuGetVersion.Parse)
+            .Select(current.Ecosystem.Parse)
             .Where(version => version is { IsPrerelease: false } && version > current)
             .Max();
     }
 
     /// <summary>
-    /// The advisories whose range holds the version in use. Fixed is the lowest listed version above it outside the
-    /// range (stable unless the one in use is a pre-release), else the range's exclusive upper bound.
+    /// The advisories whose range holds the version in use, read by its ecosystem's rules (npm's include
+    /// pre-releases). Fixed is the lowest listed version above it outside the range (stable unless the one in use is
+    /// a pre-release), else the range's exclusive upper bound: npm's advisories name no fixed version.
     /// </summary>
     public static IReadOnlyList<PackageVulnerability> Vulnerable(
-        NuGetVersion current,
+        PackageVersion current,
         IEnumerable<PackageAdvisory> advisories,
         IEnumerable<string> available
     )
     {
         ArgumentNullException.ThrowIfNull(current);
         ArgumentNullException.ThrowIfNull(advisories);
+        var ecosystem = current.Ecosystem;
         var versions = available
-            .Select(NuGetVersion.Parse)
-            .OfType<NuGetVersion>()
+            .Select(ecosystem.Parse)
+            .OfType<PackageVersion>()
             .Where(version => version > current && (current.IsPrerelease || !version.IsPrerelease))
             .Order()
             .ToArray();
         List<PackageVulnerability> found = [];
         foreach (var advisory in advisories)
         {
-            if (NuGetVersionRange.Parse(advisory.Versions) is not { } range || !range.Contains(current))
+            if (ecosystem.AdvisoryRange(advisory.Versions) is not { } range || !range.Contains(current))
             {
                 continue;
             }
 
             var fixedIn =
-                versions.FirstOrDefault(version => !range.Contains(version))?.Text
-                ?? (range is { Max: { } max, MaxInclusive: false } ? max.Text : null);
+                versions.FirstOrDefault(version => !range.Contains(version))?.Text ?? range.ExclusiveMax?.Text;
             found.Add(new(advisory.SeverityName, advisory.Link, advisory.Versions, fixedIn));
         }
 
@@ -338,8 +356,8 @@ public static class PackageCheck
             .ToArray();
     }
 
-    /// <summary>The key of a package at a version in a lookup's answer: both lower-case, joined by '@'.</summary>
-    public static string Key(string name, string version) => (name + "@" + version).ToLowerInvariant();
+    /// <summary>The key of a NuGet package at a version in a lookup's answer: both lower-case, joined by '@'.</summary>
+    public static string Key(string name, string version) => PackageEcosystem.NuGet.Key(name, version);
 
     /// <summary>A severity's rank, 0 (low) to 3 (critical).</summary>
     public static int Rank(string severity) =>
@@ -357,30 +375,33 @@ public static class PackageCheck
     /// <summary>
     /// A vulnerable-package finding per vulnerable package of the unit (its worst advisory decides the level), and
     /// with <paramref name="outdated"/> an outdated-package note per package with a newer stable version;
-    /// <paramref name="statuses"/> are keyed by <see cref="Key"/>.
+    /// <paramref name="statuses"/> are keyed by <see cref="PackageEcosystem.Key"/> of the unit's packages'
+    /// <paramref name="ecosystem"/> (NuGet unless named). The finding keys name the unit and package alone.
     /// </summary>
     public static IEnumerable<ArchitectureFinding> Findings(
         BuildUnit unit,
         IReadOnlyDictionary<string, PackageStatus> statuses,
-        bool outdated
+        bool outdated,
+        PackageEcosystem? ecosystem = null
     )
     {
         ArgumentNullException.ThrowIfNull(unit);
         ArgumentNullException.ThrowIfNull(statuses);
-        return UnitFindings(unit, statuses, outdated);
+        return UnitFindings(unit, statuses, outdated, ecosystem ?? PackageEcosystem.NuGet);
     }
 
     private static IEnumerable<ArchitectureFinding> UnitFindings(
         BuildUnit unit,
         IReadOnlyDictionary<string, PackageStatus> statuses,
-        bool outdated
+        bool outdated,
+        PackageEcosystem ecosystem
     )
     {
         foreach (var package in unit.Packages)
         {
             if (
-                NuGetVersion.InUse(package.Version, package.Unresolved) is not { } version
-                || !statuses.TryGetValue(Key(package.Name, version.Text), out var status)
+                ecosystem.InUse(package.Version, package.Unresolved) is not { } version
+                || !statuses.TryGetValue(ecosystem.Key(package.Name, version.Text), out var status)
             )
             {
                 continue;
@@ -388,7 +409,7 @@ public static class PackageCheck
 
             if (status.Vulnerabilities is [var worst, ..])
             {
-                var fixedIn = status.Vulnerabilities.Select(v => NuGetVersion.Parse(v.Fixed)).Max();
+                var fixedIn = status.Vulnerabilities.Select(v => ecosystem.Parse(v.Fixed)).Max();
                 yield return new()
                 {
                     Kind = "vulnerable-package",

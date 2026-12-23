@@ -144,35 +144,40 @@ public sealed class McpSupervisor(
         lock (_gate)
         {
             Prune();
-            return (_closed, _current?.Alive, _failures.Count >= _policy.MaxFailures, _lastError) switch
-            {
-                (true, _, _, _) => new("unavailable", "closed"),
-                (_, true, _, _) => new(
-                    "ready",
-                    string.Create(CultureInfo.InvariantCulture, $"running (pid {_current.Id})")
-                        + (
-                            _starts > 1
-                                ? string.Create(CultureInfo.InvariantCulture, $", restarted {_starts - 1} time(s)")
-                                : ""
-                        )
-                ),
-                (_, _, true, _) => new(
-                    "unavailable",
-                    string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"failed {_failures.Count} times in {_policy.Window}: {_lastError?.Message}"
-                    ),
-                    "check that the configured command runs on its own; retries resume after "
-                        + _failures.Peek().Add(_policy.Window).ToString("HH:mm:ss", CultureInfo.InvariantCulture)
-                ),
-                (_, _, _, { } error) => new(
-                    "degraded",
-                    "not running after a failure (will restart on next use): " + error.Message
-                ),
-                _ => new("idle", "starts on first use"),
-            };
+            // codebase-memory refusing to start next to Codex's sandbox ACLs says how to fix it (TASK-0282)
+            return CodebaseMemoryRuntime.Explain(State());
         }
     }
+
+    /// <summary>The supervisor's state; the caller holds the gate.</summary>
+    private ProviderHealth State() =>
+        (_closed, _current?.Alive, _failures.Count >= _policy.MaxFailures, _lastError) switch
+        {
+            (true, _, _, _) => new("unavailable", "closed"),
+            (_, true, _, _) => new(
+                "ready",
+                string.Create(CultureInfo.InvariantCulture, $"running (pid {_current.Id})")
+                    + (
+                        _starts > 1
+                            ? string.Create(CultureInfo.InvariantCulture, $", restarted {_starts - 1} time(s)")
+                            : ""
+                    )
+            ),
+            (_, _, true, _) => new(
+                "unavailable",
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"failed {_failures.Count} times in {_policy.Window}: {_lastError?.Message}"
+                ),
+                "check that the configured command runs on its own; retries resume after "
+                    + _failures.Peek().Add(_policy.Window).ToString("HH:mm:ss", CultureInfo.InvariantCulture)
+            ),
+            (_, _, _, { } error) => new(
+                "degraded",
+                "not running after a failure (will restart on next use): " + error.Message
+            ),
+            _ => new("idle", "starts on first use"),
+        };
 
     public ValueTask DisposeAsync()
     {

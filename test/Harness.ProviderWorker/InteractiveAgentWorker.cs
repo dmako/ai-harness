@@ -323,6 +323,10 @@ internal static class InteractiveAgentWorker
                 case "turn/start":
                     var turn = "turn-" + (++turns).ToString(CultureInfo.InvariantCulture);
                     var text = (string?)message["params"]?["input"]?[0]?["text"] ?? "";
+                    if (text.Contains("unanswered", StringComparison.Ordinal))
+                    {
+                        break;
+                    }
                     await Respond(
                         id,
                         new JsonObject

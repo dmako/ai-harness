@@ -78,7 +78,7 @@ public sealed class PackageMetadata(
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(packages);
         var wanted = packages
-            .Select(package => (package.Name, Version: NuGetVersion.InUse(package.Version)))
+            .Select(package => (package.Name, Version: PackageEcosystem.NuGet.InUse(package.Version)))
             .Where(package => package.Name.Length > 0 && package.Version is not null)
             .DistinctBy(package => PackageCheck.Key(package.Name, package.Version!.Text))
             .ToArray();
@@ -110,7 +110,7 @@ public sealed class PackageMetadata(
             }
             catch (PackageSourceException error)
             {
-                problems.Add(new(source.Key, source.Location, error.Kind, error.Message));
+                problems.Add(PackageSourceProblem.NuGet(source, credential, error));
                 sources[source.Location] = (null, []);
             }
         }
@@ -171,7 +171,9 @@ public sealed class PackageMetadata(
             }
             catch (PackageSourceException error)
             {
-                problems.Add(new(source.Key, source.Location, error.Kind, error.Message));
+                problems.Add(
+                    PackageSourceProblem.NuGet(source, settings.Credentials.GetValueOrDefault(source.Key), error)
+                );
             }
         }
 
@@ -301,7 +303,7 @@ public sealed class PackageMetadata(
         NuGetSettings settings,
         Dictionary<string, (NuGetService? Service, IReadOnlyList<VulnerabilityPage> Pages)> sources,
         string name,
-        NuGetVersion version,
+        PackageVersion version,
         PackageLookupMode mode,
         List<PackageSourceProblem> problems,
         CancellationToken token
@@ -348,7 +350,9 @@ public sealed class PackageMetadata(
             {
                 lock (problems)
                 {
-                    problems.Add(new(source.Key, source.Location, error.Kind, error.Message));
+                    problems.Add(
+                        PackageSourceProblem.NuGet(source, settings.Credentials.GetValueOrDefault(source.Key), error)
+                    );
                 }
             }
         }

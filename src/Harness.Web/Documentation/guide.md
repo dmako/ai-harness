@@ -241,7 +241,9 @@ flight or next; and what needs a person, most urgent first. Then:
   `ReferenceOutputAssembly=false`; a NuGet package with a newer stable
   version or a known vulnerability is marked, see Package upgrades and
   vulnerabilities; graphs with more than 24 projects can switch to a dependency
-  matrix, where rows reference numbered columns), Complexity (every function by cyclomatic complexity, the most
+  matrix, where rows reference numbered columns), Packages (the direct
+  packages in one table, see Package upgrades and vulnerabilities),
+  Complexity (every function by cyclomatic complexity, the most
   complex named; exact C# values from roslyn-backed-mcp where a sync measured
   them, see Exact C# complexity) and Change coupling.
 - **Knowledge:** the memories by type (the team's marked PROJECT, with
@@ -277,6 +279,17 @@ flight or next; and what needs a person, most urgent first. Then:
   window. A disabled provider has no card.
 - **Health:** the checks `harness doctor` runs; a check harness can fix
   itself has Fix it, and a stale index has Sync now.
+
+A project that is not synced (never synced, HEAD moved or the branch changed
+since the last sync, the last sync failed, or a provider's index refresh
+failed in it) shows a notice on its page with the reason and **Sync now**,
+which runs `harness sync` for it. The notice says while the sync runs and
+goes once the project is synced; a failed sync leaves the error, the end of
+its output and what to do. The same sync is **Sync** in the context menu
+(right-click, or the Menu key) of a project's row in the sidebar, for any
+project and from any page; the row's state mark says why the project is not
+synced. One sync per project runs at a time: asking again while it runs (from
+the page, the sidebar, Health or another browser) joins it.
 
 Each blueprint has a colour, one of 16: its id and title are framed in it on
 the Board and in Work › Tasks. A new blueprint gets the first colour no other
@@ -653,6 +666,14 @@ one included. To turn only `package_api` off:
 enabled = false
 ```
 
+In a TypeScript/JavaScript repository, including a .NET one with a front
+end such as `src/App/ClientApp/package.json`, the built-in npm provider
+answers `package_api`'s `search` and `info` for npm packages the same way,
+from the registries your `.npmrc` files name (a scope's own registry and
+token included). Pass `ecosystem = "npm"` (or `"nuget"`) when a name exists
+in both; without it, `info` asks the ecosystem whose manifests reference
+the package. `[providers.npm] enabled = false` turns it off.
+
 Earlier versions started NugetMcpServer with `dnx` for this; `harness init`
 and `harness migrate` remove a `[providers.nuget]` table that only set that
 server up, and `harness migrate` names the keys of one you changed, which
@@ -661,7 +682,12 @@ nuget.config) has the details.
 
 roslyn-backed-mcp (compiler-exact C# callers, references and impact) is
 started with `dnx` too, at a pinned version, so it needs only the .NET 10
-SDK and no install. It starts in the repository, so its first start
+SDK and no install. Switch it on for this machine in harness ui, without
+editing a file: Machine › Tools lists **Roslyn-Backed-MCP** (*Not installed*
+until `dnx` is found), and Architecture › Side effects has an **Enable**
+button while no provider answers it. Both write
+`[providers.roslyn-backed-mcp]` with `enabled = true` to the global
+configuration, which takes the pack's version. It starts in the repository, so its first start
 downloads the package through the repository's NuGet configuration; if
 that configuration cannot reach nuget.org, give it the source the same
 way:
@@ -701,9 +727,11 @@ and reported, and Machine › Agents and providers offers its update.
 
 ## Package upgrades and vulnerabilities
 
-In a .NET repository, Architecture marks each NuGet package a project
-references directly (in the Layers side panel's package list, and in a
-workspace's Version drift table for the members' own packages):
+Architecture marks each package a manifest references directly: the NuGet
+packages of each `.csproj` and the npm packages of each `package.json` (a
+ClientApp beside the .NET projects included), in Architecture › Packages,
+in the Layers side panel's package list (.NET) and in a workspace's Version
+drift table for the members' own NuGet packages:
 
 - **ⓘ** (the info colour): a newer stable version is published, e.g.
   "Newer stable version 9.0.3 available (you use 8.0.1)". Pre-releases are
@@ -713,12 +741,18 @@ workspace's Version drift table for the members' own packages):
   in use falls into a known advisory's range. The tooltip names the
   severity, the advisory's link, the affected versions and the first fixed
   version when known.
+- **deprecated** (npm): the registry deprecates the version in use; the
+  tooltip gives its message.
 
 Both marks can be reached with Tab and read by screen readers. Versions
 managed centrally (`Directory.Packages.props`) count; a version harness
 cannot resolve (`$(Property)`, `1.*`, an open range) gets no mark, and
 transitive packages are not looked at (`dotnet list package --vulnerable
---include-transitive` covers those).
+--include-transitive` covers those). An npm package is looked up at the
+version its lock file installs (`package-lock.json`, `npm-shrinkwrap.json`,
+`yarn.lock` v1); without one it shows the range `package.json` declares and
+no marks, and says why (no lock file, or a workspace, file, git or URL
+dependency that does not come from the registry).
 
 The data comes from the package sources your NuGet configuration resolves
 to (nuget.config from the repository up, then the user-level NuGet.Config,
@@ -727,13 +761,50 @@ when nothing else is configured. A private feed is read with the
 credentials of its `packageSourceCredentials` (a `ClearTextPassword` may
 name an environment variable, `%FEED_TOKEN%`; an encrypted `Password` is
 read on Windows only). Answers are cached on this machine for a day, so the
-view draws at once and the marks follow; offline, or when a source cannot
-be read, the view stays as it is with a short note, and `harness doctor`
-reports the source as `package-sources` with how to fix it.
+view draws at once and the marks follow; offline, the view stays as it is
+with a short note. npm packages come from the registries each package
+folder's npm configuration names (`.npmrc`, with its tokens and the CA
+certificates of `ca` and `cafile`, trusted beside the system's for npm
+registries alone); see the reference's *npm registries*.
 
-A vulnerable package is also an architecture finding (`vulnerable-package`:
-a warning for low and moderate, a problem for high and critical), with the
-usual marks (by design, review). Turn on `outdated = true` under
+When a source cannot be read, Architecture › Packages names it with its URL,
+says why and how to fix it, for example:
+
+> **https://npm.example.com/ (registry) could not be read**
+> TLS failed, the certificate's issuer is not trusted: npm.example.com
+> presents a certificate issued by "Example Root CA", which is not in this
+> computer's trust store
+> Fix: if that is your organization's CA, or one you trust, add its root
+> certificate to the Windows trust store: …; or, for npm registries alone,
+> name its PEM file in .npmrc: cafile=<ca.pem>, …
+
+The reason tells a refused certificate (an issuer that is not trusted,
+another host's name, an expired one) from a host name that cannot be
+resolved, a refused connection, no answer in time, a proxy, a refused
+credential and an address that is no NuGet feed or npm registry; the
+reference's *When a package source cannot be read* lists them. `harness
+doctor` (`package-sources`, `npm-registries`), Machine › Agents and
+providers and `package_api` give the same reason and fix.
+
+Architecture › Packages lists every package referenced directly once per
+ecosystem, with the versions its manifests use; when the repository has
+both NuGet and npm packages, each row names its ecosystem under the
+package, so equal names stay apart. A row shows a tick when the newest
+stable version is used, else an exclamation mark with that version, a
+*deprecated* pill for a deprecated npm version, and the known advisories
+with their severity (high and critical stand out). *Create task* on a row,
+or *Create task for all*, makes one ARCH task to update the outdated or
+vulnerable packages, with the versions in use, the version to move to, the
+advisories (and an npm deprecation) in its goal and the manifests using
+them in its notes and scope; the packages link to it (through their
+`vulnerable-package` and `outdated-package` findings), so the row shows the
+task's id, which opens it.
+
+A vulnerable package, NuGet or npm, is also an architecture finding
+(`vulnerable-package`: a warning for low and moderate, a problem for high
+and critical, keyed by its manifest and name), with the usual marks (by
+design, review); a sync builds these findings from the package cache alone
+and never waits for a source or registry. Turn on `outdated = true` under
 `[architecture.packages]` to get an info finding per outdated package too,
 or `enabled = false` to read no package source at all.
 

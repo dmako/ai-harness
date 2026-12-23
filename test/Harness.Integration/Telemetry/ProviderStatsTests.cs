@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using AwesomeAssertions;
 using Harness.Core.Telemetry;
 using Harness.Infrastructure.Projects;
@@ -186,6 +187,96 @@ public sealed class ProviderStatsTests
             );
         stats.Days.Sum(d => d.Calls).Should().Be(5);
         stats.Recent.Select(r => r.Result).Should().NotContain("");
+    }
+
+    [Fact]
+    public void ACallAnsweredWithTextAndNoItemsIsOk() =>
+        ProviderCallResults.Classify("package.info", 0, false, false, "", text: true).Should().Be("ok");
+
+    [Fact]
+    public void TheUpgradeDropsTheRetiredNuGetPacksCallsOnceAndKeepsTheBuiltInProvidersAndTheOthers()
+    {
+        // TASK-0276: the built-in NuGet provider shipped with migration 0029; nuget calls before it are the pack's
+        using var directory = new Scratch();
+        var upgraded = new DateTimeOffset(
+            DateTimeOffset.UtcNow.AddDays(-5).UtcDateTime.Date.AddHours(12),
+            TimeSpan.Zero
+        );
+        using (
+            var old = HarnessDatabase.Open(
+                directory.DatabasePath,
+                new StorageOptions(),
+                MigrationCatalog.All.Take(29).ToArray(),
+                Token
+            )
+        )
+        {
+            using (var connection = old.OpenConnection())
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = "UPDATE schema_migrations SET applied_at=$at WHERE version=29";
+                command.Parameters.AddWithValue("$at", HarnessDatabase.FormatTime(upgraded));
+                command.ExecuteNonQuery();
+            }
+
+            var store = new TelemetryStore(old);
+            // the pack's: days before the upgrade, earlier on its day, and a kind of its own after it
+            store.RecordProvider(Call(upgraded.AddDays(-2), "nuget", "package.info"), Token);
+            store.RecordProvider(Call(upgraded.AddDays(-1), "nuget", "package.type_definition", items: 0), Token);
+            store.RecordProvider(Call(upgraded.AddHours(-1), "nuget", "package.search"), Token);
+            store.RecordProvider(Call(upgraded.AddHours(2), "nuget", "harness:nuget.get_package_info"), Token);
+            // the built-in provider's, on the upgrade's day and after it
+            store.RecordProvider(Call(upgraded.AddHours(1), "nuget", "package.search", items: 2, ms: 30), Token);
+            store.RecordProvider(Call(upgraded.AddDays(1), "nuget", "package.types"), Token);
+            // another provider's, before the upgrade
+            store.RecordProvider(Call(upgraded.AddDays(-2), "roslyn", "code.callers"), Token);
+        }
+
+        var since = upgraded.AddDays(-10);
+        for (var open = 0; open < 2; open++)
+        {
+            using var database = HarnessDatabase.Open(directory.DatabasePath, cancellationToken: Token);
+            database.SchemaVersion().Should().Be(30);
+            if (open > 0)
+            {
+                // the ledger runs it once; were it run again, it would change nothing
+                RunAgain(database, MigrationCatalog.All[29]);
+            }
+
+            var store = new TelemetryStore(database);
+            var nuget = store.ProviderStats("nuget", since);
+            nuget.Kinds.Select(kind => kind.Kind).Should().BeEquivalentTo("package.search", "package.types");
+            var search = nuget.Kinds.Single(kind => kind.Kind == "package.search");
+            search.Calls.Should().Be(1);
+            search.MedianMs.Should().Be(30);
+            nuget.Recent.Should().HaveCount(2);
+            nuget
+                .Days.Should()
+                .BeEquivalentTo(
+                    new[]
+                    {
+                        new ProviderDayCount(TelemetryStore.Day(upgraded), "package.search", "items", 1),
+                        new ProviderDayCount(TelemetryStore.Day(upgraded.AddDays(1)), "package.types", "items", 1),
+                    },
+                    "the upgrade's day counts only the built-in provider's call"
+                );
+            var roslyn = store.ProviderStats("roslyn", since);
+            roslyn.Kinds.Should().ContainSingle().Which.Calls.Should().Be(1);
+            roslyn.Days.Sum(day => day.Calls).Should().Be(1);
+        }
+    }
+
+    [SuppressMessage(
+        "Security",
+        "CA2100:Review SQL queries for security vulnerabilities",
+        Justification = "The statements are the shipped migration's."
+    )]
+    private static void RunAgain(HarnessDatabase database, Migration migration)
+    {
+        using var connection = database.OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = migration.Sql;
+        command.ExecuteNonQuery();
     }
 
     private static void Seed(TelemetryStore store, string provider, params string[] outcomes)

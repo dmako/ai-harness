@@ -1,0 +1,510 @@
+using System.Text.Json.Nodes;
+using AwesomeAssertions;
+using Harness.Infrastructure.Architecture.PackageFeeds;
+using Harness.Infrastructure.Findings;
+using Harness.Integration.Registries;
+using Harness.Integration.Sync;
+using Harness.Ui.Api;
+using Xunit;
+
+namespace Harness.Integration.Web;
+
+/// <summary>
+/// Architecture › Packages' data against a real harness ui (TASK-0278): the direct packages come with the structure,
+/// their marks from the packages endpoint (the package cache alone, offline, with its note), and POST packages/task
+/// makes one update task with the versions and advisories in its goal, linked through the packages' finding keys so
+/// the structure names it; a linked package or one with nothing to update is refused with the reason.
+/// </summary>
+[Collection("Provider processes")]
+public sealed class UiPackagesTests
+{
+    private const string Feed = "https://feed.test/v3/index.json";
+    private const string Core = "src/Fixture.Core/Fixture.Core.csproj";
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task PackagesShowTheirMarksAndMakeOneLinkedUpdateTask()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        UiFixtureShapeTests.Seed(fixture);
+        await UiFixtureShapeTests.CodeAsync(fixture);
+        fixture.Write("nuget.config", NuGetConfig(Feed));
+        var cache = PackageMetadataCache.For(Path.Combine(fixture.Global, "config.toml"));
+        var at = DateTimeOffset.UtcNow.AddHours(-2);
+        cache.SaveService(
+            Feed,
+            new(at, "https://feed.test/v3-flatcontainer/", "https://feed.test/v3/vulnerabilities/index.json")
+        );
+        cache.SaveVersions(Feed, "Newtonsoft.Json", new(at, true, ["13.0.1", "13.0.3"]));
+        cache.SaveVulnerabilities(Feed, new(at, [new("base", "https://feed.test/base.json", "1")]));
+        cache.SavePage(
+            Feed,
+            "base",
+            """
+            {"newtonsoft.json":[{"url":"https://github.com/advisories/GHSA-test-json","severity":2,"versions":"[13.0.0, 13.0.2)"}]}
+            """
+        );
+        await using var server = await UiFixture.StartAsync(fixture);
+        var id = (string)
+            JsonNode.Parse(await server.Client.GetStringAsync("/api/projects", Token))!["projects"]![0]!["id"]!;
+        var api = new HarnessApi(server.Client) { Origin = "http://" + server.Client.BaseAddress!.Authority };
+
+        // the table's rows: the direct references the structure read gives, no task linked yet
+        var structure = await api.StructureAsync(id, Token);
+        structure
+            .Architecture!.Projects.SelectMany(p => p.Packages)
+            .Select(p => (p.Name, p.Version))
+            .Should()
+            .Equal(("Newtonsoft.Json", "13.0.1"));
+        structure.PackageTasks.Should().BeEmpty();
+
+        // its marks: a newer stable version and a high advisory, from the cache, saying it reads the cache alone
+        var marks = await api.PackageMarksAsync(id, ["Newtonsoft.Json@13.0.1"], Token);
+        var mark = marks
+            .Packages.Should()
+            .ContainKey("newtonsoft.json@13.0.1", string.Join(" / ", marks.Notes))
+            .WhoseValue;
+        mark.Latest.Should().Be("13.0.3");
+        mark.Vulnerabilities.Should()
+            .ContainSingle(v => v.Severity == "high" && v.Advisory == "https://github.com/advisories/GHSA-test-json");
+        marks.Notes.Should().ContainSingle(n => n.Contains("HARNESS_NUGET_OFFLINE", StringComparison.Ordinal));
+
+        // Create task: one task, the versions and advisories in its goal, linked to the package
+        var made = await api.PackageTaskAsync(id, ["Newtonsoft.Json"], Token);
+        made.Task.Should().StartWith("ARCH-");
+        made.Packages.Should().Equal("Newtonsoft.Json");
+        var task = (await api.TasksAsync(id, Token)).Tasks.Single(t => t.Id == made.Task);
+        (task.Title, task.Priority, task.Type).Should().Be(("Update Newtonsoft.Json to 13.0.3", "high", "chore"));
+        task.Goal.Should()
+            .Contain("**Newtonsoft.Json** 13.0.1 → 13.0.3")
+            .And.Contain(
+                "high https://github.com/advisories/GHSA-test-json (affects [13.0.0, 13.0.2), fixed in 13.0.3)"
+            );
+        task.Scope.Should().Equal(Core);
+        var linked = (await api.StructureAsync(id, Token)).PackageTasks;
+        linked
+            .Should()
+            .ContainKey("Newtonsoft.Json")
+            .WhoseValue.Should()
+            .Match<FindingMark>(m => m.State == "task" && m.TaskId == made.Task && m.TaskProject == id);
+        using (var database = fixture.Database())
+        {
+            // linked as a finding links its task: the vulnerable-package finding a sync reports shows the task
+            new FindingStore(database)
+                .MarkOf($"vulnerable-package:{Core}|Newtonsoft.Json", Token)!
+                .TaskId.Should()
+                .Be(made.Task);
+        }
+
+        // a linked package, or one the sources know nothing newer or vulnerable of, is refused with the reason
+        (
+            await FluentActions
+                .Awaiting(() => api.PackageTaskAsync(id, ["Newtonsoft.Json"], Token))
+                .Should()
+                .ThrowAsync<HarnessApiException>()
+        )
+            .Which.Message.Should()
+            .Contain("already a task: " + made.Task);
+        (
+            await FluentActions
+                .Awaiting(() => api.PackageTaskAsync(id, ["Nothing.Here"], Token))
+                .Should()
+                .ThrowAsync<HarnessApiException>()
+        )
+            .Which.Message.Should()
+            .Contain("nothing to update");
+        (
+            await FluentActions
+                .Awaiting(() => api.PackageTaskAsync(id, [], Token))
+                .Should()
+                .ThrowAsync<HarnessApiException>()
+        )
+            .Which.Message.Should()
+            .Contain("packages is empty");
+
+        // lookups turned off: a note, not an error, and no task
+        var config = Path.Combine(fixture.Root, ".harness", "config.toml");
+        Directory.CreateDirectory(Path.GetDirectoryName(config)!);
+        await File.AppendAllTextAsync(config, "\n[architecture.packages]\nenabled = false\n", Token);
+        (await api.PackageMarksAsync(id, ["Newtonsoft.Json@13.0.1"], Token))
+            .Notes.Should()
+            .ContainSingle(n => n.Contains("enabled = false", StringComparison.Ordinal));
+    }
+
+    private const string NpmRegistry = "https://npm.test/";
+    private const string Secret = "npm-secret-token-0288";
+
+    /// <summary>
+    /// A ClientApp beside the .NET projects (TASK-0288): left-pad 1.0.0 (deprecated, outdated and with a high
+    /// advisory) and lodash 4.17.21 (current) from its lock file and a private registry whose token its .npmrc holds,
+    /// and a tools folder without a lock file; the registry's answers are in the npm cache, as a lookup left them.
+    /// </summary>
+    internal static void WriteClientApp(SyncFixture fixture)
+    {
+        fixture.Write("ClientApp/.npmrc", $"registry={NpmRegistry}\n//npm.test/:_authToken={Secret}\n");
+        fixture.Write(
+            "ClientApp/package.json",
+            """
+            { "name": "client", "private": true,
+              "dependencies": { "left-pad": "^1.0.0", "lodash": "^4.17.0" } }
+            """
+        );
+        fixture.Write(
+            "ClientApp/package-lock.json",
+            """
+            { "name": "client", "lockfileVersion": 3, "requires": true,
+              "packages": {
+                "": { "name": "client", "dependencies": { "left-pad": "^1.0.0", "lodash": "^4.17.0" } },
+                "node_modules/left-pad": { "version": "1.0.0" },
+                "node_modules/lodash": { "version": "4.17.21" }
+              } }
+            """
+        );
+        fixture.Write(
+            "tools/package.json",
+            """
+            { "name": "tools", "private": true, "devDependencies": { "typescript": "^5.4.0" } }
+            """
+        );
+        var cache = NpmMetadataCache.For(Path.Combine(fixture.Global, "config.toml"));
+        var at = DateTimeOffset.UtcNow.AddHours(-2);
+        cache.SavePackument(
+            NpmRegistry,
+            new(
+                at,
+                true,
+                new(
+                    "left-pad",
+                    ["1.0.0", "1.1.0", "1.3.0", "2.0.0-beta.1"],
+                    new Dictionary<string, string> { ["latest"] = "1.3.0" },
+                    new Dictionary<string, string> { ["1.0.0"] = "use String.prototype.padStart()" }
+                )
+            )
+        );
+        cache.SavePackument(
+            NpmRegistry,
+            new(
+                at,
+                true,
+                new(
+                    "lodash",
+                    ["4.17.20", "4.17.21"],
+                    new Dictionary<string, string> { ["latest"] = "4.17.21" },
+                    new Dictionary<string, string>()
+                )
+            )
+        );
+        cache.SaveAdvisories(
+            NpmRegistry,
+            "left-pad",
+            new(at, ["1.0.0"], [new("high", "https://github.com/advisories/GHSA-test-lpad", "padding", "<1.1.0")])
+        );
+        cache.SaveAdvisories(NpmRegistry, "lodash", new(at, ["4.17.21"], []));
+    }
+
+    [Fact]
+    public async Task NpmPackagesOfAMixedRepositoryShowTheirMarksAndMakeTheirOwnLinkedUpdateTask()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        UiFixtureShapeTests.Seed(fixture);
+        await UiFixtureShapeTests.CodeAsync(fixture);
+        WriteClientApp(fixture);
+        await fixture.CommitAsync("a client app");
+        await using var server = await UiFixture.StartAsync(fixture);
+        var id = (string)
+            JsonNode.Parse(await server.Client.GetStringAsync("/api/projects", Token))!["projects"]![0]!["id"]!;
+        var api = new HarnessApi(server.Client) { Origin = "http://" + server.Client.BaseAddress!.Authority };
+
+        // the inventory: the .csproj NuGet packages and each package.json's npm ones, with the lock file's versions
+        var structure = await api.StructureAsync(id, Token);
+        var manifests = structure.Inventory!.Manifests.Where(m => m.Packages.Count > 0).ToArray();
+        manifests
+            .Select(m => (m.Path, m.Ecosystem, m.Lock))
+            .Should()
+            .Equal(
+                ("ClientApp/package.json", "npm", "ClientApp/package-lock.json"),
+                ("src/Fixture.Core/Fixture.Core.csproj", "nuget", null),
+                ("tools/package.json", "npm", null)
+            );
+        manifests[0]
+            .Packages.Select(p => (p.Name, p.Declared, p.Version))
+            .Should()
+            .Equal(("left-pad", "^1.0.0", "1.0.0"), ("lodash", "^4.17.0", "4.17.21"));
+        manifests[2].Packages.Single().Version.Should().BeNull("no lock file names the version installed");
+
+        // the marks, keyed per ecosystem: npm's from the cache (HARNESS_NPM_OFFLINE), deprecation included
+        var marks = await api.PackageMarksAsync(
+            id,
+            ["Newtonsoft.Json@13.0.1", "npm:left-pad@1.0.0", "npm:lodash@4.17.21"],
+            Token
+        );
+        marks
+            .Packages.Keys.Should()
+            .Contain(["npm:left-pad@1.0.0", "npm:lodash@4.17.21"], string.Join(" / ", marks.Notes));
+        var pad = marks.Packages["npm:left-pad@1.0.0"];
+        (pad.Version, pad.Latest, pad.Deprecated).Should().Be(("1.0.0", "1.3.0", "use String.prototype.padStart()"));
+        pad.Vulnerabilities.Should()
+            .ContainSingle(v =>
+                v.Severity == "high"
+                && v.Advisory == "https://github.com/advisories/GHSA-test-lpad"
+                && v.Fixed == "1.1.0"
+            );
+        marks.Packages["npm:lodash@4.17.21"].Latest.Should().BeNull();
+        marks.Notes.Should().Contain(n => n.Contains("HARNESS_NPM_OFFLINE", StringComparison.Ordinal));
+
+        // Create task on left-pad: its manifest, versions, advisory and deprecation, linked by its npm id alone
+        var made = await api.PackageTaskAsync(id, ["npm:left-pad"], Token);
+        made.Packages.Should().Equal("npm:left-pad");
+        var task = (await api.TasksAsync(id, Token)).Tasks.Single(t => t.Id == made.Task);
+        (task.Title, task.Priority).Should().Be(("Update left-pad to 1.3.0", "high"));
+        task.Goal.Should()
+            .StartWith("Update the npm package left-pad")
+            .And.Contain("**left-pad** 1.0.0 → 1.3.0")
+            .And.Contain("high https://github.com/advisories/GHSA-test-lpad (affects <1.1.0, fixed in 1.1.0)")
+            .And.Contain("deprecated: use String.prototype.padStart()");
+        task.Notes.Should().Contain("left-pad: ClientApp/package.json");
+        task.Scope.Should().Equal("ClientApp/package.json");
+        var linked = (await api.StructureAsync(id, Token)).PackageTasks;
+        linked.Keys.Should().Equal("npm:left-pad");
+        linked["npm:left-pad"].TaskId.Should().Be(made.Task);
+        using (var database = fixture.Database())
+        {
+            var findings = new FindingStore(database);
+            findings.MarkOf("vulnerable-package:ClientApp/package.json|left-pad", Token)!.TaskId.Should().Be(made.Task);
+            findings.MarkOf($"vulnerable-package:{Core}|Newtonsoft.Json", Token).Should().BeNull();
+        }
+
+        // a package without a version in use is never looked up, so it cannot be updated by a task
+        (
+            await FluentActions
+                .Awaiting(() => api.PackageTaskAsync(id, ["npm:typescript"], Token))
+                .Should()
+                .ThrowAsync<HarnessApiException>()
+        )
+            .Which.Message.Should()
+            .Contain("nothing to update");
+
+        // the .npmrc token never leaves the machine's configuration
+        var raw =
+            await server.Client.GetStringAsync($"/api/projects/{id}/structure", Token)
+            + await server.Client.GetStringAsync(
+                $"/api/projects/{id}/packages?packages=npm:left-pad@1.0.0,npm:lodash@4.17.21",
+                Token
+            )
+            + task.Goal
+            + task.Notes;
+        raw.Should().NotContain(Secret);
+    }
+
+    /// <summary>
+    /// A NuGet source and an npm registry whose certificate comes from an unknown CA (TASK-0292): the packages answer
+    /// names each with its URL, the reason and the fix, word for word as harness doctor's checks do.
+    /// </summary>
+    [Fact]
+    public async Task SourcesThatCannotBeReadSayWhyAndHowToFixItInDoctorsWords()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        UiFixtureShapeTests.Seed(fixture);
+        await UiFixtureShapeTests.CodeAsync(fixture);
+        await using var feed = new TlsPackageServer();
+        await using var registry = new TlsPackageServer();
+        fixture.Write("nuget.config", NuGetConfig(feed.Url + "index.json"));
+        fixture.Write("ClientApp/.npmrc", $"registry={registry.Url}\n");
+        fixture.Write(
+            "ClientApp/package.json",
+            """
+            { "name": "client", "private": true, "dependencies": { "left-pad": "1.0.0" } }
+            """
+        );
+        fixture.Write(
+            "ClientApp/package-lock.json",
+            """
+            { "name": "client", "lockfileVersion": 3, "requires": true,
+              "packages": {
+                "": { "name": "client", "dependencies": { "left-pad": "1.0.0" } },
+                "node_modules/left-pad": { "version": "1.0.0" }
+              } }
+            """
+        );
+        await fixture.CommitAsync("a client app");
+        var absent = Path.Combine(fixture.DirectoryRoot, "absent.npmrc");
+        await using var server = await UiFixture.StartAsync(
+            fixture,
+            environment: new Dictionary<string, string>
+            {
+                // both sources are on the loopback address
+                ["HARNESS_NUGET_OFFLINE"] = "0",
+                ["HARNESS_NPM_OFFLINE"] = "0",
+                ["npm_config_userconfig"] = absent,
+                ["npm_config_globalconfig"] = absent,
+                ["NO_PROXY"] = "127.0.0.1",
+            }
+        );
+        var id = (string)
+            JsonNode.Parse(await server.Client.GetStringAsync("/api/projects", Token))!["projects"]![0]!["id"]!;
+        var api = new HarnessApi(server.Client) { Origin = "http://" + server.Client.BaseAddress!.Authority };
+
+        var marks = await api.PackageMarksAsync(id, ["Newtonsoft.Json@13.0.1", "npm:left-pad@1.0.0"], Token);
+
+        marks.Packages.Should().BeEmpty();
+        marks.Notes.Should().BeEmpty();
+        marks
+            .Problems.Select(p => (p.Source, p.Kind))
+            .Should()
+            .Equal(($"feed ({feed.Url}index.json)", "tls"), ($"{registry.Url} (registry)", "tls"));
+        marks
+            .Problems.Should()
+            .OnlyContain(p =>
+                p.Reason.Contains("the certificate's issuer is not trusted", StringComparison.Ordinal)
+                && p.Fix.Contains("trust store", StringComparison.Ordinal)
+            );
+
+        // harness doctor's checks of the same repository, reading the same sources
+        var global = Path.Combine(fixture.DirectoryRoot, "doctor", "config.toml");
+        var nuget = await PackageSourcesCheck.CheckAsync(fixture.Root, global, "", null, Token);
+        var npm = await NpmRegistriesCheck.CheckAsync(
+            fixture.Root,
+            global,
+            "",
+            "",
+            null,
+            Token,
+            new Dictionary<string, string>()
+        );
+        foreach (var (check, problem) in new[] { (nuget!, marks.Problems[0]), (npm!, marks.Problems[1]) })
+        {
+            check.Detail.Should().Contain(problem.Source + ": " + problem.Reason);
+            check.Fix.Should().Be(problem.Fix);
+        }
+
+        (feed.Requests, registry.Requests).Should().Be((0, 0));
+    }
+
+    /// <summary>
+    /// A registry with a private CA (TASK-0293) in a real harness ui: its package is marked through the cafile named
+    /// for it, while the general cafile, which does not exist, is a note with its file and origin, as in doctor.
+    /// </summary>
+    [Fact]
+    public async Task ARegistryWithACafileIsReadWhileABrokenOneIsReportedAsDoctorDoes()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        UiFixtureShapeTests.Seed(fixture);
+        await UiFixtureShapeTests.CodeAsync(fixture);
+        using var authority = new TestAuthority();
+        await using var registry = new TlsPackageServer(authority: authority);
+        fixture.Write(
+            "ClientApp/.npmrc",
+            $"registry={registry.Url}\ncafile=absent.pem\n//127.0.0.1:{registry.Port}/:cafile=ca.pem\n"
+        );
+        fixture.Write("ClientApp/ca.pem", authority.Pem);
+        fixture.Write(
+            "ClientApp/package.json",
+            """
+            { "name": "client", "private": true, "dependencies": { "left-pad": "1.0.0" } }
+            """
+        );
+        fixture.Write(
+            "ClientApp/package-lock.json",
+            """
+            { "name": "client", "lockfileVersion": 3, "requires": true,
+              "packages": {
+                "": { "name": "client", "dependencies": { "left-pad": "1.0.0" } },
+                "node_modules/left-pad": { "version": "1.0.0" }
+              } }
+            """
+        );
+        await fixture.CommitAsync("a client app");
+        var absent = Path.Combine(fixture.DirectoryRoot, "absent.npmrc");
+        await using var server = await UiFixture.StartAsync(
+            fixture,
+            environment: new Dictionary<string, string>
+            {
+                ["HARNESS_NPM_OFFLINE"] = "0",
+                ["npm_config_userconfig"] = absent,
+                ["npm_config_globalconfig"] = absent,
+                ["NO_PROXY"] = "127.0.0.1",
+            }
+        );
+        var id = (string)
+            JsonNode.Parse(await server.Client.GetStringAsync("/api/projects", Token))!["projects"]![0]!["id"]!;
+        var api = new HarnessApi(server.Client) { Origin = "http://" + server.Client.BaseAddress!.Authority };
+
+        var marks = await api.PackageMarksAsync(id, ["npm:left-pad@1.0.0"], Token);
+
+        marks.Problems.Should().BeEmpty();
+        var mark = marks.Packages.Should().ContainKey("npm:left-pad@1.0.0").WhoseValue;
+        mark.Latest.Should().Be("1.3.0");
+        mark.Vulnerabilities.Should().ContainSingle(v => v.Severity == "high");
+        var note = marks.Notes.Should().ContainSingle().Subject;
+        note.Should().StartWith("npm configuration: cafile in ").And.Contain("does not exist");
+        note.Should().Contain(Path.Combine("ClientApp", ".npmrc")).And.Contain(Path.Combine("ClientApp", "absent.pem"));
+
+        var doctor = await NpmRegistriesCheck.CheckAsync(
+            fixture.Root,
+            Path.Combine(fixture.DirectoryRoot, "doctor", "config.toml"),
+            "",
+            "",
+            null,
+            Token,
+            new Dictionary<string, string>()
+        );
+        doctor!.Level.Should().Be("warn");
+        doctor.Detail.Should().StartWith("npm versions and advisories are read from").And.Contain("absent.pem");
+        doctor.Fix.Should().Contain("point cafile at a PEM file");
+    }
+
+    /// <summary>
+    /// Machine › Tools reads the newest version of a pinned provider package from the sources of the user's folder,
+    /// which the test can only point elsewhere where HOME names it.
+    /// </summary>
+    [Fact]
+    public async Task MachineToolsGiveTheSameReasonAndFixForTheirPackageSource()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows takes the user's folder from the account, not from HOME");
+        using var fixture = await SyncFixture.CreateAsync();
+        await using var feed = new TlsPackageServer();
+        var tools = Path.Combine(fixture.DirectoryRoot, "dnx-on-path");
+        Directory.CreateDirectory(tools);
+        await File.WriteAllTextAsync(Path.Combine(tools, "dnx"), "", Token);
+        await File.WriteAllTextAsync(
+            Path.Combine(fixture.DirectoryRoot, "nuget.config"),
+            NuGetConfig(feed.Url + "index.json"),
+            Token
+        );
+        await using var server = await UiFixture.StartAsync(
+            fixture,
+            environment: new Dictionary<string, string>
+            {
+                ["HARNESS_NUGET_OFFLINE"] = "0",
+                ["PATH"] = tools + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH"),
+                ["NO_PROXY"] = "127.0.0.1",
+            }
+        );
+        var api = new HarnessApi(server.Client) { Origin = "http://" + server.Client.BaseAddress!.Authority };
+        await api.SwitchToolAsync("roslyn-backed-mcp", true, Token);
+
+        var versions = await api.ToolVersionsAsync(Token);
+
+        var problem = versions.Problems.Should().ContainSingle().Subject;
+        problem.Source.Should().Be($"feed ({feed.Url}index.json)");
+        problem.Kind.Should().Be("tls");
+        problem.Reason.Should().Contain("the certificate's issuer is not trusted");
+        problem.Fix.Should().Contain("trust store");
+    }
+
+    private static string NuGetConfig(string location) =>
+        $"""
+            <?xml version="1.0" encoding="utf-8"?>
+            <configuration>
+              <packageSources>
+                <clear />
+                <add key="feed" value="{location}" />
+              </packageSources>
+              <packageSourceMapping>
+                <clear />
+                <packageSource key="feed"><package pattern="*" /></packageSource>
+              </packageSourceMapping>
+            </configuration>
+            """;
+}

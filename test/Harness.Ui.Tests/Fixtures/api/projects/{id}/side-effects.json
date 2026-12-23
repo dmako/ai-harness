@@ -1,0 +1,46 @@
+{
+  "state": "partial",
+  "reason": "asked for 1 of 3 C# files; the rest wait for a later sync: no running roslyn-backed-mcp server holds the workspace",
+  "fix": "harness doctor --fix workspace",
+  "source": "roslyn-backed-mcp find_type_mutations 5.5.0",
+  "measured_at": "2026-12-22T10:00:00.0000000+00:00",
+  "commit": "0123456789abcdef",
+  "files": 1,
+  "total": 3,
+  "types": 1,
+  "cut": 0,
+  "scopes": [
+    { "scope": "FieldWrite", "members": 1, "level": "off" },
+    { "scope": "CollectionWrite", "members": 0, "level": "off" },
+    { "scope": "IO", "members": 1, "level": "info" },
+    { "scope": "Network", "members": 0, "level": "info" },
+    { "scope": "Process", "members": 0, "level": "info" },
+    { "scope": "Database", "members": 0, "level": "info" }
+  ],
+  "members": 2,
+  "rows": [
+    {
+      "type": "Fixture.Core.Store",
+      "name": "Save",
+      "kind": "Method",
+      "path": "src/Fixture.Core/Store.cs",
+      "line": 9,
+      "scopes": ["IO"],
+      "callers": 1,
+      "later": 1,
+      "level": "info"
+    },
+    {
+      "type": "Fixture.Core.Store",
+      "name": "Name",
+      "kind": "Property",
+      "path": "src/Fixture.Core/Store.cs",
+      "line": 5,
+      "scopes": ["FieldWrite"],
+      "callers": 1,
+      "later": 0,
+      "level": null
+    }
+  ],
+  "more": false
+}

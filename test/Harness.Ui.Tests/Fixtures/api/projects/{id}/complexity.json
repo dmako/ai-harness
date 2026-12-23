@@ -10,6 +10,7 @@
       "functions": 2,
       "max": 15,
       "measured": 0,
+      "more": false,
       "bins": [
         {
           "from": 1,
@@ -32,7 +33,16 @@
           "name": "Rules.Grade",
           "path": "src/Fixture.Core/Rules.cs",
           "line": 5,
-          "complexity": 15
+          "complexity": 15,
+          "finding": {
+            "kind": "complexity",
+            "level": "info",
+            "title": "Rules.Grade has cyclomatic complexity 15",
+            "key": "complexity:Rules.Grade",
+            "evidence": [
+              "src/Fixture.Core/Rules.cs:5 (Rules.Grade)"
+            ]
+          }
         },
         {
           "name": "Program.Main",

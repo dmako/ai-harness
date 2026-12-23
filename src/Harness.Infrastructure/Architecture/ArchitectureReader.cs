@@ -170,6 +170,12 @@ public sealed class ArchitectureReader(
     public async Task<AnalysisRepository> RepositoryAsync(WorkspaceMember member, CancellationToken token) =>
         (await _evidence.RepositoryAsync(member, token).ConfigureAwait(false)).Repository;
 
+    /// <summary>
+    /// Every direct package of the member, per manifest and ecosystem, whichever language its Structure view shows.
+    /// </summary>
+    public Task<PackageInventory> InventoryAsync(WorkspaceMember member, CancellationToken token) =>
+        _evidence.InventoryAsync(member, token);
+
     private Task<ProjectBuild?> BuildAsync(WorkspaceMember member, CancellationToken token) =>
         _evidence.BuildAsync(member, token);
 

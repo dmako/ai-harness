@@ -4,6 +4,9 @@ using System.Text;
 using AwesomeAssertions;
 using Harness.Core.Providers;
 using Harness.Infrastructure.Architecture.PackageFeeds;
+using Harness.Infrastructure.Storage;
+using Harness.Infrastructure.Telemetry;
+using Harness.Providers.Registry;
 using Xunit;
 
 namespace Harness.Unit.Architecture;
@@ -162,7 +165,7 @@ public sealed class NuGetPackageProviderTests : IDisposable
         result
             .Items.Single(item => item.QualifiedName == "Harness.Core.Providers.PackageTools")
             .Snippet.Should()
-            .StartWith("The built-in NuGet provider");
+            .StartWith("The built-in package providers");
 
         var all = await Provider()
             .ExecuteAsync(new(Capabilities.PackageTypes, Limit: 2000, Package: "Acme.Widgets"), Token);
@@ -286,6 +289,51 @@ public sealed class NuGetPackageProviderTests : IDisposable
             .Error!.Message.Should()
             .Contain("type SearchTool not found in Acme.Widgets 2.0.0 (lib/net10.0); similar: ")
             .And.Contain("Harness.Core.Providers.SearchTools");
+    }
+
+    [Fact]
+    public async Task ItsCallsAreRecordedForTheProviderStatisticsWithResultAndSize()
+    {
+        // TASK-0276: the calls a package_api question makes are counted under the nuget provider's query types
+        var path = Path.Combine(_root, "harness.db");
+        HarnessDatabase.Open(path, cancellationToken: Token).Dispose();
+
+        await using (var registry = new ProviderRegistry())
+        {
+            registry.Register(Provider());
+            await using (var recorder = new TelemetryRecorder(path))
+            {
+                registry.SetObserver(recorder.Observe);
+                await registry.CallAsync(new(Capabilities.PackageSearch, "widgets"), cancellationToken: Token);
+                await registry.CallAsync(
+                    new(Capabilities.PackageInfo, Package: "acme.widgets", Version: "1.2"),
+                    cancellationToken: Token
+                );
+                await registry.CallAsync(
+                    new(Capabilities.PackageInfo, Package: "Acme.Missing"),
+                    cancellationToken: Token
+                );
+            }
+        }
+
+        using var database = HarnessDatabase.Open(path, cancellationToken: Token);
+        var stats = new TelemetryStore(database).ProviderStats(
+            PackageTools.ProviderName,
+            DateTimeOffset.UtcNow.AddDays(-1)
+        );
+        stats.Kinds.Select(kind => kind.Kind).Should().BeEquivalentTo("package.search", "package.info");
+        var search = stats.Kinds.Single(kind => kind.Kind == "package.search");
+        search.Results.Should().BeEquivalentTo(new Dictionary<string, int> { ["items"] = 1 });
+        search.AverageBytes.Should().BeGreaterThan(0);
+        var info = stats.Kinds.Single(kind => kind.Kind == "package.info");
+        info.Results.Should()
+            .BeEquivalentTo(
+                new Dictionary<string, int> { ["ok"] = 1, ["not_found"] = 1 },
+                "an answer in text is no empty answer"
+            );
+        info.AverageBytes.Should().BeGreaterThan(0);
+        stats.Recent.Should().HaveCount(3);
+        stats.Days.Sum(day => day.Calls).Should().Be(3);
     }
 
     [Fact]

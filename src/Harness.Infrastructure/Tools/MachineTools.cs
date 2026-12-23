@@ -7,8 +7,8 @@ namespace Harness.Infrastructure.Tools;
 
 /// <summary>
 /// One tool harness works with on this machine: an agent client (Claude Code, Codex) that can have the harness MCP
-/// server, a provider (ripwire, codebase-memory) that harness can start, or a search tool (rg, fd) the built-in
-/// search uses. State is configured (harness uses it), available (found, harness is not set up with it: an option,
+/// server, a provider (ripwire, codebase-memory, Roslyn-Backed-MCP) that harness can start, or a search tool (rg, fd)
+/// the built-in search uses. State is configured (harness uses it), available (found, harness is not set up with it: an option,
 /// not a problem), off (configured and switched off), missing (not found; Hint says how to get it) or broken (still
 /// configured, but it cannot run: a removed pack; Hint says what replaced it, and setting it up turns it off). Table
 /// is a provider's [providers.&lt;table&gt;] in the global config, when it has one; Pin its package and version when
@@ -55,6 +55,9 @@ public static class MachineTools
     public const string Missing = "missing";
     public const string Broken = "broken";
 
+    /// <summary>Roslyn-Backed-MCP: its pack's name, which dnx starts at the version the pack pins.</summary>
+    public const string Roslyn = "roslyn-backed-mcp";
+
     private sealed record Definition(
         string Name,
         string Title,
@@ -92,6 +95,14 @@ public static class MachineTools
             ["codebase-memory-mcp"],
             "install codebase-memory-mcp from its releases and put it on PATH",
             "https://github.com/DeusData/codebase-memory-mcp"
+        ),
+        new(
+            Roslyn,
+            "Roslyn-Backed-MCP",
+            Provider,
+            [ConfigurationLoader.LauncherCommand],
+            "install the .NET SDK (10 or later): its dnx starts Roslyn-Backed-MCP",
+            "https://github.com/sight-picture/Roslyn-Backed-MCP"
         ),
     ];
 
@@ -139,8 +150,9 @@ public static class MachineTools
     }
 
     /// <summary>
-    /// Each other provider of the global config started through dnx with a pinned package (Roslyn-Backed-MCP): listed
-    /// by its table, with its package and version, set up or off. The built-in NuGet provider starts nothing.
+    /// Each other provider of the global config started through dnx with a pinned package: listed by its table, with
+    /// its package and version, set up or off. The table a known tool is listed by (<see cref="Entry"/>) is not listed
+    /// again, and the built-in NuGet provider starts nothing.
     /// </summary>
     private static IEnumerable<MachineTool> DetectPinned(
         IReadOnlyDictionary<string, ProviderConfiguration> providers,
@@ -148,7 +160,9 @@ public static class MachineTools
     ) =>
         providers
             .Where(pair =>
-                !Definitions.Any(definition => definition.Name == pair.Key || definition.Name == pair.Value.Pack)
+                !Definitions.Any(definition =>
+                    definition.Kind is Provider && Entry(providers, definition.Name)?.Name == pair.Key
+                )
             )
             .Select(pair => (pair.Key, pair.Value, Pin: ProviderPins.Of(pair.Key, pair.Value)))
             .Where(entry => entry.Pin is not null)
@@ -158,10 +172,7 @@ public static class MachineTools
                 var (name, configured, pin) = entry;
                 var path = locator.Find(configured.Command, ConfigurationLoader.LauncherCommand);
                 var on = configured.IsEnabled();
-                var detail =
-                    $"[providers.{name}] starts {pin!.Package} {pin.Version} through "
-                    + (path.Length > 0 ? path : configured.Command + ", which is not found")
-                    + (on ? "" : "; enabled = false");
+                var detail = PinnedDetail(name, configured, pin!, path);
                 return new MachineTool(
                     name,
                     name,
@@ -175,6 +186,12 @@ public static class MachineTools
                     Pin: pin
                 );
             });
+
+    /// <summary>What a provider started through dnx runs: its package and version, and whether it is on.</summary>
+    private static string PinnedDetail(string name, ProviderConfiguration configured, ProviderPin pin, string path) =>
+        $"[providers.{name}] starts {pin.Package} {pin.Version} through "
+        + (path.Length > 0 ? path : configured.Command + ", which is not found")
+        + (configured.IsEnabled() ? "" : "; enabled = false");
 
     /// <summary>
     /// Each provider the global config still names with a removed pack: it is there, but it cannot run, so it is
@@ -259,24 +276,43 @@ public static class MachineTools
         {
             var (name, configured) = entry.Value;
             var path = locator.Find(configured.Command, definition.Executables);
-            if (!configured.IsEnabled())
-            {
-                return Tool(definition, path, Off, $"[providers.{name}] enabled = false", true) with { Table = name };
-            }
-            var detail =
-                path.Length > 0
-                    ? $"[providers.{name}] runs {path}"
-                    : $"[providers.{name}] runs {Command(configured, definition)}, which is not found";
-            return Tool(definition, path, Configured, detail, false) with
-            {
-                Table = name,
-                Pin = ProviderPins.Of(name, configured),
-            };
+            var pin = ProviderPins.Of(name, configured);
+            var detail = pin is not null
+                ? PinnedDetail(name, configured, pin, path)
+                : ConfiguredDetail(name, configured, definition, path);
+            var state = State(definition, configured, path);
+            return Tool(definition, path, state, detail, state is Off) with { Table = name, Pin = pin };
         }
         var found = locator.Find("", definition.Executables);
         return found.Length > 0
             ? Tool(definition, found, Available, $"detected at {found}; not configured as a provider yet", true)
             : Tool(definition, found, Missing, $"{definition.Executables[0]} not found on PATH", false);
+    }
+
+    private static string State(Definition definition, ProviderConfiguration configured, string path)
+    {
+        if (configured.IsEnabled())
+        {
+            return Configured;
+        }
+        // one started by dnx that is off and cannot start offers no switch: it would turn on nothing that runs
+        return path.Length is 0 && definition.Name is Roslyn ? Missing : Off;
+    }
+
+    private static string ConfiguredDetail(
+        string name,
+        ProviderConfiguration configured,
+        Definition definition,
+        string path
+    )
+    {
+        if (!configured.IsEnabled())
+        {
+            return $"[providers.{name}] enabled = false";
+        }
+        return path.Length > 0
+            ? $"[providers.{name}] runs {path}"
+            : $"[providers.{name}] runs {Command(configured, definition)}, which is not found";
     }
 
     private static string Command(ProviderConfiguration configured, Definition definition) =>
@@ -367,12 +403,13 @@ public static class MachineTools
             {
                 keys.Add(("enabled", "false"));
             }
-            else if (tool.State is Available)
+            else if (tool.State is Available && tool.Name is not Roslyn)
             {
                 keys.Add(("command", TomlValues.Toml(tool.Path)));
             }
             else
             {
+                // Roslyn-Backed-MCP takes its pack's command and args, so the version pinned moves with harness
                 keys.Add(("enabled", "true"));
             }
         }

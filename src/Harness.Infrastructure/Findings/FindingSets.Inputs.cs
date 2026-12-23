@@ -92,6 +92,9 @@ public sealed partial class FindingSets
             text.Append("packages ");
             text.Append(Architecture.PackageFeeds.PackageMetadataCache.For(globalConfigurationPath).Stamp())
                 .Append('\n');
+            // and the cached npm registry answers (TASK-0288)
+            text.Append("npm ");
+            text.Append(Architecture.PackageFeeds.NpmMetadataCache.For(globalConfigurationPath).Stamp()).Append('\n');
             Providers(text);
             return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
         }

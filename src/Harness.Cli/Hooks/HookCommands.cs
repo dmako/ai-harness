@@ -38,11 +38,6 @@ internal sealed class HookInstallSettings : HookChangeSettings
     public override HookOptions Options() => base.Options() with { Command = Command };
 }
 
-internal sealed class HookEventSettings
-{
-    public string Client { get; init; } = "claude-code";
-}
-
 internal sealed class CompletionSettings
 {
     public string Shell { get; init; } = "";

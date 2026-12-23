@@ -169,6 +169,9 @@ public sealed class ConfigurationTests
     [InlineData("[architecture.complexity.typescript]\nwarn = 5")]
     [InlineData("[architecture.complexity.metrics]\ntimeout_ms = 0")]
     [InlineData("[architecture.complexity.metrics]\nenabled = 'yes'")]
+    [InlineData("[architecture.mutations]\ntimeout_ms = 0")]
+    [InlineData("[architecture.mutations]\nio = 'error'")]
+    [InlineData("[architecture.mutations]\nscopes = 'io'")]
     public void InvalidLayerIdentifiesItsFileAndCannotBeMasked(string content)
     {
         using var directory = new ConfigurationDirectory();

@@ -180,6 +180,12 @@ public static class ProjectOverview
             inspection.Head?.Commit ?? "",
             inspection.Head?.Detached ?? false
         );
+        if (stale.Length is 0 && worktree is not null)
+        {
+            var runs = SyncStore.RecentRuns(database, worktree.Id, 1);
+            var last = runs.Count > 0 ? runs[0] : null;
+            stale = SyncFreshness.Failure(sync, last?.Status ?? "", last?.Error ?? "");
+        }
         if (stale.Length > 0)
         {
             live["stale"] = stale;

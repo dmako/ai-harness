@@ -9,7 +9,7 @@
              x:Class="Harness.Ui.Views.ArchitectureView"
              x:DataType="vm:ArchitectureViewModel"
              d:DataContext="{x:Static preview:PreviewData.Architecture}">
-  <!-- a project's Architecture (app.js "architecture"): Structure, Layers, Complexity or Change coupling by the address -->
+  <!-- a project's Architecture (app.js "architecture"): Structure, Layers, Complexity, Change coupling or Side effects by the address -->
   <StackPanel>
     <Border Classes="subnav">
       <ItemsControl ItemsSource="{Binding Sections}">
@@ -26,7 +26,7 @@
     </Border>
 
     <!-- Structure and Layers: one read, two views -->
-    <views:SectionView Name="StructureSection" DataContext="{Binding Structure}" IsVisible="{Binding $parent[views:ArchitectureView].((vm:ArchitectureViewModel)DataContext).ShowsStructureOrLayers}">
+    <views:SectionView Name="StructureSection" DataContext="{Binding Structure}" IsVisible="{Binding $parent[views:ArchitectureView].((vm:ArchitectureViewModel)DataContext).ShowsStructureRead}">
       <views:SectionView.Body>
         <StackPanel x:DataType="vm:StructureSection" Spacing="12">
           <!-- Structure -->
@@ -168,6 +168,104 @@
               </Grid>
             </StackPanel>
           </StackPanel>
+
+          <!-- Packages: the direct packages once each, their newest stable version, advisories and update task -->
+          <StackPanel Name="PackagesPanel" Spacing="8" DataContext="{Binding Dependencies}" x:DataType="vm:PackagesTable"
+                      IsVisible="{Binding $parent[views:ArchitectureView].((vm:ArchitectureViewModel)DataContext).ShowsPackages}">
+            <TextBlock Classes="hint" TextWrapping="Wrap"
+                       Text="The packages the project references directly (NuGet in .csproj files, npm in package.json), once each with the versions its manifests use: whether a newer stable version is published, whether the version in use is deprecated, and its known vulnerabilities." />
+            <TextBlock Name="PackagesEmpty" Classes="empty" Text="{Binding EmptyText}" IsVisible="{Binding IsEmpty}" TextWrapping="Wrap" />
+            <WrapPanel ItemSpacing="8" LineSpacing="6" IsVisible="{Binding !IsEmpty}">
+              <TextBlock Name="PackagesSummary" Classes="small" Text="{Binding Summary}" TextWrapping="Wrap" VerticalAlignment="Center" />
+              <Button Name="PkgTaskAll" Classes="ghost small" Content="{Binding TaskAllLabel}" AutomationProperties.Name="{Binding TaskAllLabel}"
+                      IsVisible="{Binding CanTaskAll}" Command="{Binding CreateAllCommand}" />
+            </WrapPanel>
+            <!-- the sources that could not be read: why, and how to fix it -->
+            <ItemsControl Name="PackagesProblems" ItemsSource="{Binding Problems}" IsVisible="{Binding HasProblems}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><StackPanel Spacing="6" /></ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="api:PackageSourceFailure">
+                  <views:SourceFailureView />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Name="PackagesNotes" Classes="muted small" Text="{Binding Notes}" TextWrapping="Wrap"
+                       IsVisible="{Binding Notes, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" IsVisible="{Binding !IsEmpty}">
+              <Border Classes="card" MinWidth="720">
+                <StackPanel>
+                  <Border Classes="thead">
+                    <Grid Name="PackagesHeader" ColumnDefinitions="2*,120,1.2*,2*,130">
+                      <TextBlock Classes="th" Text="package" />
+                      <TextBlock Grid.Column="1" Classes="th" Text="version" />
+                      <TextBlock Grid.Column="2" Classes="th" Text="latest" />
+                      <TextBlock Grid.Column="3" Classes="th" Text="vulnerabilities" />
+                      <TextBlock Grid.Column="4" Classes="th" Text="action" />
+                    </Grid>
+                  </Border>
+                  <ItemsControl Name="PackageRows" ItemsSource="{Binding Rows}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:PackageDependency">
+                        <Border Classes="trow" Padding="14,6">
+                          <Grid ColumnDefinitions="2*,120,1.2*,2*,130">
+                            <StackPanel Margin="0,0,8,0" Spacing="2">
+                              <SelectableTextBlock Classes="mono small" Text="{Binding Name}" TextWrapping="Wrap" ToolTip.Tip="{Binding UsedBy}" />
+                              <TextBlock Name="PkgEcosystem" Classes="muted small" Text="{Binding Ecosystem}" IsVisible="{Binding ShowsEcosystem}" />
+                              <TextBlock Name="PkgReason" Classes="muted small" Text="{Binding Reason}" TextWrapping="Wrap" IsVisible="{Binding HasReason}" />
+                            </StackPanel>
+                            <TextBlock Grid.Column="1" Classes="mono small" Text="{Binding Version}" TextWrapping="Wrap" Margin="0,0,8,0" />
+                            <StackPanel Grid.Column="2" Name="PkgLatest" Orientation="Horizontal" Spacing="4" Margin="0,0,8,0" VerticalAlignment="Top"
+                                        Background="Transparent" Focusable="True" ToolTip.Tip="{Binding LatestName}" AutomationProperties.Name="{Binding LatestName}">
+                              <Border Classes="pkg-mark lv-ok" IsVisible="{Binding IsCurrent}"><c:Icon Kind="st-ok" /></Border>
+                              <Border Classes="pkg-mark lv-warn" IsVisible="{Binding IsNewer}"><c:Icon Kind="st-warn" /></Border>
+                              <TextBlock Classes="mono small" Text="{Binding Latest}" IsVisible="{Binding IsNewer}" VerticalAlignment="Center" />
+                              <TextBlock Classes="muted small" Text="{Binding LatestText}" IsVisible="{Binding !IsKnown}" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="3" Spacing="4" Margin="0,0,8,0">
+                              <Border Name="PkgDeprecated" Classes="pill deprecated lv-warn" IsVisible="{Binding IsDeprecated}" HorizontalAlignment="Left"
+                                      ToolTip.Tip="{Binding DeprecationName}" AutomationProperties.Name="{Binding DeprecationName}">
+                                <StackPanel Orientation="Horizontal">
+                                  <c:Icon Kind="st-warn" />
+                                  <TextBlock Text="deprecated" />
+                                </StackPanel>
+                              </Border>
+                              <ItemsControl Name="PkgAdvisories" ItemsSource="{Binding Advisories}"
+                                            AutomationProperties.Name="{Binding AdvisoriesName}">
+                                <ItemsControl.ItemsPanel>
+                                  <ItemsPanelTemplate><WrapPanel ItemSpacing="4" LineSpacing="4" /></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                  <DataTemplate x:DataType="vm:AdvisoryChip">
+                                    <Border Classes="pill advisory" Classes.lv-problem="{Binding Severe}" Classes.lv-warn="{Binding !Severe}" Classes.severe="{Binding Severe}"
+                                            ToolTip.Tip="{Binding Detail}" AutomationProperties.Name="{Binding Detail}">
+                                      <StackPanel Orientation="Horizontal">
+                                        <c:Icon Kind="st-warn" />
+                                        <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
+                                      </StackPanel>
+                                    </Border>
+                                  </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                              </ItemsControl>
+                            </StackPanel>
+                            <WrapPanel Grid.Column="4" ItemSpacing="6" LineSpacing="4">
+                              <Button Name="PkgTask" Classes="ghost small" IsVisible="{Binding HasTask}" AutomationProperties.Name="{Binding TaskName}"
+                                      Command="{Binding $parent[views:ArchitectureView].((vm:ArchitectureViewModel)DataContext).Structure.Dependencies.OpenTaskCommand}" CommandParameter="{Binding}">
+                                <TextBlock Classes="mono" Text="{Binding TaskId}" />
+                              </Button>
+                              <Button Name="PkgMakeTask" Classes="ghost small" Content="Create task" AutomationProperties.Name="{Binding CreateName}" IsVisible="{Binding CanTask}"
+                                      Command="{Binding $parent[views:ArchitectureView].((vm:ArchitectureViewModel)DataContext).Structure.Dependencies.CreateCommand}" CommandParameter="{Binding}" />
+                            </WrapPanel>
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </Border>
+            </ScrollViewer>
+          </StackPanel>
         </StackPanel>
       </views:SectionView.Body>
     </views:SectionView>
@@ -224,10 +322,21 @@
                                   <TextBlock Classes="num" Classes.critical="{Binding IsProblem}" Classes.gold="{Binding IsWarn}" FontWeight="SemiBold"
                                              Text="{Binding Function.Complexity}" Margin="0,0,12,0" />
                                   <SelectableTextBlock Grid.Column="1" Classes="mono small" Text="{Binding Function.Name}" TextWrapping="Wrap" Margin="0,0,8,0" />
-                                  <Button Grid.Column="2" Classes="ghost small" HorizontalContentAlignment="Left" AutomationProperties.Name="{Binding Place}"
-                                          Command="{Binding $parent[views:MainView].((vm:MainViewModel)DataContext).ShowEvidenceCommand}" CommandParameter="{Binding Place}">
-                                    <TextBlock Text="{Binding Place}" TextWrapping="Wrap" />
-                                  </Button>
+                                  <!-- the place, then its finding's task (as Smells shows it) or the offer to make one -->
+                                  <WrapPanel Grid.Column="2" Name="CxPlace" ItemSpacing="6" LineSpacing="4">
+                                    <Button Classes="ghost small" HorizontalContentAlignment="Left" AutomationProperties.Name="{Binding Place}"
+                                            Command="{Binding $parent[views:MainView].((vm:MainViewModel)DataContext).ShowEvidenceCommand}" CommandParameter="{Binding Place}">
+                                      <TextBlock Text="{Binding Place}" TextWrapping="Wrap" />
+                                    </Button>
+                                    <Button Name="CxTask" Classes="ghost small" IsVisible="{Binding HasTask}" AutomationProperties.Name="{Binding TaskName}"
+                                            Command="{Binding $parent[views:ArchitectureView].((vm:ArchitectureViewModel)DataContext).Complexity.OpenTaskCommand}" CommandParameter="{Binding}">
+                                      <TextBlock Classes="mono" Text="{Binding TaskId}" />
+                                    </Button>
+                                    <Button Name="CxUnlink" Classes="ghost small" Content="Unlink" AutomationProperties.Name="Unlink the task" IsVisible="{Binding CanUnlink}"
+                                            Command="{Binding $parent[views:ArchitectureView].((vm:ArchitectureViewModel)DataContext).Complexity.Board.UnmarkCommand}" CommandParameter="{Binding Finding}" />
+                                    <Button Name="CxMakeTask" Classes="ghost small" Content="{Binding TaskLabel}" AutomationProperties.Name="{Binding TaskLabel}" IsVisible="{Binding CanTask}"
+                                            Command="{Binding $parent[views:ArchitectureView].((vm:ArchitectureViewModel)DataContext).Complexity.Board.TaskCommand}" CommandParameter="{Binding Finding}" />
+                                  </WrapPanel>
                                 </Grid>
                               </Border>
                             </DataTemplate>
@@ -235,6 +344,8 @@
                         </ItemsControl>
                       </StackPanel>
                     </Border>
+                    <Button Name="CxLoadMore" Classes="ghost small" HorizontalAlignment="Left" Content="Load more" AutomationProperties.Name="{Binding LoadMoreName}"
+                            IsVisible="{Binding More}" Command="{Binding LoadMoreCommand}" />
                   </StackPanel>
                 </StackPanel>
               </DataTemplate>
@@ -319,6 +430,91 @@
             </StackPanel>
           </Border>
           </ScrollViewer>
+        </StackPanel>
+      </views:SectionView.Body>
+    </views:SectionView>
+
+    <!-- Side effects: the C# members that change state, as find_type_mutations reported them -->
+    <views:SectionView Name="SideEffectsSection" DataContext="{Binding SideEffects}" IsVisible="{Binding $parent[views:ArchitectureView].((vm:ArchitectureViewModel)DataContext).ShowsSideEffects}">
+      <views:SectionView.Body>
+        <StackPanel x:DataType="vm:SideEffectsSection" Spacing="12">
+          <TextBlock Classes="hint" TextWrapping="Wrap"
+                     Text="The C# members that change state when called, and where they write: their own type's fields or collections, or outside the process (files, the network, other processes, a database). Measured by Roslyn-Backed-MCP while it holds the workspace." />
+          <Border Name="SideEffectsReason" Classes="callout" IsVisible="{Binding HasReason}">
+            <StackPanel Spacing="4">
+              <SelectableTextBlock Classes="small" Text="{Binding Reason}" TextWrapping="Wrap" />
+              <WrapPanel ItemSpacing="6" IsVisible="{Binding HasFix}">
+                <TextBlock Classes="muted small" Text="Fix:" VerticalAlignment="Center" />
+                <SelectableTextBlock Classes="mono small" Text="{Binding Fix}" TextWrapping="Wrap" />
+              </WrapPanel>
+              <Button Name="SideEffectsEnable" Classes="ghost small" HorizontalAlignment="Left" Content="Enable" AutomationProperties.Name="Enable Roslyn-Backed-MCP"
+                      IsVisible="{Binding HasEnable}" IsEnabled="{Binding CanEnable}" Command="{Binding EnableCommand}" />
+            </StackPanel>
+          </Border>
+          <Border Classes="callout bad" IsVisible="{Binding HasEnableError}">
+            <SelectableTextBlock Name="SideEffectsEnableError" Classes="small" Text="{Binding EnableError}" TextWrapping="Wrap" />
+          </Border>
+          <TextBlock Classes="muted small" Text="{Binding Summary}" TextWrapping="Wrap" IsVisible="{Binding HasSummary}" />
+          <ItemsControl Name="SideEffectScopes" ItemsSource="{Binding Chips}" IsVisible="{Binding HasChips}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><WrapPanel ItemSpacing="6" LineSpacing="6" /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:FilterChip">
+                <ToggleButton Classes="chip" IsChecked="{Binding On}" Content="{Binding Label}" AutomationProperties.Name="{Binding Label}" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Classes="empty" Text="No C# member asked about changes state." IsVisible="{Binding IsEmpty}" />
+          <Border Classes="card" IsVisible="{Binding HasRows}">
+            <StackPanel>
+              <Border Classes="thead">
+                <Grid Name="SideEffectsHeader" ColumnDefinitions="*,150">
+                  <TextBlock Classes="th" Text="member" />
+                  <TextBlock Grid.Column="1" Classes="th" Text="writes to" />
+                </Grid>
+              </Border>
+              <ItemsControl Name="SideEffectRows" ItemsSource="{Binding Rows}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:SideEffectRow">
+                    <Border Classes="trow" AutomationProperties.Name="{Binding AccessibleName}">
+                      <Grid ColumnDefinitions="*,150">
+                        <StackPanel Spacing="2" Margin="0,0,8,0">
+                          <WrapPanel ItemSpacing="6">
+                            <SelectableTextBlock Classes="mono small" FontWeight="SemiBold" Text="{Binding Name}" TextWrapping="Wrap" />
+                            <TextBlock Classes="small" Classes.critical="{Binding IsProblem}" Classes.gold="{Binding IsWarn}" Classes.muted="{Binding IsNote}"
+                                       Text="{Binding Level}" IsVisible="{Binding HasLevel}" VerticalAlignment="Center" />
+                          </WrapPanel>
+                          <TextBlock Classes="muted small" Text="{Binding Detail}" TextWrapping="Wrap" />
+                          <Button Classes="ghost small" HorizontalAlignment="Left" HorizontalContentAlignment="Left" AutomationProperties.Name="{Binding Place}"
+                                  Command="{Binding $parent[views:MainView].((vm:MainViewModel)DataContext).ShowEvidenceCommand}" CommandParameter="{Binding Place}">
+                            <TextBlock Text="{Binding Place}" TextWrapping="Wrap" />
+                          </Button>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="4">
+                          <ItemsControl ItemsSource="{Binding Scopes}">
+                            <ItemsControl.ItemsPanel>
+                              <ItemsPanelTemplate><WrapPanel ItemSpacing="4" LineSpacing="4" /></ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate x:DataType="vm:ScopePill">
+                                <Border Classes="pill side-effect-scope" ToolTip.Tip="{Binding Words}" AutomationProperties.Name="{Binding Words}">
+                                  <TextBlock Text="{Binding Label}" />
+                                </Border>
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                          <TextBlock Classes="muted small" Text="{Binding Callers}" TextWrapping="Wrap" />
+                        </StackPanel>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+          <Button Name="SideEffectsMore" Classes="ghost small" HorizontalAlignment="Left" Content="Load more" AutomationProperties.Name="Load more members that change state"
+                  IsVisible="{Binding More}" Command="{Binding LoadMoreCommand}" />
         </StackPanel>
       </views:SectionView.Body>
     </views:SectionView>

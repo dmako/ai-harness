@@ -299,11 +299,12 @@ public sealed record ProviderObservation(
     long DurationMs,
     bool Timeout,
     string Error = "",
-    bool Truncated = false
+    bool Truncated = false,
+    bool Text = false
 )
 {
     /// <summary>How the call turned out (<see cref="ProviderCallResults"/>).</summary>
-    public string Result => ProviderCallResults.Classify(Capability, Items, Truncated, Timeout, Error);
+    public string Result => ProviderCallResults.Classify(Capability, Items, Truncated, Timeout, Error, Text);
 }
 
 public sealed record ContextUnitObservation(

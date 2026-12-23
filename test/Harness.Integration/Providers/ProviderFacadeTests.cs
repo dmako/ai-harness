@@ -8,6 +8,7 @@ using Harness.Infrastructure.Processes;
 using Harness.Infrastructure.Projects;
 using Harness.Infrastructure.Providers;
 using Harness.Infrastructure.Storage;
+using Harness.Infrastructure.Updates;
 using Harness.Mcp.Providers;
 using Harness.Providers.Packs;
 using Harness.Providers.Registry;
@@ -196,6 +197,178 @@ public sealed class ProviderFacadeTests
     }
 
     [Fact]
+    public async Task AnEcosystemAsksOnlyItsProviderAndInfoPrefersTheEcosystemThatReferencesThePackage()
+    {
+        await using var registry = new ProviderRegistry();
+        List<string> asked = [];
+        Func<ProviderRequest, CancellationToken, Task<ProviderResult>> Answer(string name) =>
+            (request, _) =>
+            {
+                lock (asked)
+                {
+                    asked.Add(name + " " + request.Capability + " " + request.Package);
+                }
+
+                return Task.FromResult(new ProviderResult { Provider = name, Text = name + " answer" });
+            };
+        registry.Register(
+            new Fake(
+                "nuget",
+                [
+                    Capabilities.PackageSearch,
+                    Capabilities.PackageInfo,
+                    Capabilities.PackageTypes,
+                    Capabilities.PackageTypeDefinition,
+                    Capabilities.PackageSkills,
+                ],
+                execute: Answer("nuget")
+            )
+        );
+        registry.Register(
+            new Fake("npm", [Capabilities.PackageSearch, Capabilities.PackageInfo], execute: Answer("npm"))
+        );
+        var session = new Referencing(["npm"]);
+        var tools = new ProviderTools(registry, session);
+
+        var npm = await Call(tools, "package_api", """{"action":"info","package":"react","ecosystem":"npm"}""");
+        npm.GetProperty("answers")
+            .EnumerateArray()
+            .Select(a => a.GetProperty("provider").GetString())
+            .Should()
+            .Equal("npm");
+        asked.Should().Equal("npm package.info react");
+        session.Asked.Should().BeEmpty("an ecosystem given needs no look at the manifests");
+
+        asked.Clear();
+        await Call(tools, "package_api", """{"action":"search","query":"react","ecosystem":"nuget"}""");
+        asked.Should().Equal("nuget package.search ");
+
+        asked.Clear();
+        await Call(tools, "package_api", """{"action":"info","package":"nuget:React"}""");
+        asked.Should().Equal("nuget package.info React");
+
+        asked.Clear();
+        var referenced = await Call(tools, "package_api", """{"action":"info","package":"react"}""");
+        referenced.GetProperty("answers").GetArrayLength().Should().Be(1);
+        asked.Should().Equal("npm package.info react");
+        session.Asked.Should().Equal("react");
+
+        asked.Clear();
+        session.Ecosystems = ["nuget", "npm"];
+        await Call(tools, "package_api", """{"action":"info","package":"react"}""");
+        asked.Should().BeEquivalentTo("nuget package.info react", "npm package.info react");
+
+        asked.Clear();
+        session.Ecosystems = [];
+        await Call(tools, "package_api", """{"action":"search","query":"react"}""");
+        asked.Should().BeEquivalentTo("nuget package.search ", "npm package.search ");
+
+        foreach (var action in new[] { "types", "definition", "skills" })
+        {
+            asked.Clear();
+            var refused = await Call(
+                tools,
+                "package_api",
+                $$"""{"action":"{{action}}","package":"react","type":"Component","ecosystem":"npm"}"""
+            );
+            refused
+                .GetProperty("note")
+                .GetString()
+                .Should()
+                .StartWith(action + " is not offered for npm packages")
+                .And.Contain("search and info");
+            asked.Should().BeEmpty();
+        }
+    }
+
+    [Fact]
+    public async Task TheBuiltInNpmProviderServesANestedFrontEndUnlessTurnedOffAndAUsersOwnNpmProviderStays()
+    {
+        using var fixture = new ProviderFixture();
+        Directory.CreateDirectory(Path.Combine(fixture.Root, "src", "App", "ClientApp"));
+        fixture.Write("src/App/ClientApp/package.json", """{"name":"client"}""");
+        fixture.Write("src/App/App.csproj", "<Project />");
+        ProviderRouting.DetectLanguages(fixture.Root).Should().Equal("typescript");
+        IProvider Packages(string name, ProviderConfiguration settings) =>
+            name == PackageTools.NpmProviderName
+                ? new Harness.Infrastructure.Architecture.PackageFeeds.NpmPackageProvider(
+                    name,
+                    fixture.Root,
+                    new(Path.Combine(fixture.Root, "global", "config.toml"), Offline: true)
+                )
+                : new Harness.Infrastructure.Architecture.PackageFeeds.NuGetPackageProvider(
+                    name,
+                    fixture.Root,
+                    new(Path.Combine(fixture.Root, "global", "config.toml"))
+                );
+
+        await using (
+            var registry = ConfiguredProviders.Build(
+                new Dictionary<string, ProviderConfiguration>(),
+                fixture.Root,
+                new CountingFactory(),
+                packages: Packages
+            )
+        )
+        {
+            registry.Providers().Select(provider => provider.Name).Should().Equal("npm");
+            registry.For(Capabilities.PackageInfo).Should().ContainSingle().Which.Name.Should().Be("npm");
+            registry.For(Capabilities.PackageTypes).Should().BeEmpty("types stay NuGet's");
+            var status = await Call(new ProviderTools(registry), "provider_status");
+            var npm = status.GetProperty("providers").EnumerateArray().Single();
+            npm.GetProperty("name").GetString().Should().Be("npm");
+            npm.GetProperty("state").GetString().Should().Be("ready");
+            npm.GetProperty("detail").GetString().Should().StartWith("built-in: npm registry protocol from ");
+        }
+
+        var file = Path.Combine(fixture.Root, "config.toml");
+        fixture.Write("config.toml", "[providers.npm]\nenabled = false\n");
+        var off = ConfigurationLoader.LoadFiles("", file).Value;
+        off.Providers["npm"].Type.Should().Be("builtin");
+        await using (
+            var registry = ConfiguredProviders.Build(
+                off.Providers,
+                fixture.Root,
+                new CountingFactory(),
+                packages: Packages
+            )
+        )
+        {
+            registry.Providers().Should().BeEmpty("[providers.npm] enabled = false turns it off");
+        }
+
+        fixture.Write(
+            "config.toml",
+            """
+            [providers.npm]
+            type = "mcp"
+            command = "my-npm-server"
+            [providers.npm.capabilities."package.info"]
+            tool = "info"
+            """
+        );
+        var own = ConfigurationLoader.LoadFiles("", file).Value;
+        own.Providers["npm"].Type.Should().Be("mcp", "a table of another type is the user's own server");
+        own.Providers["npm"].Command.Should().Be("my-npm-server");
+        PackageTools.BuiltIn(own.Providers, PackageTools.Npm).Should().BeFalse();
+        await using (
+            var registry = ConfiguredProviders.Build(
+                own.Providers,
+                fixture.Root,
+                new CountingFactory(),
+                packages: Packages
+            )
+        )
+        {
+            registry
+                .Providers()
+                .Single()
+                .Should()
+                .NotBeOfType<Harness.Infrastructure.Architecture.PackageFeeds.NpmPackageProvider>();
+        }
+    }
+
+    [Fact]
     public async Task SkillsPassTheSkillAndItsFileAndSayTheirTextIsTheAuthorsNotInstructions()
     {
         await using var registry = new ProviderRegistry();
@@ -286,6 +459,16 @@ public sealed class ProviderFacadeTests
         """{"action":"bad"}""",
         "action must be one of: search, info, types, definition, skills"
     )]
+    [InlineData(
+        "package_api",
+        """{"action":"info","package":"react","ecosystem":"pip"}""",
+        "ecosystem must be one of: nuget, npm"
+    )]
+    [InlineData(
+        "package_api",
+        """{"action":"info","package":"npm:react","ecosystem":"nuget"}""",
+        "package npm:react names ecosystem npm, not nuget"
+    )]
     public async Task InvalidFacadeArgumentsAreRejected(string tool, string args, string error) =>
         await FluentActions
             .Awaiting(() => Call(new(), tool, args))
@@ -329,11 +512,12 @@ public sealed class ProviderFacadeTests
             configuration.Providers,
             fixture.Root,
             factory,
-            packages: settings => new Harness.Infrastructure.Architecture.PackageFeeds.NuGetPackageProvider(
-                "nuget",
-                fixture.Root,
-                new(file)
-            )
+            packages: (_, _) =>
+                new Harness.Infrastructure.Architecture.PackageFeeds.NuGetPackageProvider(
+                    "nuget",
+                    fixture.Root,
+                    new(file)
+                )
         );
         registry.Providers().Select(provider => provider.Name).Should().Equal("codebase-memory", "nuget");
         registry.For(Capabilities.SymbolSearch).Should().ContainSingle().Which.Name.Should().Be("codebase-memory");
@@ -394,6 +578,168 @@ public sealed class ProviderFacadeTests
     }
 
     [Fact]
+    public async Task ProviderStatusSaysWhyARepositoryHasNoGraphWhileCodebaseMemoryAutoIndexIsOff()
+    {
+        using var fixture = new ProviderFixture();
+        var global = Path.Combine(fixture.Root, "global", "config.toml");
+        Directory.CreateDirectory(Path.GetDirectoryName(global)!);
+        var fake = new FakeCodebaseMemory(Path.Combine(fixture.Root, "fake"), "false");
+        await File.WriteAllTextAsync(global, fake.Table, Token);
+        var lifecycle = new ProjectLifecycle(global);
+        var location = await lifecycle.LocateAsync(fixture.Root, allowNonGit: true, Token);
+        await using var session = new HarnessStateSession(
+            location,
+            lifecycle.Registry,
+            new("test", "", "test", "test"),
+            global
+        );
+
+        var configuration = (await session.ReadProviderStatisticsAsync("codebase-memory", Token))["configuration"];
+        configuration.GetProperty("level").GetString().Should().Be("warn");
+        configuration.GetProperty("fix").GetString().Should().StartWith("harness doctor --fix codebase-memory-index");
+        var finding = configuration.GetProperty("findings")[0];
+        finding.GetProperty("setting").GetString().Should().Be("auto_index");
+        finding.GetProperty("value").GetString().Should().Be("false");
+        finding.GetProperty("proposed").GetString().Should().Be("true");
+        finding.GetProperty("message").GetString().Should().Contain("without a graph");
+
+        await File.WriteAllTextAsync(Path.Combine(fixture.Root, "fake", "state.txt"), "true\n", Token);
+        (await session.ReadProviderStatisticsAsync("codebase-memory", Token))
+            .Should()
+            .NotContainKey("configuration", "auto_index is on");
+    }
+
+    [Fact]
+    public async Task ProviderStatusSaysWhenCodebaseMemoryIsOlderThanItsNewestRelease()
+    {
+        using var fixture = new ProviderFixture();
+        var global = Path.Combine(fixture.Root, "global", "config.toml");
+        Directory.CreateDirectory(Path.GetDirectoryName(global)!);
+        var fake = new FakeCodebaseMemory(Path.Combine(fixture.Root, "fake"), "true", "0.12.1");
+        // GitHub is not asked from a test: the newest release known is the one harness was checked against
+        await File.WriteAllTextAsync(global, fake.Table + "[update]\ncheck = false\n", Token);
+        var lifecycle = new ProjectLifecycle(global);
+        var location = await lifecycle.LocateAsync(fixture.Root, allowNonGit: true, Token);
+        await using var session = new HarnessStateSession(
+            location,
+            lifecycle.Registry,
+            new("test", "", "test", "test"),
+            global
+        );
+
+        // before its server has started, the version its executable prints
+        var update = (await session.ReadProviderUpdateAsync("codebase-memory", "", Token))!.Value;
+        update.GetProperty("installed").GetString().Should().Be("0.12.1");
+        update.GetProperty("latest").GetString().Should().Be(CodebaseMemoryRelease.Known);
+        update.GetProperty("url").GetString().Should().Contain("github.com/DeusData/codebase-memory-mcp/releases");
+        update.GetProperty("detail").GetString().Should().Contain("0.12.1").And.Contain("older");
+        update.GetProperty("fix").GetString().Should().StartWith("install codebase-memory-mcp");
+
+        // the version its running server reported wins; an up-to-date one has no note
+        (await session.ReadProviderUpdateAsync("codebase-memory", "codebase-memory-mcp 0.13.0", Token))
+            .Should()
+            .BeNull();
+        (await session.ReadProviderUpdateAsync("codebase-memory", "codebase-memory-mcp 0.11.0", Token))!
+            .Value.GetProperty("installed")
+            .GetString()
+            .Should()
+            .Be("0.11.0");
+        (await session.ReadProviderUpdateAsync("nuget", "", Token)).Should().BeNull("only codebase-memory is followed");
+        File.Exists(Path.Combine(fixture.Root, "global", CodebaseMemoryRelease.CacheName))
+            .Should()
+            .BeFalse("[update] check = false never asks GitHub");
+    }
+
+    [Fact]
+    public async Task ProviderStatusShowsTheServerVersionAndAnUpdateNoteForIt()
+    {
+        await using var registry = new ProviderRegistry();
+        registry.Register(new Fake("codebase-memory", [Capabilities.SymbolSearch]));
+        registry.Register(new Fake("other", [Capabilities.TextSearch]));
+        var tools = new ProviderTools(registry, new Updating());
+
+        var providers = (await Call(tools, "provider_status")).GetProperty("providers").EnumerateArray().ToArray();
+
+        var memory = providers.Single(p => p.GetProperty("name").GetString() == "codebase-memory");
+        memory.GetProperty("version").GetString().Should().Be("fixture-1");
+        memory.GetProperty("update").GetProperty("latest").GetString().Should().Be("0.13.0");
+        memory.GetProperty("update").GetProperty("installed").GetString().Should().Be("fixture-1");
+        var other = providers.Single(p => p.GetProperty("name").GetString() == "other");
+        other.TryGetProperty("update", out _).Should().BeFalse("an up-to-date server shows no note");
+    }
+
+    /// <summary>A project whose codebase-memory server is older than its newest release.</summary>
+    private sealed class Updating : IProviderProjectSession
+    {
+        public Task<ProviderProjectSnapshot> ReadProviderProjectAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(new ProviderProjectSnapshot("root"));
+
+        public Task<IReadOnlyDictionary<string, JsonElement>> ReadProviderStatisticsAsync(
+            string provider,
+            CancellationToken cancellationToken
+        ) => Task.FromResult<IReadOnlyDictionary<string, JsonElement>>(new Dictionary<string, JsonElement>());
+
+        public Task<JsonElement?> ReadProviderUpdateAsync(
+            string provider,
+            string serverVersion,
+            CancellationToken cancellationToken
+        ) =>
+            Task.FromResult<JsonElement?>(
+                provider is "codebase-memory"
+                    ? JsonSerializer.SerializeToElement(new { installed = serverVersion, latest = "0.13.0" })
+                    : null
+            );
+    }
+
+    /// <summary>A machine with Codex's sandbox group and the given CBM_RUNTIME_DIR, owner-only when it exists.</summary>
+    private sealed class SandboxedMachine(string? runtime, bool exists) : IRuntimeSecurity
+    {
+        public bool IsWindows => true;
+
+        public string? Environment(string name) => name == CodebaseMemoryRuntime.Variable ? runtime : null;
+
+        public bool GroupExists(string name) => name == CodebaseMemoryRuntimeCheck.SandboxGroup;
+
+        public bool DirectoryExists(string path) => exists;
+
+        public IReadOnlyList<string> Writers(string path, bool ancestor) => [];
+
+        public string LocalAppData => "";
+
+        public string Profile => "";
+    }
+
+    [Fact]
+    public async Task ProviderStatusExplainsWhyCodebaseMemoryCannotStartNextToCodexsSandbox()
+    {
+        using var fixture = new ProviderFixture();
+        var global = Path.Combine(fixture.Root, "global", "config.toml");
+        Directory.CreateDirectory(Path.GetDirectoryName(global)!);
+        await File.WriteAllTextAsync(global, "[providers.codebase-memory]\ncommand = 'codebase-memory-mcp'\n", Token);
+        var lifecycle = new ProjectLifecycle(global);
+        var location = await lifecycle.LocateAsync(fixture.Root, allowNonGit: true, Token);
+        await using var session = new HarnessStateSession(
+            location,
+            lifecycle.Registry,
+            new("test", "", "test", "test"),
+            global
+        );
+
+        var configuration = session.RuntimeCheck("codebase-memory", new SandboxedMachine(null, false))!.Value;
+        configuration.GetProperty("level").GetString().Should().Be("warn");
+        configuration.GetProperty("detail").GetString().Should().Contain("CBM_RUNTIME_DIR is not set");
+        configuration.GetProperty("fix").GetString().Should().Contain("icacls").And.Contain("CBM_RUNTIME_DIR");
+        var finding = configuration.GetProperty("findings")[0];
+        finding.GetProperty("id").GetString().Should().Be("runtime-dir");
+        finding.GetProperty("setting").GetString().Should().Be("CBM_RUNTIME_DIR");
+        finding.GetProperty("proposed").GetString().Should().Be(CodebaseMemoryRuntime.Suggested);
+
+        var runtime = Path.Combine(fixture.Root, "cbmrt");
+        session.RuntimeCheck("codebase-memory", new SandboxedMachine(runtime, true)).Should().BeNull("it is set up");
+        session.RuntimeCheck("nuget", new SandboxedMachine(null, false)).Should().BeNull("another provider");
+    }
+
+    [Fact]
     public async Task FacadeMetadataAndRecorderNeverInitializeStorageButReadExistingStatistics()
     {
         using var fixture = new ProviderFixture();
@@ -416,7 +762,7 @@ public sealed class ProviderFacadeTests
         Directory.Exists(Path.Combine(fixture.Root, ".harness")).Should().BeFalse();
         using (var database = HarnessDatabase.Open(location.DatabasePath, cancellationToken: Token))
         {
-            database.SchemaVersion().Should().Be(29);
+            database.SchemaVersion().Should().Be(30);
         }
 
         await using (var recorder = new ProviderCallRecorder(location.DatabasePath))
@@ -481,6 +827,31 @@ public sealed class ProviderFacadeTests
         degraded.GetProperty("error").GetString().Should().Contain("HOME");
         degraded.GetProperty("error_count").GetInt32().Should().Be(6);
         (await session.ReadProviderStatisticsAsync("other", Token)).Should().NotContainKey("degraded");
+    }
+
+    /// <summary>A session whose repository references packages from the ecosystems given.</summary>
+    private sealed class Referencing(IReadOnlyList<string> ecosystems) : IProviderProjectSession
+    {
+        public IReadOnlyList<string> Ecosystems { get; set; } = ecosystems;
+
+        public List<string> Asked { get; } = [];
+
+        public Task<ProviderProjectSnapshot> ReadProviderProjectAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(new ProviderProjectSnapshot());
+
+        public Task<IReadOnlyDictionary<string, JsonElement>> ReadProviderStatisticsAsync(
+            string provider,
+            CancellationToken cancellationToken
+        ) => Task.FromResult<IReadOnlyDictionary<string, JsonElement>>(new Dictionary<string, JsonElement>());
+
+        public Task<IReadOnlyList<string>> ReadPackageEcosystemsAsync(
+            string package,
+            CancellationToken cancellationToken
+        )
+        {
+            Asked.Add(package);
+            return Task.FromResult(Ecosystems);
+        }
     }
 
     private sealed class Snapshot(ProviderProjectSnapshot snapshot) : IProviderProjectSession

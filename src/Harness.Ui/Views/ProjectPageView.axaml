@@ -4,6 +4,7 @@
              xmlns:vm="using:Harness.Ui.ViewModels"
              xmlns:preview="using:Harness.Ui.Preview"
              xmlns:c="using:Harness.Ui.Controls"
+             xmlns:svc="using:Harness.Ui.Services"
              x:Class="Harness.Ui.Views.ProjectPageView"
              x:DataType="vm:ProjectPage"
              d:DataContext="{x:Static preview:PreviewData.ProjectPage}">
@@ -49,6 +50,25 @@
         <TextBlock Classes="facts" Text="{Binding Facts}" IsVisible="{Binding HasFacts}" VerticalAlignment="Center" />
       </WrapPanel>
       <TextBlock Classes="facts" Text="{Binding Detail}" IsVisible="{Binding Detail, Converter={x:Static ObjectConverters.IsNotNull}}" />
+      <!-- not synced (never, HEAD moved, the last sync failed, a provider's refresh failed): why, and Sync now; while it
+           runs it says so, and a failed sync shows its error and what to do. Gone once the project is synced -->
+      <Border Name="SyncNotice" Classes="callout" Classes.bad="{Binding Sync.HasError}" IsVisible="{Binding Sync.ShowNotice}" Margin="0,8,0,0">
+        <DockPanel>
+          <Button Name="SyncNow" DockPanel.Dock="Right" Classes="primary" Content="{Binding Sync.ActionLabel}"
+                  AutomationProperties.Name="{Binding Sync.ActionLabel}" Command="{Binding SyncNowCommand}"
+                  ToolTip.Tip="Run harness sync for this project" VerticalAlignment="Center" Margin="12,0,0,0" />
+          <StackPanel Spacing="2">
+            <TextBlock Name="SyncHeading" FontWeight="SemiBold" Text="{Binding Sync.Heading}" TextWrapping="Wrap" />
+            <SelectableTextBlock Name="SyncReason" Classes="small" Text="{Binding Sync.Reason}" IsVisible="{Binding Sync.Needed}" TextWrapping="Wrap" />
+            <SelectableTextBlock Name="SyncError" Classes="small" Text="{Binding Sync.Error}" IsVisible="{Binding Sync.HasError}" TextWrapping="Wrap" />
+            <SelectableTextBlock Classes="mono small" Text="{Binding Sync.ErrorDetail}" IsVisible="{Binding Sync.HasErrorDetail}" TextWrapping="Wrap" />
+            <WrapPanel ItemSpacing="8" IsVisible="{Binding Sync.HasError}">
+              <TextBlock Name="SyncFix" Classes="small" Text="{x:Static svc:ProjectSync.ErrorFix}" TextWrapping="Wrap" VerticalAlignment="Center" />
+              <c:AppLink Classes="link" Href="{Binding HealthHref}" Content="Open Health" AutomationProperties.Name="Open Health" />
+            </WrapPanel>
+          </StackPanel>
+        </DockPanel>
+      </Border>
     </StackPanel>
     <Border DockPanel.Dock="Top" Classes="tabs">
       <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">

@@ -360,7 +360,10 @@ public partial class GenericMcpProvider
             return new(
                 "unavailable",
                 CredentialRedactor.Redact(error.Message),
-                "check that the configured command starts on its own and speaks MCP over stdio"
+                CodebaseMemoryRuntime.HintFor(
+                    error.Message,
+                    "check that the configured command starts on its own and speaks MCP over stdio"
+                )
             );
         }
     }
@@ -1313,8 +1316,18 @@ public partial class GenericMcpProvider
         );
     }
 
+    /// <summary>
+    /// A failure of this provider; codebase-memory refusing to start next to Codex's sandbox ACLs carries its
+    /// explanation as the hint (TASK-0282).
+    /// </summary>
     private ProviderException Failure(string tool, string message, string hint = "", Exception? inner = null) =>
-        new(Name, CredentialRedactor.Redact(message), tool, CredentialRedactor.Redact(hint), inner);
+        new(
+            Name,
+            CredentialRedactor.Redact(message),
+            tool,
+            CredentialRedactor.Redact(hint.Length is 0 ? CodebaseMemoryRuntime.HintFor(message, "") : hint),
+            inner
+        );
 
     private static Regex? Pattern(string pattern) =>
         pattern.Length is 0

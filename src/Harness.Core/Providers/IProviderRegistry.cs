@@ -52,6 +52,24 @@ public interface IProviderProjectSession
         CancellationToken cancellationToken
     );
 
+    /// <summary>
+    /// Whether the provider's server is older than its newest release (codebase-memory-mcp, TASK-0279): the version
+    /// it runs (<paramref name="serverVersion"/> when its server reported one), the newer one and where to get it;
+    /// null when it is up to date, its version is unknown or harness does not follow its releases.
+    /// </summary>
+    Task<JsonElement?> ReadProviderUpdateAsync(
+        string provider,
+        string serverVersion,
+        CancellationToken cancellationToken
+    ) => Task.FromResult<JsonElement?>(null);
+
+    /// <summary>
+    /// The package ecosystems (nuget, npm) whose manifests in the repository reference the package directly
+    /// (TASK-0289): package_api's info asks that ecosystem's provider when only one does.
+    /// </summary>
+    Task<IReadOnlyList<string>> ReadPackageEcosystemsAsync(string package, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<string>>([]);
+
     /// <summary>The exact-complexity worker's state for HEAD, or null when it is not enabled.</summary>
     Task<Architecture.ComplexityMetricsStatus?> ReadComplexityMetricsAsync(CancellationToken cancellationToken) =>
         Task.FromResult<Architecture.ComplexityMetricsStatus?>(null);

@@ -33,6 +33,14 @@ public sealed record ProjectInspection(
     /// <summary>The roslyn-backed-mcp provider's settings against the repository, when one is enabled.</summary>
     public HealthCheck? Roslyn { get; init; }
 
+    /// <summary>Whether codebase-memory indexes a repository on its own (auto_index), when one is enabled.</summary>
+    public HealthCheck? AutoIndex { get; init; }
+
+    /// <summary>
+    /// Whether codebase-memory can start next to Codex's sandbox on Windows (CBM_RUNTIME_DIR), when it applies.
+    /// </summary>
+    public HealthCheck? Runtime { get; init; }
+
     /// <summary>The workspace each provider with a readiness report holds for the repository (TASK-0244).</summary>
     public IReadOnlyList<HealthCheck> Workspaces { get; init; } = [];
 
@@ -150,6 +158,16 @@ public sealed record ProjectInspection(
         if (Roslyn is not null)
         {
             checks.Add(Roslyn);
+        }
+
+        if (Runtime is not null)
+        {
+            checks.Add(Runtime);
+        }
+
+        if (AutoIndex is not null)
+        {
+            checks.Add(AutoIndex);
         }
 
         checks.AddRange(Workspaces);

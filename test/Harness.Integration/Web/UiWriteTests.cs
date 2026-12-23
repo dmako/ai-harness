@@ -9,6 +9,7 @@ using Harness.Infrastructure.Findings;
 using Harness.Infrastructure.Memory;
 using Harness.Infrastructure.Storage;
 using Harness.Infrastructure.Tasks;
+using Harness.Infrastructure.Updates;
 using Harness.Infrastructure.Workspaces;
 using Harness.Integration.Sync;
 using Harness.Integration.Workspaces;
@@ -785,7 +786,7 @@ public sealed class UiWriteTests
         tools
             .Select(t => t!["name"]!.GetValue<string>())
             .Should()
-            .Equal("claude-code", "codex", "rg", "fd", "ripwire", "codebase-memory");
+            .Equal("claude-code", "codex", "rg", "fd", "ripwire", "codebase-memory", "roslyn-backed-mcp");
         (await RefusedAsync("/api/tools/nope/setup", "{}")).Should().Be(HttpStatusCode.NotFound);
         (await RefusedAsync(root + "/fix", """{"check":"config"}""")).Should().Be(HttpStatusCode.BadRequest);
     }
@@ -805,6 +806,9 @@ public sealed class UiWriteTests
                 command = "dnx"
                 args = ["DimonSmart.NugetMcpServer@1.1.10", "--yes", "--source", "https://api.nuget.org/v3/index.json"]
 
+                [providers.npm]
+                enabled = true
+
                 """,
             Token
         );
@@ -822,6 +826,14 @@ public sealed class UiWriteTests
             .Select(c => c!["capability"]!.GetValue<string>())
             .Should()
             .Equal("package.info", "package.search", "package.skills", "package.type_definition", "package.types");
+        // the built-in npm provider beside it, named by its table: search and info only
+        var npm = providers["providers"]!.AsArray().Single(p => p!["name"]!.GetValue<string>() == "npm")!;
+        npm["type"]!.GetValue<string>().Should().Be("builtin");
+        npm["capabilities"]!
+            .AsArray()
+            .Select(c => c!["capability"]!.GetValue<string>())
+            .Should()
+            .Equal("package.info", "package.search");
         var health = await UiTests.ReadAsync(server.Client, root + "/health");
         health["previewed"]!.AsArray().Select(n => n!.GetValue<string>()).Should().NotContain("nuget-config");
         using var fix = Request(server.Client, root + "/fix", """{"check":"nuget-config"}""");
@@ -855,8 +867,10 @@ public sealed class UiWriteTests
         roslyn["version"]!.GetValue<string>().Should().Be("5.3.0");
         roslyn["default_version"]!.GetValue<string>().Should().Be(ProviderPins.DefaultOf("Darylmcd.RoslynMcp"));
         var versions = (await UiTests.ReadAsync(server.Client, "/api/tools/versions"))["versions"]!.AsArray();
+        // a codebase-memory-mcp on this machine's PATH adds the version it prints (TASK-0279)
         versions
             .Select(v => (v!["name"]!.GetValue<string>(), v["version"]!.GetValue<string>()))
+            .Where(v => v.Item1 is not "codebase-memory")
             .Should()
             .Equal(("roslyn-backed-mcp", "5.3.0"));
 
@@ -881,7 +895,7 @@ public sealed class UiWriteTests
             .GetValue<string>()
             .Should()
             .StartWith(
-                "No shared server of roslyn-backed-mcp is running: the next question starts Darylmcd.RoslynMcp 5.5.0"
+                "No shared server of Roslyn-Backed-MCP is running: the next question starts Darylmcd.RoslynMcp 5.5.0"
             );
 
         using var refused = Request(server.Client, "/api/tools/ripwire/update", """{"version":"1.0.0"}""");
@@ -923,6 +937,88 @@ public sealed class UiWriteTests
         written["ok"]!.GetValue<bool>().Should().BeTrue(written.ToJsonString());
         written["restart"].Should().BeNull("no shared server of it runs");
         (await File.ReadAllTextAsync(global, Token)).Should().Contain("env = { ROSLYNMCP_MAX_WORKSPACES = \"16\" }");
+    }
+
+    [Fact]
+    public async Task ACodebaseMemoryOlderThanItsNewestReleaseSaysSoOnItsCardAndInMachineTools()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        var global = Path.Combine(fixture.Global, "config.toml");
+        var globalText = File.Exists(global) ? await File.ReadAllTextAsync(global, Token) : "";
+        var fake = new FakeCodebaseMemory(Path.Combine(fixture.Global, "fake"), "true", "0.12.1");
+        await File.WriteAllTextAsync(global, globalText + "\n" + fake.Table, Token);
+        await using var server = await UiFixture.StartAsync(fixture);
+        var root = $"/api/projects/{ProjectId(fixture)}";
+
+        // GitHub is not asked here (HARNESS_UPDATE_OFFLINE): the newest release known is the one harness was checked against
+        var providers = await UiTests.ReadAsync(server.Client, root + "/providers");
+        var card = providers["providers"]!.AsArray().Single(p => p!["name"]!.GetValue<string>() == "codebase-memory")!;
+        card["update"]!["installed"]!.GetValue<string>().Should().Be("0.12.1");
+        card["update"]!["latest"]!.GetValue<string>().Should().Be(CodebaseMemoryRelease.Known);
+        card["update"]!["url"]!.GetValue<string>().Should().Contain("DeusData/codebase-memory-mcp/releases");
+
+        var versions = (await UiTests.ReadAsync(server.Client, "/api/tools/versions"))["versions"]!.AsArray();
+        var memory = versions.Single(v => v!["name"]!.GetValue<string>() == "codebase-memory")!;
+        memory["package"]!.GetValue<string>().Should().Be("codebase-memory-mcp");
+        memory["version"]!.GetValue<string>().Should().Be("0.12.1");
+        memory["latest"]!.GetValue<string>().Should().Be(CodebaseMemoryRelease.Known);
+        memory["fix"]!.GetValue<string>().Should().StartWith("install codebase-memory-mcp");
+        File.Exists(Path.Combine(fixture.Global, CodebaseMemoryRelease.CacheName)).Should().BeFalse("offline");
+    }
+
+    [Fact]
+    public async Task TheCodebaseMemoryAutoIndexCheckIsOnItsProviderCardAndInHealthWithItsCommandShownFirst()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        var global = Path.Combine(fixture.Global, "config.toml");
+        var globalText = File.Exists(global) ? await File.ReadAllTextAsync(global, Token) : "";
+        var fake = new FakeCodebaseMemory(Path.Combine(fixture.Global, "fake"), "false");
+        await File.WriteAllTextAsync(global, globalText + "\n" + fake.Table, Token);
+        await using var server = await UiFixture.StartAsync(fixture);
+        var root = $"/api/projects/{ProjectId(fixture)}";
+
+        var providers = await UiTests.ReadAsync(server.Client, root + "/providers");
+        var card = providers["providers"]!.AsArray().Single(p => p!["name"]!.GetValue<string>() == "codebase-memory")!;
+        // on a Windows machine with Codex's sandbox and no CBM_RUNTIME_DIR, that warning outweighs auto_index
+        var configured = new Dictionary<string, Harness.Core.Providers.ProviderConfiguration>(StringComparer.Ordinal)
+        {
+            ["codebase-memory"] = new() { Type = "mcp", Command = fake.Command },
+        };
+        if (
+            Harness.Infrastructure.Projects.CodebaseMemoryRuntimeCheck.Check(
+                configured,
+                Harness.Infrastructure.Projects.RuntimeSecurity.Current
+            ) is
+            { Level: "warn" } runtime
+        )
+        {
+            card["check"]!["name"]!.GetValue<string>().Should().Be(runtime.Name);
+            card["check"]!["detail"]!.GetValue<string>().Should().Contain("CBM_RUNTIME_DIR");
+            card["check"]!["fixable"]!.GetValue<bool>().Should().BeFalse("harness does not change ACLs");
+        }
+        else
+        {
+            card["check"]!["name"]!.GetValue<string>().Should().Be("codebase-memory-index");
+            card["check"]!["fixable"]!.GetValue<bool>().Should().BeTrue();
+        }
+
+        card["check"]!["level"]!.GetValue<string>().Should().Be("warn");
+        var health = await UiTests.ReadAsync(server.Client, root + "/health");
+        health["previewed"]!.AsArray().Select(n => n!.GetValue<string>()).Should().Contain("codebase-memory-index");
+
+        var preview = await PostAsync(
+            server.Client,
+            root + "/fix",
+            """{"check":"codebase-memory-index","preview":true}"""
+        );
+        preview["ok"]!.GetValue<bool>().Should().BeTrue(preview.ToJsonString());
+        preview["output"]!.GetValue<string>().Should().Contain("config set auto_index true");
+        fake.Sets.Should().Be(0);
+
+        var written = await PostAsync(server.Client, root + "/fix", """{"check":"codebase-memory-index"}""");
+        written["ok"]!.GetValue<bool>().Should().BeTrue(written.ToJsonString());
+        fake.AutoIndex.Should().Be("true");
+        fake.Sets.Should().Be(1);
     }
 
     [Fact]
@@ -971,6 +1067,60 @@ public sealed class UiWriteTests
             .Should()
             .Be("UI-0001");
         tasks.List(new(), Token).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SyncNowSyncsANeverSyncedAndAStaleProjectOnceAtATimeAndTheProjectsListSaysWhyItIsNotSynced()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        await using var server = await UiFixture.StartAsync(fixture);
+        var fix = $"/api/projects/{ProjectId(fixture)}/fix";
+
+        // never synced: the projects list says why, and Sync now (the fix endpoint's sync) syncs it
+        (await StaleAsync(server))
+            .Should()
+            .StartWith("this worktree has never been synced");
+        var synced = await PostAsync(server.Client, fix, """{"sync":true}""");
+        synced["ok"]!.GetValue<bool>().Should().BeTrue(synced.ToJsonString());
+        synced["message"]!.GetValue<string>().Should().Be("harness sync done");
+        (await StaleAsync(server)).Should().BeEmpty();
+
+        // stale (HEAD moved): two at once are one sync, and both get its answer
+        fixture.Write("c.cs", "c");
+        await fixture.CommitAsync("next");
+        (await StaleAsync(server)).Should().StartWith("HEAD moved since the last sync");
+        var runs = SyncRuns(fixture);
+        var both = await Task.WhenAll(
+            PostAsync(server.Client, fix, """{"sync":true}"""),
+            PostAsync(server.Client, fix, """{"sync":true}""")
+        );
+        both.Select(answer => answer["ok"]!.GetValue<bool>()).Should().Equal(true, true);
+        SyncRuns(fixture).Should().Be(runs + 1, "a sync asked for while one runs joins it");
+        (await StaleAsync(server)).Should().BeEmpty();
+
+        // a provider's refresh that failed in the last sync, or a last sync that failed, leave it not synced
+        fixture.Sql("UPDATE sync_state SET providers_stale=1");
+        (await StaleAsync(server)).Should().StartWith("a provider's index refresh failed in the last sync");
+        fixture.Sql("UPDATE sync_state SET providers_stale=0");
+        fixture.Sql("UPDATE sync_runs SET status='failed', error='disk full' WHERE id=(SELECT MAX(id) FROM sync_runs)");
+        (await StaleAsync(server))
+            .Should()
+            .Be("the last sync failed: disk full; indexed results may be out of date (run 'harness sync')");
+        (await PostAsync(server.Client, fix, """{"sync":true}"""))["ok"]!.GetValue<bool>().Should().BeTrue();
+        (await StaleAsync(server)).Should().BeEmpty();
+    }
+
+    private static async Task<string> StaleAsync(UiFixture server) =>
+        (await UiTests.ReadAsync(server.Client, "/api/projects"))["projects"]![0]!["live"]!["stale"]?.GetValue<string>()
+        ?? "";
+
+    private static long SyncRuns(SyncFixture fixture)
+    {
+        using var database = fixture.Database();
+        using var connection = database.OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM sync_runs";
+        return (long)command.ExecuteScalar()!;
     }
 
     internal static string ProjectId(SyncFixture fixture) =>

@@ -52,7 +52,7 @@ uninstall` alone lets you pick what to remove.
 | `harness update` | Installs the newest release from GitHub over the running harness: the archive for this platform, verified against `SHA256SUMS` before anything changes; each replaced file is moved aside (`NAME.old`, deleted once it no longer runs) and put back if the update fails. Only harness's own files are touched. `--check` only prints this version and the newest one (GitHub is asked every time; offline the newest is unknown). `--prerelease` counts prereleases. After installing, the new harness runs `harness migrate --providers` and the update says which provider versions moved and which were kept. Restart `harness ui` afterwards and run `harness migrate`. |
 | `harness migrate` | After an upgrade: brings the machine (global config, knowledge databases, user-scope MCP entries and hooks) and then every registered project (what `init` does, plus the guidance, hooks and MCP entries it already has) up to date, and syncs every worktree that exists. Projects run in parallel (`--jobs N`, default the processor count up to 4). `--full` makes the syncs full ones, `--dry-run` changes nothing, and `--json` gives a per-project result. It also moves provider versions (Providers › Provider versions); `--providers` does only that. A project's recorded calls of provider packs harness no longer ships (such as `graphify-csharp`) are dropped unless a table still names one; reports only ever count the providers a project serves with. Exits 1 when a project failed or was skipped (its folder is missing; it stays registered). |
 | `harness install` / `uninstall` | In a terminal: the setup wizard. With flags: adds or removes harness in Claude Code / Codex (`--client`, `--scope`, `--dry-run`). |
-| `harness doctor` | Checks the installation, database, clients, hooks, providers, NuGet package sources and SCM connections, with a fix for each problem (`--all`: every project on the machine; `--fix roslyn-config` writes the roslyn-backed-mcp settings it proposes, see Providers › Roslyn-Backed-MCP settings; `--fix workspace` loads a workspace that failed to load again, see Providers › Roslyn-Backed-MCP workspace). |
+| `harness doctor` | Checks the installation, database, clients, hooks, providers, NuGet package sources, npm registries and SCM connections, with a fix for each problem (`--all`: every project on the machine; `--fix roslyn-config` writes the roslyn-backed-mcp settings it proposes, see Providers › Roslyn-Backed-MCP settings; `--fix workspace` loads a workspace that failed to load again, see Providers › Roslyn-Backed-MCP workspace). |
 | `harness status` | The project, its Git state, database and clients. |
 | `harness sync` | Refreshes the recorded state (branch, HEAD, files, findings). The Git hooks run it for you. |
 | `harness instructions` | Adds the harness guidance for agents to AGENTS.md / CLAUDE.md (`--remove`). |
@@ -125,7 +125,13 @@ All optional (`harness hooks install --kind …`):
   session-start hook telling the agent, in a repository using harness, to
   start with `get_context` and to tell its subagents the same.
 - **codex**: the tool-call hook for Codex (Codex asks once to trust it,
-  under `/hooks`).
+  under `/hooks`). It runs in the background (`async`), so it never delays
+  a tool call. On Windows, Codex runs hook commands through PowerShell, so
+  the entry also carries `command_windows`, the same command with
+  PowerShell's call operator (`& 'C:\…\harness.exe' hook event --client
+  codex`). `harness hooks status`, `harness doctor` and `harness hooks` flag
+  an entry without it; `harness hooks install` adds it, and Codex then asks
+  to trust the changed entry again under `/hooks`.
 
 harness ui shows per project which hooks are installed and how many events
 they recorded (Agents › Tools & providers › Hooks). If installed hooks
@@ -158,7 +164,17 @@ args = ["Darylmcd.RoslynMcp@5.5.0", "--yes"]
 
 [providers.nuget]                  # built-in package_api for C# packages
 enabled = true
+
+[providers.npm]                    # built-in package_api search and info for npm packages
+enabled = true
 ```
+
+harness ui's Machine › Tools switches them on and off in the global
+configuration. It lists Roslyn-Backed-MCP on every machine: available when
+`dnx` is found (switching it on writes `[providers.roslyn-backed-mcp]` with
+`enabled = true`, so the pack's version is used), otherwise not installed, with
+the hint to install the .NET SDK (10 or later). A table of your own that uses
+the pack under another name is listed as Roslyn-Backed-MCP too.
 
 Install codebase-memory and ripwire as their own documentation says.
 Roslyn-Backed-MCP is a .NET tool that `dnx` (part of the .NET 10 SDK)
@@ -168,7 +184,17 @@ roslyn-backed-mcp. Every provider also takes
 says what is missing.
 
 - **codebase-memory** answers from an index: if the repository is not
-  indexed, doctor says so with the command that indexes it. A sync that
+  indexed, doctor says so with the command that indexes it. A repository
+  gets its first index from codebase-memory itself, never from harness
+  (which only refreshes an index that exists): either its per-user
+  `auto_index` setting is on, so it indexes a repository it is opened in
+  (off is its default, and a repository nobody indexed by hand then stays
+  without a graph), or someone runs its `index_repository` tool. `harness
+  doctor` warns while `auto_index` is false (check **codebase-memory-index**,
+  skipped without the provider or its executable), and `harness doctor --fix
+  codebase-memory-index` (Fix in harness ui, which shows the command first)
+  runs `codebase-memory-mcp config set auto_index true`; `provider_status`
+  says the same while it is off. A sync that
   hears it does not know the repository remembers that and does not start
   it again for this repository (the sync still says why it is skipped)
   until a repository is indexed in its index directory (`CBM_CACHE_DIR`, or
@@ -211,6 +237,28 @@ says what is missing.
   it as built-in with its five capabilities. Its table takes `enabled`, `timeout_ms` (60000),
   `only`, `languages` (`["csharp"]`) and `context`; `command`, `args` and
   the other keys of a started provider do not apply.
+- **npm** is built in beside it: harness itself answers `package_api`'s
+  `search` and `info` for npm packages in a TypeScript/JavaScript
+  repository, from the registries the npm configuration names (see *npm
+  registries* below); `types`, `definition` and `skills` read NuGet
+  packages only. A repository counts as TypeScript/JavaScript when a
+  `package.json` or `tsconfig.json` is in its root or a direct subfolder,
+  or in a folder up to three levels down (such as `src/App/ClientApp`;
+  hidden, `node_modules`, `bin`, `obj`, `dist`, `build` and similar folders
+  are skipped, at most 1000 folders are looked at). Its table takes the same
+  keys as `[providers.nuget]`, `languages` defaulting to `["typescript"]`;
+  `enabled = false` turns it off. A `[providers.npm]` of another type
+  (`type = "mcp"` with a `command`) is a provider of your own and takes the
+  name instead.
+- **package_api's `ecosystem`** (`nuget` or `npm`) asks only that
+  ecosystem's provider, as a name such as `react` can exist in both; a
+  package id `npm:react` or `nuget:Newtonsoft.Json` does the same. Another
+  value is refused with the allowed ones, and `types`, `definition` or
+  `skills` with `ecosystem = "npm"` answer that npm does not offer them.
+  Without it, `info` asks the provider of the one ecosystem whose manifests
+  reference the package (the package inventory of Architecture › Packages),
+  else every package provider; `search` asks every one, each result naming
+  its provider.
 
 ### Roslyn-Backed-MCP settings
 
@@ -414,6 +462,44 @@ Structure) come from roslyn-backed-mcp (`arch.dead_code`, its read-only
 - **Merged:** a project harness finds unused as a whole gets no finding per
   symbol in it.
 
+### C# side effects
+
+Architecture › Side effects lists C# members that change state beyond their
+result (`side-effect` findings), from roslyn-backed-mcp's read-only
+`find_type_mutations` (Roslyn-Backed-MCP 5.5.0 or later; the pack's
+`[mutations]` table):
+
+- **Enable:** while no enabled provider answers it, the tab has an **Enable**
+  button. After a confirmation it switches Roslyn-Backed-MCP on in the global
+  configuration (for every C# project on the machine; the first start downloads
+  the package and loads the solution), and the tab then waits for a sync. There
+  is no button when it would not work: `dnx` is not found, or the project's
+  `.harness/config.toml` sets the provider's table and so replaces the
+  machine's; the tab says which.
+
+- **When:** a sync asks about each class, record and struct declared in the
+  C# files whose content changed since they were last asked (by the position of
+  the type's name; static classes, interfaces and enums are not asked), four
+  types at a time, for at most `timeout_ms` (120 s by default); the next sync
+  goes on with the rest. As for exact complexity, only a running server that
+  holds the workspace is asked, and tests, generated and vendored files are left
+  out. On this repository one type took 9 ms to 13 s.
+- **What:** each mutating member with its scopes: `FieldWrite` (its type's
+  fields), `CollectionWrite` (a collection its type holds), `IO` (files),
+  `Network`, `Process` and `Database`, and how many places outside its type call
+  it (after construction or while constructing).
+- **Levels:** `[architecture.mutations]` gives each scope a level (`off`,
+  `info`, `warn` or `problem`); a member takes the highest of its scopes. By
+  default the effects beyond the object (`io`, `network`, `process`,
+  `database`) are `info` findings and field and collection writes are listed in
+  the tab without a finding. A finding is keyed by its file, type and member, so
+  a mark (an expected effect such as a store's Save) stays on it.
+
+The answers are kept in `metrics/<project id>/mutations.json` next to the
+global configuration; `harness sync` prints how many files were asked, and the
+tab says why the rest wait (no running server, the time ran out, or a server
+without the tool).
+
 ### Degraded providers
 
 A provider can start and report `ready` while most of its calls fail. From the
@@ -576,8 +662,8 @@ package source mapping applied; local folder sources are not read):
 - **Credentials:** `packageSourceCredentials` (Username with
   ClearTextPassword, `%VARIABLES%` expanded, or an encrypted Password,
   decrypted with DPAPI on Windows), sent as Basic authentication. A source
-  answering 401/403 is reported as unauthorized, one that does not answer as
-  unreachable, never guessed.
+  answering 401/403 is reported as unauthorized; see *When a package source
+  cannot be read* for the others.
 - **Cache:** beside the global configuration in `cache/nuget/<source
   hash>/` (`service.json`, `versions/<id>.json`, `vulnerabilities/`). A
   version list and a service index are kept 24 h; the vulnerability index
@@ -588,13 +674,159 @@ package source mapping applied; local folder sources are not read):
   never waits for a source. `HARNESS_NUGET_OFFLINE=1` keeps every lookup to
   the cache.
 - **Doctor:** `package-sources` reads each enabled source's service index
-  and names the fix for a source it cannot read (credentials, the URL, or
-  `dotnet nuget disable source`).
+  and gives the reason and fix for a source it cannot read.
 
 Only packages a project references directly are looked up; transitive ones
 are out of scope. The built-in nuget provider's `package_api` (see
 *Projects with their own nuget.config*) shares this cache and these
 sources.
+
+### npm registries
+
+Harness reads npm package versions, deprecations, advisories and search
+results itself from the registries the npm configuration of each package
+folder names, as npm would; npm's own cache is never read.
+
+- **Settings:** `npm_config_*` environment variables first (`registry`,
+  `@scope:registry`, `//host/:_authToken`, …), then the project's `.npmrc`
+  (beside the nearest `package.json` or `node_modules`, or the workspace
+  root whose `workspaces` list the folder), the user's (`~/.npmrc` or
+  `npm_config_userconfig`) and the global one (`npm_config_globalconfig`,
+  else `{prefix}/etc/npmrc`, `%APPDATA%\npm\etc\npmrc` on Windows); the
+  first that sets a key wins. `${VAR}` is expanded in keys and values, in the
+  repository's own `.npmrc` too (`${VAR?}` becomes empty when VAR is unset; a
+  credential still naming an unset variable is not used and is reported).
+- **Registries:** `registry` (default `https://registry.npmjs.org/`) serves
+  unscoped packages and scopes without their own; `@scope:registry` serves
+  that scope. A package's name is sent only to the registry that serves it.
+- **Credentials:** `_authToken` (Bearer), `_auth` or `username` with a
+  base64 `_password` (Basic), and `certfile` with `keyfile` (a client
+  certificate), each keyed by a URL prefix (`//npm.example.com/api/npm/:_authToken=${NPM_TOKEN}`).
+  As npm does, the request URL's path is walked up until a prefix has one, so
+  a credential only goes to its own host, redirects included (harness follows
+  redirects itself and never from https to http). Credentials are never
+  written to the cache, logs or notes. Top-level `_authToken` or `_auth`
+  without a prefix is ignored, as by current npm.
+- **CA certificates:** `ca` (PEM text, with `\n` for its line breaks; also as
+  repeated `ca[]`) and `cafile` (a PEM file with one or more certificates)
+  are trusted **in addition to** the system's trust store, for npm registry
+  requests alone: NuGet sources, updates, SCM and telemetry never use them.
+  Host name, dates, signatures and the certificate's use are still checked,
+  and `strict-ssl = false` has no effect.
+  - The source with the highest precedence that sets `ca` or `cafile`
+    decides for both; when it sets both, both count. An empty value or
+    `null` takes them back.
+  - `//npm.example.com/path/:cafile=corp-ca.pem` counts for that registry
+    only, found by the same walk up as a credential and chosen again for
+    each redirect. It replaces the general `ca` and `cafile` there.
+  - A relative `cafile` starts at the project's folder (the one its `.npmrc`
+    is read from), `~/` at the user's folder.
+  - Only self-signed CA certificates become trusted roots. An intermediate CA
+    certificate in the file only completes a chain. A self-signed server
+    certificate that is no CA is accepted from the server presenting exactly
+    that certificate, for its own host names; any other certificate is not
+    used.
+  - A `cafile` that is missing, unreadable, larger than 4 MiB, damaged or
+    without a root CA certificate adds no trust. Architecture › Packages and
+    `harness doctor` name it with the file that sets it; registries that do
+    not need it are read as before.
+  - **Unlike npm:** npm's `ca` and `cafile` *replace* the public CAs,
+    so with them npm refuses a registry with a public certificate that harness
+    reads. npm ignores a missing `cafile` silently, uses only the last of `ca` and
+    `cafile` in one file, resolves a relative `cafile` from the folder it is
+    started in, and does not read a `cafile` with a registry prefix.
+- **Protocol:** `GET /{name}` with the abbreviated
+  `application/vnd.npm.install-v1+json` document (a scoped name as
+  `@scope%2Fname`), read as a stream; `POST
+  /-/npm/v1/security/advisories/bulk` with the versions in use; `GET
+  /-/v1/search`; `GET /{name}/{version}` for a version's manifest. The newer
+  version offered is the highest stable one above the one in use, up to
+  `dist-tags.latest`.
+- **Without advisories:** a registry that answers the advisories endpoint
+  with 404, 405 or 501 (GitHub Packages and some mirrors) still gives newer
+  versions and deprecations, with a note; registry.npmjs.org is never asked
+  instead.
+- **Cache:** beside the global configuration in `cache/npm/<registry
+  hash>/` (`registry.json`, `packuments/` with versions, dist-tags and
+  deprecations only, `advisories/` per package with the versions asked, and
+  `manifests/` and `search/`). An answer is kept 24 h; a cache-only lookup
+  (a sync's findings) uses one up to a week old. `HARNESS_NPM_OFFLINE=1`
+  keeps every npm lookup to the cache, as `HARNESS_NUGET_OFFLINE=1` does for
+  NuGet; `[architecture.packages] enabled = false` reads no registry.
+- **Packages view and findings:** Architecture › Packages lists the npm
+  packages of every `package.json` beside the NuGet ones, at the version the
+  nearest lock file installs, and asks for their marks as
+  `npm:name@version` (`GET /api/projects/{id}/packages?packages=…`; NuGet
+  ones stay `name@version`); the answer is keyed the same way and carries a
+  deprecated version's message as `deprecated`. A sync adds
+  `vulnerable-package` and, with `outdated = true`, `outdated-package`
+  findings for npm packages from this cache alone, keyed
+  `kind:<package.json path>|<name>`; NuGet findings keep their
+  `kind:<project path>|<name>` keys. An update task is asked for with the
+  packages' ids (`POST /api/projects/{id}/packages/task`
+  `{"packages":["Newtonsoft.Json","npm:left-pad"]}`), and the structure
+  answer's `package_tasks` links each task by the same ids.
+- **package_api:** the built-in npm provider answers `search` from the
+  default registry (a scoped name's text from its scope's registry) and
+  `info` with the version, description, license, deprecation, the newer
+  version, advisories, dependencies, dist-tags and versions, and the
+  publish date when that version is dist-tags.latest (from the registry's
+  search). `info` reads the package with the npm configuration of the
+  package folder whose `package.json` references it, else the repository
+  root's; without `version` it describes the version the lock file
+  installs, else the newest the declared range allows, else
+  dist-tags.latest, and `version` also takes a dist-tag or a range.
+  Credentials never appear in its answers. It shares this cache,
+  `HARNESS_NPM_OFFLINE=1` and `[architecture.packages] enabled = false`.
+- **Doctor:** `npm-registries` reads each registry of the package folders
+  (up to 20, `node_modules` skipped) with `GET /-/ping` and an empty advisories
+  request, neither naming a package, and gives the reason and fix for one it
+  cannot read. It says which registries do not answer the advisories endpoint, which
+  variables the configuration names but are not set, never a value, and which
+  `ca` or `cafile` cannot be used.
+
+Proxies come from the environment (`HTTPS_PROXY`, `NO_PROXY`) or the
+system; npm's `proxy`, `https-proxy` and `strict-ssl` settings are not
+read, and a registry URL with a user in it is not used. An answer has 20 s to
+start (60 s for `package_api`).
+
+### When a package source cannot be read
+
+Architecture › Packages, Machine › Agents and providers, `harness doctor`
+(`package-sources`, `npm-registries`) and `package_api` name the source with
+its URL and give the same reason and fix, for NuGet sources and npm
+registries:
+
+| Reason | What happened | Fix |
+|---|---|---|
+| `TLS failed, the certificate's issuer is not trusted: …` | the server answers, but its certificate comes from a CA this computer does not know (a company's own CA, a proxy that inspects TLS) or is self-signed | add the root CA certificate to the trust store of the system harness runs on (below); for an npm registry, naming it with `cafile` in `.npmrc` is enough (see *npm registries*) |
+| `TLS failed, the certificate is for …, not for …` | the certificate names another host | use the name it is for, or have the certificate reissued |
+| `TLS failed, the certificate of … expired on …` | it, or a CA certificate of its chain, is out of date (`is not valid before …` for one that is not valid yet) | have it renewed; check this computer's clock |
+| `TLS failed, the TLS handshake with … failed` | no common TLS version, an http port, or a client certificate is wanted | check the port, the TLS versions and the client certificate |
+| `unreachable, the host name … cannot be resolved` | the DNS does not know the host | check the name, the DNS or the VPN |
+| `unreachable, … refused the connection` | nothing listens on that port | check the port and the server |
+| `unreachable, no connection to … in time` | the connection did not open within 10 s | check the network, VPN or firewall |
+| `unreachable, … did not answer within … s` | connected, but no answer came | try again; check the server |
+| `unreachable, the proxy … did not let the connection to … through` | the proxy refused it or wants credentials | check `HTTPS_PROXY`, `NO_PROXY` or the system's proxy |
+| `unreachable, … answered 503 …` | the server answered with an error | try again later, or ask whoever runs it |
+| `unauthorized, 401 …` | no credential, or a refused one | `packageSourceCredentials`; a token in `.npmrc` or `npm login` |
+| `invalid, …` | the address is no NuGet V3 feed or npm registry | correct the URL |
+
+A certificate with several faults gives each of them with its fix. The trust
+store, which NuGet sources and npm registries share, is the operating system's:
+
+- **Windows:** `certutil -addstore Root <ca.crt>` as administrator, or
+  `certutil -user -addstore Root <ca.crt>` for one user.
+- **Linux:** on Debian and Ubuntu, copy the certificate as a `.crt` file in PEM
+  form to `/usr/local/share/ca-certificates` and run `sudo
+  update-ca-certificates`; on Fedora and RHEL, copy it to
+  `/etc/pki/ca-trust/source/anchors` and run `sudo update-ca-trust`.
+- **macOS:** `sudo security add-trusted-cert -d -r trustRoot -k
+  /Library/Keychains/System.keychain <ca.crt>`.
+
+Certificates are always validated, and nothing turns that off. URLs are shown
+without a user, a query or the token of a pre-authenticated feed's path
+(`…/auth/{token}/…`), and no message holds a credential.
 
 ### Built-in search
 
@@ -695,8 +927,18 @@ warn = 31
 enabled = true                        # false: C# is only counted from source
 timeout_ms = 120000                   # how long one sync measures; the rest waits for the next sync
 
-[architecture.packages]           # NuGet upgrades and vulnerabilities (see Providers)
-enabled = true                    # false: no package source is read
+[architecture.mutations]          # C# side effects from roslyn-backed-mcp's find_type_mutations
+enabled = true                    # false: no type is asked
+timeout_ms = 120000               # how long one sync asks; the rest waits for the next sync
+field = "off"                     # level of a field write: off, info, warn or problem
+collection = "off"                # ... of a write to a collection the type holds
+io = "info"                       # ... of file I/O
+network = "info"
+process = "info"
+database = "info"
+
+[architecture.packages]           # NuGet and npm upgrades and vulnerabilities (see Providers)
+enabled = true                    # false: no package source or npm registry is read
 outdated = false                  # true: an outdated package is an info finding
 
 [providers.<name>]                # see Providers
@@ -1180,6 +1422,34 @@ unchanged, so a change to them applies to your next action.
   forget <the other id>` removes the extra one (the real one registers
   itself again at the next sync anyway).
 - **Slow or empty C# answers:** see roslyn-backed-mcp under Providers.
+- **codebase-memory does not start on Windows with Codex installed:**
+  codebase-memory-mcp (0.10.8 and later) creates its coordination endpoint
+  under `%LOCALAPPDATA%` and refuses to start when a folder on that path
+  grants write access to anyone but you, SYSTEM or Administrators. Codex's
+  sandbox grants the local group `CodexSandboxUsers` (and sometimes
+  AppContainer or orphaned SIDs) Modify on your profile and `AppData`, so
+  every codebase-memory call fails with `secure CLI coordination could not
+  be created` ([codebase-memory-mcp#2023](https://github.com/DeusData/codebase-memory-mcp/issues/2023)).
+  Set `CBM_RUNTIME_DIR` to an owner-only folder outside the profile;
+  `CBM_CACHE_DIR` alone does not help, it moves the indexes, not the
+  coordination endpoint. In PowerShell:
+
+  ```powershell
+  New-Item -ItemType Directory -Force C:\cbmrt
+  icacls C:\cbmrt /inheritance:r /grant:r "${env:USERNAME}:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F"
+  [Environment]::SetEnvironmentVariable('CBM_RUNTIME_DIR', 'C:\cbmrt', 'User')
+  ```
+
+  Then restart every client that runs codebase-memory (Claude Code, Codex,
+  editors, harness ui): the variable must reach every codebase-memory
+  process, as a persistent user or machine variable or in the `env` block
+  of each client's MCP entry. `harness doctor` checks this on Windows
+  (check **codebase-memory-runtime**, skipped without Codex's sandbox or the
+  provider) and names the folder and principal that are in the way;
+  harness ui shows it on the provider's card and `provider_status` under
+  `configuration`, and a failed start or call carries the same hint.
+  harness has no automatic fix: it would change ACLs and environment
+  variables.
 - **Windows:** use Windows Terminal, PowerShell or cmd for the wizard; Git
   hooks need Git for Windows; shell completion is PowerShell's
   (`harness completion install`).

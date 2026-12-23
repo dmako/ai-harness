@@ -74,15 +74,16 @@ public sealed record RelatedRow(string Path, string Name);
 public sealed record UserRow(string Member, string Projects);
 
 /// <summary>
-/// A project's Architecture (app.js "architecture"): Structure, Layers, Complexity or Change coupling by the address.
-/// Structure and Layers share what they read; Complexity loads on its own; Change coupling (which may start
-/// providers) only once it is shown.
+/// A project's Architecture (app.js "architecture"): Structure, Layers, Packages, Complexity, Change coupling or Side
+/// effects by the address. Structure, Layers and Packages share what they read; Complexity loads on its own; Change
+/// coupling (which may start providers) and Side effects only once they are shown.
 /// </summary>
 public sealed partial class ArchitectureViewModel : ObservableObject, IDisposable
 {
     private readonly UiServices _services;
     private readonly string _id;
     private bool _couplingStarted;
+    private bool _sideEffectsStarted;
 
     public ArchitectureViewModel(UiServices services, string projectId, Route route)
     {
@@ -91,24 +92,39 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
         Structure = new StructureSection(services, projectId);
         Complexity = new ComplexitySection(services, projectId);
         Coupling = new CouplingSection(services, projectId);
+        SideEffects = new SideEffectsSection(services, projectId);
         Show(route);
     }
 
     public StructureSection Structure { get; }
     public ComplexitySection Complexity { get; }
     public CouplingSection Coupling { get; }
+    public SideEffectsSection SideEffects { get; }
     public ObservableCollection<TabItem> Sections { get; } = [];
 
-    /// <summary>structure, layers, complexity or coupling.</summary>
+    /// <summary>structure, layers, packages, complexity, coupling or side-effects.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsStructure), nameof(ShowsStructureOrLayers), nameof(ShowsLayers), nameof(ShowsComplexity), nameof(ShowsCoupling))]
+    [NotifyPropertyChangedFor(
+        nameof(ShowsStructure),
+        nameof(ShowsStructureRead),
+        nameof(ShowsLayers),
+        nameof(ShowsPackages),
+        nameof(ShowsComplexity),
+        nameof(ShowsCoupling),
+        nameof(ShowsSideEffects)
+    )]
     public partial string Section { get; private set; } = "structure";
 
     public bool ShowsStructure => Section is "structure";
-    public bool ShowsStructureOrLayers => Section is "structure" or "layers";
+
+    /// <summary>Structure, Layers or Packages: the sections drawn from the structure read.</summary>
+    public bool ShowsStructureRead => Section is "structure" or "layers" or "packages";
+
     public bool ShowsLayers => Section is "layers";
+    public bool ShowsPackages => Section is "packages";
     public bool ShowsComplexity => Section is "complexity";
     public bool ShowsCoupling => Section is "coupling";
+    public bool ShowsSideEffects => Section is "side-effects";
 
     public void Start()
     {
@@ -117,18 +133,34 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
         _ = Structure.LoadAsync();
         _ = Complexity.LoadAsync();
         StartCoupling();
+        StartSideEffects();
     }
 
     public void Show(Route route)
     {
-        Section = route.Item is "layers" or "complexity" or "coupling" ? route.Item : "structure";
+        Section = route.Item is "layers" or "packages" or "complexity" or "coupling" or "side-effects"
+            ? route.Item
+            : "structure";
         Lists.Sync(
             Sections,
-            new[] { ("structure", "Structure"), ("layers", "Layers"), ("complexity", "Complexity"), ("coupling", "Change coupling") }.Select(s =>
-                new TabItem(s.Item1, s.Item2, Route.ProjectHref(_id, "architecture", s.Item1 is "structure" ? null : s.Item1), 0, s.Item1 == Section)
-            )
+            new[]
+            {
+                ("structure", "Structure"),
+                ("layers", "Layers"),
+                ("packages", "Packages"),
+                ("complexity", "Complexity"),
+                ("coupling", "Change coupling"),
+                ("side-effects", "Side effects"),
+            }.Select(s => new TabItem(
+                s.Item1,
+                s.Item2,
+                Route.ProjectHref(_id, "architecture", s.Item1 is "structure" ? null : s.Item1),
+                0,
+                s.Item1 == Section
+            ))
         );
         StartCoupling();
+        StartSideEffects();
     }
 
     public void Dispose()
@@ -136,6 +168,7 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
         Structure.Dispose();
         Complexity.Dispose();
         Coupling.Dispose();
+        SideEffects.Dispose();
     }
 
     /// <summary>Change coupling reads the history and may start providers: only once it is shown.</summary>
@@ -149,12 +182,24 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
         Coupling.Follow(_services.Live);
         _ = Coupling.LoadAsync();
     }
+
+    /// <summary>Side effects: only once it is shown, then it follows live updates.</summary>
+    private void StartSideEffects()
+    {
+        if (!ShowsSideEffects || _sideEffectsStarted || Structure.ProjectId is null)
+        {
+            return;
+        }
+        _sideEffectsStarted = true;
+        SideEffects.Follow(_services.Live);
+        _ = SideEffects.LoadAsync();
+    }
 }
 
 /// <summary>
-/// Structure and Layers (app.js viewArchitecture): what the project is built on, its units in layers and its
-/// findings with their triage; the layer graph with selection and the selected unit beside it. The NuGet marks of
-/// the packages come after the rest is drawn.
+/// Structure, Layers and Packages (app.js viewArchitecture): what the project is built on, its units in layers and its
+/// findings with their triage; the layer graph with selection and the selected unit beside it; the direct packages in
+/// one table with their update task. The packages' marks (NuGet, npm) come after the rest is drawn.
 /// </summary>
 public sealed partial class StructureSection : SectionViewModel
 {
@@ -175,10 +220,15 @@ public sealed partial class StructureSection : SectionViewModel
         {
             Section = this,
         };
+        Dependencies = new PackagesTable(services, projectId, this);
     }
 
     /// <summary>The findings and their triage.</summary>
     public FindingsBoard Board { get; }
+
+    /// <summary>Architecture › Packages: the direct packages once each, with their marks and update task.</summary>
+    public PackagesTable Dependencies { get; }
+
     public ObservableCollection<StackPart> Parts { get; } = [];
     public ObservableCollection<UseRow> Uses { get; } = [];
     public ObservableCollection<RelatedRow> References { get; } = [];
@@ -300,6 +350,7 @@ public sealed partial class StructureSection : SectionViewModel
         if (!Known)
         {
             Board.Show([], null, false);
+            Dependencies.Show(null, null, null, null);
             return;
         }
         var a = s.Architecture!;
@@ -328,6 +379,7 @@ public sealed partial class StructureSection : SectionViewModel
         Board.Show(s.Findings ?? a.Smells, s.Snapshot, s.Findings is not null);
         DrawGraph(a);
         DrawSide();
+        Dependencies.Show(a, s.Inventory, s.PackageTasks, _marks);
     }
 
     private static string Solutions(RepositoryArchitecture a)
@@ -413,7 +465,9 @@ public sealed partial class StructureSection : SectionViewModel
         {
             UnitLine = UnitLineOf(u);
         }
-        PackageNotes = Unit is { Packages.Count: > 0 } && _marks is { Notes.Count: > 0 } m ? string.Join("; ", m.Notes) : null;
+        PackageNotes = Unit is { Packages.Count: > 0 } && _marks is { } m && m.Problems.Count + m.Notes.Count > 0
+            ? string.Join("; ", m.Problems.Select(p => $"{p.Title}: {p.Reason} (Packages says how to fix it)").Concat(m.Notes))
+            : null;
     }
 
     /// <summary>How to use the side panel: select a row or column of the matrix, or a node of the graph.</summary>
@@ -474,13 +528,7 @@ public sealed partial class StructureSection : SectionViewModel
     /// <summary>A package with its marks, once they have arrived (app.js pkgInfo, pkgMarks).</summary>
     private PackageRow Package(PackageReference p)
     {
-        PackageMark? mark = null;
-        if (_marks is { } marks && p.Version is { } version && !p.Unresolved)
-        {
-            var plain = version.Trim().TrimStart('[').TrimEnd(']');
-            var key = $"{p.Name}@{plain}";
-            mark = marks.Packages.FirstOrDefault(m => string.Equals(m.Key, key, StringComparison.OrdinalIgnoreCase)).Value;
-        }
+        var mark = _marks is { } marks ? PackagesTable.MarkOf(marks, p) : null;
         var newer = mark?.Latest is { Length: > 0 } latest ? $"Newer stable version {latest} available (you use {p.Version})" : null;
         var vulns = mark?.Vulnerabilities ?? [];
         var vulnerable = vulns.Count > 0
@@ -489,19 +537,17 @@ public sealed partial class StructureSection : SectionViewModel
         return new PackageRow(p.Name, p.Version, newer, vulnerable, vulns.Any(v => v.Severity is "high" or "critical"));
     }
 
-    /// <summary>The NuGet marks, asked once the view is drawn: the view never waits for the package sources.</summary>
+    /// <summary>
+    /// The packages' marks (NuGet and npm), asked once the view is drawn: the view never waits for the package sources.
+    /// </summary>
     private async Task MarksAsync()
     {
-        if (_structure?.Architecture is not { Language: "dotnet" } a)
+        if (_structure?.Architecture is null)
         {
             return;
         }
-        var wanted = a.Projects.SelectMany(x => x.Packages)
-            .Where(p => p.Version is { Length: > 0 } && !p.Unresolved)
-            .Select(p => $"{p.Name}@{p.Version}")
-            .Distinct(StringComparer.Ordinal)
-            .ToArray();
-        if (wanted.Length is 0)
+        var wanted = PackagesTable.Wanted(_structure.Architecture, _structure.Inventory);
+        if (wanted.Count is 0)
         {
             return;
         }
@@ -511,16 +557,20 @@ public sealed partial class StructureSection : SectionViewModel
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
-            _marks = new PackageMarks();
+            _marks = new PackageMarks { Notes = ["the package sources could not be asked: " + exception.Message] };
         }
         DrawSide();
+        Dependencies.Show(_structure.Architecture, _structure.Inventory, _structure.PackageTasks, _marks);
     }
 }
 
-/// <summary>A function among the most complex: its complexity's level, name and place.</summary>
+/// <summary>
+/// A function among the most complex: its complexity's level, name and place, and its complexity finding's task (as
+/// Structure › Smells shows it) or the offer to make one.
+/// </summary>
 public sealed record ComplexRow(ComplexFunction Function, string Level)
 {
-    /// <summary>Equal when the function reads the same, so a reload keeps the row.</summary>
+    /// <summary>Equal when the function reads the same, its finding and mark too, so a reload keeps the row.</summary>
     public bool Equals(ComplexRow? other) =>
         other is not null
         && Level == other.Level
@@ -532,11 +582,30 @@ public sealed record ComplexRow(ComplexFunction Function, string Level)
     public bool IsProblem => Level is "problem";
     public bool IsWarn => Level is "warn";
     public bool IsNote => Level is "info";
+
+    /// <summary>The function's finding as Smells lists it, for its triage (make a task, unlink); null below the thresholds.</summary>
+    public FindingRow? Finding { get; } = Function.Finding is { } finding ? new FindingRow(finding, false) : null;
+
+    /// <summary>The task the finding is linked to.</summary>
+    public string? TaskId => Function.Finding?.Mark is { State: "task", TaskId: { Length: > 0 } id } ? id : null;
+
+    public string? TaskProject => Function.Finding?.Mark?.TaskProject is { Length: > 0 } project ? project : null;
+    public bool HasTask => TaskId is not null;
+    public string TaskName => $"Open task {TaskId}";
+    public bool CanTask => Finding?.CanTask ?? false;
+    public string TaskLabel => Finding?.TaskLabel ?? "";
+    public bool CanUnlink => HasTask && (Finding?.CanUnmark ?? false);
 }
 
-/// <summary>A language's complexity (app.js complexityChart): the chart, the most complex functions by level, the table.</summary>
+/// <summary>
+/// A language's complexity (app.js complexityChart): the chart, the most complex functions by level, the table, and
+/// the next five functions on request.
+/// </summary>
 public sealed partial class LanguageCx : ObservableObject
 {
+    /// <summary>The functions shown at first, and added by each Load more.</summary>
+    public const int PageSize = 5;
+
     private static readonly (string Level, string Label)[] LevelLabels =
     [
         ("problem", "problems"),
@@ -545,18 +614,24 @@ public sealed partial class LanguageCx : ObservableObject
         ("low", "below the thresholds"),
     ];
 
+    private readonly Func<string, int, int, Task<LanguageComplexity?>>? _page;
     private IReadOnlyList<ComplexRow> _top = [];
     private readonly HashSet<string> _levels = ["problem", "warn", "info", "low"];
     private bool _taking;
 
-    public LanguageCx(LanguageComplexity l, int binWidth)
+    /// <param name="page">Asks a page of the language's functions (language, offset, limit); null offers no more.</param>
+    public LanguageCx(LanguageComplexity l, int binWidth, Func<string, int, int, Task<LanguageComplexity?>>? page = null)
     {
+        _page = page;
         Language = l;
         BinWidth = binWidth;
         Take(l);
     }
 
-    /// <summary>A reload's figures for the language: the chips keep the levels hidden, unchanged rows stay.</summary>
+    /// <summary>
+    /// A reload's figures for the language (as many functions as were loaded): the chips keep the levels hidden,
+    /// unchanged rows stay.
+    /// </summary>
     public void Update(LanguageComplexity l, int binWidth)
     {
         Language = l;
@@ -583,7 +658,14 @@ public sealed partial class LanguageCx : ObservableObject
     private void Take(LanguageComplexity l)
     {
         Bars = [.. l.Bins.Select(b => new ComplexityBar(b.From, b.To, b.Count))];
-        _top = [.. l.Top.Select(f => new ComplexRow(f, LevelOf(f.Complexity, l.Thresholds)))];
+        More = l.More && _page is not null;
+        Show([.. l.Top.Select(f => new ComplexRow(f, LevelOf(f.Complexity, l.Thresholds)))]);
+    }
+
+    /// <summary>The loaded functions, filtered by the chips: a chip per level present among them.</summary>
+    private void Show(IReadOnlyList<ComplexRow> rows)
+    {
+        _top = rows;
         var top = _top;
         var present = LevelLabels.Where(x => top.Any(t => t.Level == x.Level)).ToArray();
         _taking = true;
@@ -597,6 +679,8 @@ public sealed partial class LanguageCx : ObservableObject
         );
         _taking = false;
         Lists.Sync(Top, Chips.Count > 0 ? _top.Where(t => _levels.Contains(t.Level)) : _top);
+        OnPropertyChanged(nameof(HasChips));
+        OnPropertyChanged(nameof(HasTop));
 
         string Label((string Level, string Label) x) => $"{top.Count(t => t.Level == x.Level)} {x.Label}";
     }
@@ -611,6 +695,28 @@ public sealed partial class LanguageCx : ObservableObject
     public ObservableCollection<ComplexRow> Top { get; } = [];
     public bool HasTop => _top.Count > 0;
 
+    /// <summary>How many functions are loaded (shown or hidden by a chip): a reload asks as many again.</summary>
+    public int Loaded => _top.Count;
+
+    /// <summary>Whether more functions follow the loaded ones: Load more shows.</summary>
+    [ObservableProperty]
+    public partial bool More { get; private set; }
+
+    /// <summary>The next <see cref="PageSize"/> functions by complexity, added below the loaded ones.</summary>
+    [RelayCommand]
+    private async Task LoadMoreAsync()
+    {
+        if (_page is null || await _page(Language.Language, _top.Count, PageSize) is not { } page)
+        {
+            return;
+        }
+        var known = _top.Select(t => (t.Function.Path, t.Function.Line, t.Function.Name)).ToHashSet();
+        var added = page.Top.Where(f => !known.Contains((f.Path, f.Line, f.Name)))
+            .Select(f => new ComplexRow(f, LevelOf(f.Complexity, Language.Thresholds)));
+        More = page.More;
+        Show([.. _top, .. added]);
+    }
+
     public string Title =>
         Language.Language switch
         {
@@ -622,6 +728,7 @@ public sealed partial class LanguageCx : ObservableObject
 
     public string Line => $"{Language.Functions} functions, the most complex at {Language.Max}";
     public string Name => $"{Title}: {Line}";
+    public string LoadMoreName => $"Load {PageSize} more {Title} functions";
 
     public static string LevelOf(int complexity, ComplexityThresholds t)
     {
@@ -658,26 +765,93 @@ public sealed partial class LanguageCx : ObservableObject
     }
 }
 
-/// <summary>Complexity (app.js complexitySection): every function by cyclomatic complexity, per language reported.</summary>
-public sealed partial class ComplexitySection(UiServices services, string projectId)
-    : SectionViewModel("Complexity distribution", projectId, ["sync"])
+/// <summary>
+/// Complexity (app.js complexitySection): every function by cyclomatic complexity, per language reported; the most
+/// complex with their findings' tasks, made and unlinked as Structure › Smells does.
+/// </summary>
+public sealed partial class ComplexitySection : SectionViewModel
 {
+    private readonly UiServices _services;
+
+    public ComplexitySection(UiServices services, string projectId)
+        : base("Complexity distribution", projectId, ["sync", "findings"])
+    {
+        _services = services;
+        Board = new FindingsBoard(
+            services,
+            (action, body, token) => services.Api.FindingAsync(projectId, action, body, token),
+            new KnowledgeActions(services, projectId, [])
+        )
+        {
+            Section = this,
+        };
+    }
+
+    /// <summary>The findings' triage, as Structure › Smells has it: a row's task is made and unlinked through it.</summary>
+    public FindingsBoard Board { get; }
+
     public ObservableCollection<LanguageCx> Languages { get; } = [];
     public bool IsEmpty => Languages.Count is 0;
 
     protected override async Task LoadCoreAsync(CancellationToken token)
     {
-        var d = await services.Api.ComplexityAsync(ProjectId!, token);
+        var d = await _services.Api.ComplexityAsync(ProjectId!, token);
+        // a language keeps the functions it loaded: asked again as many, so its rows stay
+        var loaded = Languages.Where(cx => cx.Loaded > LanguageCx.PageSize).ToDictionary(cx => cx.Language.Language, cx => cx.Loaded);
+        List<LanguageComplexity> languages = [];
+        foreach (var l in d.Languages)
+        {
+            languages.Add(
+                loaded.TryGetValue(l.Language, out var count)
+                    ? (await _services.Api.ComplexityAsync(ProjectId!, l.Language, 0, count, token)).Languages.FirstOrDefault(x => x.Language == l.Language) ?? l
+                    : l
+            );
+        }
         // a language keeps its view model (its chips, its rows' controls) across reloads
         Lists.Sync(
             Languages,
-            d.Languages,
+            languages,
             l => l.Language,
             cx => cx.Language.Language,
-            l => new LanguageCx(l, d.BinWidth),
+            l => new LanguageCx(l, d.BinWidth, PageAsync),
             (cx, l) => cx.Update(l, d.BinWidth)
         );
         OnPropertyChanged(nameof(IsEmpty));
+    }
+
+    /// <summary>A page of a language's functions for Load more; a failure is told, and nothing is added.</summary>
+    private async Task<LanguageComplexity?> PageAsync(string language, int offset, int limit)
+    {
+        try
+        {
+            var page = await _services.Api.ComplexityAsync(ProjectId!, language, offset, limit, CancellationToken.None);
+            return page.Languages.FirstOrDefault(l => l.Language == language);
+        }
+        catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
+        {
+            _services.Toasts.Fail(exception.Message);
+            return null;
+        }
+    }
+
+    /// <summary>A row's task id: the task's dialog, as Work › Tasks opens it, in the project the task belongs to.</summary>
+    [RelayCommand]
+    private async Task OpenTaskAsync(ComplexRow row)
+    {
+        if (row.TaskId is not { } id)
+        {
+            return;
+        }
+        await _services.Dialogs.ShowAsync(
+            new TaskDialog(_services, row.TaskProject ?? ProjectId!, id)
+            {
+                Title = id,
+                Sub = row.Function.Name,
+                Wide = true,
+                HasCancel = false,
+                AcceptLabel = "Close",
+            }
+        );
     }
 }
 

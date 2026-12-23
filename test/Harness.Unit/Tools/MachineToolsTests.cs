@@ -236,6 +236,76 @@ public sealed class MachineToolsTests : IDisposable
         File.Exists(Global).Should().BeFalse();
     }
 
+    [Fact]
+    public async Task RoslynBackedMcpIsOfferedWithDnxAndSwitchingItOnLoadsThePinnedPack()
+    {
+        var available = Detect(On("dnx")).Single(t => t.Name == MachineTools.Roslyn);
+        (available.Title, available.State, available.Path).Should().Be(
+            ("Roslyn-Backed-MCP", MachineTools.Available, "/bin/dnx")
+        );
+        (available.CanSetUp, available.On, available.Table).Should().Be((true, false, null));
+
+        await MachineTools.SwitchAsync(available, true, Global, Clients, new("harness", ["mcp"]), Token);
+
+        var text = await File.ReadAllTextAsync(Global, Token);
+        text.Should().EndWith("[providers.roslyn-backed-mcp]\nenabled = true\n");
+        var table = ConfigurationLoader.LoadFiles(Global, "").Value.Providers[MachineTools.Roslyn];
+        table.Command.Should().Be("dnx");
+        table.Args.Should().Equal("Darylmcd.RoslynMcp@" + ProviderPins.DefaultOf("Darylmcd.RoslynMcp"), "--yes");
+        table.Mutations.Should().NotBeNull();
+        var on = Detect(On("dnx")).Single(t => t.Name == MachineTools.Roslyn);
+        (on.State, on.Table).Should().Be((MachineTools.Configured, MachineTools.Roslyn));
+        on.Pin!.Version.Should().Be(ProviderPins.DefaultOf("Darylmcd.RoslynMcp"));
+        on.Detail.Should().Contain("through /bin/dnx");
+    }
+
+    [Fact]
+    public async Task RoslynBackedMcpWithoutDnxIsMissingAndNotSwitched()
+    {
+        var missing = Detect().Single(t => t.Name == MachineTools.Roslyn);
+        (missing.State, missing.CanSetUp).Should().Be((MachineTools.Missing, false));
+        missing.Hint.Should().Contain(".NET SDK (10 or later)");
+        var on = () => MachineTools.SwitchAsync(missing, true, Global, Clients, new("harness", ["mcp"]), Token);
+        (await on.Should().ThrowAsync<InvalidOperationException>()).WithMessage("Roslyn-Backed-MCP is not installed*");
+
+        await File.WriteAllTextAsync(Global, "[providers.roslyn-backed-mcp]\nenabled = false\n", Token);
+        var off = Detect().Single(t => t.Name == MachineTools.Roslyn);
+        (off.State, off.CanSetUp).Should().Be((MachineTools.Missing, false), "switching it on would start nothing");
+    }
+
+    [Fact]
+    public async Task ASwitchedOffRoslynTableChangesOnlyItsEnabledKey()
+    {
+        const string Before =
+            "# mine\n[providers.roslyn-backed-mcp] # compiler\nenabled = false # for now\n"
+            + "memory_mb = 4096 # big\n\n[log]\nlevel = \"info\"\n";
+        await File.WriteAllTextAsync(Global, Before, Token);
+        var off = Detect(On("dnx")).Single(t => t.Name == MachineTools.Roslyn);
+        off.State.Should().Be(MachineTools.Off);
+
+        await MachineTools.SwitchAsync(off, true, Global, Clients, new("harness", ["mcp"]), Token);
+
+        (await File.ReadAllTextAsync(Global, Token))
+            .Should()
+            .Be(Before.Replace("enabled = false # for now", "enabled = true", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AUsersTableOfTheRoslynPackUnderAnotherNameIsListedOnce()
+    {
+        await File.WriteAllTextAsync(Global, "[providers.roslyn]\npack = \"roslyn-backed-mcp\"\n", Token);
+
+        var tools = Detect(On("dnx"));
+
+        tools.Select(t => t.Name).Should().Equal(MachineTools.Names);
+        var roslyn = tools.Single(t => t.Name == MachineTools.Roslyn);
+        (roslyn.State, roslyn.Table).Should().Be((MachineTools.Configured, "roslyn"));
+
+        // a second table of the pack keeps its own row, by its table
+        await File.AppendAllTextAsync(Global, "\n[providers.other]\npack = \"roslyn-backed-mcp\"\n", Token);
+        Detect(On("dnx")).Select(t => t.Table).Where(t => t is not null).Should().Equal("other", "roslyn");
+    }
+
     private IReadOnlyList<MachineTool> Detect(ToolLocator? locator = null) =>
         MachineTools.Detect(
             File.Exists(Global) ? ConfigurationLoader.LoadFiles(Global, "").Value.Providers : None,

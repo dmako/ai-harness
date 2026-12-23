@@ -354,6 +354,10 @@ public sealed class ArchitectureReaderTests
         function.Truncated.Should().BeTrue();
         EvidenceSnippets.Parse("memory mem_1").Should().BeNull();
         EvidenceSnippets.Parse("member: a.cs:1 → b.cs:2").Should().BeNull();
+        EvidenceSnippets.Parse("src/a → src/b").Should().BeNull();
+        EvidenceSnippets.Parse("src/a/x.ts:12 (src/a → src/b)").Should().Be(new EvidenceSite("src/a/x.ts", 12, "src/a → src/b", null));
+        EvidenceSnippets.Parse("src/a/x.ts (src/a → src/b)").Should().Be(new EvidenceSite("src/a/x.ts", 0, "src/a → src/b", null));
+        EvidenceSnippets.Parse("@s/p/src/x.ts:3 (@s/p/src → @s/q)")!.Path.Should().Be("@s/p/src/x.ts");
     }
 
     [Fact]

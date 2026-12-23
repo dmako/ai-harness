@@ -3,6 +3,7 @@ using AwesomeAssertions;
 using Harness.Core.Findings;
 using Harness.Core.Memory;
 using Harness.Core.Tasks;
+using Harness.Infrastructure.Architecture.Mutations;
 using Harness.Infrastructure.Findings;
 using Harness.Infrastructure.Memory;
 using Harness.Infrastructure.Processes.Shared;
@@ -40,6 +41,7 @@ public sealed class UiFixtureShapeTests
         var projects = JsonNode.Parse(await server.Client.GetStringAsync("/api/projects", Token))!;
         var id = (string)projects["projects"]![0]!["id"]!;
         await TitleAsync(server, id, "Fixture project");
+        SideEffects(fixture, id);
         await PostAsync(
             server,
             "/api/workspaces",
@@ -187,6 +189,55 @@ public sealed class UiFixtureShapeTests
         using var response = await server.Client.SendAsync(request, Token);
         response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync(Token));
     }
+
+    /// <summary>
+    /// What syncs stored of the project's potential side effects (TASK-0283), as Roslyn-Backed-MCP's find_type_mutations
+    /// answered on a sample: a member writing a file, a settable property, one of three files asked.
+    /// </summary>
+    internal static void SideEffects(SyncFixture fixture, string projectId) =>
+        MutationStore
+            .For(fixture.Lifecycle.GlobalConfigurationPath, projectId)
+            .Save(
+                new()
+                {
+                    Source = "roslyn-backed-mcp find_type_mutations 5.5.0",
+                    Commit = "0123456789abcdef",
+                    MeasuredAt = "2026-12-22T10:00:00.0000000+00:00",
+                    Total = 3,
+                    Waiting = "no running roslyn-backed-mcp server holds the workspace",
+                    Files = new Dictionary<string, Harness.Core.Architecture.MutationFile>
+                    {
+                        ["src/Fixture.Core/Store.cs"] = new()
+                        {
+                            Hash = "00",
+                            Types = 1,
+                            Members =
+                            [
+                                new(
+                                    "src/Fixture.Core/Store.cs",
+                                    9,
+                                    "Fixture.Core.Store",
+                                    "Save",
+                                    "Method",
+                                    ["IO"],
+                                    1,
+                                    1
+                                ),
+                                new(
+                                    "src/Fixture.Core/Store.cs",
+                                    5,
+                                    "Fixture.Core.Store",
+                                    "Name",
+                                    "Property",
+                                    ["FieldWrite"],
+                                    1,
+                                    0
+                                ),
+                            ],
+                        },
+                    },
+                }
+            );
 
     /// <summary>
     /// A project with blueprints (coloured), a task in several statuses and one claimed, so lists and the activity feed

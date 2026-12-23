@@ -319,6 +319,25 @@ internal sealed partial class UiReadService
         var languages = ProviderRouting.DetectLanguages(root);
         // the roslyn-backed-mcp provider's settings against the repository, with Fix where harness proposes a value
         var roslyn = RoslynProviderFix.Check(location.Configuration, location.Root, lifecycle.GlobalConfigurationPath);
+        // whether codebase-memory indexes a repository on its own (TASK-0281), with Fix to turn it on
+        var autoIndex = await CodebaseMemoryAutoIndex.CheckAsync(configuration.Providers, token);
+        var autoIndexProvider = CodebaseMemoryAutoIndex.Find(configuration.Providers)?.Name;
+        // whether codebase-memory can start next to Codex's sandbox on Windows (TASK-0282); a warning outweighs auto_index
+        var runtime = CodebaseMemoryRuntimeCheck.Check(configuration.Providers, RuntimeSecurity.Current, location.Root);
+        if (runtime is { Level: not "ok" })
+        {
+            autoIndex = runtime;
+        }
+        // codebase-memory-mcp older than its newest release (TASK-0279): the version, the newer one, where to get it
+        var release = autoIndexProvider is { } memory
+            ? await CodebaseMemoryUpdate.CheckAsync(
+                configuration.Providers,
+                memory,
+                null,
+                lifecycle.GlobalConfigurationPath,
+                token
+            )
+            : null;
         // providers whose calls in the last day mostly fail (TASK-0267), the rule doctor and provider_status share
         var degraded = store.Degraded(DateTimeOffset.UtcNow);
         var providers = Listed(configuration.Providers, languages)
@@ -338,7 +357,11 @@ internal sealed partial class UiReadService
                     };
                 }
                 view["capabilities"] = ProviderCapabilities(p.Key, p.Value, metrics, trends);
-                if (ProviderHealth(p.Key, roslyn) is { } check)
+                if (release is not null && p.Key == autoIndexProvider)
+                {
+                    view["update"] = UiJson.Node(CodebaseMemoryUpdate.View(release));
+                }
+                if (ProviderHealth(p.Key, roslyn, autoIndex, autoIndexProvider) is { } check)
                 {
                     view["check"] = new JsonObject
                     {
@@ -454,12 +477,25 @@ internal sealed partial class UiReadService
         return capabilities.Length is 0 ? null : UiJson.Node(capabilities);
     }
 
-    private static HealthCheck? ProviderHealth(string name, RoslynCheck? roslyn) =>
-        roslyn is not null && roslyn.Provider == name ? RoslynProviderFix.Health(roslyn) : null;
+    private static HealthCheck? ProviderHealth(
+        string name,
+        RoslynCheck? roslyn,
+        HealthCheck? autoIndex,
+        string? autoIndexProvider
+    )
+    {
+        if (roslyn is not null && roslyn.Provider == name)
+        {
+            return RoslynProviderFix.Health(roslyn);
+        }
+
+        return autoIndexProvider == name ? autoIndex : null;
+    }
 
     /// <summary>
-    /// The configured providers by name, with the built-in NuGet provider among them where it serves (a C#
-    /// repository, or its own table): its capabilities declared, as it offers them all.
+    /// The configured providers by name, with the built-in package providers among them where they serve (nuget in a
+    /// C# repository, npm in a TypeScript/JavaScript one, or either by its own table): their capabilities declared,
+    /// as each offers them all.
     /// </summary>
     private static IEnumerable<KeyValuePair<string, ProviderConfiguration>> Listed(
         Dictionary<string, ProviderConfiguration> configured,
@@ -467,18 +503,11 @@ internal sealed partial class UiReadService
     )
     {
         var listed = configured.ToDictionary(StringComparer.Ordinal);
-        if (
-            PackageTools.BuiltIn(configured)
-            && (
-                configured.ContainsKey(PackageTools.ProviderName)
-                || languages.Intersect(PackageTools.Languages, StringComparer.Ordinal).Any()
-            )
-        )
+        foreach (var (provider, builtIn) in PackageTools.Serving(configured, languages))
         {
-            var builtIn = PackageTools.Settings(configured);
-            listed[PackageTools.ProviderName] = builtIn with
+            listed[provider.Name] = builtIn with
             {
-                Only = builtIn.Only.Length > 0 ? builtIn.Only : [.. PackageTools.Offered],
+                Only = builtIn.Only.Length > 0 ? builtIn.Only : [.. provider.Offered],
             };
         }
 
@@ -531,7 +560,7 @@ internal sealed partial class UiReadService
                     {
                         item["command"] = command;
                     }
-                    if (ClientHookCleanup.CommandProblem(command) is { Length: > 0 } problem)
+                    if (ClientHookCleanup.Problem(target.Path, client) is { Length: > 0 } problem)
                     {
                         item["problem"] = problem;
                     }

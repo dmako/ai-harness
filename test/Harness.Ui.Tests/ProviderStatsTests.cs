@@ -140,6 +140,29 @@ public sealed class ProviderStatsTests
     });
 
     [Fact]
+    public Task AProviderOlderThanItsNewestReleaseSaysSoWithWhereToGetIt() => Ui.RunAsync(async () =>
+    {
+        const string Url = "https://github.com/DeusData/codebase-memory-mcp/releases/tag/v0.13.0";
+        var api = Api(Stats);
+        api.Answers[Root + "/providers"] = Providers.Replace(
+            "\"pack\":\"roslyn-backed-mcp\",",
+            "\"pack\":\"roslyn-backed-mcp\",\"update\":{\"installed\":\"0.12.1\",\"latest\":\"0.13.0\",\"url\":\"" + Url
+                + "\",\"detail\":\"codebase-memory-mcp 0.12.1 is older than its newest release, 0.13.0\",\"fix\":\"install codebase-memory-mcp 0.13.0 from "
+                + Url + "\"},",
+            StringComparison.Ordinal);
+        var (window, _, model) = await Ui.OpenMainAsync(1280, 800, api: api, address: "#/p/prj_fixture/agents/tools");
+        await Ui.UntilAsync(() => model.Page is ProjectPage { Body: AgentsViewModel { Tools.HasContent: true } });
+        Ui.Settle();
+        var card = ((AgentsViewModel)((ProjectPage)model.Page!).Body!).Tools.Used.Single();
+
+        card.HasUpdate.Should().BeTrue();
+        card.UpdateText.Should().Be("0.12.1 runs here; 0.13.0 is out.");
+        card.UpdateFix.Should().Contain(Url);
+        window.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "ProviderUpdate").IsEffectivelyVisible.Should().BeTrue();
+        window.Close();
+    });
+
+    [Fact]
     public Task AProviderWithoutCallsSaysSoAndADisabledOneHasNoCard() => Ui.RunAsync(async () =>
     {
         var (window, _, card) = await OpenAsync(Empty);

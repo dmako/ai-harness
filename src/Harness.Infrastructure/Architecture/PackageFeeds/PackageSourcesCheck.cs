@@ -31,19 +31,14 @@ public static class PackageSourcesCheck
             .For(globalConfigurationPath, http)
             .CheckSourcesAsync(settings, token)
             .ConfigureAwait(false);
-        return Health(read.Select(source => source.Key).ToArray(), problems, settings);
+        return Health(read.Select(source => source.Key).ToArray(), problems);
     }
 
     /// <summary>The check from what reading the sources gave.</summary>
-    public static HealthCheck Health(
-        IReadOnlyList<string> sources,
-        IReadOnlyList<PackageSourceProblem> problems,
-        NuGetSettings settings
-    )
+    public static HealthCheck Health(IReadOnlyList<string> sources, IReadOnlyList<PackageSourceProblem> problems)
     {
         ArgumentNullException.ThrowIfNull(sources);
         ArgumentNullException.ThrowIfNull(problems);
-        ArgumentNullException.ThrowIfNull(settings);
         if (problems.Count is 0)
         {
             return new(
@@ -59,40 +54,19 @@ public static class PackageSourcesCheck
             Name,
             "warn",
             "package metadata cannot be read from "
-                + string.Join(
-                    "; ",
-                    problems.Select(problem =>
-                        $"{problem.Source} ({problem.Location}): {problem.Kind}, {problem.Detail}"
-                    )
-                )
+                + string.Join("; ", problems.Select(problem => problem.Text))
                 + "; Architecture shows no upgrades or vulnerabilities from it",
-            string.Join("\n", problems.Select(problem => Fix(problem, settings)))
+            Fixes(problems)
         );
     }
 
-    private static string Fix(PackageSourceProblem problem, NuGetSettings settings) =>
-        problem.Kind switch
-        {
-            "unauthorized" => $"give '{problem.Source}' credentials in packageSourceCredentials of nuget.config or "
-                + "the user-level NuGet.Config (Username and ClearTextPassword, which may name an environment "
-                + "variable such as %FEED_TOKEN%): dotnet nuget update source "
-                + Quote(problem.Source)
-                + " --username <user> --password <token> --store-password-in-clear-text"
-                + (
-                    settings.Credentials.GetValueOrDefault(problem.Source) is { Problem.Length: > 0 } credential
-                        ? " (its credentials now: " + credential.Problem + ")"
-                        : ""
-                ),
-            "invalid" => $"point '{problem.Source}' at the feed's NuGet V3 service index (…/v3/index.json); "
-                + "V2 feeds are not read",
-            _ => $"check the URL of '{problem.Source}' and the network or proxy, or disable the source: "
-                + "dotnet nuget disable source "
-                + Quote(problem.Source),
-        };
+    /// <summary>Each source's fix on its own line, named when there are several.</summary>
+    internal static string Fixes(IReadOnlyList<PackageSourceProblem> problems) =>
+        problems.Count is 1
+            ? problems[0].Fix
+            : string.Join("\n", problems.Select(problem => problem.Label + ": " + problem.Fix));
 
-    private static string Quote(string key) => key.Contains(' ', StringComparison.Ordinal) ? "\"" + key + "\"" : key;
-
-    private static bool Enabled(string root, string globalConfigurationPath)
+    internal static bool Enabled(string root, string globalConfigurationPath)
     {
         try
         {

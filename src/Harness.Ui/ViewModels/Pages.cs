@@ -17,6 +17,12 @@ public sealed record NavProject(string Id, string Name, string Href, string Stat
     /// <summary>The project's language badge on Home; the same object for the project's whole life on the page.</summary>
     public ProjectLanguage Lang { get; init; } = ProjectLanguage.None;
 
+    /// <summary>
+    /// Its sync (why it is not synced, a sync running): the same object for the project's whole life on the page, so a
+    /// change reaches the row's mark and menu alone and the row is kept.
+    /// </summary>
+    public ProjectSync Sync { get; init; } = ProjectSync.None;
+
     public string Language => Lang.Text;
     public bool HasLanguage => Lang.HasText;
     public string Mark => ProjectInfo.MarkFor(Name);
@@ -25,7 +31,7 @@ public sealed record NavProject(string Id, string Name, string Href, string Stat
     public string WaitingTip => $"{Waiting} waiting for you: proposals, failing checks or unreadable state";
     public string StateIcon => Shell.StateIcon(StateKind);
 
-    public static NavProject Of(ProjectInfo p, Route route, string view) =>
+    public static NavProject Of(ProjectInfo p, Route route, string view, Func<string, ProjectSync>? sync = null) =>
         new NavProject(
             p.Id,
             p.DisplayName,
@@ -38,6 +44,7 @@ public sealed record NavProject(string Id, string Name, string Href, string Stat
         {
             ContextLine = p.Live.ContextAnswers30d > 0 ? $"{Overview.Pct(p.Live.ContextHitRate30d)} context hits" : "Context hits: N/A",
             AgentLine = p.LastMcp is { Length: > 0 } at ? "Agents " + Shell.Ago(at) : "Agents: N/A",
+            Sync = sync?.Invoke(p.Id) ?? ProjectSync.None,
         };
 }
 
@@ -301,6 +308,8 @@ public sealed partial class ProjectPage : PageViewModel
         _services = services;
         Id = project.Id;
         Project = project;
+        Sync = services.Syncs.For(project.Id);
+        Sync.Show(project);
         Show(route);
         _ = LoadStackAsync();
     }
@@ -308,6 +317,13 @@ public sealed partial class ProjectPage : PageViewModel
     public string Id { get; }
 
     public string HealthHref => Route.ProjectHref(Id, "health");
+
+    /// <summary>Its sync: the notice while it is not synced, a sync running or one that failed.</summary>
+    public ProjectSync Sync { get; }
+
+    /// <summary>Syncs the project (joins its sync already running, from the sidebar or Health).</summary>
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private Task SyncNowAsync() => _services.Syncs.SyncAsync(Id);
 
     [ObservableProperty]
     public partial ProjectStack? Stack { get; private set; }
@@ -375,6 +391,7 @@ public sealed partial class ProjectPage : PageViewModel
     public void Update(ProjectInfo project, Route route)
     {
         Project = project;
+        Sync.Show(project);
         (Body as OverviewViewModel)?.Update(project);
         (Body as WorkViewModel)?.Update(project, route);
         (Body as KnowledgeViewModel)?.Update(project, route);

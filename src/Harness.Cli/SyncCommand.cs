@@ -186,6 +186,11 @@ internal sealed class SyncCommand(
             await output.WriteLineAsync($"Metrics   complexity {result.Metrics}");
         }
 
+        if (result.SideEffects.Length > 0)
+        {
+            await output.WriteLineAsync($"Metrics   side effects {result.SideEffects}");
+        }
+
         await output.WriteLineAsync("\nSynced.");
     }
 

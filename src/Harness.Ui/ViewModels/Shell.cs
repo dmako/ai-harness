@@ -58,7 +58,8 @@ public static class Shell
         IReadOnlyList<ProjectInfo> projects,
         Route route,
         int cap,
-        IReadOnlyList<string>? order = null
+        IReadOnlyList<string>? order = null,
+        Func<string, Services.ProjectSync>? sync = null
     )
     {
         var members = w.Members.Select(m => projects.FirstOrDefault(p => p.Id == m.ProjectId)).OfType<ProjectInfo>().ToArray();
@@ -78,7 +79,7 @@ public static class Shell
             Route.WorkspaceHref(w.Name),
             members.Sum(p => p.Waiting),
             route.Page is "workspace" && route.Workspace == w.Name,
-            [.. shown.Select(p => NavProject.Of(p, route, view))],
+            [.. shown.Select(p => NavProject.Of(p, route, view, sync))],
             members.Length - shown.Length
         )
         {

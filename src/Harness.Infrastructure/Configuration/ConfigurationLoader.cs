@@ -315,10 +315,23 @@ public static class ConfigurationLoader
         return Packs.Contains(name, StringComparer.Ordinal) || RemovedPacks.Contains(name) ? name : "";
     }
 
-    /// <summary>A table without a pack: [providers.search] without a type is the built-in search.</summary>
+    /// <summary>
+    /// A table without a pack: [providers.search] without a type is the built-in search, and [providers.npm] without a
+    /// type is the built-in npm provider while it sets only the keys that provider takes (one with a command or any
+    /// other key of its own is the user's own MCP server, as before the built-in provider).
+    /// </summary>
     private static void Unpacked(string name, JsonObject table)
     {
-        if (name == SearchTools.ProviderName && string.IsNullOrEmpty(table["type"]?.GetValue<string>()))
+        if (!string.IsNullOrEmpty(table["type"]?.GetValue<string>()))
+        {
+            return;
+        }
+
+        if (
+            name == SearchTools.ProviderName
+            || name == PackageTools.NpmProviderName
+                && table.All(pair => PackageTools.Keys.Contains(pair.Key, StringComparer.Ordinal))
+        )
         {
             table["type"] = SearchTools.ProviderType;
         }

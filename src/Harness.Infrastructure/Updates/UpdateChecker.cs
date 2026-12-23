@@ -62,9 +62,14 @@ public sealed class UpdateOptions
 /// <summary>
 /// Asks GitHub's releases API for the newest release (prereleases only when asked for) and compares it with this
 /// version. The answer is kept in the global folder (update-check.json) for a day, a failure for an hour, so harness
-/// asks GitHub at most once a day; a failure is never thrown: the newest version is then unknown.
+/// asks GitHub at most once a day; a failure is never thrown: the newest version is then unknown. Another tool's
+/// releases (codebase-memory-mcp, TASK-0279) are checked the same way with their own address and cache file.
 /// </summary>
-public sealed class UpdateChecker(string globalDirectory, UpdateOptions? options = null)
+public sealed class UpdateChecker(
+    string globalDirectory,
+    UpdateOptions? options = null,
+    string cacheName = "update-check.json"
+)
 {
     public static readonly TimeSpan CacheFor = TimeSpan.FromDays(1);
     public static readonly TimeSpan FailureCacheFor = TimeSpan.FromHours(1);
@@ -73,7 +78,24 @@ public sealed class UpdateChecker(string globalDirectory, UpdateOptions? options
 
     private readonly UpdateOptions _options = options ?? new UpdateOptions();
 
-    public string CachePath => Path.Combine(globalDirectory, "update-check.json");
+    public string CachePath => Path.Combine(globalDirectory, cacheName);
+
+    /// <summary>
+    /// The kept answer, however old, without asking GitHub (null when there is none, or it was kept for the other
+    /// prerelease choice), and whether it is due again: older than a day (an hour after a failure), or missing.
+    /// </summary>
+    public (UpdateStatus? Status, bool Due) Kept(string current, bool prerelease)
+    {
+        var now = _options.Time.GetUtcNow();
+        var cached = ReadCache();
+        if (cached is null || cached.Prerelease != prerelease)
+        {
+            return (null, true);
+        }
+        var due =
+            now - cached.CheckedAt >= (cached.Error is null ? CacheFor : FailureCacheFor) || cached.CheckedAt > now;
+        return (Status(current, cached), due);
+    }
 
     /// <param name="current">This harness's version.</param>
     /// <param name="prerelease">Count prereleases as candidates.</param>

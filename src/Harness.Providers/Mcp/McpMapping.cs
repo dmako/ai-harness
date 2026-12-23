@@ -111,7 +111,7 @@ internal static class McpMapping
                 var replacement = values.GetValueOrDefault(name, "");
                 if (replacement.Length > 0)
                 {
-                    result[key] = name is "limit" or "limit_more" or "budget"
+                    result[key] = name is "limit" or "limit_more" or "budget" or "line" or "column"
                         ? long.Parse(replacement, CultureInfo.InvariantCulture)
                         : replacement;
                 }

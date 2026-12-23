@@ -221,7 +221,14 @@ internal sealed class DoctorCommand(
                 if (Directory.Exists(root))
                 {
                     var inspection = await lifecycle.InspectAsync(root, cancellationToken);
-                    checks = [.. inspection.Checks(information.Version)];
+                    checks =
+                    [
+                        .. inspection.Checks(information.Version),
+                        .. Harness.Cli.Hooks.HookCommandRunner.ClientHookChecks(
+                            Harness.Infrastructure.Clients.ClientPaths.Current(),
+                            inspection.Location.Root
+                        ),
+                    ];
                     if (await PackageSourcesAsync(inspection, cancellationToken) is { } packages)
                     {
                         checks.Add(packages);
@@ -284,6 +291,10 @@ internal sealed class DoctorCommand(
             List<HealthCheck> checks =
             [
                 .. inspection.Checks(information.Version),
+                .. Harness.Cli.Hooks.HookCommandRunner.ClientHookChecks(
+                    Harness.Infrastructure.Clients.ClientPaths.Current(),
+                    inspection.Location.Root
+                ),
                 .. await Harness.Cli.Scm.ScmDoctor.ChecksAsync(
                     ScmStore,
                     inspection.Scm,
@@ -294,6 +305,11 @@ internal sealed class DoctorCommand(
             if (await PackageSourcesAsync(inspection, cancellationToken) is { } packages)
             {
                 checks.Add(packages);
+            }
+
+            if (await NpmRegistriesAsync(inspection, cancellationToken) is { } registries)
+            {
+                checks.Add(registries);
             }
 
             failed = checks.Any(check => check.Level == "fail");
@@ -325,6 +341,19 @@ internal sealed class DoctorCommand(
             )
             : null;
 
+    /// <summary>Whether the npm registries of the repository's package folders can be read (TASK-0287).</summary>
+    private async Task<HealthCheck?> NpmRegistriesAsync(ProjectInspection inspection, CancellationToken token) =>
+        inspection.GitError is null
+            ? await Harness.Infrastructure.Architecture.PackageFeeds.NpmRegistriesCheck.CheckAsync(
+                inspection.Location.Root,
+                lifecycle.GlobalConfigurationPath,
+                null,
+                null,
+                null,
+                token
+            )
+            : null;
+
     /// <summary>
     /// 'harness doctor --fix &lt;check&gt;': applies the fix harness can make itself, showing the change (only showing
     /// it with --dry-run): roslyn-config, which writes the proposed roslyn-backed-mcp settings, and workspace.
@@ -341,8 +370,13 @@ internal sealed class DoctorCommand(
             return await WorkspaceFixAsync(settings, cancellationToken);
         }
 
+        if (settings.Fix == CodebaseMemoryAutoIndex.Name)
+        {
+            return await AutoIndexFixAsync(settings, cancellationToken);
+        }
+
         await output.WriteLineAsync(
-            $"harness doctor --fix: no fix for '{settings.Fix}' (fixable: {RoslynProviderCheck.Name}, {ProviderWorkspaceView.Check})",
+            $"harness doctor --fix: no fix for '{settings.Fix}' (fixable: {RoslynProviderCheck.Name}, {ProviderWorkspaceView.Check}, {CodebaseMemoryAutoIndex.Name})",
             CancellationToken.None
         );
         return 2;
@@ -400,6 +434,40 @@ internal sealed class DoctorCommand(
         }
 
         return fix.File.Ok ? 0 : 1;
+    }
+
+    /// <summary>
+    /// 'harness doctor --fix codebase-memory-index': runs codebase-memory's 'config set auto_index true' (only
+    /// showing it with --dry-run), so it indexes a repository on its own (TASK-0281).
+    /// </summary>
+    private async Task<int> AutoIndexFixAsync(DoctorSettings settings, CancellationToken cancellationToken)
+    {
+        var fix = await CodebaseMemoryAutoIndex.ApplyAsync(
+            settings.Project,
+            lifecycle.GlobalConfigurationPath,
+            settings.DryRun,
+            cancellationToken
+        );
+        if (settings.Json)
+        {
+            var json = new System.Text.Json.Nodes.JsonObject
+            {
+                ["changed"] = fix.Changed,
+                ["ok"] = fix.Ok,
+                ["message"] = fix.Message,
+                ["provider"] = fix.Provider,
+            };
+            await output.WriteLineAsync(json.ToJsonString(), CancellationToken.None);
+            return fix.Ok ? 0 : 1;
+        }
+
+        await output.WriteLineAsync(fix.Message, CancellationToken.None);
+        if (fix.Changed && settings.DryRun)
+        {
+            await output.WriteLineAsync("Dry run: nothing was changed.", CancellationToken.None);
+        }
+
+        return fix.Ok ? 0 : 1;
     }
 
     /// <summary>

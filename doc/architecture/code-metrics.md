@@ -107,13 +107,21 @@ per enabled language: bins of five, the thresholds as lines, and a table of
 every bin. It counts every function, reported or not, using the exact C# values
 the last sync stored.
 
+Below each histogram the five most complex functions are listed; *Load more*
+adds the next five while more remain (the endpoint pages each language with
+`language`, `offset` and `limit`, and says `more`). A function past the note
+threshold carries its complexity finding (TASK-0277): the row shows the task
+that finding is linked to, opening its dialog, or offers to make one with the
+same `task` finding action as the smells, which can also unlink it. A reload
+asks as many functions again as were loaded, so rows and chips stay.
+
 ## Platforms
 
 The server runs wherever `dnx` (the .NET 10 SDK or later) does, so exact values
 are available on Windows, Linux and macOS. CI runs the real server's test
-(`RealRoslynComplexityTests`) ten times in a row on each platform. Its first
-runs passed 10 of 10 on windows-2025, ubuntu-24.04 and macos-15 at 6 to 11 s
-each, so exact complexity is on by default; `enabled = false` keeps C# to the
+(`RealRoslynComplexityTests`) with the other tests on each platform. Before
+that it ran ten times in a row there, passing 10 of 10 on windows-2025,
+ubuntu-24.04 and macos-15 at 6 to 11 s each, so exact complexity is on by default; `enabled = false` keeps C# to the
 counts from source. On macOS the server names files under the resolved root
 (`/private/var` for `/var`), so a measured path is joined to the file harness
 asked for by its end.

@@ -15,8 +15,8 @@ namespace Harness.Integration.Providers;
 /// <summary>
 /// The pinned Roslyn-Backed-MCP measures a sample project (TASK-0245): every member harness counts is matched with the
 /// server's value, the values agree with harness's own count, and measuring stays well within a sync's time. Runs the
-/// real server through dnx (it downloads it from nuget.org), so only with HARNESS_REAL_ROSLYN=1; CI runs it on
-/// Windows, Linux and macOS ten times in a row.
+/// real server through dnx (it downloads it from nuget.org), so only with HARNESS_REAL_ROSLYN=1; CI sets it on
+/// Windows, Linux and macOS.
 /// </summary>
 [Collection("Provider processes")]
 public sealed class RealRoslynComplexityTests

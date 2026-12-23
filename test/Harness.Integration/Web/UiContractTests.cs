@@ -23,6 +23,46 @@ public sealed class UiContractTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task SideEffectsOfferTheRoslynSwitchAndTheProjectsOwnTableWithdrawsIt()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        // a dnx that is only found, never run
+        var tools = Path.Combine(fixture.DirectoryRoot, "dnx-on-path");
+        Directory.CreateDirectory(tools);
+        await File.WriteAllTextAsync(Path.Combine(tools, OperatingSystem.IsWindows() ? "dnx.cmd" : "dnx"), "", Token);
+        var path = tools + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH");
+        await using var server = await UiFixture.StartAsync(
+            fixture,
+            environment: new Dictionary<string, string> { ["PATH"] = path }
+        );
+        var id = (string)JsonNode.Parse(await server.Client.GetStringAsync("/api/projects", Token))!["projects"]![0]!["id"]!;
+        var api = new HarnessApi(server.Client) { Origin = "http://" + server.Client.BaseAddress!.Authority };
+        var global = fixture.Lifecycle.GlobalConfigurationPath;
+
+        var roslyn = (await api.ToolsAsync(Token)).Tools.Single(t => t.Name == "roslyn-backed-mcp");
+        (roslyn.State, roslyn.Title).Should().Be(("available", "Roslyn-Backed-MCP"));
+        var before = await api.SideEffectsAsync(id, 0, 20, null, Token);
+        before.State.Should().Be("unavailable");
+        before.Reason.Should().NotContain("global configuration");
+        (before.Enable!.Tool, before.Enable.Config).Should().Be(("roslyn-backed-mcp", global));
+
+        // the project turns it off: a switch for the machine would change nothing
+        var project = Path.Combine(fixture.Root, ".harness", "config.toml");
+        var own = File.Exists(project) ? await File.ReadAllTextAsync(project, Token) : "";
+        await File.WriteAllTextAsync(project, own + "\n[providers.roslyn-backed-mcp]\nenabled = false\n", Token);
+        var blocked = await api.SideEffectsAsync(id, 0, 20, null, Token);
+        blocked.Enable.Should().BeNull();
+        blocked.Reason.Should().Contain("turns it off").And.Contain(Path.Combine(".harness", "config.toml"));
+        await File.WriteAllTextAsync(project, own, Token);
+
+        var switched = await api.SwitchToolAsync(before.Enable.Tool, true, Token);
+        switched.Result.Message.Should().Contain("[providers.roslyn-backed-mcp]");
+        var after = await api.SideEffectsAsync(id, 0, 20, null, Token);
+        (after.State, after.Enable).Should().Be(("waiting", null));
+        after.Fix.Should().Be("harness doctor --fix workspace");
+    }
+
+    [Fact]
     public async Task TheUiContractsReadWriteAndFollowARealHarnessUi()
     {
         using var fixture = await SyncFixture.CreateAsync();
@@ -284,9 +324,56 @@ public sealed class UiContractTests
         (await api.StackAsync(id, Token)).Stack!.Runtime!.Name.Should().Be(".NET");
         var complexity = (await api.ComplexityAsync(id, Token)).Languages.Should().ContainSingle().Subject;
         (complexity.Language, complexity.Max).Should().Be(("csharp", 15));
-        complexity.Top.Should().Contain(f => f.Name == "Rules.Grade");
+        complexity.Top.Select(f => f.Name).Should().Equal("Rules.Grade", "Program.Main");
+        complexity.More.Should().BeFalse();
+        complexity.Top[0].Finding.Should().NotBeNull("past the note threshold a function has its finding");
+        var grade = complexity.Top[0].Finding!;
+        grade.Kind.Should().Be("complexity");
+        grade.Mark.Should().BeNull();
+        complexity.Top[1].Finding.Should().BeNull("below the thresholds there is no finding");
+        // its finding made a task, as Smells makes it: the function shows the task
+        await api.FindingAsync(id, "task", new FindingAction { Key = grade.Key!, Project = "" }, Token);
+        var linked = (await api.ComplexityAsync(id, Token)).Languages.Single().Top[0].Finding?.Mark;
+        linked!.State.Should().Be("task");
+        linked.TaskId.Should().StartWith("ARCH-");
+        // pages: one function at a time, saying whether more follow
+        var first = (await api.ComplexityAsync(id, "csharp", 0, 1, Token)).Languages.Should().ContainSingle().Subject;
+        (first.Top.Single().Name, first.More).Should().Be(("Rules.Grade", true));
+        var second = (await api.ComplexityAsync(id, "csharp", 1, 1, Token)).Languages.Single();
+        (second.Top.Single().Name, second.More).Should().Be(("Program.Main", false));
+        (await api.ComplexityAsync(id, "go", 0, 5, Token)).Languages.Should().BeEmpty("only the language asked for answers");
         var coupling = await api.CouplingAsync(id, Token);
         coupling.Hotspots.Should().Contain(h => h.Path == "src/Fixture.Core/Rules.cs");
+        // side effects: unavailable without a provider or answers (no 500), then what syncs stored, paged and by scope
+        var none = await api.SideEffectsAsync(id, 0, 20, null, Token);
+        (none.State, none.Rows.Count, none.More).Should().Be(("unavailable", 0, false));
+        none.Reason.Should().Contain("find_type_mutations");
+        UiFixtureShapeTests.SideEffects(fixture, id);
+        var effects = await api.SideEffectsAsync(id, 0, 20, null, Token);
+        effects.State.Should().Be("partial");
+        effects.Reason.Should().Contain("no running roslyn-backed-mcp server").And.Contain("no longer enabled");
+        (effects.Files, effects.Total, effects.Types, effects.Members).Should().Be((1, 3, 1, 2));
+        effects
+            .Rows.Select(r => (r.Type, r.Name, r.Level))
+            .Should()
+            .Equal(("Fixture.Core.Store", "Save", "info"), ("Fixture.Core.Store", "Name", (string?)null));
+        effects.Rows[0].Scopes.Should().Equal("IO");
+        (effects.Rows[0].Callers, effects.Rows[0].Later, effects.Rows[0].Line).Should().Be((1, 1, 9));
+        effects
+            .Scopes.Select(s => (s.Scope, s.Members, s.Level))
+            .Should()
+            .Equal(
+                ("FieldWrite", 1, "off"),
+                ("CollectionWrite", 0, "off"),
+                ("IO", 1, "info"),
+                ("Network", 0, "info"),
+                ("Process", 0, "info"),
+                ("Database", 0, "info")
+            );
+        var paged = await api.SideEffectsAsync(id, 0, 1, null, Token);
+        (paged.Rows.Single().Name, paged.More).Should().Be(("Save", true));
+        var fields = await api.SideEffectsAsync(id, 0, 20, "FieldWrite", Token);
+        (fields.Rows.Single().Name, fields.Members).Should().Be(("Name", 1));
         (await api.PackageMarksAsync(id, [], Token)).Packages.Should().BeEmpty();
 
         // the workspace pages: system, build dependencies, stack, findings rollup, issues, shared code, a library, members

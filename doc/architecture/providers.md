@@ -94,3 +94,51 @@ the other providers still serve; one that sets `enabled = false` is ignored. The
 Users can override commands, filters and capability mappings in TOML. Protocol
 and process-worker tests run with deterministic local test servers; installed
 backends have separately enabled smoke tests.
+
+codebase-memory's pack only refreshes an index that exists (`[refresh]`); a
+repository gets its first index from codebase-memory itself, through its per-user
+`auto_index` setting (off by default) or an `index_repository` call by hand.
+`CodebaseMemoryAutoIndex` is the doctor check `codebase-memory-index` (TASK-0281):
+it reads `<command> config get auto_index`, warns while it is false, and is skipped
+without an enabled provider or a runnable executable. `harness doctor --fix
+codebase-memory-index` runs `<command> config set auto_index true` (shown first with
+`--dry-run`, and in harness ui like the Roslyn settings fix) and `provider_status`
+reports it under `configuration` while the setting is off.
+
+On Windows next to Codex's sandbox, codebase-memory-mcp (0.10.8 and later)
+refuses to create its coordination endpoint under `%LOCALAPPDATA%`, because
+Codex grants the local group `CodexSandboxUsers` Modify on the profile
+([codebase-memory-mcp#2023](https://github.com/DeusData/codebase-memory-mcp/issues/2023));
+`CBM_RUNTIME_DIR` naming an owner-only folder outside the profile works around
+it, `CBM_CACHE_DIR` does not. `CodebaseMemoryRuntimeCheck` is the doctor check
+`codebase-memory-runtime` (TASK-0282): with an enabled codebase-memory provider
+and Codex's sandbox present (the group exists, or the `%LOCALAPPDATA%` chain up
+to the profile grants write access to a principal other than the user, SYSTEM
+or Administrators), it reads `CBM_RUNTIME_DIR` as the provider process sees it
+(its `env` block, else harness's environment) and warns while it is unset,
+names a missing folder, or names a folder (or a parent) that grants write
+access to another principal. The operating-system probes sit behind
+`IRuntimeSecurity`, so tests decide every case without Codex. The warning
+gives the PowerShell steps and has no automatic fix; harness ui's provider card
+shows it ahead of the auto_index check and `provider_status` under
+`configuration`. Core's `CodebaseMemoryRuntime` recognizes codebase-memory's
+`secure CLI coordination could not be created` / `grants mutation rights ...
+to untrusted identity` error: a failed start's health and a failed call's
+`ProviderException` carry its hint instead of the generic start failure.
+
+The codebase-memory pack supports codebase-memory-mcp 0.11 to 0.13 (earlier
+versions through its `chain` fallbacks) and is tested with 0.12.1 and 0.13.0
+(TASK-0279): 0.13.0 answers every tool the pack calls in 0.12.1's shapes and
+rebuilds each index in full once after upgrading. Its refresh passes
+`index_worktree = true` (0.13 and later; earlier versions ignore it), so
+codebase-memory's own `ignore_worktrees` setting does not skip a worktree index
+harness refreshes. `CodebaseMemoryRelease` says when the installed version (the
+one its running server reported in `serverInfo`, else what `--version` prints) is
+older than its newest release, never below 0.13.0: the release is read like
+harness's own (`UpdateChecker`, kept in `codebase-memory-release.json` for a day),
+but asked in the background and never waited for, and not at all offline,
+with `HARNESS_UPDATE_OFFLINE` or `[update] check = false`. `provider_status` shows
+it as the provider's `update` (with `version`, what the server reported), harness
+ui on the provider card, and Machine › Tools as the version line of
+codebase-memory-mcp with where to get the newer release; harness never installs
+it.
