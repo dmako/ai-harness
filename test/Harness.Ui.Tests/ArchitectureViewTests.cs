@@ -1064,7 +1064,7 @@ public sealed class ArchitectureViewTests
         var api = Api();
         api.Answers[Root + "/structure"] = PackagesStructure();
         api.Answers[Root + "/packages"] = PackagesMarks;
-        api.Delays[Root + "/packages"] = TimeSpan.FromMilliseconds(500);
+        api.Delays[Root + "/packages"] = TimeSpan.FromSeconds(2);
         var (window, _, model) = await OpenAsync("architecture/packages", api);
         var architecture = Architecture(model);
         architecture.ShowsPackages.Should().BeTrue();
