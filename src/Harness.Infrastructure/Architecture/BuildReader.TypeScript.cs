@@ -673,7 +673,7 @@ public sealed partial class BuildReader
         return directory is "" or "." || relative.Length > 0;
     }
 
-    private static bool Glob(string glob, string directory)
+    internal static bool Glob(string glob, string directory)
     {
         if (glob.StartsWith("./", StringComparison.Ordinal))
         {
@@ -701,7 +701,7 @@ public sealed partial class BuildReader
         );
     }
 
-    private static bool TsGenerated(string file) => file.Split('/').Any(Generated.Contains);
+    internal static bool TsGenerated(string file) => file.Split('/').Any(Generated.Contains);
 
     private static bool TsTest(string file) =>
         Path.GetFileName(file).Contains(".test.", StringComparison.Ordinal)

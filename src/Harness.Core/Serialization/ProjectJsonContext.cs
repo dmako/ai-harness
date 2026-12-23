@@ -48,6 +48,7 @@ namespace Harness.Core.Serialization;
 [JsonSerializable(typeof(Harness.Core.Architecture.OfferedPackage))]
 [JsonSerializable(typeof(Harness.Core.Architecture.ProjectArchitecture))]
 [JsonSerializable(typeof(Harness.Core.Architecture.ProjectBuild))]
+[JsonSerializable(typeof(Harness.Core.Architecture.PackageInventory))]
 [JsonSerializable(typeof(Harness.Core.Architecture.ProjectStack))]
 [JsonSerializable(typeof(Harness.Core.Architecture.ProjectStackSummary))]
 [JsonSerializable(typeof(Harness.Core.Architecture.RuleReference))]

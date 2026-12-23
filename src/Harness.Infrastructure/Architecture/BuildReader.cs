@@ -460,7 +460,7 @@ public sealed partial class BuildReader(AnalysisRepository repository, Ecosystem
 
     private static string? Empty(string value) => value.Length is 0 ? null : value;
 
-    private static bool DotnetSkipped(string file) =>
+    internal static bool DotnetSkipped(string file) =>
         file.Split('/')
             .Any(part =>
                 part.StartsWith('.', StringComparison.Ordinal)
