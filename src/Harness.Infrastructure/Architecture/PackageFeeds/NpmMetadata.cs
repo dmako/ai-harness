@@ -186,7 +186,7 @@ public sealed class NpmMetadata(
                 () => _registry.ManifestAsync(settings, registry, name, version, token)
             )
             .ConfigureAwait(false);
-        cache.SaveDocument(registry, "manifests", key, manifest is null ? "" : Serialize(manifest));
+        cache.SaveDocument(registry, "manifests", key, manifest is null ? "" : Serialize(manifest), Now);
         return manifest;
     }
 
@@ -217,7 +217,7 @@ public sealed class NpmMetadata(
         }
 
         var hits = await _registry.SearchAsync(settings, registry, text.Trim(), size, token).ConfigureAwait(false);
-        cache.SaveDocument(registry, "search", key, SerializeSearch(hits));
+        cache.SaveDocument(registry, "search", key, SerializeSearch(hits), Now);
         return hits;
     }
 

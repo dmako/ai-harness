@@ -175,7 +175,8 @@ public static class ClientHookCleanup
     {
         var (exe, rest) = SplitExecutable(command);
         var words = rest.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        var name = Path.GetFileName(exe);
+        // Both separators on every OS: a Windows entry (C:\...\harness.exe) is read on POSIX hosts too.
+        var name = exe[(exe.LastIndexOfAny(['/', '\\']) + 1)..];
         return name is "harness" or "harness.exe" && words.Length >= 2 && words[0] is "hook" && words[1] == subcommand;
     }
 

@@ -151,8 +151,22 @@ public sealed class NpmMetadataCache(string directory)
         }
     }
 
-    public void SaveDocument(string registry, string kind, string key, string text) =>
-        WriteText(NamePath(registry, kind, key), text);
+    /// <summary>Stores a document; its file time records <paramref name="fetched"/>, which Document reads back.</summary>
+    public void SaveDocument(string registry, string kind, string key, string text, DateTimeOffset fetched)
+    {
+        var path = NamePath(registry, kind, key);
+        WriteText(path, text);
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.SetLastWriteTimeUtc(path, fetched.UtcDateTime);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        { /* The file's own time then stands for when it was fetched. */
+        }
+    }
 
     /// <summary>
     /// When the cache's packuments and advisories last changed, from their folders' times: part of what decides
