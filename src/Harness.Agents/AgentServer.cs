@@ -141,7 +141,15 @@ internal sealed class AgentServer : IAsyncDisposable
         var accept = AcceptAsync(token);
         if (_options.Start.Prompt.Trim().Length > 0)
         {
-            await CommandAsync(new JsonObject { ["op"] = "send", ["text"] = _options.Start.Prompt }, token);
+            try
+            {
+                await CommandAsync(new JsonObject { ["op"] = "send", ["text"] = _options.Start.Prompt }, token);
+            }
+            catch (Exception exception) when (token.IsCancellationRequested && Startup(exception))
+            {
+                // closed, or the host was stopped, before the client took the prompt: the session ends below as usual
+                Record("cancelled");
+            }
         }
         var exited = _session.Exited;
         var watch = WatchIdleAsync(token);
