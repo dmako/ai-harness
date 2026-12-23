@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 using Harness.Core.Memory;
+using Harness.Core.Projects;
 using Harness.Core.Web;
 using Harness.Infrastructure.Configuration;
 using Harness.Infrastructure.Memory;
@@ -138,6 +140,34 @@ internal sealed partial class UiReadService
         return result;
     }
 
+    /// <summary>The project syncs harness ui runs now, by project root.</summary>
+    private static readonly ConcurrentDictionary<string, Lazy<Task<JsonObject>>> Syncing = new(PathIdentity.Comparer);
+
+    /// <summary>
+    /// One harness sync per project at a time: a request while one runs (another tab, the sidebar and the project page)
+    /// joins it and gets its answer. The sync runs to its end even when a request waiting for it goes away.
+    /// </summary>
+    private static async Task<JsonObject> SyncOnceAsync(string root, CancellationToken token)
+    {
+        Lazy<Task<JsonObject>>? mine = null;
+        mine = new(() => RunSyncAsync(root, () => Syncing.TryRemove(new(root, mine!))));
+        var running = Syncing.GetOrAdd(root, mine);
+        var result = await running.Value.WaitAsync(token);
+        return result.DeepClone().AsObject();
+    }
+
+    private static async Task<JsonObject> RunSyncAsync(string root, Func<bool> done)
+    {
+        try
+        {
+            return await HarnessFix.RunAsync(root, ["sync"], CancellationToken.None);
+        }
+        finally
+        {
+            done();
+        }
+    }
+
     private async Task<JsonNode?> FixAsync(JsonObject project, JsonObject body, CancellationToken token)
     {
         RequirePresent(project);
@@ -145,7 +175,7 @@ internal sealed partial class UiReadService
         var root = UiProjectCatalog.Text(project, "root");
         if (fields.Flag("sync"))
         {
-            return await HarnessFix.RunAsync(root, ["sync"], token);
+            return await SyncOnceAsync(root, token);
         }
 
         var name = fields.Text("check");

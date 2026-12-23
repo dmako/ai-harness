@@ -19,6 +19,7 @@ public sealed class UiServices : IDisposable
         Toasts = toasts ?? new ToastService();
         Live = live ?? new LiveUpdates(() => Dialogs.IsOpen);
         TaskDetails = new TaskDetails(api, Live);
+        Syncs = new ProjectSyncs(api, Toasts, Live);
     }
 
     public HarnessApi Api { get; }
@@ -29,6 +30,9 @@ public sealed class UiServices : IDisposable
 
     /// <summary>What a task's dialog reads, kept briefly and fetched ahead when a card is pointed at.</summary>
     public TaskDetails TaskDetails { get; }
+
+    /// <summary>Syncing a project from the page, one sync per project at a time, and each project's sync state.</summary>
+    public ProjectSyncs Syncs { get; }
 
     /// <summary>
     /// A write from the page (app.js post() then afterWrite()): sent through the API's one write path, then "Done"

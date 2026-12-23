@@ -146,6 +146,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             }
         );
 
+    /// <summary>
+    /// Syncs project <paramref name="id"/> (a sidebar row's Sync), whatever page is shown; while its sync runs, asking
+    /// again joins it.
+    /// </summary>
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private Task SyncProjectAsync(string id) => Services.Syncs.SyncAsync(id);
+
     /// <summary>Goes to <paramref name="href"/> (a sidebar row, a tab, a link inside a page).</summary>
     [RelayCommand]
     public void Navigate(string href) => Navigation.Go(href);
@@ -435,12 +442,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void Sidebar(Route route)
     {
         var view = route.Page is "project" ? route.View : "";
+        // each project's sync state goes to its one shared object: the rows keep it and are not rebuilt for it
+        Services.Syncs.Show(_projects);
         Lists.Sync(
             Workspaces,
             ArrangedWorkspaces()
-                .Select(w => Folded(Shell.Card(w, _projects, route, NavCap, MemberOrder(w.Id)), w, route))
+                .Select(w =>
+                    Folded(Shell.Card(w, _projects, route, NavCap, MemberOrder(w.Id), Services.Syncs.For), w, route)
+                )
         );
-        Lists.Sync(Outside, ArrangedOutside().Select(p => NavProject.Of(p, route, view)));
+        Lists.Sync(Outside, ArrangedOutside().Select(p => NavProject.Of(p, route, view, Services.Syncs.For)));
         HasOutside = Outside.Count > 0;
         HasOrder =
             _order.Workspaces.Count > 0 || _order.Projects.Count > 0 || _order.Members.Values.Any(ids => ids.Count > 0);

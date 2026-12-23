@@ -1069,6 +1069,60 @@ public sealed class UiWriteTests
         tasks.List(new(), Token).Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task SyncNowSyncsANeverSyncedAndAStaleProjectOnceAtATimeAndTheProjectsListSaysWhyItIsNotSynced()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        await using var server = await UiFixture.StartAsync(fixture);
+        var fix = $"/api/projects/{ProjectId(fixture)}/fix";
+
+        // never synced: the projects list says why, and Sync now (the fix endpoint's sync) syncs it
+        (await StaleAsync(server))
+            .Should()
+            .StartWith("this worktree has never been synced");
+        var synced = await PostAsync(server.Client, fix, """{"sync":true}""");
+        synced["ok"]!.GetValue<bool>().Should().BeTrue(synced.ToJsonString());
+        synced["message"]!.GetValue<string>().Should().Be("harness sync done");
+        (await StaleAsync(server)).Should().BeEmpty();
+
+        // stale (HEAD moved): two at once are one sync, and both get its answer
+        fixture.Write("c.cs", "c");
+        await fixture.CommitAsync("next");
+        (await StaleAsync(server)).Should().StartWith("HEAD moved since the last sync");
+        var runs = SyncRuns(fixture);
+        var both = await Task.WhenAll(
+            PostAsync(server.Client, fix, """{"sync":true}"""),
+            PostAsync(server.Client, fix, """{"sync":true}""")
+        );
+        both.Select(answer => answer["ok"]!.GetValue<bool>()).Should().Equal(true, true);
+        SyncRuns(fixture).Should().Be(runs + 1, "a sync asked for while one runs joins it");
+        (await StaleAsync(server)).Should().BeEmpty();
+
+        // a provider's refresh that failed in the last sync, or a last sync that failed, leave it not synced
+        fixture.Sql("UPDATE sync_state SET providers_stale=1");
+        (await StaleAsync(server)).Should().StartWith("a provider's index refresh failed in the last sync");
+        fixture.Sql("UPDATE sync_state SET providers_stale=0");
+        fixture.Sql("UPDATE sync_runs SET status='failed', error='disk full' WHERE id=(SELECT MAX(id) FROM sync_runs)");
+        (await StaleAsync(server))
+            .Should()
+            .Be("the last sync failed: disk full; indexed results may be out of date (run 'harness sync')");
+        (await PostAsync(server.Client, fix, """{"sync":true}"""))["ok"]!.GetValue<bool>().Should().BeTrue();
+        (await StaleAsync(server)).Should().BeEmpty();
+    }
+
+    private static async Task<string> StaleAsync(UiFixture server) =>
+        (await UiTests.ReadAsync(server.Client, "/api/projects"))["projects"]![0]!["live"]!["stale"]?.GetValue<string>()
+        ?? "";
+
+    private static long SyncRuns(SyncFixture fixture)
+    {
+        using var database = fixture.Database();
+        using var connection = database.OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM sync_runs";
+        return (long)command.ExecuteScalar()!;
+    }
+
     internal static string ProjectId(SyncFixture fixture) =>
         fixture.Lifecycle.Registry.Load()["projects"]![0]!["id"]!.GetValue<string>();
 

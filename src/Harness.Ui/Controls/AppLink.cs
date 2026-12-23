@@ -1,3 +1,4 @@
+using System.Windows.Input;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -18,6 +19,25 @@ public sealed class AppLink : Button
         "Navigate",
         RoutingStrategies.Bubble
     );
+
+    /// <summary>A command its context menu offers after Open in new tab and Copy link (a sidebar row's Sync).</summary>
+    public static readonly StyledProperty<ICommand?> MenuCommandProperty = AvaloniaProperty.Register<
+        AppLink,
+        ICommand?
+    >(nameof(MenuCommand));
+
+    public static readonly StyledProperty<object?> MenuCommandParameterProperty = AvaloniaProperty.Register<
+        AppLink,
+        object?
+    >(nameof(MenuCommandParameter));
+
+    /// <summary>The menu item's words (and its accessible name).</summary>
+    public static readonly StyledProperty<string?> MenuCommandHeaderProperty = AvaloniaProperty.Register<
+        AppLink,
+        string?
+    >(nameof(MenuCommandHeader));
+
+    private MenuItem? _menuCommand;
 
     public AppLink()
     {
@@ -41,6 +61,64 @@ public sealed class AppLink : Button
     {
         get => GetValue(HrefProperty);
         set => SetValue(HrefProperty, value);
+    }
+
+    public ICommand? MenuCommand
+    {
+        get => GetValue(MenuCommandProperty);
+        set => SetValue(MenuCommandProperty, value);
+    }
+
+    public object? MenuCommandParameter
+    {
+        get => GetValue(MenuCommandParameterProperty);
+        set => SetValue(MenuCommandParameterProperty, value);
+    }
+
+    public string? MenuCommandHeader
+    {
+        get => GetValue(MenuCommandHeaderProperty);
+        set => SetValue(MenuCommandHeaderProperty, value);
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (
+            change.Property == MenuCommandProperty
+            || change.Property == MenuCommandParameterProperty
+            || change.Property == MenuCommandHeaderProperty
+        )
+        {
+            ShowMenuCommand();
+        }
+    }
+
+    /// <summary>The context menu's own item: added with its command, kept as it changes, taken out without one.</summary>
+    private void ShowMenuCommand()
+    {
+        if (ContextMenu is not { } menu)
+        {
+            return;
+        }
+        if (MenuCommand is null || MenuCommandHeader is not { Length: > 0 } header)
+        {
+            if (_menuCommand is not null)
+            {
+                menu.Items.Remove(_menuCommand);
+                _menuCommand = null;
+            }
+            return;
+        }
+        if (_menuCommand is null)
+        {
+            _menuCommand = new MenuItem();
+            menu.Items.Add(_menuCommand);
+        }
+        _menuCommand.Header = header;
+        Avalonia.Automation.AutomationProperties.SetName(_menuCommand, header);
+        _menuCommand.Command = MenuCommand;
+        _menuCommand.CommandParameter = MenuCommandParameter;
     }
 
     /// <summary>Its full address, for opening in a new tab and copying.</summary>

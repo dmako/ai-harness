@@ -280,6 +280,17 @@ flight or next; and what needs a person, most urgent first. Then:
 - **Health:** the checks `harness doctor` runs; a check harness can fix
   itself has Fix it, and a stale index has Sync now.
 
+A project that is not synced (never synced, HEAD moved or the branch changed
+since the last sync, the last sync failed, or a provider's index refresh
+failed in it) shows a notice on its page with the reason and **Sync now**,
+which runs `harness sync` for it. The notice says while the sync runs and
+goes once the project is synced; a failed sync leaves the error, the end of
+its output and what to do. The same sync is **Sync** in the context menu
+(right-click, or the Menu key) of a project's row in the sidebar, for any
+project and from any page; the row's state mark says why the project is not
+synced. One sync per project runs at a time: asking again while it runs (from
+the page, the sidebar, Health or another browser) joins it.
+
 Each blueprint has a colour, one of 16: its id and title are framed in it on
 the Board and in Work › Tasks. A new blueprint gets the first colour no other
 uses (once all 16 are, they start again from the first); pick another in its
