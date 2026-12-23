@@ -195,20 +195,20 @@ internal static class ConfigurationValidation
     }
 
     /// <summary>
-    /// The built-in search ([providers.search]): enabled, rg, fd and the routing keys; the built-in NuGet provider
-    /// ([providers.nuget]): enabled and the routing keys. Nothing to start.
+    /// The built-in search ([providers.search]): enabled, rg, fd and the routing keys; the built-in package
+    /// providers ([providers.nuget], [providers.npm]): enabled and the routing keys. Nothing to start.
     /// </summary>
     private static void ValidateBuiltIn(string key, ProviderConfiguration provider)
     {
-        if (key == "providers." + PackageTools.ProviderName)
+        if (PackageTools.All.FirstOrDefault(builtIn => key == "providers." + builtIn.Name) is { } package)
         {
             Require(
                 provider.Rg.Length == 0 && provider.Fd.Length == 0,
                 $"{key}: rg and fd are [providers.search] settings"
             );
             Require(
-                provider.Only.All(capability => PackageTools.Offered.Contains(capability, StringComparer.Ordinal)),
-                $"{key}.only: the built-in NuGet provider serves " + string.Join(", ", PackageTools.Offered)
+                provider.Only.All(capability => package.Offered.Contains(capability, StringComparer.Ordinal)),
+                $"{key}.only: the built-in {package.Display} provider serves " + string.Join(", ", package.Offered)
             );
             Require(
                 provider.Languages.All(language => Languages.Contains(language, StringComparer.Ordinal)),
@@ -219,7 +219,7 @@ internal static class ConfigurationValidation
 
         Require(
             key == "providers." + SearchTools.ProviderName,
-            $"{key}: type = \"{SearchTools.ProviderType}\" is the built-in search, [providers.{SearchTools.ProviderName}], or the built-in NuGet provider, [providers.{PackageTools.ProviderName}]"
+            $"{key}: type = \"{SearchTools.ProviderType}\" is the built-in search, [providers.{SearchTools.ProviderName}], or a built-in package provider, [providers.{PackageTools.ProviderName}] or [providers.{PackageTools.NpmProviderName}]"
         );
         Require(
             provider.Command.Length == 0

@@ -6,27 +6,38 @@ using Harness.Infrastructure.Projects;
 namespace Harness.Cli;
 
 /// <summary>
-/// The built-in NuGet provider's factory for <c>ConfiguredProviders.Build</c> (TASK-0268): it lives beside the package
-/// feeds in Harness.Infrastructure, which Harness.Providers may not reference, so the composition hands it in as the
-/// built-in search's tools are. It shares the package checks' switches: [architecture.packages] enabled, the
-/// user-level NuGet.Config and HARNESS_NUGET_OFFLINE.
+/// The built-in package providers' factory for <c>ConfiguredProviders.Build</c> (TASK-0268, TASK-0289): they live
+/// beside the package feeds in Harness.Infrastructure, which Harness.Providers may not reference, so the composition
+/// hands them in as the built-in search's tools are. They share the package checks' switches: [architecture.packages]
+/// enabled, the user-level NuGet.Config, HARNESS_NUGET_OFFLINE and HARNESS_NPM_OFFLINE.
 /// </summary>
 internal static class BuiltInPackages
 {
-    public static Func<ProviderConfiguration, IProvider> Factory(
+    public static Func<string, ProviderConfiguration, IProvider> Factory(
         ProjectLifecycle lifecycle,
         string root,
         HarnessConfiguration configuration
     ) =>
-        _ => new NuGetPackageProvider(
-            PackageTools.ProviderName,
-            root,
-            new(
-                lifecycle.GlobalConfigurationPath,
-                lifecycle.NuGetUserFile,
-                configuration.Architecture.Packages.Enabled,
-                PackageMetadata.Offline,
-                NuGetCatalog.DefaultGlobalPackages()
-            )
-        );
+        (name, _) =>
+            name == PackageTools.NpmProviderName
+                ? new NpmPackageProvider(
+                    name,
+                    root,
+                    new(
+                        lifecycle.GlobalConfigurationPath,
+                        configuration.Architecture.Packages.Enabled,
+                        NpmMetadata.Offline
+                    )
+                )
+                : new NuGetPackageProvider(
+                    name,
+                    root,
+                    new(
+                        lifecycle.GlobalConfigurationPath,
+                        lifecycle.NuGetUserFile,
+                        configuration.Architecture.Packages.Enabled,
+                        PackageMetadata.Offline,
+                        NuGetCatalog.DefaultGlobalPackages()
+                    )
+                );
 }

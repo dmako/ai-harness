@@ -197,6 +197,178 @@ public sealed class ProviderFacadeTests
     }
 
     [Fact]
+    public async Task AnEcosystemAsksOnlyItsProviderAndInfoPrefersTheEcosystemThatReferencesThePackage()
+    {
+        await using var registry = new ProviderRegistry();
+        List<string> asked = [];
+        Func<ProviderRequest, CancellationToken, Task<ProviderResult>> Answer(string name) =>
+            (request, _) =>
+            {
+                lock (asked)
+                {
+                    asked.Add(name + " " + request.Capability + " " + request.Package);
+                }
+
+                return Task.FromResult(new ProviderResult { Provider = name, Text = name + " answer" });
+            };
+        registry.Register(
+            new Fake(
+                "nuget",
+                [
+                    Capabilities.PackageSearch,
+                    Capabilities.PackageInfo,
+                    Capabilities.PackageTypes,
+                    Capabilities.PackageTypeDefinition,
+                    Capabilities.PackageSkills,
+                ],
+                execute: Answer("nuget")
+            )
+        );
+        registry.Register(
+            new Fake("npm", [Capabilities.PackageSearch, Capabilities.PackageInfo], execute: Answer("npm"))
+        );
+        var session = new Referencing(["npm"]);
+        var tools = new ProviderTools(registry, session);
+
+        var npm = await Call(tools, "package_api", """{"action":"info","package":"react","ecosystem":"npm"}""");
+        npm.GetProperty("answers")
+            .EnumerateArray()
+            .Select(a => a.GetProperty("provider").GetString())
+            .Should()
+            .Equal("npm");
+        asked.Should().Equal("npm package.info react");
+        session.Asked.Should().BeEmpty("an ecosystem given needs no look at the manifests");
+
+        asked.Clear();
+        await Call(tools, "package_api", """{"action":"search","query":"react","ecosystem":"nuget"}""");
+        asked.Should().Equal("nuget package.search ");
+
+        asked.Clear();
+        await Call(tools, "package_api", """{"action":"info","package":"nuget:React"}""");
+        asked.Should().Equal("nuget package.info React");
+
+        asked.Clear();
+        var referenced = await Call(tools, "package_api", """{"action":"info","package":"react"}""");
+        referenced.GetProperty("answers").GetArrayLength().Should().Be(1);
+        asked.Should().Equal("npm package.info react");
+        session.Asked.Should().Equal("react");
+
+        asked.Clear();
+        session.Ecosystems = ["nuget", "npm"];
+        await Call(tools, "package_api", """{"action":"info","package":"react"}""");
+        asked.Should().BeEquivalentTo("nuget package.info react", "npm package.info react");
+
+        asked.Clear();
+        session.Ecosystems = [];
+        await Call(tools, "package_api", """{"action":"search","query":"react"}""");
+        asked.Should().BeEquivalentTo("nuget package.search ", "npm package.search ");
+
+        foreach (var action in new[] { "types", "definition", "skills" })
+        {
+            asked.Clear();
+            var refused = await Call(
+                tools,
+                "package_api",
+                $$"""{"action":"{{action}}","package":"react","type":"Component","ecosystem":"npm"}"""
+            );
+            refused
+                .GetProperty("note")
+                .GetString()
+                .Should()
+                .StartWith(action + " is not offered for npm packages")
+                .And.Contain("search and info");
+            asked.Should().BeEmpty();
+        }
+    }
+
+    [Fact]
+    public async Task TheBuiltInNpmProviderServesANestedFrontEndUnlessTurnedOffAndAUsersOwnNpmProviderStays()
+    {
+        using var fixture = new ProviderFixture();
+        Directory.CreateDirectory(Path.Combine(fixture.Root, "src", "App", "ClientApp"));
+        fixture.Write("src/App/ClientApp/package.json", """{"name":"client"}""");
+        fixture.Write("src/App/App.csproj", "<Project />");
+        ProviderRouting.DetectLanguages(fixture.Root).Should().Equal("typescript");
+        IProvider Packages(string name, ProviderConfiguration settings) =>
+            name == PackageTools.NpmProviderName
+                ? new Harness.Infrastructure.Architecture.PackageFeeds.NpmPackageProvider(
+                    name,
+                    fixture.Root,
+                    new(Path.Combine(fixture.Root, "global", "config.toml"), Offline: true)
+                )
+                : new Harness.Infrastructure.Architecture.PackageFeeds.NuGetPackageProvider(
+                    name,
+                    fixture.Root,
+                    new(Path.Combine(fixture.Root, "global", "config.toml"))
+                );
+
+        await using (
+            var registry = ConfiguredProviders.Build(
+                new Dictionary<string, ProviderConfiguration>(),
+                fixture.Root,
+                new CountingFactory(),
+                packages: Packages
+            )
+        )
+        {
+            registry.Providers().Select(provider => provider.Name).Should().Equal("npm");
+            registry.For(Capabilities.PackageInfo).Should().ContainSingle().Which.Name.Should().Be("npm");
+            registry.For(Capabilities.PackageTypes).Should().BeEmpty("types stay NuGet's");
+            var status = await Call(new ProviderTools(registry), "provider_status");
+            var npm = status.GetProperty("providers").EnumerateArray().Single();
+            npm.GetProperty("name").GetString().Should().Be("npm");
+            npm.GetProperty("state").GetString().Should().Be("ready");
+            npm.GetProperty("detail").GetString().Should().StartWith("built-in: npm registry protocol from ");
+        }
+
+        var file = Path.Combine(fixture.Root, "config.toml");
+        fixture.Write("config.toml", "[providers.npm]\nenabled = false\n");
+        var off = ConfigurationLoader.LoadFiles("", file).Value;
+        off.Providers["npm"].Type.Should().Be("builtin");
+        await using (
+            var registry = ConfiguredProviders.Build(
+                off.Providers,
+                fixture.Root,
+                new CountingFactory(),
+                packages: Packages
+            )
+        )
+        {
+            registry.Providers().Should().BeEmpty("[providers.npm] enabled = false turns it off");
+        }
+
+        fixture.Write(
+            "config.toml",
+            """
+            [providers.npm]
+            type = "mcp"
+            command = "my-npm-server"
+            [providers.npm.capabilities."package.info"]
+            tool = "info"
+            """
+        );
+        var own = ConfigurationLoader.LoadFiles("", file).Value;
+        own.Providers["npm"].Type.Should().Be("mcp", "a table of another type is the user's own server");
+        own.Providers["npm"].Command.Should().Be("my-npm-server");
+        PackageTools.BuiltIn(own.Providers, PackageTools.Npm).Should().BeFalse();
+        await using (
+            var registry = ConfiguredProviders.Build(
+                own.Providers,
+                fixture.Root,
+                new CountingFactory(),
+                packages: Packages
+            )
+        )
+        {
+            registry
+                .Providers()
+                .Single()
+                .Should()
+                .NotBeOfType<Harness.Infrastructure.Architecture.PackageFeeds.NpmPackageProvider>();
+        }
+    }
+
+    [Fact]
     public async Task SkillsPassTheSkillAndItsFileAndSayTheirTextIsTheAuthorsNotInstructions()
     {
         await using var registry = new ProviderRegistry();
@@ -287,6 +459,16 @@ public sealed class ProviderFacadeTests
         """{"action":"bad"}""",
         "action must be one of: search, info, types, definition, skills"
     )]
+    [InlineData(
+        "package_api",
+        """{"action":"info","package":"react","ecosystem":"pip"}""",
+        "ecosystem must be one of: nuget, npm"
+    )]
+    [InlineData(
+        "package_api",
+        """{"action":"info","package":"npm:react","ecosystem":"nuget"}""",
+        "package npm:react names ecosystem npm, not nuget"
+    )]
     public async Task InvalidFacadeArgumentsAreRejected(string tool, string args, string error) =>
         await FluentActions
             .Awaiting(() => Call(new(), tool, args))
@@ -330,11 +512,12 @@ public sealed class ProviderFacadeTests
             configuration.Providers,
             fixture.Root,
             factory,
-            packages: settings => new Harness.Infrastructure.Architecture.PackageFeeds.NuGetPackageProvider(
-                "nuget",
-                fixture.Root,
-                new(file)
-            )
+            packages: (_, _) =>
+                new Harness.Infrastructure.Architecture.PackageFeeds.NuGetPackageProvider(
+                    "nuget",
+                    fixture.Root,
+                    new(file)
+                )
         );
         registry.Providers().Select(provider => provider.Name).Should().Equal("codebase-memory", "nuget");
         registry.For(Capabilities.SymbolSearch).Should().ContainSingle().Which.Name.Should().Be("codebase-memory");
@@ -644,6 +827,31 @@ public sealed class ProviderFacadeTests
         degraded.GetProperty("error").GetString().Should().Contain("HOME");
         degraded.GetProperty("error_count").GetInt32().Should().Be(6);
         (await session.ReadProviderStatisticsAsync("other", Token)).Should().NotContainKey("degraded");
+    }
+
+    /// <summary>A session whose repository references packages from the ecosystems given.</summary>
+    private sealed class Referencing(IReadOnlyList<string> ecosystems) : IProviderProjectSession
+    {
+        public IReadOnlyList<string> Ecosystems { get; set; } = ecosystems;
+
+        public List<string> Asked { get; } = [];
+
+        public Task<ProviderProjectSnapshot> ReadProviderProjectAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(new ProviderProjectSnapshot());
+
+        public Task<IReadOnlyDictionary<string, JsonElement>> ReadProviderStatisticsAsync(
+            string provider,
+            CancellationToken cancellationToken
+        ) => Task.FromResult<IReadOnlyDictionary<string, JsonElement>>(new Dictionary<string, JsonElement>());
+
+        public Task<IReadOnlyList<string>> ReadPackageEcosystemsAsync(
+            string package,
+            CancellationToken cancellationToken
+        )
+        {
+            Asked.Add(package);
+            return Task.FromResult(Ecosystems);
+        }
     }
 
     private sealed class Snapshot(ProviderProjectSnapshot snapshot) : IProviderProjectSession

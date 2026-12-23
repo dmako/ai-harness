@@ -63,6 +63,13 @@ public interface IProviderProjectSession
         CancellationToken cancellationToken
     ) => Task.FromResult<JsonElement?>(null);
 
+    /// <summary>
+    /// The package ecosystems (nuget, npm) whose manifests in the repository reference the package directly
+    /// (TASK-0289): package_api's info asks that ecosystem's provider when only one does.
+    /// </summary>
+    Task<IReadOnlyList<string>> ReadPackageEcosystemsAsync(string package, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<string>>([]);
+
     /// <summary>The exact-complexity worker's state for HEAD, or null when it is not enabled.</summary>
     Task<Architecture.ComplexityMetricsStatus?> ReadComplexityMetricsAsync(CancellationToken cancellationToken) =>
         Task.FromResult<Architecture.ComplexityMetricsStatus?>(null);

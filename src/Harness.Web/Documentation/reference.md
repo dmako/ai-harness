@@ -164,6 +164,9 @@ args = ["Darylmcd.RoslynMcp@5.5.0", "--yes"]
 
 [providers.nuget]                  # built-in package_api for C# packages
 enabled = true
+
+[providers.npm]                    # built-in package_api search and info for npm packages
+enabled = true
 ```
 
 Install codebase-memory and ripwire as their own documentation says.
@@ -227,6 +230,28 @@ says what is missing.
   it as built-in with its five capabilities. Its table takes `enabled`, `timeout_ms` (60000),
   `only`, `languages` (`["csharp"]`) and `context`; `command`, `args` and
   the other keys of a started provider do not apply.
+- **npm** is built in beside it: harness itself answers `package_api`'s
+  `search` and `info` for npm packages in a TypeScript/JavaScript
+  repository, from the registries the npm configuration names (see *npm
+  registries* below); `types`, `definition` and `skills` read NuGet
+  packages only. A repository counts as TypeScript/JavaScript when a
+  `package.json` or `tsconfig.json` is in its root or a direct subfolder,
+  or in a folder up to three levels down (such as `src/App/ClientApp`;
+  hidden, `node_modules`, `bin`, `obj`, `dist`, `build` and similar folders
+  are skipped, at most 1000 folders are looked at). Its table takes the same
+  keys as `[providers.nuget]`, `languages` defaulting to `["typescript"]`;
+  `enabled = false` turns it off. A `[providers.npm]` of another type
+  (`type = "mcp"` with a `command`) is a provider of your own and takes the
+  name instead.
+- **package_api's `ecosystem`** (`nuget` or `npm`) asks only that
+  ecosystem's provider, as a name such as `react` can exist in both; a
+  package id `npm:react` or `nuget:Newtonsoft.Json` does the same. Another
+  value is refused with the allowed ones, and `types`, `definition` or
+  `skills` with `ecosystem = "npm"` answer that npm does not offer them.
+  Without it, `info` asks the provider of the one ecosystem whose manifests
+  reference the package (the package inventory of Architecture › Packages),
+  else every package provider; `search` asks every one, each result naming
+  its provider.
 
 ### Roslyn-Backed-MCP settings
 
@@ -699,6 +724,18 @@ folder names, as npm would; npm's own cache is never read.
   packages' ids (`POST /api/projects/{id}/packages/task`
   `{"packages":["Newtonsoft.Json","npm:left-pad"]}`), and the structure
   answer's `package_tasks` links each task by the same ids.
+- **package_api:** the built-in npm provider answers `search` from the
+  default registry (a scoped name's text from its scope's registry) and
+  `info` with the version, description, license, deprecation, the newer
+  version, advisories, dependencies, dist-tags and versions, and the
+  publish date when that version is dist-tags.latest (from the registry's
+  search). `info` reads the package with the npm configuration of the
+  package folder whose `package.json` references it, else the repository
+  root's; without `version` it describes the version the lock file
+  installs, else the newest the declared range allows, else
+  dist-tags.latest, and `version` also takes a dist-tag or a range.
+  Credentials never appear in its answers. It shares this cache,
+  `HARNESS_NPM_OFFLINE=1` and `[architecture.packages] enabled = false`.
 - **Doctor:** `npm-registries` reads each registry of the package folders
   (up to 20, `node_modules` skipped) with `GET /-/ping` and an empty advisories
   request, neither naming a package, and names the fix for one it cannot read

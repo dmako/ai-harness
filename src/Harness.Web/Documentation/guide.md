@@ -655,6 +655,14 @@ one included. To turn only `package_api` off:
 enabled = false
 ```
 
+In a TypeScript/JavaScript repository, including a .NET one with a front
+end such as `src/App/ClientApp/package.json`, the built-in npm provider
+answers `package_api`'s `search` and `info` for npm packages the same way,
+from the registries your `.npmrc` files name (a scope's own registry and
+token included). Pass `ecosystem = "npm"` (or `"nuget"`) when a name exists
+in both; without it, `info` asks the ecosystem whose manifests reference
+the package. `[providers.npm] enabled = false` turns it off.
+
 Earlier versions started NugetMcpServer with `dnx` for this; `harness init`
 and `harness migrate` remove a `[providers.nuget]` table that only set that
 server up, and `harness migrate` names the keys of one you changed, which

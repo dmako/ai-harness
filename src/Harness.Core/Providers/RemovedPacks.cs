@@ -24,8 +24,8 @@ public static class RemovedPacks
 
     /// <summary>
     /// The providers a project's reports speak of (TASK-0246): its enabled providers whose pack still ships, the
-    /// built-in search and the built-in NuGet provider unless its table turns it off. Calls recorded for any other name
-    /// (a removed pack, a deleted or disabled table) are history.
+    /// built-in search and the built-in package providers (nuget, npm) unless a table turns one off. Calls recorded
+    /// for any other name (a removed pack, a deleted or disabled table) are history.
     /// </summary>
     public static IReadOnlySet<string> Serving(IReadOnlyDictionary<string, ProviderConfiguration> providers)
     {
@@ -35,9 +35,9 @@ public static class RemovedPacks
             .Select(pair => pair.Key)
             .ToHashSet(StringComparer.Ordinal);
         names.Add(SearchTools.ProviderName);
-        if (!providers.ContainsKey(PackageTools.ProviderName))
+        foreach (var builtIn in PackageTools.All.Where(builtIn => !providers.ContainsKey(builtIn.Name)))
         {
-            names.Add(PackageTools.ProviderName);
+            names.Add(builtIn.Name);
         }
 
         return names;

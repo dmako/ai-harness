@@ -135,6 +135,11 @@ public static partial class ConfigurationExample
             [new("enabled", "true", "false turns it off"), new("languages", "[\"csharp\"]", "where it serves")]
         ),
         new(
+            "providers.npm",
+            "built-in package_api search and info for npm packages, from the registries .npmrc names",
+            [new("enabled", "true", "false turns it off"), new("languages", "[\"typescript\"]", "where it serves")]
+        ),
+        new(
             "providers.<name>",
             "any provider: every key",
             [

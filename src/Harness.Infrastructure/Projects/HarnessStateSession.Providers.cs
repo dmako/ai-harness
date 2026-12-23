@@ -358,6 +358,17 @@ public sealed partial class HarnessStateSession
         return result;
     }
 
+    public async Task<IReadOnlyList<string>> ReadPackageEcosystemsAsync(
+        string package,
+        CancellationToken cancellationToken
+    ) =>
+        Architecture.PackageFeeds.RepositoryPackages.Ecosystems(
+            await Architecture
+                .PackageFeeds.RepositoryPackages.InventoryAsync(location.Root, cancellationToken)
+                .ConfigureAwait(false),
+            package
+        );
+
     public async Task<Core.Architecture.ComplexityMetricsStatus?> ReadComplexityMetricsAsync(
         CancellationToken cancellationToken
     )

@@ -14,9 +14,10 @@ public static class ConfiguredProviders
     /// ui) the built-in search joins them as 'search' when rg or fd is installed, unless [providers.search] turns it
     /// off or an enabled [providers.rg-fd] entry serves text and file search; an explicit [providers.search] entry
     /// is honoured either way. Without rg and fd it is named among the registry's unavailable providers. With
-    /// <paramref name="packages"/> (the factory of the built-in NuGet provider, which lives where the package feeds
-    /// are read) it joins them as 'nuget' in a C# repository, or wherever [providers.nuget] names it, unless that
-    /// table turns it off or is a provider of another type.
+    /// <paramref name="packages"/> (the factory of the built-in package providers by name, which live where the
+    /// package feeds are read) they join them as 'nuget' in a C# repository and 'npm' in a TypeScript/JavaScript one,
+    /// or wherever [providers.nuget] or [providers.npm] names them, unless that table turns one off or is a provider
+    /// of another type.
     /// </summary>
     public static ProviderRegistry Build(
         IReadOnlyDictionary<string, ProviderConfiguration> providers,
@@ -30,23 +31,24 @@ public static class ConfiguredProviders
         bool builtInSearch = false,
         ProviderWorkspaces? workspaces = null,
         SearchToolset? searchTools = null,
-        Func<ProviderConfiguration, IProvider>? packages = null
+        Func<string, ProviderConfiguration, IProvider>? packages = null
     )
     {
         ArgumentNullException.ThrowIfNull(providers);
         var configured = providers
             .Where(pair => pair.Value.Type is not (SearchTools.ProviderType or RemovedPacks.ProviderType))
             .ToList();
-        if (packages is not null && PackageTools.BuiltIn(providers))
+        if (packages is not null && PackageTools.All.Any(provider => PackageTools.BuiltIn(providers, provider)))
         {
             detectedLanguages ??= ProviderRouting.DetectLanguages(root);
-            if (
-                providers.ContainsKey(PackageTools.ProviderName)
-                || detectedLanguages.Intersect(PackageTools.Languages, StringComparer.Ordinal).Any()
-            )
-            {
-                configured.Add(new(PackageTools.ProviderName, PackageTools.Settings(providers)));
-            }
+            configured.AddRange(
+                PackageTools
+                    .Serving(providers, detectedLanguages)
+                    .Select(serving => new KeyValuePair<string, ProviderConfiguration>(
+                        serving.Provider.Name,
+                        serving.Settings
+                    ))
+            );
         }
 
         var explicitSearch = providers.ContainsKey(SearchTools.ProviderName);
@@ -66,7 +68,10 @@ public static class ConfiguredProviders
                 () =>
                     pair.Value.Type switch
                     {
-                        SearchTools.ProviderType when pair.Key == PackageTools.ProviderName => packages!(pair.Value),
+                        SearchTools.ProviderType when PackageTools.Find(pair.Key) is not null => packages!(
+                            pair.Key,
+                            pair.Value
+                        ),
                         "harness" => new ProtocolProvider(pair.Key, pair.Value, root, factory, environment),
                         "mcp" => GenericMcpProvider.Build(
                             pair.Key,

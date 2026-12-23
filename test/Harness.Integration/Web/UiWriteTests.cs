@@ -806,6 +806,9 @@ public sealed class UiWriteTests
                 command = "dnx"
                 args = ["DimonSmart.NugetMcpServer@1.1.10", "--yes", "--source", "https://api.nuget.org/v3/index.json"]
 
+                [providers.npm]
+                enabled = true
+
                 """,
             Token
         );
@@ -823,6 +826,14 @@ public sealed class UiWriteTests
             .Select(c => c!["capability"]!.GetValue<string>())
             .Should()
             .Equal("package.info", "package.search", "package.skills", "package.type_definition", "package.types");
+        // the built-in npm provider beside it, named by its table: search and info only
+        var npm = providers["providers"]!.AsArray().Single(p => p!["name"]!.GetValue<string>() == "npm")!;
+        npm["type"]!.GetValue<string>().Should().Be("builtin");
+        npm["capabilities"]!
+            .AsArray()
+            .Select(c => c!["capability"]!.GetValue<string>())
+            .Should()
+            .Equal("package.info", "package.search");
         var health = await UiTests.ReadAsync(server.Client, root + "/health");
         health["previewed"]!.AsArray().Select(n => n!.GetValue<string>()).Should().NotContain("nuget-config");
         using var fix = Request(server.Client, root + "/fix", """{"check":"nuget-config"}""");

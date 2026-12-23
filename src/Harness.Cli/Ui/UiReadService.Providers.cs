@@ -493,8 +493,9 @@ internal sealed partial class UiReadService
     }
 
     /// <summary>
-    /// The configured providers by name, with the built-in NuGet provider among them where it serves (a C#
-    /// repository, or its own table): its capabilities declared, as it offers them all.
+    /// The configured providers by name, with the built-in package providers among them where they serve (nuget in a
+    /// C# repository, npm in a TypeScript/JavaScript one, or either by its own table): their capabilities declared,
+    /// as each offers them all.
     /// </summary>
     private static IEnumerable<KeyValuePair<string, ProviderConfiguration>> Listed(
         Dictionary<string, ProviderConfiguration> configured,
@@ -502,18 +503,11 @@ internal sealed partial class UiReadService
     )
     {
         var listed = configured.ToDictionary(StringComparer.Ordinal);
-        if (
-            PackageTools.BuiltIn(configured)
-            && (
-                configured.ContainsKey(PackageTools.ProviderName)
-                || languages.Intersect(PackageTools.Languages, StringComparer.Ordinal).Any()
-            )
-        )
+        foreach (var (provider, builtIn) in PackageTools.Serving(configured, languages))
         {
-            var builtIn = PackageTools.Settings(configured);
-            listed[PackageTools.ProviderName] = builtIn with
+            listed[provider.Name] = builtIn with
             {
-                Only = builtIn.Only.Length > 0 ? builtIn.Only : [.. PackageTools.Offered],
+                Only = builtIn.Only.Length > 0 ? builtIn.Only : [.. provider.Offered],
             };
         }
 

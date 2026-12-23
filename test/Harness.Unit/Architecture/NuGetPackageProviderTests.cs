@@ -165,7 +165,7 @@ public sealed class NuGetPackageProviderTests : IDisposable
         result
             .Items.Single(item => item.QualifiedName == "Harness.Core.Providers.PackageTools")
             .Snippet.Should()
-            .StartWith("The built-in NuGet provider");
+            .StartWith("The built-in package providers");
 
         var all = await Provider()
             .ExecuteAsync(new(Capabilities.PackageTypes, Limit: 2000, Package: "Acme.Widgets"), Token);

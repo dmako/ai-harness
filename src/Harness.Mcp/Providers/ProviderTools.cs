@@ -339,12 +339,27 @@ public sealed class ProviderTools(
         var version = String(arguments, "version").Trim();
         var skill = String(arguments, "skill").Trim();
         var file = String(arguments, "file").Trim();
+        var ecosystem = Ecosystem(String(arguments, "ecosystem").Trim(), ref package);
         // skills: the skill's name travels as the query, a file of its folder as the path
         var query = action is "skills" ? skill : String(arguments, "query").Trim();
         ValidatePackageArguments(action, query, package, type);
         if (action is "skills")
         {
             ValidateSkillArguments(package, version, skill, file);
+        }
+
+        var output = new Dictionary<string, object?> { ["action"] = action };
+        if (ecosystem.Length > 0 && !await OffersAsync(ecosystem, capability, token).ConfigureAwait(false))
+        {
+            output["note"] = NotOffered(action, capability, ecosystem);
+            return output;
+        }
+
+        // an ecosystem asked for is the only one asked; else info goes to the one whose manifests reference the package
+        var only = ecosystem;
+        if (only.Length is 0 && action is "info")
+        {
+            only = await ReferencingAsync(package, capability, token).ConfigureAwait(false);
         }
 
         var results = await CallAsync(
@@ -357,16 +372,18 @@ public sealed class ProviderTools(
                     Version: version,
                     Type: type
                 ),
+                only.Length > 0 ? name => name != only : null,
                 token
             )
             .ConfigureAwait(false);
-        var output = new Dictionary<string, object?> { ["action"] = action };
         if (results.Count is 0)
         {
             output["note"] =
                 "no provider offers "
                 + capability
-                + "; the built-in NuGet provider serves C# repositories unless [providers.nuget] enabled = false (see: harness docs providers)";
+                + "; the built-in nuget provider serves C# repositories and the built-in npm provider (search and info)"
+                + " TypeScript/JavaScript ones, unless [providers.nuget] or [providers.npm] enabled = false (see:"
+                + " harness docs providers)";
             return output;
         }
         AddPackageResults(output, results);
@@ -376,6 +393,95 @@ public sealed class ProviderTools(
         }
 
         return output;
+    }
+
+    /// <summary>
+    /// The ecosystem argument (nuget, npm), or one a package id names as npm:name or nuget:Name (taken off the
+    /// package); empty for none. Another value is refused with the allowed ones.
+    /// </summary>
+    private static string Ecosystem(string given, ref string package)
+    {
+        if (given.Length > 0 && !PackageTools.Ecosystems.Contains(given, StringComparer.Ordinal))
+        {
+            throw new ArgumentException("ecosystem must be one of: " + string.Join(", ", PackageTools.Ecosystems));
+        }
+
+        var colon = package.IndexOf(':', StringComparison.Ordinal);
+        if (colon > 0 && PackageTools.Ecosystems.Contains(package[..colon], StringComparer.Ordinal))
+        {
+            var named = package[..colon];
+            if (given.Length > 0 && given != named)
+            {
+                throw new ArgumentException($"package {package} names ecosystem {named}, not {given}");
+            }
+
+            package = package[(colon + 1)..].Trim();
+            return named;
+        }
+
+        return given;
+    }
+
+    /// <summary>
+    /// Whether the provider of that ecosystem's name offers the capability here: only that provider is discovered (a
+    /// user's own provider named so learns its tools), never the others.
+    /// </summary>
+    private async Task<bool> OffersAsync(string ecosystem, string capability, CancellationToken token)
+    {
+        if (registry?.Providers().FirstOrDefault(provider => provider.Name == ecosystem) is not { } provider)
+        {
+            return false;
+        }
+
+        if (provider is IProviderDiscovery discovery)
+        {
+            await discovery.DiscoverAsync(token).ConfigureAwait(false);
+        }
+
+        return provider.Capabilities().Any(offered => offered.Capability == capability);
+    }
+
+    /// <summary>Why an ecosystem gets no answer: its provider does not offer the action or is not active.</summary>
+    private string NotOffered(string action, string capability, string ecosystem)
+    {
+        if (
+            PackageTools.Find(ecosystem) is { } builtIn
+            && !builtIn.Offered.Contains(capability, StringComparer.Ordinal)
+        )
+        {
+            var actions = builtIn
+                .Offered.Select(offered => PackageActions.FirstOrDefault(pair => pair.Value == offered).Key)
+                .OfType<string>();
+            return $"{action} is not offered for {ecosystem} packages: the built-in {ecosystem} provider answers "
+                + string.Join(" and ", actions)
+                + " (types, definition and skills read NuGet packages only)";
+        }
+
+        if (registry?.Providers().Any(provider => provider.Name == ecosystem) is true)
+        {
+            return $"the {ecosystem} provider does not offer {action} here (see provider_status)";
+        }
+
+        var languages = ecosystem == PackageTools.NpmProviderName ? "TypeScript/JavaScript" : "C#";
+        return $"no {ecosystem} provider is active here: the built-in {ecosystem} provider serves {languages}"
+            + $" repositories unless [providers.{ecosystem}] enabled = false (see provider_status)";
+    }
+
+    /// <summary>
+    /// The one ecosystem whose manifests reference the package, when its provider answers the capability here;
+    /// empty when none or several do, so every active provider is asked.
+    /// </summary>
+    private async Task<string> ReferencingAsync(string package, string capability, CancellationToken token)
+    {
+        if (project is null)
+        {
+            return "";
+        }
+
+        var ecosystems = await project.ReadPackageEcosystemsAsync(package, token).ConfigureAwait(false);
+        return ecosystems.Count is 1 && await OffersAsync(ecosystems[0], capability, token).ConfigureAwait(false)
+            ? ecosystems[0]
+            : "";
     }
 
     /// <summary>
@@ -411,16 +517,19 @@ public sealed class ProviderTools(
         }
     }
 
+    /// <summary>package_api's actions and the capability each asks for.</summary>
+    private static readonly KeyValuePair<string, string>[] PackageActions =
+    [
+        new("search", Capabilities.PackageSearch),
+        new("info", Capabilities.PackageInfo),
+        new("types", Capabilities.PackageTypes),
+        new("definition", Capabilities.PackageTypeDefinition),
+        new("skills", Capabilities.PackageSkills),
+    ];
+
     private static string PackageCapability(string action) =>
-        action switch
-        {
-            "search" => Capabilities.PackageSearch,
-            "info" => Capabilities.PackageInfo,
-            "types" => Capabilities.PackageTypes,
-            "definition" => Capabilities.PackageTypeDefinition,
-            "skills" => Capabilities.PackageSkills,
-            _ => throw new ArgumentException("action must be one of: search, info, types, definition, skills"),
-        };
+        PackageActions.FirstOrDefault(pair => pair.Key == action).Value
+        ?? throw new ArgumentException("action must be one of: search, info, types, definition, skills");
 
     private static void ValidatePackageArguments(string action, string query, string package, string type)
     {
@@ -469,7 +578,12 @@ public sealed class ProviderTools(
         if (items.Count is 0 && answers.Count is 0 && errors.Count > 0)
         {
             output["note"] =
-                "no package provider could answer (errors above): check the package id, version or type, and that the repository's nuget.config names a source that has the package (with its credentials). Else read its restored copy (NuGet: ~/.nuget/packages/<id>/<version>/, with its XML docs), or search_project kind symbol for how this repository uses it";
+                "no package provider could answer (errors above): check the package name, version or type, and that "
+                + "the repository's package sources have the package with their credentials (NuGet: the sources "
+                + "nuget.config names; npm: the registries .npmrc names, a scope's own for a scoped name). Else read "
+                + "its restored copy (NuGet: ~/.nuget/packages/<id>/<version>/, with its XML docs; npm: "
+                + "node_modules/<name>/ with its .d.ts types), or search_project kind symbol for how this repository "
+                + "uses it";
         }
     }
 
@@ -700,7 +814,13 @@ public sealed class ProviderTools(
     private IReadOnlyList<CapabilityInfo> CapabilitiesOf() => registry?.Capabilities() ?? [];
 
     private Task<IReadOnlyList<ProviderResult>> CallAsync(ProviderRequest request, CancellationToken token) =>
-        registry?.CallAsync(request, cancellationToken: token) ?? Task.FromResult<IReadOnlyList<ProviderResult>>([]);
+        CallAsync(request, null, token);
+
+    private Task<IReadOnlyList<ProviderResult>> CallAsync(
+        ProviderRequest request,
+        Func<string, bool>? skip,
+        CancellationToken token
+    ) => registry?.CallAsync(request, skip, token) ?? Task.FromResult<IReadOnlyList<ProviderResult>>([]);
 
     private static string String(IDictionary<string, JsonElement>? arguments, string key) =>
         arguments?.TryGetValue(key, out var value) is true ? value.GetString() ?? "" : "";

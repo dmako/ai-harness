@@ -71,52 +71,152 @@ public static class ProviderRouting
         };
     }
 
+    /// <summary>The marker files of each language a project is detected to have.</summary>
+    private static readonly (string Language, string[] Patterns)[] Markers =
+    [
+        ("csharp", ["*.sln", "*.slnx", "*.csproj"]),
+        ("typescript", ["tsconfig.json", "package.json"]),
+        ("go", ["go.mod"]),
+        ("python", ["pyproject.toml", "requirements.txt", "setup.py"]),
+        ("java", ["pom.xml", "build.gradle", "build.gradle.kts"]),
+    ];
+
+    /// <summary>How deep below the root a package.json or tsconfig.json still marks TypeScript/JavaScript.</summary>
+    private const int NestedDepth = 3;
+
+    /// <summary>The most folders the nested look reads, so a huge tree costs little at start.</summary>
+    private const int NestedFolders = 1_000;
+
+    /// <summary>Folders the nested look skips: dependencies, build output, version control and tool state.</summary>
+    private static readonly HashSet<string> Skipped = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "node_modules",
+        "bin",
+        "obj",
+        "dist",
+        "build",
+        "out",
+        "target",
+        "vendor",
+        "packages",
+        "bower_components",
+    };
+
+    /// <summary>
+    /// The languages a project has, from marker files in its root and direct subfolders (a folder named like a marker
+    /// counts). A front end nested deeper, like src/App/ClientApp/package.json, still marks TypeScript/JavaScript
+    /// (TASK-0289): when the first two levels have no marker of it, folders down to <see cref="NestedDepth"/> levels
+    /// are looked through, breadth first and stopping at the first, skipping hidden, dependency and build folders,
+    /// and at most <see cref="NestedFolders"/> of them.
+    /// </summary>
     public static IReadOnlyList<string> DetectLanguages(string root)
     {
-        var markers = new Dictionary<string, string[]>(StringComparer.Ordinal)
-        {
-            ["csharp"] = ["*.sln", "*.slnx", "*.csproj"],
-            ["typescript"] = ["tsconfig.json", "package.json"],
-            ["go"] = ["go.mod"],
-            ["python"] = ["pyproject.toml", "requirements.txt", "setup.py"],
-            ["java"] = ["pom.xml", "build.gradle", "build.gradle.kts"],
-        };
-        var directories = new List<string> { root };
+        List<string> names = [];
+        List<DirectoryInfo> directories = [];
         try
         {
-            directories.AddRange(Directory.GetDirectories(root));
+            Read(new DirectoryInfo(root), names, directories, throwing: true);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             return [];
         }
-        return markers
-            .Where(pair => directories.Any(directory => pair.Value.Any(pattern => HasMatch(directory, pattern))))
-            .Select(pair => pair.Key)
-            .Order(StringComparer.Ordinal)
-            .ToArray();
+
+        List<DirectoryInfo> second = [];
+        foreach (var directory in directories)
+        {
+            // the nested look goes on only below folders it would enter itself
+            List<DirectoryInfo> below = [];
+            Read(directory, names, below);
+            if (Searched(directory))
+            {
+                second.AddRange(below);
+            }
+        }
+
+        var found = Markers
+            .Where(marker =>
+                names.Any(name =>
+                    marker.Patterns.Any(pattern =>
+                        System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(pattern, name, ignoreCase: false)
+                    )
+                )
+            )
+            .Select(marker => marker.Language)
+            .ToList();
+        if (!found.Contains("typescript", StringComparer.Ordinal) && Nested(second))
+        {
+            found.Add("typescript");
+        }
+
+        return found.Order(StringComparer.Ordinal).ToArray();
     }
 
-    private static bool HasMatch(string directory, string pattern)
+    /// <summary>
+    /// Adds a folder's entry names (files and folders) to <paramref name="names"/> and its subfolders to
+    /// <paramref name="folders"/>, in one listing; a folder that cannot be read adds nothing unless
+    /// <paramref name="throwing"/>.
+    /// </summary>
+    private static void Read(
+        DirectoryInfo directory,
+        List<string> names,
+        List<DirectoryInfo> folders,
+        bool throwing = false
+    )
     {
         try
         {
-            // Marker matching includes directories bearing a marker's name.
-            return Directory
-                .EnumerateFileSystemEntries(directory)
-                .Any(path =>
-                    System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(
-                        pattern,
-                        Path.GetFileName(path),
-                        ignoreCase: false
-                    )
-                );
+            foreach (var entry in directory.EnumerateFileSystemInfos())
+            {
+                names.Add(entry.Name);
+                if (entry is DirectoryInfo folder)
+                {
+                    folders.Add(folder);
+                }
+            }
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            return false;
+        catch (Exception error) when (!throwing && error is IOException or UnauthorizedAccessException)
+        { /* An unreadable folder marks nothing; the others still do. */
         }
     }
+
+    /// <summary>
+    /// Whether a package.json or tsconfig.json lies in <paramref name="level"/> (the folders two levels below the root)
+    /// or below them, down to <see cref="NestedDepth"/> levels: each folder is listed once, breadth first.
+    /// </summary>
+    private static bool Nested(List<DirectoryInfo> level)
+    {
+        var read = 0;
+        for (var depth = 2; depth <= NestedDepth && level.Count > 0; depth++)
+        {
+            List<DirectoryInfo> next = [];
+            foreach (var folder in level.Where(Searched))
+            {
+                if (++read > NestedFolders)
+                {
+                    return false;
+                }
+
+                List<string> names = [];
+                Read(folder, names, next);
+                if (names.Any(name => name is "package.json" or "tsconfig.json"))
+                {
+                    return true;
+                }
+            }
+
+            level = next;
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether the nested look enters a folder: not hidden, not dependencies or build output.</summary>
+    private static bool Searched(DirectoryInfo directory) =>
+        directory.Name.Length > 0
+        && directory.Name[0] is not ('.' or '_')
+        && !Skipped.Contains(directory.Name)
+        && !directory.Attributes.HasFlag(FileAttributes.ReparsePoint);
 
     private class Routed(IProvider provider, string[] only, string inactive)
         : IVersionedProvider,
@@ -132,8 +232,7 @@ public static class ProviderRouting
 
         public bool Wake() => inactive.Length is 0 && provider is IProviderWake wake && wake.Wake();
 
-        public Task Waking =>
-            inactive.Length is 0 && provider is IProviderWake wake ? wake.Waking : Task.CompletedTask;
+        public Task Waking => inactive.Length is 0 && provider is IProviderWake wake ? wake.Waking : Task.CompletedTask;
 
         public Task Started =>
             inactive.Length is 0 && provider is IProviderWake wake ? wake.Started : Task.CompletedTask;
