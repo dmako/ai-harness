@@ -68,6 +68,55 @@ public sealed record ArchitectureConfiguration
 {
     public ComplexityConfiguration Complexity { get; set; } = new();
     public PackagesConfiguration Packages { get; set; } = new();
+    public MutationsConfiguration Mutations { get; set; } = new();
+}
+
+/// <summary>
+/// Potential side effects (TASK-0283): C# types' mutating members and their mutation scopes, from roslyn-backed-mcp's
+/// workspace. Enabled lets syncs ask about the types of changed C# files while a running server holds it, for at most
+/// TimeoutMs; each scope's level is what a member writing that way is reported as (off, info, warn or problem), the
+/// highest of its scopes winning.
+/// </summary>
+public sealed record MutationsConfiguration
+{
+    public static IReadOnlyList<string> Levels { get; } = ["off", "info", "warn", "problem"];
+
+    public bool Enabled { get; set; } = true;
+    public int TimeoutMs { get; set; } = 120_000;
+    public string Field { get; set; } = "off";
+    public string Collection { get; set; } = "off";
+    public string Io { get; set; } = "info";
+    public string Network { get; set; } = "info";
+    public string Process { get; set; } = "info";
+    public string Database { get; set; } = "info";
+
+    /// <summary>The level configured for a mutation scope; an unknown scope is not reported.</summary>
+    public string LevelOf(string scope) =>
+        scope switch
+        {
+            Harness.Core.Architecture.MutationScopes.Field => Field,
+            Harness.Core.Architecture.MutationScopes.Collection => Collection,
+            Harness.Core.Architecture.MutationScopes.IO => Io,
+            Harness.Core.Architecture.MutationScopes.Network => Network,
+            Harness.Core.Architecture.MutationScopes.Process => Process,
+            Harness.Core.Architecture.MutationScopes.Database => Database,
+            _ => "off",
+        };
+
+    /// <summary>The highest level among the scopes, or null when every one is off.</summary>
+    public string? LevelOf(IEnumerable<string> scopes) =>
+        scopes
+            .Select(LevelOf)
+            .Where(level => level is "info" or "warn" or "problem")
+            .OrderByDescending(level =>
+                level switch
+                {
+                    "problem" => 3,
+                    "warn" => 2,
+                    _ => 1,
+                }
+            )
+            .FirstOrDefault();
 }
 
 /// <summary>

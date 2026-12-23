@@ -430,6 +430,36 @@ Structure) come from roslyn-backed-mcp (`arch.dead_code`, its read-only
 - **Merged:** a project harness finds unused as a whole gets no finding per
   symbol in it.
 
+### C# side effects
+
+Architecture › Side effects lists C# members that change state beyond their
+result (`side-effect` findings), from roslyn-backed-mcp's read-only
+`find_type_mutations` (Roslyn-Backed-MCP 5.5.0 or later; the pack's
+`[mutations]` table):
+
+- **When:** a sync asks about each class, record and struct declared in the
+  C# files whose content changed since they were last asked (by the position of
+  the type's name; static classes, interfaces and enums are not asked), four
+  types at a time, for at most `timeout_ms` (120 s by default); the next sync
+  goes on with the rest. As for exact complexity, only a running server that
+  holds the workspace is asked, and tests, generated and vendored files are left
+  out. On this repository one type took 9 ms to 13 s.
+- **What:** each mutating member with its scopes: `FieldWrite` (its type's
+  fields), `CollectionWrite` (a collection its type holds), `IO` (files),
+  `Network`, `Process` and `Database`, and how many places outside its type call
+  it (after construction or while constructing).
+- **Levels:** `[architecture.mutations]` gives each scope a level (`off`,
+  `info`, `warn` or `problem`); a member takes the highest of its scopes. By
+  default the effects beyond the object (`io`, `network`, `process`,
+  `database`) are `info` findings and field and collection writes are listed in
+  the tab without a finding. A finding is keyed by its file, type and member, so
+  a mark (an expected effect such as a store's Save) stays on it.
+
+The answers are kept in `metrics/<project id>/mutations.json` next to the
+global configuration; `harness sync` prints how many files were asked, and the
+tab says why the rest wait (no running server, the time ran out, or a server
+without the tool).
+
 ### Degraded providers
 
 A provider can start and report `ready` while most of its calls fail. From the
@@ -710,6 +740,16 @@ warn = 31
 [architecture.complexity.metrics]     # exact C# values from roslyn-backed-mcp's workspace
 enabled = true                        # false: C# is only counted from source
 timeout_ms = 120000                   # how long one sync measures; the rest waits for the next sync
+
+[architecture.mutations]          # C# side effects from roslyn-backed-mcp's find_type_mutations
+enabled = true                    # false: no type is asked
+timeout_ms = 120000               # how long one sync asks; the rest waits for the next sync
+field = "off"                     # level of a field write: off, info, warn or problem
+collection = "off"                # ... of a write to a collection the type holds
+io = "info"                       # ... of file I/O
+network = "info"
+process = "info"
+database = "info"
 
 [architecture.packages]           # NuGet upgrades and vulnerabilities (see Providers)
 enabled = true                    # false: no package source is read

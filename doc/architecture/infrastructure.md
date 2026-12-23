@@ -162,6 +162,8 @@ and the findings are computed again on each sync until they are measured.
 failed) and its fix, and architecture coverage names `roslyn-backed-mcp` under
 `arch.complexity`. [Code metrics](code-metrics.md) records the counting rules
 and how they compare with the server and the former `Metrics.exe` worker.
+[Side effects](side-effects.md) describes the `side-effect` findings asked of
+the server's `find_type_mutations` in the same way.
 
 Findings retain snapshots, evidence, drift and marks. Agent proposals remain
 pending; approval can create tasks or deliberate-design marks. Task generation

@@ -10,7 +10,7 @@ namespace Harness.Unit.Providers;
 /// The roslyn-backed-mcp pack against the protocol of the Roslyn-Backed-MCP version it pins: every tool it calls and
 /// every argument it sends are in that version's tools/list, and every answer field it reads is one that version
 /// answers with. Taken from Darylmcd.RoslynMcp 5.5.0 (tools/list, and answers to workspace_load, find_references,
-/// callers_callees, get_complexity_metrics and find_unused_symbols on this repository); when the pack moves to another
+/// callers_callees, get_complexity_metrics, find_unused_symbols and find_type_mutations on this repository); when the pack moves to another
 /// version, take them again from it.
 /// </summary>
 public sealed class RoslynMcpContractTests
@@ -67,6 +67,15 @@ public sealed class RoslynMcpContractTests
             "answers": ["count", "unusedSymbols", "unusedSymbols.symbolName", "unusedSymbols.symbolKind",
               "unusedSymbols.filePath", "unusedSymbols.line", "unusedSymbols.column", "unusedSymbols.containingType",
               "unusedSymbols.symbolHandle", "unusedSymbols.confidence"]
+          },
+          "find_type_mutations": {
+            "inputs": ["column", "filePath", "limit", "line", "metadataName", "symbolHandle", "workspaceId"],
+            "answers": ["type", "type.name", "type.fullyQualifiedName", "type.kind", "type.location", "mutatingMembers",
+              "mutatingMembers.name", "mutatingMembers.fullyQualifiedName", "mutatingMembers.kind",
+              "mutatingMembers.filePath", "mutatingMembers.line", "mutatingMembers.externalCallers",
+              "mutatingMembers.externalCallers.callerPhase", "mutatingMembers.externalCallers.location",
+              "mutatingMembers.mutationScopes", "summary", "limit", "hasMore", "totalMutatingMembers", "error",
+              "category", "message"]
           }
         }
         """;
@@ -96,6 +105,7 @@ public sealed class RoslynMcpContractTests
             (Pack.Refresh!.Tool, Pack.Refresh.Args.Keys),
             (Pack.Readiness!.Tool, Pack.Readiness.Args.Keys),
             (Pack.Complexity!.Tool, [.. Pack.Complexity.Args.Keys, Pack.Complexity.Files]),
+            (Pack.Mutations!.Tool, Pack.Mutations.Args.Keys),
         ];
         foreach (var (_, mapping) in Pack.Capabilities.Where(pair => pair.Value.Walk.Length is 0))
         {
@@ -119,7 +129,8 @@ public sealed class RoslynMcpContractTests
                 "get_complexity_metrics",
                 "find_references",
                 "callers_callees",
-                "find_unused_symbols"
+                "find_unused_symbols",
+                "find_type_mutations"
             );
         foreach (var (tool, arguments) in calls)
         {
@@ -235,5 +246,35 @@ public sealed class RoslynMcpContractTests
                     }.Select(field => complexity.Items + "." + field),
                 ]
             );
+    }
+
+    [Fact]
+    public void SideEffectsAreAskedPerTypeByItsNamesPositionWithTheFieldsThePinnedVersionAnswers()
+    {
+        var mutations = Pack.Mutations!;
+        mutations.Tool.Should().Be("find_type_mutations");
+        mutations.Args["workspaceId"].GetString().Should().Be("{load}");
+        mutations.Args["filePath"].GetString().Should().Be("{file}");
+        mutations.Args["line"].GetString().Should().Be("{line}");
+        mutations.Args["column"].GetString().Should().Be("{column}", "5.5.0 finds the type by its name token");
+        mutations.Args["limit"].GetInt32().Should().BePositive();
+        mutations.Batch.Should().BeInRange(1, 8);
+        Answers(mutations.Tool)
+            .Should()
+            .Contain([
+                mutations.Type,
+                mutations.Items,
+                mutations.Truncated,
+                .. new[]
+                {
+                    mutations.Name,
+                    mutations.Kind,
+                    mutations.Path,
+                    mutations.Line,
+                    mutations.Scopes,
+                    mutations.Callers,
+                }.Select(field => mutations.Items + "." + field),
+                mutations.Items + "." + mutations.Callers + "." + mutations.Phase,
+            ]);
     }
 }

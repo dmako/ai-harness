@@ -90,6 +90,33 @@ public sealed class ArchitectureViewTests
            "files":{}}],"bin_width":5}
         """;
 
+    // side effects: a page of two members (more follow), the scopes with their counts and levels
+    private const string SideEffects = """
+        {"state":"partial","reason":"asked for 2 of 3 C# files; the rest wait for a later sync: no running roslyn-backed-mcp server holds the workspace",
+         "fix":"harness doctor --fix workspace","source":"roslyn-backed-mcp find_type_mutations 5.5.0","measured_at":"2026-12-22T10:00:00Z","commit":"abc1234",
+         "files":2,"total":3,"types":2,"cut":0,
+         "scopes":[{"scope":"FieldWrite","members":2,"level":"off"},{"scope":"CollectionWrite","members":0,"level":"off"},{"scope":"IO","members":1,"level":"info"},
+                   {"scope":"Network","members":1,"level":"warn"},{"scope":"Process","members":0,"level":"info"},{"scope":"Database","members":0,"level":"info"}],
+         "members":3,
+         "rows":[{"type":"Fixture.Core.Uploader","name":"Send","kind":"Method","path":"src/Fixture.Core/Uploader.cs","line":12,"scopes":["Network","FieldWrite"],"callers":3,"later":3,"level":"warn"},
+                 {"type":"Fixture.Core.Store","name":"Save","kind":"Method","path":"src/Fixture.Core/Store.cs","line":43,"scopes":["IO"],"callers":1,"later":1,"level":"info"}],
+         "more":true}
+        """;
+
+    private const string SideEffectsMore = """
+        {"state":"partial","files":2,"total":3,"types":2,"scopes":[{"scope":"FieldWrite","members":2,"level":"off"},{"scope":"IO","members":1,"level":"info"},{"scope":"Network","members":1,"level":"warn"}],
+         "members":3,
+         "rows":[{"type":"Fixture.Core.Store","name":"Name","kind":"Property","path":"src/Fixture.Core/Store.cs","line":20,"scopes":["FieldWrite"],"callers":0,"later":0}],
+         "more":false}
+        """;
+
+    private const string SideEffectsIo = """
+        {"state":"partial","files":2,"total":3,"types":2,"scopes":[{"scope":"FieldWrite","members":2,"level":"off"},{"scope":"IO","members":1,"level":"info"},{"scope":"Network","members":1,"level":"warn"}],
+         "members":1,
+         "rows":[{"type":"Fixture.Core.Store","name":"Save","kind":"Method","path":"src/Fixture.Core/Store.cs","line":43,"scopes":["IO"],"callers":1,"later":1,"level":"info"}],
+         "more":false}
+        """;
+
     [Fact]
     public Task EvidenceOpensSnippetsAndComparisonsWithPartialFailures() => Ui.RunAsync(async () =>
     {
@@ -830,6 +857,84 @@ public sealed class ArchitectureViewTests
         c.Points.Where(p => p.Named).Select(p => p.Name).Should().Contain("Rules.cs");
     });
 
+    [Fact]
+    public Task SideEffectsLoadOnlyOnceShownAndFollowLiveUpdates() => Ui.RunAsync(async () =>
+    {
+        var api = Api();
+        var (window, _, model) = await OpenAsync("architecture", api);
+        api.GetsWithQuery.Should().NotContain(g => g.StartsWith(Root + "/side-effects", StringComparison.Ordinal));
+        Architecture(model).Sections.Select(s => s.Label).Should().Contain("Side effects");
+
+        model.Navigate("#/p/prj_fixture/architecture/side-effects");
+        await Ui.UntilAsync(() => Architecture(model).ShowsSideEffects && Architecture(model).SideEffects.HasContent);
+        Ui.Settle();
+        var s = Architecture(model).SideEffects;
+        api.GetsWithQuery.Should().Contain(Root + "/side-effects?offset=0&limit=20");
+        s.State.Should().Be("partial");
+        s.Reason.Should().Contain("no running roslyn-backed-mcp server holds the workspace");
+        s.Fix.Should().Be("harness doctor --fix workspace");
+        s.Summary.Should().Be("2 types asked in 2 of 3 C# files");
+        s.Chips.Select(c => c.Label).Should().Equal("fields 2", "files 1", "network 1");
+        s.Rows.Select(r => (r.Name, r.Level, r.Callers)).Should().Equal(
+            ("Uploader.Send", "warning", "3 callers, 3 after construction"),
+            ("Store.Save", "note", "1 caller, after construction"));
+        s.Rows[0].Scopes.Select(p => p.Label).Should().Equal("network", "fields");
+        s.Rows[0].Detail.Should().Be("method of Fixture.Core.Uploader");
+        s.Rows[1].Place.Should().Be("src/Fixture.Core/Store.cs:43");
+        var view = window.GetVisualDescendants().OfType<ArchitectureView>().Single();
+        view.FindControl<Border>("SideEffectsReason")!.IsEffectivelyVisible.Should().BeTrue();
+
+        // a live change to the findings reloads it: the rows stay the same instances
+        var rows = s.Rows.ToArray();
+        var reads = api.GetsWithQuery.Count(g => g.StartsWith(Root + "/side-effects", StringComparison.Ordinal));
+        api.Change("""{"projects":["prj_fixture"],"kinds":{"prj_fixture":["findings"]}}""");
+        await Ui.UntilAsync(() => api.GetsWithQuery.Count(g => g.StartsWith(Root + "/side-effects", StringComparison.Ordinal)) > reads);
+        Ui.Settle();
+        s.Rows.Should().Equal(rows);
+        s.Rows[0].Should().BeSameAs(rows[0]);
+
+        // Load more adds the next page below
+        api.Answers[Root + "/side-effects?offset=2&limit=20"] = SideEffectsMore;
+        var more = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "SideEffectsMore");
+        more.IsEffectivelyVisible.Should().BeTrue();
+        more.Command!.Execute(more.CommandParameter);
+        await Ui.UntilAsync(() => s.Rows.Count == 3);
+        s.Rows[2].Name.Should().Be("Store.Name");
+        s.Rows[2].HasLevel.Should().BeFalse("fields are not reported by default");
+        s.More.Should().BeFalse();
+
+        // a scope's chip shows only its members, and off again all of them
+        api.Answers[Root + "/side-effects?offset=0&limit=20&scope=IO"] = SideEffectsIo;
+        s.Chips.Single(c => c.Key == "IO").On = true;
+        await Ui.UntilAsync(() => s.Rows.Count == 1);
+        api.GetsWithQuery.Should().Contain(Root + "/side-effects?offset=0&limit=20&scope=IO");
+        s.Chips.Select(c => c.On).Should().Equal(false, true, false);
+        s.Rows.Single().Name.Should().Be("Store.Save");
+        window.Close();
+    });
+
+    [Theory]
+    [InlineData("unavailable", "they come from roslyn-backed-mcp's find_type_mutations, and no enabled provider here answers it", false)]
+    [InlineData("off", "turned off in the configuration ([architecture.mutations] enabled = false)", false)]
+    [InlineData("failed", "asked for 0 of 3 C# files; then it failed: the server does not offer find_type_mutations", true)]
+    public Task SideEffectsSayWhyTheyAreUnavailable(string state, string reason, bool asked) => Ui.RunAsync(async () =>
+    {
+        var api = Api();
+        api.Answers[Root + "/side-effects"] = new JsonObject
+        {
+            ["state"] = state, ["reason"] = reason, ["files"] = 0, ["total"] = asked ? 3 : 0, ["rows"] = new JsonArray(), ["scopes"] = new JsonArray(),
+        }.ToJsonString();
+        var (window, _, model) = await OpenAsync("architecture/side-effects", api);
+        var s = Architecture(model).SideEffects;
+        s.HasError.Should().BeFalse();
+        (s.State, s.Reason, s.HasRows, s.HasChips).Should().Be((state, reason, false, false));
+        s.IsEmpty.Should().Be(asked, "only an answer that asked says nothing changes state");
+        s.HasSummary.Should().Be(asked);
+        var view = window.GetVisualDescendants().OfType<ArchitectureView>().Single();
+        view.FindControl<Border>("SideEffectsReason")!.IsEffectivelyVisible.Should().BeTrue();
+        window.Close();
+    });
+
     [Theory]
     [InlineData(390)]
     [InlineData(1280)]
@@ -969,7 +1074,8 @@ public sealed class ArchitectureViewTests
             ("Layers", "#/p/prj_fixture/architecture/layers", false),
             ("Packages", "#/p/prj_fixture/architecture/packages", true),
             ("Complexity", "#/p/prj_fixture/architecture/complexity", false),
-            ("Change coupling", "#/p/prj_fixture/architecture/coupling", false));
+            ("Change coupling", "#/p/prj_fixture/architecture/coupling", false),
+            ("Side effects", "#/p/prj_fixture/architecture/side-effects", false));
         var table = architecture.Structure.Dependencies;
 
         // drawn at once from the structure read: each package once, with every version referenced, still looking up
@@ -1122,6 +1228,7 @@ public sealed class ArchitectureViewTests
     [InlineData("architecture/packages")]
     [InlineData("architecture/complexity")]
     [InlineData("architecture/coupling")]
+    [InlineData("architecture/side-effects")]
     public Task ArchitecturePassesTheUiChecks(string view) =>
         Ui.RunAsync(() =>
             UiChecks.AssertAsync(async (width, height) =>
@@ -1152,6 +1259,7 @@ public sealed class ArchitectureViewTests
         api.Answers[Root + "/structure"] = Structure;
         api.Answers[Root + "/packages"] = Marks;
         api.Answers[Root + "/coupling"] = Coupling;
+        api.Answers[Root + "/side-effects"] = SideEffects;
         if (complexity)
         {
             api.Answers[Root + "/complexity"] = Complexity;
@@ -1177,6 +1285,7 @@ public sealed class ArchitectureViewTests
         await Ui.UntilAsync(() =>
             opened.Model.Page is ProjectPage { Body: ArchitectureViewModel { Structure.HasContent: true, Complexity.HasContent: true } a }
             && (!a.ShowsCoupling || a.Coupling.HasContent)
+            && (!a.ShowsSideEffects || a.SideEffects.HasContent)
         );
         Ui.Settle();
         return opened;

@@ -23,6 +23,29 @@ public sealed partial class HarnessApi
             token
         );
 
+    /// <summary>
+    /// A page of the C# members that change state, highest level first: <paramref name="limit"/> from
+    /// <paramref name="offset"/>, only those with <paramref name="scope"/> when given.
+    /// </summary>
+    public Task<SideEffectsAnswer> SideEffectsAsync(
+        string projectId,
+        int offset,
+        int limit,
+        string? scope,
+        CancellationToken token
+    ) =>
+        GetAsync(
+            Project(
+                projectId,
+                string.Create(
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    $"side-effects?offset={offset}&limit={limit}"
+                ) + (scope is { Length: > 0 } ? "&scope=" + Uri.EscapeDataString(scope) : "")
+            ),
+            UiJsonContext.Default.SideEffectsAnswer,
+            token
+        );
+
     /// <summary>Change coupling, asked from harness ui's own page: the partners may start providers.</summary>
     public async Task<CouplingAnswer> CouplingAsync(string projectId, CancellationToken token)
     {

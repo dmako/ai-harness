@@ -136,3 +136,25 @@ public interface IComplexityProvider : IProvider
         CancellationToken cancellationToken = default
     );
 }
+
+/// <summary>
+/// A provider that lists C# types' mutating members and their mutation scopes from the workspace it holds (TASK-0283).
+/// </summary>
+public interface IMutationProvider : IProvider
+{
+    /// <summary>The provider, tool and version that answer: stored answers from another source are asked again.</summary>
+    string MutationsSource { get; }
+
+    /// <summary>How many types are asked at once.</summary>
+    int MutationsBatch { get; }
+
+    /// <summary>
+    /// Each type's mutating members (paths repository-relative, '/'-separated); a type the workspace does not know is
+    /// left out. Null when no workspace is loaded here or held by a running shared server: this never starts a server.
+    /// Throws a <see cref="ProviderException"/> when the server does not offer the tool or answers with an error.
+    /// </summary>
+    Task<IReadOnlyList<Architecture.TypeMutations>?> MutationsAsync(
+        IReadOnlyList<Architecture.MutationTarget> types,
+        CancellationToken cancellationToken = default
+    );
+}

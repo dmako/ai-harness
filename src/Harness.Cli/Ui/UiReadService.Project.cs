@@ -32,6 +32,7 @@ internal sealed partial class UiReadService
                 request
             ),
             "stack" => await ViewAsync(project, endpoint, () => ProjectStackAsync(project, token), token),
+            "side-effects" => SideEffects(project, request),
             "packages" => await PackagesAsync(project, request, token),
             "agents/{key}/log" => AgentLog(project, request),
             "agent-models" => await AgentModelsAsync(project, request, token),

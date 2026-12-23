@@ -22,6 +22,7 @@ public sealed class ConfigurationExampleTests
             { typeof(ComplexityConfiguration), "architecture.complexity" },
             { typeof(ComplexityLevels), "architecture.complexity.typescript" },
             { typeof(MetricsConfiguration), "architecture.complexity.metrics" },
+            { typeof(MutationsConfiguration), "architecture.mutations" },
             { typeof(ProviderConfiguration), "providers.<name>" },
             { typeof(CapabilityMapping), "providers.<name>.capabilities.\"code.symbol_search\"" },
             { typeof(RefreshMapping), "providers.<name>.refresh" },
@@ -29,6 +30,7 @@ public sealed class ConfigurationExampleTests
             { typeof(LoadMapping), "providers.<name>.load" },
             { typeof(ReadinessMapping), "providers.<name>.readiness" },
             { typeof(ComplexityMapping), "providers.<name>.complexity" },
+            { typeof(MutationsMapping), "providers.<name>.mutations" },
             { typeof(OverloadMapping), "providers.<name>.capabilities.\"code.symbol_search\".overloads" },
         };
 
@@ -45,6 +47,7 @@ public sealed class ConfigurationExampleTests
             "load",
             "readiness",
             "complexity",
+            "mutations",
             "overloads",
             "csharp",
             "go",

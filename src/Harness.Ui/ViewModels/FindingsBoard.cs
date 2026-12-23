@@ -30,6 +30,7 @@ public static partial class Findings
             "missing-project" => "references to what is not there",
             "cycle" => "circles",
             "complexity" => "functions with many paths through them",
+            "side-effect" => "members writing outside their result",
             _ => kind,
         };
 
@@ -47,6 +48,7 @@ public static partial class Findings
             "shared-code" => "a fix in one member's copy misses the others",
             "boundary" => "it breaks a rule recorded as knowledge",
             "complexity" => "hard to understand and test: bugs hide in the paths",
+            "side-effect" => "a caller or test has to know what else a call changes",
             _ => null,
         };
 

@@ -62,6 +62,7 @@ internal static class ConfigurationValidation
             "log.level must be debug, info, warn or error"
         );
         ValidateComplexity(configuration.Architecture.Complexity);
+        ValidateMutations(configuration.Architecture.Mutations);
         ValidateScm(configuration.Scm);
         foreach (var (name, provider) in configuration.Providers.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
@@ -92,6 +93,28 @@ internal static class ConfigurationValidation
             Require(
                 levels.Note >= 1 && levels.Note <= levels.Warn && levels.Warn <= levels.Problem,
                 $"architecture.complexity ({language}) must satisfy 1 <= note <= warn <= problem"
+            );
+        }
+    }
+
+    private static void ValidateMutations(MutationsConfiguration mutations)
+    {
+        Require(mutations.TimeoutMs > 0, "architecture.mutations.timeout_ms must be > 0");
+        foreach (
+            var (key, level) in new[]
+            {
+                ("field", mutations.Field),
+                ("collection", mutations.Collection),
+                ("io", mutations.Io),
+                ("network", mutations.Network),
+                ("process", mutations.Process),
+                ("database", mutations.Database),
+            }
+        )
+        {
+            Require(
+                MutationsConfiguration.Levels.Contains(level, StringComparer.Ordinal),
+                $"architecture.mutations.{key} must be off, info, warn or problem"
             );
         }
     }

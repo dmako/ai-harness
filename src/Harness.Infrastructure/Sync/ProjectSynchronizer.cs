@@ -21,6 +21,9 @@ public sealed record ProjectSyncResult(
     /// <summary>What the sync did to exact C# complexity, if enabled (TASK-0245); empty when it is off.</summary>
     public string Metrics { get; init; } = "";
 
+    /// <summary>What the sync did to the potential side effects (TASK-0283); empty when no provider answers.</summary>
+    public string SideEffects { get; init; } = "";
+
     /// <summary>What merging the team's shared knowledge changed; null when the file did not change.</summary>
     public Harness.Core.Memory.SharedKnowledgeMerge? Knowledge { get; init; }
 }
@@ -67,6 +70,7 @@ public sealed class ProjectSynchronizer(
         Harness.Core.Memory.SharedKnowledgeMerge? knowledge = null;
         IReadOnlyList<Harness.Infrastructure.Findings.FindingSync> findings = [];
         var metrics = "";
+        var sideEffects = "";
         // Harness's own work runs while the providers refresh; only its provider questions wait (TASK-0104).
         async Task AlongsideAsync(Task<IReadOnlyList<Harness.Core.Sync.ProviderOutcome>> refreshed)
         {
@@ -85,6 +89,7 @@ public sealed class ProjectSynchronizer(
             findings = await sets.SyncAsync(head.Commit, providers, refreshed, MayKeep(options, refreshed), token)
                 .ConfigureAwait(false);
             metrics = sets.ComplexitySummary;
+            sideEffects = sets.SideEffectsSummary;
         }
 
         if (covered is 0)
@@ -118,6 +123,7 @@ public sealed class ProjectSynchronizer(
         {
             Findings = findings,
             Metrics = metrics,
+            SideEffects = sideEffects,
             Knowledge = knowledge,
         };
     }

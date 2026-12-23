@@ -278,6 +278,75 @@ public sealed class ComplexFunction
     public Finding? Finding { get; init; }
 }
 
+/// <summary>
+/// GET …/side-effects: the C# members that change state (roslyn-backed-mcp's find_type_mutations), a page of them,
+/// highest level first; State and Reason say why none or only some are there.
+/// </summary>
+public sealed class SideEffectsAnswer
+{
+    /// <summary>ready, partial, waiting, failed, unavailable or off.</summary>
+    public required string State { get; init; }
+
+    /// <summary>Why the members are missing or incomplete; null when all are there.</summary>
+    public string? Reason { get; init; }
+
+    /// <summary>What to run to get them (harness doctor --fix workspace), if anything.</summary>
+    public string? Fix { get; init; }
+
+    public string Source { get; init; } = "";
+    public string MeasuredAt { get; init; } = "";
+    public string Commit { get; init; } = "";
+
+    /// <summary>The C# files asked about, of the total with a type to ask.</summary>
+    public int Files { get; init; }
+
+    public int Total { get; init; }
+    public int Types { get; init; }
+
+    /// <summary>Types with more mutating members than one answer lists.</summary>
+    public int Cut { get; init; }
+
+    /// <summary>Every mutation scope with its member count and configured level.</summary>
+    public IReadOnlyList<MutationScopeCount> Scopes { get; init; } = [];
+
+    /// <summary>How many members there are (with the scope asked for, if any).</summary>
+    public int Members { get; init; }
+
+    public IReadOnlyList<MutatingMemberRow> Rows { get; init; } = [];
+
+    /// <summary>Whether more members follow the page.</summary>
+    public bool More { get; init; }
+}
+
+public sealed class MutationScopeCount
+{
+    public required string Scope { get; init; }
+    public int Members { get; init; }
+
+    /// <summary>off, info, warn or problem.</summary>
+    public required string Level { get; init; }
+}
+
+public sealed class MutatingMemberRow
+{
+    /// <summary>The type's full name.</summary>
+    public required string Type { get; init; }
+
+    public required string Name { get; init; }
+    public string Kind { get; init; } = "";
+    public required string Path { get; init; }
+    public int Line { get; init; }
+    public IReadOnlyList<string> Scopes { get; init; } = [];
+
+    /// <summary>Places outside the type calling it, of them after construction.</summary>
+    public int Callers { get; init; }
+
+    public int Later { get; init; }
+
+    /// <summary>Its finding's level; null when its scopes are off.</summary>
+    public string? Level { get; init; }
+}
+
 /// <summary>GET …/coupling: the files changed most over 180 days, what changes with them, and partners left out.</summary>
 public sealed class CouplingAnswer
 {

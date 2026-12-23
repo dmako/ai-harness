@@ -50,6 +50,13 @@ public sealed record ProviderConfiguration
     /// </summary>
     public ComplexityMapping? Complexity { get; set; }
 
+    /// <summary>
+    /// A call that lists a C# type's mutating members and their mutation scopes in the loaded workspace (type mcp, with
+    /// a load step): syncs ask it for the types of C# files whose content changed, when [architecture.mutations] is
+    /// enabled (TASK-0283).
+    /// </summary>
+    public MutationsMapping? Mutations { get; set; }
+
     /// <summary>The built-in search's ripgrep (type builtin): a path or a name on PATH; empty finds rg.</summary>
     public string Rg { get; set; } = "";
 
@@ -191,6 +198,42 @@ public sealed record ComplexityMapping
     public string Kind { get; set; } = "";
     public string Value { get; set; } = "";
     public string Maintainability { get; set; } = "";
+}
+
+/// <summary>
+/// How the mutation call is asked about one type (its arguments name the type's <c>{file}</c>, absolute, and the
+/// <c>{line}</c> and <c>{column}</c> of its name) and where the answer says the type's full name, its mutating members
+/// (name, kind, file, line, mutation scopes) and their callers outside the type with the phase they call in.
+/// </summary>
+public sealed record MutationsMapping
+{
+    public string Tool { get; set; } = "";
+    public Dictionary<string, JsonElement> Args { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>Types asked at once.</summary>
+    public int Batch { get; set; } = 4;
+
+    /// <summary>The type's full name in the answer.</summary>
+    public string Type { get; set; } = "";
+
+    public string Items { get; set; } = "";
+
+    /// <summary>True when the type has more mutating members than the answer holds.</summary>
+    public string Truncated { get; set; } = "";
+
+    public string Name { get; set; } = "";
+    public string Kind { get; set; } = "";
+    public string Path { get; set; } = "";
+    public string Line { get; set; } = "";
+
+    /// <summary>A member's mutation scopes, a list of names (FieldWrite, CollectionWrite, IO, Network, ...).</summary>
+    public string Scopes { get; set; } = "";
+
+    /// <summary>A member's callers outside the type, a list.</summary>
+    public string Callers { get; set; } = "";
+
+    /// <summary>A caller's phase: construction-time or after it (PostConstruction).</summary>
+    public string Phase { get; set; } = "";
 }
 
 public sealed record ResolveMapping

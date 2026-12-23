@@ -96,6 +96,7 @@ public static class UiRoutes
         "/api/projects/{id}/arch-proposals",
         "/api/projects/{id}/stack",
         "/api/projects/{id}/complexity",
+        "/api/projects/{id}/side-effects",
         "/api/projects/{id}/packages",
         "/api/knowledge",
         "/api/knowledge/memories/{mid}",

@@ -124,7 +124,8 @@ public static class ProviderRouting
             IProviderWarmup,
             IProviderWake,
             IProviderCallSource,
-            IComplexityProvider
+            IComplexityProvider,
+            IMutationProvider
     {
         public void SetCallObserver(Action<ProviderResult, ProviderRequest>? observer) =>
             (provider as IProviderCallSource)?.SetCallObserver(observer);
@@ -151,6 +152,19 @@ public static class ProviderRouting
         ) =>
             Measuring?.ComplexityAsync(files, cancellationToken)
             ?? Task.FromResult<IReadOnlyList<Core.Architecture.MeasuredMember>?>(null);
+
+        private IMutationProvider? Mutating => inactive.Length is 0 ? provider as IMutationProvider : null;
+
+        public string MutationsSource => Mutating?.MutationsSource ?? "";
+
+        public int MutationsBatch => Mutating?.MutationsBatch ?? 1;
+
+        public Task<IReadOnlyList<Core.Architecture.TypeMutations>?> MutationsAsync(
+            IReadOnlyList<Core.Architecture.MutationTarget> types,
+            CancellationToken cancellationToken = default
+        ) =>
+            Mutating?.MutationsAsync(types, cancellationToken)
+            ?? Task.FromResult<IReadOnlyList<Core.Architecture.TypeMutations>?>(null);
 
         public Task WarmAsync(CancellationToken cancellationToken = default) =>
             inactive.Length is 0 && provider is IProviderWarmup warmup

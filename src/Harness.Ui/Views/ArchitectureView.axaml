@@ -9,7 +9,7 @@
              x:Class="Harness.Ui.Views.ArchitectureView"
              x:DataType="vm:ArchitectureViewModel"
              d:DataContext="{x:Static preview:PreviewData.Architecture}">
-  <!-- a project's Architecture (app.js "architecture"): Structure, Layers, Complexity or Change coupling by the address -->
+  <!-- a project's Architecture (app.js "architecture"): Structure, Layers, Complexity, Change coupling or Side effects by the address -->
   <StackPanel>
     <Border Classes="subnav">
       <ItemsControl ItemsSource="{Binding Sections}">
@@ -406,6 +406,86 @@
             </StackPanel>
           </Border>
           </ScrollViewer>
+        </StackPanel>
+      </views:SectionView.Body>
+    </views:SectionView>
+
+    <!-- Side effects: the C# members that change state, as find_type_mutations reported them -->
+    <views:SectionView Name="SideEffectsSection" DataContext="{Binding SideEffects}" IsVisible="{Binding $parent[views:ArchitectureView].((vm:ArchitectureViewModel)DataContext).ShowsSideEffects}">
+      <views:SectionView.Body>
+        <StackPanel x:DataType="vm:SideEffectsSection" Spacing="12">
+          <TextBlock Classes="hint" TextWrapping="Wrap"
+                     Text="The C# members that change state when called, and where they write: their own type's fields or collections, or outside the process (files, the network, other processes, a database). Measured by Roslyn-Backed-MCP while it holds the workspace." />
+          <Border Name="SideEffectsReason" Classes="callout" IsVisible="{Binding HasReason}">
+            <StackPanel Spacing="4">
+              <SelectableTextBlock Classes="small" Text="{Binding Reason}" TextWrapping="Wrap" />
+              <WrapPanel ItemSpacing="6" IsVisible="{Binding HasFix}">
+                <TextBlock Classes="muted small" Text="Fix:" VerticalAlignment="Center" />
+                <SelectableTextBlock Classes="mono small" Text="{Binding Fix}" TextWrapping="Wrap" />
+              </WrapPanel>
+            </StackPanel>
+          </Border>
+          <TextBlock Classes="muted small" Text="{Binding Summary}" TextWrapping="Wrap" IsVisible="{Binding HasSummary}" />
+          <ItemsControl Name="SideEffectScopes" ItemsSource="{Binding Chips}" IsVisible="{Binding HasChips}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><WrapPanel ItemSpacing="6" LineSpacing="6" /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:FilterChip">
+                <ToggleButton Classes="chip" IsChecked="{Binding On}" Content="{Binding Label}" AutomationProperties.Name="{Binding Label}" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Classes="empty" Text="No C# member asked about changes state." IsVisible="{Binding IsEmpty}" />
+          <Border Classes="card" IsVisible="{Binding HasRows}">
+            <StackPanel>
+              <Border Classes="thead">
+                <Grid Name="SideEffectsHeader" ColumnDefinitions="*,150">
+                  <TextBlock Classes="th" Text="member" />
+                  <TextBlock Grid.Column="1" Classes="th" Text="writes to" />
+                </Grid>
+              </Border>
+              <ItemsControl Name="SideEffectRows" ItemsSource="{Binding Rows}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:SideEffectRow">
+                    <Border Classes="trow" AutomationProperties.Name="{Binding AccessibleName}">
+                      <Grid ColumnDefinitions="*,150">
+                        <StackPanel Spacing="2" Margin="0,0,8,0">
+                          <WrapPanel ItemSpacing="6">
+                            <SelectableTextBlock Classes="mono small" FontWeight="SemiBold" Text="{Binding Name}" TextWrapping="Wrap" />
+                            <TextBlock Classes="small" Classes.critical="{Binding IsProblem}" Classes.gold="{Binding IsWarn}" Classes.muted="{Binding IsNote}"
+                                       Text="{Binding Level}" IsVisible="{Binding HasLevel}" VerticalAlignment="Center" />
+                          </WrapPanel>
+                          <TextBlock Classes="muted small" Text="{Binding Detail}" TextWrapping="Wrap" />
+                          <Button Classes="ghost small" HorizontalAlignment="Left" HorizontalContentAlignment="Left" AutomationProperties.Name="{Binding Place}"
+                                  Command="{Binding $parent[views:MainView].((vm:MainViewModel)DataContext).ShowEvidenceCommand}" CommandParameter="{Binding Place}">
+                            <TextBlock Text="{Binding Place}" TextWrapping="Wrap" />
+                          </Button>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="4">
+                          <ItemsControl ItemsSource="{Binding Scopes}">
+                            <ItemsControl.ItemsPanel>
+                              <ItemsPanelTemplate><WrapPanel ItemSpacing="4" LineSpacing="4" /></ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate x:DataType="vm:ScopePill">
+                                <Border Classes="pill side-effect-scope" ToolTip.Tip="{Binding Words}" AutomationProperties.Name="{Binding Words}">
+                                  <TextBlock Text="{Binding Label}" />
+                                </Border>
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                          <TextBlock Classes="muted small" Text="{Binding Callers}" TextWrapping="Wrap" />
+                        </StackPanel>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+          <Button Name="SideEffectsMore" Classes="ghost small" HorizontalAlignment="Left" Content="Load more" AutomationProperties.Name="Load more members that change state"
+                  IsVisible="{Binding More}" Command="{Binding LoadMoreCommand}" />
         </StackPanel>
       </views:SectionView.Body>
     </views:SectionView>

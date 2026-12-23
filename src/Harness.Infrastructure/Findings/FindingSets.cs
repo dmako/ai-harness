@@ -7,6 +7,7 @@ using Harness.Infrastructure.Architecture;
 using Harness.Infrastructure.Architecture.Clones;
 using Harness.Infrastructure.Architecture.Complexity;
 using Harness.Infrastructure.Architecture.Metrics;
+using Harness.Infrastructure.Architecture.Mutations;
 using Harness.Infrastructure.Architecture.PackageFeeds;
 using Harness.Infrastructure.Configuration;
 using Harness.Infrastructure.Git;
@@ -138,6 +139,7 @@ public sealed partial class FindingSets(
                     or "internal/complexity"
                     or "internal/packages"
                     or ComplexityReader.Measured
+                    or SideEffectsReader.Tool
             || f.Kind is "stale-knowledge"
             || f.Kind is "unused" && published.Contains(f.Project ?? "") && !have.Contains(f.Key)
         );
@@ -189,6 +191,7 @@ public sealed partial class FindingSets(
         found.AddRange(
             await reader.ComplexityAsync(Current, complexity.Thresholds(), exact, token).ConfigureAwait(false)
         );
+        found.AddRange(await SideEffectsAsync(providers, repo, token).ConfigureAwait(false));
         return found;
     }
 
@@ -327,6 +330,53 @@ public sealed partial class FindingSets(
         { /* Without HEAD or the store the count from source stands. */
             ComplexitySummary = "counted from source: " + error.Message.Split('\n')[0];
             return null;
+        }
+    }
+
+    /// <summary>What the sync did to the potential side effects (TASK-0283); empty when no provider answers here.</summary>
+    public string SideEffectsSummary { get; private set; } = "";
+
+    /// <summary>
+    /// Potential side effects, if enabled: kept for unchanged C# files, asked of the mutation provider for the others
+    /// (TASK-0283); their findings by the configured levels. None when off or nothing was ever asked.
+    /// </summary>
+    private async Task<IReadOnlyList<ArchitectureFinding>> SideEffectsAsync(
+        IProviderRegistry? providers,
+        AnalysisRepository repository,
+        CancellationToken token
+    )
+    {
+        var mutations = ArchitectureSettings().Mutations;
+        if (!mutations.Enabled || projectId.Length is 0 || root.Length is 0)
+        {
+            return [];
+        }
+
+        try
+        {
+            var head = await (await GitRepository.DiscoverAsync(root, token).ConfigureAwait(false))
+                .ReadHeadAsync(token)
+                .ConfigureAwait(false);
+            var outcome = await SideEffects
+                .MeasureAsync(
+                    MutationStore.For(globalConfigurationPath, projectId),
+                    providers,
+                    root,
+                    head.Commit,
+                    repository.Files.Where(MutationTargets.Reads).ToArray(),
+                    TimeSpan.FromMilliseconds(mutations.TimeoutMs),
+                    token
+                )
+                .ConfigureAwait(false);
+            SideEffectsSummary = outcome.Summary;
+            return outcome.Measurement is { } measurement
+                ? SideEffectsReader.Findings(measurement.AllMembers(), mutations)
+                : [];
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+        { /* Without HEAD or the store there is nothing to report this time. */
+            SideEffectsSummary = "not asked: " + error.Message.Split('\n')[0];
+            return [];
         }
     }
 

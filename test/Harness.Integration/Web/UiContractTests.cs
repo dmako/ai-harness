@@ -304,6 +304,36 @@ public sealed class UiContractTests
         (await api.ComplexityAsync(id, "go", 0, 5, Token)).Languages.Should().BeEmpty("only the language asked for answers");
         var coupling = await api.CouplingAsync(id, Token);
         coupling.Hotspots.Should().Contain(h => h.Path == "src/Fixture.Core/Rules.cs");
+        // side effects: unavailable without a provider or answers (no 500), then what syncs stored, paged and by scope
+        var none = await api.SideEffectsAsync(id, 0, 20, null, Token);
+        (none.State, none.Rows.Count, none.More).Should().Be(("unavailable", 0, false));
+        none.Reason.Should().Contain("find_type_mutations");
+        UiFixtureShapeTests.SideEffects(fixture, id);
+        var effects = await api.SideEffectsAsync(id, 0, 20, null, Token);
+        effects.State.Should().Be("partial");
+        effects.Reason.Should().Contain("no running roslyn-backed-mcp server").And.Contain("no longer enabled");
+        (effects.Files, effects.Total, effects.Types, effects.Members).Should().Be((1, 3, 1, 2));
+        effects
+            .Rows.Select(r => (r.Type, r.Name, r.Level))
+            .Should()
+            .Equal(("Fixture.Core.Store", "Save", "info"), ("Fixture.Core.Store", "Name", (string?)null));
+        effects.Rows[0].Scopes.Should().Equal("IO");
+        (effects.Rows[0].Callers, effects.Rows[0].Later, effects.Rows[0].Line).Should().Be((1, 1, 9));
+        effects
+            .Scopes.Select(s => (s.Scope, s.Members, s.Level))
+            .Should()
+            .Equal(
+                ("FieldWrite", 1, "off"),
+                ("CollectionWrite", 0, "off"),
+                ("IO", 1, "info"),
+                ("Network", 0, "info"),
+                ("Process", 0, "info"),
+                ("Database", 0, "info")
+            );
+        var paged = await api.SideEffectsAsync(id, 0, 1, null, Token);
+        (paged.Rows.Single().Name, paged.More).Should().Be(("Save", true));
+        var fields = await api.SideEffectsAsync(id, 0, 20, "FieldWrite", Token);
+        (fields.Rows.Single().Name, fields.Members).Should().Be(("Name", 1));
         (await api.PackageMarksAsync(id, [], Token)).Packages.Should().BeEmpty();
 
         // the workspace pages: system, build dependencies, stack, findings rollup, issues, shared code, a library, members

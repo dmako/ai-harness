@@ -74,15 +74,16 @@ public sealed record RelatedRow(string Path, string Name);
 public sealed record UserRow(string Member, string Projects);
 
 /// <summary>
-/// A project's Architecture (app.js "architecture"): Structure, Layers, Packages, Complexity or Change coupling by the
-/// address. Structure, Layers and Packages share what they read; Complexity loads on its own; Change coupling (which
-/// may start providers) only once it is shown.
+/// A project's Architecture (app.js "architecture"): Structure, Layers, Packages, Complexity, Change coupling or Side
+/// effects by the address. Structure, Layers and Packages share what they read; Complexity loads on its own; Change
+/// coupling (which may start providers) and Side effects only once they are shown.
 /// </summary>
 public sealed partial class ArchitectureViewModel : ObservableObject, IDisposable
 {
     private readonly UiServices _services;
     private readonly string _id;
     private bool _couplingStarted;
+    private bool _sideEffectsStarted;
 
     public ArchitectureViewModel(UiServices services, string projectId, Route route)
     {
@@ -91,15 +92,17 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
         Structure = new StructureSection(services, projectId);
         Complexity = new ComplexitySection(services, projectId);
         Coupling = new CouplingSection(services, projectId);
+        SideEffects = new SideEffectsSection(services, projectId);
         Show(route);
     }
 
     public StructureSection Structure { get; }
     public ComplexitySection Complexity { get; }
     public CouplingSection Coupling { get; }
+    public SideEffectsSection SideEffects { get; }
     public ObservableCollection<TabItem> Sections { get; } = [];
 
-    /// <summary>structure, layers, packages, complexity or coupling.</summary>
+    /// <summary>structure, layers, packages, complexity, coupling or side-effects.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(
         nameof(ShowsStructure),
@@ -107,7 +110,8 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
         nameof(ShowsLayers),
         nameof(ShowsPackages),
         nameof(ShowsComplexity),
-        nameof(ShowsCoupling)
+        nameof(ShowsCoupling),
+        nameof(ShowsSideEffects)
     )]
     public partial string Section { get; private set; } = "structure";
 
@@ -120,6 +124,7 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
     public bool ShowsPackages => Section is "packages";
     public bool ShowsComplexity => Section is "complexity";
     public bool ShowsCoupling => Section is "coupling";
+    public bool ShowsSideEffects => Section is "side-effects";
 
     public void Start()
     {
@@ -128,11 +133,12 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
         _ = Structure.LoadAsync();
         _ = Complexity.LoadAsync();
         StartCoupling();
+        StartSideEffects();
     }
 
     public void Show(Route route)
     {
-        Section = route.Item is "layers" or "packages" or "complexity" or "coupling"
+        Section = route.Item is "layers" or "packages" or "complexity" or "coupling" or "side-effects"
             ? route.Item
             : "structure";
         Lists.Sync(
@@ -144,6 +150,7 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
                 ("packages", "Packages"),
                 ("complexity", "Complexity"),
                 ("coupling", "Change coupling"),
+                ("side-effects", "Side effects"),
             }.Select(s => new TabItem(
                 s.Item1,
                 s.Item2,
@@ -153,6 +160,7 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
             ))
         );
         StartCoupling();
+        StartSideEffects();
     }
 
     public void Dispose()
@@ -160,6 +168,7 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
         Structure.Dispose();
         Complexity.Dispose();
         Coupling.Dispose();
+        SideEffects.Dispose();
     }
 
     /// <summary>Change coupling reads the history and may start providers: only once it is shown.</summary>
@@ -172,6 +181,18 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
         _couplingStarted = true;
         Coupling.Follow(_services.Live);
         _ = Coupling.LoadAsync();
+    }
+
+    /// <summary>Side effects: only once it is shown, then it follows live updates.</summary>
+    private void StartSideEffects()
+    {
+        if (!ShowsSideEffects || _sideEffectsStarted || Structure.ProjectId is null)
+        {
+            return;
+        }
+        _sideEffectsStarted = true;
+        SideEffects.Follow(_services.Live);
+        _ = SideEffects.LoadAsync();
     }
 }
 
