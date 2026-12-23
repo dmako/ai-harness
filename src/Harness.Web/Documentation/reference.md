@@ -169,6 +169,13 @@ enabled = true
 enabled = true
 ```
 
+harness ui's Machine › Tools switches them on and off in the global
+configuration. It lists Roslyn-Backed-MCP on every machine: available when
+`dnx` is found (switching it on writes `[providers.roslyn-backed-mcp]` with
+`enabled = true`, so the pack's version is used), otherwise not installed, with
+the hint to install the .NET SDK (10 or later). A table of your own that uses
+the pack under another name is listed as Roslyn-Backed-MCP too.
+
 Install codebase-memory and ripwire as their own documentation says.
 Roslyn-Backed-MCP is a .NET tool that `dnx` (part of the .NET 10 SDK)
 fetches and starts at the pinned version, so it needs no install step; a table without `command` uses these defaults for
@@ -461,6 +468,14 @@ Architecture › Side effects lists C# members that change state beyond their
 result (`side-effect` findings), from roslyn-backed-mcp's read-only
 `find_type_mutations` (Roslyn-Backed-MCP 5.5.0 or later; the pack's
 `[mutations]` table):
+
+- **Enable:** while no enabled provider answers it, the tab has an **Enable**
+  button. After a confirmation it switches Roslyn-Backed-MCP on in the global
+  configuration (for every C# project on the machine; the first start downloads
+  the package and loads the solution), and the tab then waits for a sync. There
+  is no button when it would not work: `dnx` is not found, or the project's
+  `.harness/config.toml` sets the provider's table and so replaces the
+  machine's; the tab says which.
 
 - **When:** a sync asks about each class, record and struct declared in the
   C# files whose content changed since they were last asked (by the position of

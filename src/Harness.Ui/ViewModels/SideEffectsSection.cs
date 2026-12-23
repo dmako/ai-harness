@@ -85,7 +85,8 @@ public sealed record ScopePill(string Scope)
 /// <summary>
 /// Side effects (TASK-0283): the C# members that change state, as Roslyn-Backed-MCP's find_type_mutations reported
 /// them to the last syncs, the highest level first; a chip per mutation scope shows only its members, Load more the
-/// next ones. Without answers it says why (turned off, no provider, no sync yet, a failure) and what fixes it.
+/// next ones. Without answers it says why (turned off, no provider, no sync yet, a failure) and what fixes it; without
+/// the provider it offers to enable it (TASK-0291).
 /// </summary>
 public sealed partial class SideEffectsSection(UiServices services, string projectId)
     : SectionViewModel("Side effects", projectId, ["sync", "findings"])
@@ -112,6 +113,20 @@ public sealed partial class SideEffectsSection(UiServices services, string proje
     [NotifyPropertyChangedFor(nameof(HasFix))]
     public partial string? Fix { get; private set; }
 
+    /// <summary>The provider switch the answer offers; null when there is none.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasEnable), nameof(CanEnable))]
+    public partial SideEffectsEnable? Offer { get; private set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanEnable))]
+    public partial bool Enabling { get; private set; }
+
+    /// <summary>Why the last switch failed; null when it did not.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasEnableError))]
+    public partial string? EnableError { get; private set; }
+
     [ObservableProperty]
     public partial string Summary { get; private set; } = "";
 
@@ -120,6 +135,9 @@ public sealed partial class SideEffectsSection(UiServices services, string proje
 
     public bool HasReason => Reason is { Length: > 0 };
     public bool HasFix => Fix is { Length: > 0 };
+    public bool HasEnable => Offer is not null;
+    public bool CanEnable => HasEnable && !Enabling;
+    public bool HasEnableError => EnableError is { Length: > 0 };
     public bool HasChips => Chips.Count > 0;
     public bool HasRows => Rows.Count > 0;
 
@@ -140,6 +158,11 @@ public sealed partial class SideEffectsSection(UiServices services, string proje
         State = answer.State;
         Reason = answer.Reason;
         Fix = answer.Fix;
+        Offer = answer.Enable;
+        if (Offer is null)
+        {
+            EnableError = null;
+        }
         var cut = answer.Cut > 0 ? $" · {Shell.Plural(answer.Cut, "type")} listed only in part" : "";
         Summary = answer.State is "off" or "unavailable" or "waiting"
             ? ""
@@ -189,6 +212,47 @@ public sealed partial class SideEffectsSection(UiServices services, string proje
         _taking = false;
         _scope = chip.On ? chip.Key : null;
         _ = PageAsync(0, Math.Max(PageSize, Rows.Count), replace: true);
+    }
+
+    /// <summary>
+    /// Switches the offered provider on in the global config, once confirmed (it is for every project on the machine),
+    /// and reads the side effects again: they then wait for a sync.
+    /// </summary>
+    [RelayCommand]
+    private async Task EnableAsync()
+    {
+        if (!CanEnable || Offer is not { } offer)
+        {
+            return;
+        }
+        var confirm = new ConfirmDialog
+        {
+            Title = "Enable Roslyn-Backed-MCP?",
+            Message =
+                $"• This changes the machine's global configuration, {offer.Config}, so it is enabled for every C# project on this machine.\n"
+                + "• The first start downloads its package and loads the solution, which takes a while on a large one.",
+            AcceptLabel = "Enable",
+        };
+        if (!await services.Dialogs.ConfirmAsync(confirm))
+        {
+            return;
+        }
+        Enabling = true;
+        EnableError = null;
+        try
+        {
+            var answer = await services.Api.SwitchToolAsync(offer.Tool, true, CancellationToken.None);
+            services.Toasts.Show(answer.Result.Message);
+            await RefreshAsync(force: true);
+        }
+        catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
+        {
+            EnableError = "Could not enable Roslyn-Backed-MCP: " + exception.Message;
+        }
+        finally
+        {
+            Enabling = false;
+        }
     }
 
     /// <summary>The next <see cref="PageSize"/> members, added below the loaded ones.</summary>

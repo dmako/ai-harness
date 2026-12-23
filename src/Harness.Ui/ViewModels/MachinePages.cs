@@ -1401,6 +1401,8 @@ public sealed partial class MachineToolRow(ToolEntry entry) : ObservableObject
         (IsOn, Entry.State) switch
         {
             (true, _) => "Switch it off in the global config (enabled = false)",
+            (_, "available") when Entry.Name is "roslyn-backed-mcp" =>
+                $"Add [providers.{Entry.Name}] to the global config: C# projects then start it with dnx",
             (_, "available") => $"Add [providers.{Entry.Name}] with this command to the global config",
             (_, "missing") => "Not installed: install it first",
             _ => "Switch it back on in the global config",
@@ -1486,7 +1488,7 @@ public sealed partial class MachineToolRow(ToolEntry entry) : ObservableObject
 
 /// <summary>
 /// The agent clients and provider tools harness detects on this machine (Claude Code, Codex, ripgrep, fd, ripwire,
-/// codebase-memory-mcp): each set up, detected (offered: one click sets it up), off or not installed (with how to
+/// codebase-memory-mcp, Roslyn-Backed-MCP): each set up, detected (offered: one click sets it up), off or not installed (with how to
 /// install it). Not using one is a choice, so none of those is shown as a warning; a broken one (still configured,
 /// but it cannot run: a removed pack) is, with what to do instead and a button that turns it off.
 /// </summary>

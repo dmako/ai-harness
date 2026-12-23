@@ -23,6 +23,46 @@ public sealed class UiContractTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task SideEffectsOfferTheRoslynSwitchAndTheProjectsOwnTableWithdrawsIt()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        // a dnx that is only found, never run
+        var tools = Path.Combine(fixture.DirectoryRoot, "dnx-on-path");
+        Directory.CreateDirectory(tools);
+        await File.WriteAllTextAsync(Path.Combine(tools, OperatingSystem.IsWindows() ? "dnx.cmd" : "dnx"), "", Token);
+        var path = tools + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH");
+        await using var server = await UiFixture.StartAsync(
+            fixture,
+            environment: new Dictionary<string, string> { ["PATH"] = path }
+        );
+        var id = (string)JsonNode.Parse(await server.Client.GetStringAsync("/api/projects", Token))!["projects"]![0]!["id"]!;
+        var api = new HarnessApi(server.Client) { Origin = "http://" + server.Client.BaseAddress!.Authority };
+        var global = fixture.Lifecycle.GlobalConfigurationPath;
+
+        var roslyn = (await api.ToolsAsync(Token)).Tools.Single(t => t.Name == "roslyn-backed-mcp");
+        (roslyn.State, roslyn.Title).Should().Be(("available", "Roslyn-Backed-MCP"));
+        var before = await api.SideEffectsAsync(id, 0, 20, null, Token);
+        before.State.Should().Be("unavailable");
+        before.Reason.Should().NotContain("global configuration");
+        (before.Enable!.Tool, before.Enable.Config).Should().Be(("roslyn-backed-mcp", global));
+
+        // the project turns it off: a switch for the machine would change nothing
+        var project = Path.Combine(fixture.Root, ".harness", "config.toml");
+        var own = File.Exists(project) ? await File.ReadAllTextAsync(project, Token) : "";
+        await File.WriteAllTextAsync(project, own + "\n[providers.roslyn-backed-mcp]\nenabled = false\n", Token);
+        var blocked = await api.SideEffectsAsync(id, 0, 20, null, Token);
+        blocked.Enable.Should().BeNull();
+        blocked.Reason.Should().Contain("turns it off").And.Contain(Path.Combine(".harness", "config.toml"));
+        await File.WriteAllTextAsync(project, own, Token);
+
+        var switched = await api.SwitchToolAsync(before.Enable.Tool, true, Token);
+        switched.Result.Message.Should().Contain("[providers.roslyn-backed-mcp]");
+        var after = await api.SideEffectsAsync(id, 0, 20, null, Token);
+        (after.State, after.Enable).Should().Be(("waiting", null));
+        after.Fix.Should().Be("harness doctor --fix workspace");
+    }
+
+    [Fact]
     public async Task TheUiContractsReadWriteAndFollowARealHarnessUi()
     {
         using var fixture = await SyncFixture.CreateAsync();

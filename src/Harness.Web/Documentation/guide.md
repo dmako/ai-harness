@@ -682,7 +682,12 @@ nuget.config) has the details.
 
 roslyn-backed-mcp (compiler-exact C# callers, references and impact) is
 started with `dnx` too, at a pinned version, so it needs only the .NET 10
-SDK and no install. It starts in the repository, so its first start
+SDK and no install. Switch it on for this machine in harness ui, without
+editing a file: Machine › Tools lists **Roslyn-Backed-MCP** (*Not installed*
+until `dnx` is found), and Architecture › Side effects has an **Enable**
+button while no provider answers it. Both write
+`[providers.roslyn-backed-mcp]` with `enabled = true` to the global
+configuration, which takes the pack's version. It starts in the repository, so its first start
 downloads the package through the repository's NuGet configuration; if
 that configuration cannot reach nuget.org, give it the source the same
 way:

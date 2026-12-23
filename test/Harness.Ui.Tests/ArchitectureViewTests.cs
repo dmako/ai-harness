@@ -936,6 +936,70 @@ public sealed class ArchitectureViewTests
     });
 
     [Theory]
+    [InlineData(390, false)]
+    [InlineData(390, true)]
+    [InlineData(1280, false)]
+    [InlineData(1280, true)]
+    public Task SideEffectsEnableRoslynOnceConfirmed(int width, bool dark) => Ui.RunAsync(async () =>
+    {
+        const string Endpoint = "/api/tools/roslyn-backed-mcp/enabled";
+        var api = Api();
+        api.Answers[Root + "/side-effects"] = """
+            {"state":"unavailable","reason":"no enabled provider here answers it","files":0,"total":0,"rows":[],"scopes":[],
+             "enable":{"tool":"roslyn-backed-mcp","config":"/home/me/.config/harness/config.toml"}}
+            """;
+        var (window, _, model) = await OpenAsync("architecture/side-effects", api, width);
+        window.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
+        Ui.Settle();
+        var s = Architecture(model).SideEffects;
+        var view = window.GetVisualDescendants().OfType<ArchitectureView>().Single();
+        var button = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "SideEffectsEnable");
+        button.IsEffectivelyVisible.Should().BeTrue();
+        button.IsEffectivelyEnabled.Should().BeTrue();
+        UiChecks.Check(window).Should().BeEmpty();
+
+        // cancelled: nothing is written
+        button.Command!.Execute(button.CommandParameter);
+        var confirm = await DialogAsync<ConfirmDialog>(model);
+        confirm.Message.Should().Contain("/home/me/.config/harness/config.toml").And.Contain("every C# project");
+        confirm.Cancel();
+        await Ui.UntilAsync(() => !model.Services.Dialogs.IsOpen);
+        api.Posts.Should().BeEmpty();
+
+        // a refused write is shown on the page with its reason
+        api.Failures[Endpoint] = System.Net.HttpStatusCode.InternalServerError;
+        button.Command.Execute(button.CommandParameter);
+        await (await DialogAsync<ConfirmDialog>(model)).AcceptCommand.ExecuteAsync(null);
+        await Ui.UntilAsync(() => s.HasEnableError && !s.Enabling);
+        Ui.Settle();
+        var error = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "SideEffectsEnableError");
+        error.IsEffectivelyVisible.Should().BeTrue();
+        error.Text.Should().Contain("fixture failure 500");
+        UiChecks.Check(window).Should().BeEmpty();
+
+        // switched on: the section reads again and waits for a sync
+        api.Failures.Remove(Endpoint);
+        api.Reply = (_, _) =>
+        {
+            api.Answers[Root + "/side-effects"] = """
+                {"state":"waiting","reason":"no sync has asked yet","fix":"harness doctor --fix workspace","rows":[],"scopes":[]}
+                """;
+            return """{"result":{"name":"roslyn-backed-mcp","changed":true,"path":"config.toml","message":"set it"},"tools":[]}""";
+        };
+        button.Command.Execute(button.CommandParameter);
+        await (await DialogAsync<ConfirmDialog>(model)).AcceptCommand.ExecuteAsync(null);
+        await Ui.UntilAsync(() => s.State == "waiting");
+        Ui.Settle();
+        api.Posts[^1].Path.Should().Be(Endpoint);
+        api.Posts[^1].Body.Should().Be("""{"enabled":true}""");
+        button.IsEffectivelyVisible.Should().BeFalse();
+        s.HasEnableError.Should().BeFalse();
+        s.Fix.Should().Be("harness doctor --fix workspace");
+        model.Services.Toasts.Items.Should().Contain(t => t.Text == "set it");
+        window.Close();
+    });
+
+    [Theory]
     [InlineData(390)]
     [InlineData(1280)]
     public Task ChangeCouplingUsesSeparateAlignedColumns(int width) => Ui.RunAsync(async () =>

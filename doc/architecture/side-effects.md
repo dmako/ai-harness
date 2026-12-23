@@ -48,7 +48,9 @@ its type call it, and points at its line.
 
 `/api/projects/{id}/side-effects` answers the state (`ready`, `partial`,
 `waiting`, `failed`, `unavailable` without a provider that has the tool, or
-`off`) with a reason and a fix, the counts per scope with their levels, and the
+`off`) with a reason and a fix, when unavailable the provider switch that would
+help (`enable`: the tool and the global configuration file; absent when `dnx` is
+not found or the project's own table replaces the machine's), the counts per scope with their levels, and the
 members ordered by level, outside callers and place, paged with `offset`,
 `limit` and `more` and filtered by `scope`. Architecture › Side effects
 (`#/p/<id>/architecture/side-effects`) loads it only once shown, reloads it on

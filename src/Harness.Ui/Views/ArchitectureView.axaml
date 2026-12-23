@@ -436,7 +436,12 @@
                 <TextBlock Classes="muted small" Text="Fix:" VerticalAlignment="Center" />
                 <SelectableTextBlock Classes="mono small" Text="{Binding Fix}" TextWrapping="Wrap" />
               </WrapPanel>
+              <Button Name="SideEffectsEnable" Classes="ghost small" HorizontalAlignment="Left" Content="Enable" AutomationProperties.Name="Enable Roslyn-Backed-MCP"
+                      IsVisible="{Binding HasEnable}" IsEnabled="{Binding CanEnable}" Command="{Binding EnableCommand}" />
             </StackPanel>
+          </Border>
+          <Border Classes="callout bad" IsVisible="{Binding HasEnableError}">
+            <SelectableTextBlock Name="SideEffectsEnableError" Classes="small" Text="{Binding EnableError}" TextWrapping="Wrap" />
           </Border>
           <TextBlock Classes="muted small" Text="{Binding Summary}" TextWrapping="Wrap" IsVisible="{Binding HasSummary}" />
           <ItemsControl Name="SideEffectScopes" ItemsSource="{Binding Chips}" IsVisible="{Binding HasChips}">

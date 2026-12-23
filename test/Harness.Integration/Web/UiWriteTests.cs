@@ -786,7 +786,7 @@ public sealed class UiWriteTests
         tools
             .Select(t => t!["name"]!.GetValue<string>())
             .Should()
-            .Equal("claude-code", "codex", "rg", "fd", "ripwire", "codebase-memory");
+            .Equal("claude-code", "codex", "rg", "fd", "ripwire", "codebase-memory", "roslyn-backed-mcp");
         (await RefusedAsync("/api/tools/nope/setup", "{}")).Should().Be(HttpStatusCode.NotFound);
         (await RefusedAsync(root + "/fix", """{"check":"config"}""")).Should().Be(HttpStatusCode.BadRequest);
     }
@@ -895,7 +895,7 @@ public sealed class UiWriteTests
             .GetValue<string>()
             .Should()
             .StartWith(
-                "No shared server of roslyn-backed-mcp is running: the next question starts Darylmcd.RoslynMcp 5.5.0"
+                "No shared server of Roslyn-Backed-MCP is running: the next question starts Darylmcd.RoslynMcp 5.5.0"
             );
 
         using var refused = Request(server.Client, "/api/tools/ripwire/update", """{"version":"1.0.0"}""");

@@ -316,6 +316,13 @@ public sealed class ComplexFunction
     public Finding? Finding { get; init; }
 }
 
+/// <summary>The provider to switch on (POST /api/tools/{tool}/enabled) and the global configuration it changes.</summary>
+public sealed class SideEffectsEnable
+{
+    public required string Tool { get; init; }
+    public required string Config { get; init; }
+}
+
 /// <summary>
 /// GET …/side-effects: the C# members that change state (roslyn-backed-mcp's find_type_mutations), a page of them,
 /// highest level first; State and Reason say why none or only some are there.
@@ -330,6 +337,9 @@ public sealed class SideEffectsAnswer
 
     /// <summary>What to run to get them (harness doctor --fix workspace), if anything.</summary>
     public string? Fix { get; init; }
+
+    /// <summary>The provider switch that would get them; null when there is none that would work.</summary>
+    public SideEffectsEnable? Enable { get; init; }
 
     public string Source { get; init; } = "";
     public string MeasuredAt { get; init; } = "";
