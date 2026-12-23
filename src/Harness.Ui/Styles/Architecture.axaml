@@ -133,15 +133,15 @@
   <Style Selector="Button.package-vuln.severe">
     <Setter Property="Foreground" Value="{DynamicResource Critical}" />
   </Style>
-  <!-- Architecture › Packages: the Latest column's tick or exclamation (lv-ok/lv-warn colour the icon), and the
-       advisories as pills, high and critical ones edged in the danger colour with their words in bold Ink -->
+  <!-- Architecture › Packages: the Latest column's tick or exclamation (lv-ok/lv-warn colour the icon), a deprecated
+       npm version's pill like a low advisory's, and the advisories as pills, high and critical ones edged in the danger colour with their words in bold Ink -->
   <Style Selector="Border.pkg-mark">
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
-  <Style Selector="Border.pill.advisory">
+  <Style Selector="Border.pill.advisory, Border.pill.deprecated">
     <Setter Property="Padding" Value="8,1" />
   </Style>
-  <Style Selector="Border.pill.advisory c|Icon">
+  <Style Selector="Border.pill.advisory c|Icon, Border.pill.deprecated c|Icon">
     <Setter Property="Size" Value="12" />
   </Style>
   <Style Selector="Border.pill.advisory.severe">

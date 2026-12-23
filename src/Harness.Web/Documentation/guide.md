@@ -703,10 +703,11 @@ and reported, and Machine › Agents and providers offers its update.
 
 ## Package upgrades and vulnerabilities
 
-In a .NET repository, Architecture marks each NuGet package a project
-references directly (in the Layers side panel's package list, in
-Architecture › Packages, and in a workspace's Version drift table for the
-members' own packages):
+Architecture marks each package a manifest references directly: the NuGet
+packages of each `.csproj` and the npm packages of each `package.json` (a
+ClientApp beside the .NET projects included), in Architecture › Packages,
+in the Layers side panel's package list (.NET) and in a workspace's Version
+drift table for the members' own NuGet packages:
 
 - **ⓘ** (the info colour): a newer stable version is published, e.g.
   "Newer stable version 9.0.3 available (you use 8.0.1)". Pre-releases are
@@ -716,12 +717,18 @@ members' own packages):
   in use falls into a known advisory's range. The tooltip names the
   severity, the advisory's link, the affected versions and the first fixed
   version when known.
+- **deprecated** (npm): the registry deprecates the version in use; the
+  tooltip gives its message.
 
 Both marks can be reached with Tab and read by screen readers. Versions
 managed centrally (`Directory.Packages.props`) count; a version harness
 cannot resolve (`$(Property)`, `1.*`, an open range) gets no mark, and
 transitive packages are not looked at (`dotnet list package --vulnerable
---include-transitive` covers those).
+--include-transitive` covers those). An npm package is looked up at the
+version its lock file installs (`package-lock.json`, `npm-shrinkwrap.json`,
+`yarn.lock` v1); without one it shows the range `package.json` declares and
+no marks, and says why (no lock file, or a workspace, file, git or URL
+dependency that does not come from the registry).
 
 The data comes from the package sources your NuGet configuration resolves
 to (nuget.config from the repository up, then the user-level NuGet.Config,
@@ -732,22 +739,30 @@ name an environment variable, `%FEED_TOKEN%`; an encrypted `Password` is
 read on Windows only). Answers are cached on this machine for a day, so the
 view draws at once and the marks follow; offline, or when a source cannot
 be read, the view stays as it is with a short note, and `harness doctor`
-reports the source as `package-sources` with how to fix it.
+reports the source as `package-sources` with how to fix it. npm packages
+come from the registries each package folder's npm configuration names
+(`.npmrc`, with its tokens), checked by `harness doctor` as
+`npm-registries`; see the reference's *npm registries*.
 
-Architecture › Packages lists every package referenced directly once, with
-the versions the projects use (other languages' packages are listed without
-marks): a tick when the newest stable version is used, else an exclamation
-mark with that version, and the known advisories with their severity (high
-and critical stand out). *Create task* on a row, or *Create task for all*,
-makes one ARCH task to update the outdated or vulnerable packages, with the
-versions in use, the version to move to and the advisories in its goal; the
-packages link to it (through their `vulnerable-package` and
-`outdated-package` findings), so the row shows the task's id, which opens
-it.
+Architecture › Packages lists every package referenced directly once per
+ecosystem, with the versions its manifests use; when the repository has
+both NuGet and npm packages, each row names its ecosystem under the
+package, so equal names stay apart. A row shows a tick when the newest
+stable version is used, else an exclamation mark with that version, a
+*deprecated* pill for a deprecated npm version, and the known advisories
+with their severity (high and critical stand out). *Create task* on a row,
+or *Create task for all*, makes one ARCH task to update the outdated or
+vulnerable packages, with the versions in use, the version to move to, the
+advisories (and an npm deprecation) in its goal and the manifests using
+them in its notes and scope; the packages link to it (through their
+`vulnerable-package` and `outdated-package` findings), so the row shows the
+task's id, which opens it.
 
-A vulnerable package is also an architecture finding (`vulnerable-package`:
-a warning for low and moderate, a problem for high and critical), with the
-usual marks (by design, review). Turn on `outdated = true` under
+A vulnerable package, NuGet or npm, is also an architecture finding
+(`vulnerable-package`: a warning for low and moderate, a problem for high
+and critical, keyed by its manifest and name), with the usual marks (by
+design, review); a sync builds these findings from the package cache alone
+and never waits for a source or registry. Turn on `outdated = true` under
 `[architecture.packages]` to get an info finding per outdated package too,
 or `enabled = false` to read no package source at all.
 

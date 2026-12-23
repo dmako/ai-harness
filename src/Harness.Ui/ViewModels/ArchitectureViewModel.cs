@@ -199,7 +199,7 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
 /// <summary>
 /// Structure, Layers and Packages (app.js viewArchitecture): what the project is built on, its units in layers and its
 /// findings with their triage; the layer graph with selection and the selected unit beside it; the direct packages in
-/// one table with their update task. The NuGet marks of the packages come after the rest is drawn.
+/// one table with their update task. The packages' marks (NuGet, npm) come after the rest is drawn.
 /// </summary>
 public sealed partial class StructureSection : SectionViewModel
 {
@@ -350,7 +350,7 @@ public sealed partial class StructureSection : SectionViewModel
         if (!Known)
         {
             Board.Show([], null, false);
-            Dependencies.Show(null, null, null);
+            Dependencies.Show(null, null, null, null);
             return;
         }
         var a = s.Architecture!;
@@ -379,7 +379,7 @@ public sealed partial class StructureSection : SectionViewModel
         Board.Show(s.Findings ?? a.Smells, s.Snapshot, s.Findings is not null);
         DrawGraph(a);
         DrawSide();
-        Dependencies.Show(a, s.PackageTasks, _marks);
+        Dependencies.Show(a, s.Inventory, s.PackageTasks, _marks);
     }
 
     private static string Solutions(RepositoryArchitecture a)
@@ -535,19 +535,17 @@ public sealed partial class StructureSection : SectionViewModel
         return new PackageRow(p.Name, p.Version, newer, vulnerable, vulns.Any(v => v.Severity is "high" or "critical"));
     }
 
-    /// <summary>The NuGet marks, asked once the view is drawn: the view never waits for the package sources.</summary>
+    /// <summary>
+    /// The packages' marks (NuGet and npm), asked once the view is drawn: the view never waits for the package sources.
+    /// </summary>
     private async Task MarksAsync()
     {
-        if (_structure?.Architecture is not { Language: "dotnet" } a)
+        if (_structure?.Architecture is null)
         {
             return;
         }
-        var wanted = a.Projects.SelectMany(x => x.Packages)
-            .Where(p => p.Version is { Length: > 0 } && !p.Unresolved)
-            .Select(p => $"{p.Name}@{p.Version}")
-            .Distinct(StringComparer.Ordinal)
-            .ToArray();
-        if (wanted.Length is 0)
+        var wanted = PackagesTable.Wanted(_structure.Architecture, _structure.Inventory);
+        if (wanted.Count is 0)
         {
             return;
         }
@@ -560,7 +558,7 @@ public sealed partial class StructureSection : SectionViewModel
             _marks = new PackageMarks { Notes = ["the package sources could not be asked: " + exception.Message] };
         }
         DrawSide();
-        Dependencies.Show(_structure.Architecture, _structure.PackageTasks, _marks);
+        Dependencies.Show(_structure.Architecture, _structure.Inventory, _structure.PackageTasks, _marks);
     }
 }
 

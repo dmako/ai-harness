@@ -68,7 +68,7 @@ public sealed partial class FindingSets(
         else if (read.Architecture is not null)
         {
             found.AddRange(await SyncedAsync(reader, own, stored, providers, refreshed, token).ConfigureAwait(false));
-            found.AddRange(await PackageFindingsAsync(read.Architecture, token).ConfigureAwait(false));
+            found.AddRange(await PackageFindingsAsync(reader, token).ConfigureAwait(false));
         }
         return (FindingStore.Merge(DeadCodeReader.WithoutUnusedProjects(found)), read.Architecture is not null);
     }
@@ -252,34 +252,38 @@ public sealed partial class FindingSets(
     }
 
     /// <summary>
-    /// Vulnerable NuGet packages (and, when [architecture.packages] outdated is on, outdated ones) of a .NET
-    /// repository, from the package cache alone: a sync never waits for a package source (TASK-0141).
+    /// Vulnerable NuGet and npm packages (and, when [architecture.packages] outdated is on, outdated ones) of every
+    /// manifest of the package inventory, from the package cache alone: a sync never waits for a package source or
+    /// registry (TASK-0141, npm in TASK-0288). A .csproj manifest's findings keep the keys of its Structure unit.
     /// </summary>
     private async Task<IReadOnlyList<ArchitectureFinding>> PackageFindingsAsync(
-        ProjectArchitecture architecture,
+        ArchitectureReader reader,
         CancellationToken token
     )
     {
         var packages = ArchitectureSettings().Packages;
-        if (architecture.Language is not "dotnet" || root.Length is 0 || !packages.Enabled)
+        if (root.Length is 0 || !packages.Enabled)
         {
             return [];
         }
 
-        var lookup = await PackageMetadata
-            .For(globalConfigurationPath)
+        var inventory = await reader.InventoryAsync(Current, token).ConfigureAwait(false);
+        var lookup = await InventoryLookup
             .LookupAsync(
-                NuGetSettings.Load(root),
-                architecture.Projects.SelectMany(unit =>
-                    unit.Packages.Where(package => !package.Unresolved)
-                        .Select(package => (package.Name, package.Version ?? ""))
-                ),
+                root,
+                inventory,
+                null,
+                globalConfigurationPath,
+                null,
+                PackageLookupMode.CacheOnly,
                 PackageLookupMode.CacheOnly,
                 token
             )
             .ConfigureAwait(false);
-        return architecture
-            .Projects.SelectMany(unit => PackageCheck.Findings(unit, lookup.Packages, packages.Outdated))
+        return inventory
+            .Manifests.SelectMany(manifest =>
+                PackageCheck.Findings(manifest.Unit(), lookup.Packages, packages.Outdated, manifest.Rules)
+            )
             .Select(finding => ArchitectureAnalyzer.Complete(finding))
             .ToArray();
     }

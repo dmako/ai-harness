@@ -57,7 +57,10 @@ public sealed partial class HarnessApi
             ?? throw new HarnessApiException("coupling: empty answer");
     }
 
-    /// <summary>Newer stable versions and known vulnerabilities of these NuGet packages (name@version each).</summary>
+    /// <summary>
+    /// Newer stable versions, deprecations and known vulnerabilities of these packages: name@version (NuGet) or
+    /// npm:name@version (npm) each.
+    /// </summary>
     public Task<PackageMarks> PackageMarksAsync(string projectId, IEnumerable<string> packages, CancellationToken token) =>
         GetAsync(
             Project(projectId, "packages?packages=" + Uri.EscapeDataString(string.Join(',', packages))),

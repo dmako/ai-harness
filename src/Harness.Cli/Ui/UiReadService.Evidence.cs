@@ -102,7 +102,7 @@ internal sealed partial class UiReadService
         using var state = Live(project) ? Open(project) : null;
         var rules = ArchitectureReader.RulesFor(state is null ? null : new MemoryStore(state), Levels, id, token);
         var workspaceCount = Workspaces.Load().Count(w => w.Members.Contains(id, StringComparer.Ordinal));
-        var (read, repository, packageUsers) = await AnalyzeAsync(
+        var (read, repository, packageUsers, inventory) = await AnalyzeAsync(
             evidence,
             MemberReads.Builds,
             async () =>
@@ -112,7 +112,9 @@ internal sealed partial class UiReadService
                 var users = read.Architecture is { } known
                     ? await PackageUsersAsync(reader, members, id, known, token)
                     : null;
-                return (read, repository, users);
+                // Architecture › Packages lists every manifest's packages, NuGet and npm alike (TASK-0288)
+                var inventory = await reader.InventoryAsync(current, token);
+                return (read, repository, users, inventory);
             },
             token
         );
@@ -135,9 +137,10 @@ internal sealed partial class UiReadService
         }
         result["architecture"] = UiJson.Node(architecture);
         result["package_users"] = packageUsers;
+        result["inventory"] = UiJson.Node(inventory);
         if (Live(project))
         {
-            await AddFindingsAsync(result, project, root, id, read, token);
+            await AddFindingsAsync(result, project, root, id, read, inventory, token);
         }
         return result;
     }
@@ -225,6 +228,7 @@ internal sealed partial class UiReadService
         string root,
         string id,
         ArchitectureRead read,
+        PackageInventory inventory,
         CancellationToken token
     )
     {
@@ -240,9 +244,10 @@ internal sealed partial class UiReadService
         var group = found.Groups.Count > 0 ? found.Groups[0] : null;
         result["findings"] = UiJson.Node(group?.Findings ?? []);
         result["snapshot"] = UiJson.Node(group?.Snapshot);
-        // the update tasks Architecture › Packages links to its packages, by package name (TASK-0278)
+        // the update tasks Architecture › Packages links to its packages, by package id: a NuGet package's name, an
+        // npm one's npm:name (TASK-0278, TASK-0288)
         JsonObject links = [];
-        foreach (var (name, mark) in PackageUpdates.Links(database, read.Architecture?.Projects ?? [], token))
+        foreach (var (name, mark) in PackageUpdates.Links(database, inventory, token))
         {
             links[name] = UiJson.Node(mark);
         }

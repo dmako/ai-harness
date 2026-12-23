@@ -15,10 +15,12 @@ internal sealed partial class UiReadService
     private static readonly TimeSpan PackagesWait = TimeSpan.FromSeconds(30);
 
     /// <summary>
-    /// Newer stable versions and known vulnerabilities of the NuGet packages named in ?packages=name@version,… from
-    /// the sources the project's NuGet configuration resolves to (TASK-0141). The Architecture views ask for it after
-    /// they have drawn, so they never wait for a package source; the answer is keyed by lower-case name@version, and
-    /// sources that cannot be read become notes. HARNESS_NUGET_OFFLINE answers from the cache alone.
+    /// Newer stable versions, deprecations and known vulnerabilities of the packages named in
+    /// ?packages=name@version,… (NuGet) and npm:name@version (npm) from the sources and registries the project's NuGet
+    /// and npm configurations resolve to (TASK-0141, npm in TASK-0288). The Architecture views ask for it after they
+    /// have drawn, so they never wait for a package source; the answer is keyed by <see cref="PackageEcosystem.Key"/>
+    /// (NuGet's lower-case name@version, npm:name@version), and sources that cannot be read become notes.
+    /// HARNESS_NUGET_OFFLINE and HARNESS_NPM_OFFLINE answer from the cache alone.
     /// </summary>
     private async Task<JsonNode?> PackagesAsync(JsonObject project, UiReadRequest request, CancellationToken token)
     {
@@ -26,9 +28,8 @@ internal sealed partial class UiReadService
         var wanted = request
             .Parameter("packages")
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(item => item.Split('@', 2))
-            .Where(parts => parts is [{ Length: > 0 }, { Length: > 0 }])
-            .Select(parts => (Name: parts[0], Version: parts[1]))
+            .Select(Wanted)
+            .OfType<WantedPackage>()
             .Take(1000)
             .ToArray();
         JsonObject result = new() { ["packages"] = new JsonObject(), ["notes"] = new JsonArray() };
@@ -45,7 +46,10 @@ internal sealed partial class UiReadService
             return result;
         }
 
-        if (await LookupAsync(root, wanted, token) is not { } lookup)
+        var inventory = wanted.Any(package => !ReferenceEquals(package.Ecosystem, PackageEcosystem.NuGet))
+            ? await InventoryAsync(project, token)
+            : PackageInventory.Empty;
+        if (await LookupAsync(root, inventory, wanted, token) is not { } lookup)
         {
             result["notes"]!.AsArray().Add((JsonNode)NoAnswer);
             return result;
@@ -54,7 +58,7 @@ internal sealed partial class UiReadService
         var packages = result["packages"]!.AsObject();
         foreach (var (key, status) in lookup.Packages)
         {
-            packages[key] = new JsonObject
+            JsonObject mark = new()
             {
                 ["name"] = status.Name,
                 ["version"] = status.Version,
@@ -72,6 +76,17 @@ internal sealed partial class UiReadService
                     ),
                 ]),
             };
+            if (!ReferenceEquals(status.Ecosystem, PackageEcosystem.NuGet))
+            {
+                mark["ecosystem"] = status.Ecosystem.Name;
+            }
+
+            if (status.Deprecation is { Length: > 0 } deprecation)
+            {
+                mark["deprecated"] = deprecation;
+            }
+
+            packages[key] = mark;
         }
 
         var notes = result["notes"]!.AsArray();
@@ -79,7 +94,7 @@ internal sealed partial class UiReadService
         {
             notes.Add(
                 (JsonNode)
-                    $"{problem.Source} could not be read ({problem.Kind}): no marks from it; harness doctor says more"
+                    $"{Place(problem)} could not be read ({problem.Kind}): no marks from it; harness doctor says more"
             );
         }
 
@@ -88,22 +103,47 @@ internal sealed partial class UiReadService
             notes.Add((JsonNode)note);
         }
 
-        if (PackageMetadata.Offline)
+        if (
+            PackageMetadata.Offline && wanted.Any(package => ReferenceEquals(package.Ecosystem, PackageEcosystem.NuGet))
+        )
         {
             notes.Add((JsonNode)OfflineNote);
+        }
+
+        if (NpmMetadata.Offline && wanted.Any(package => ReferenceEquals(package.Ecosystem, PackageEcosystem.Npm)))
+        {
+            notes.Add((JsonNode)NpmOfflineNote);
         }
 
         return result;
     }
 
+    /// <summary>One package of ?packages=: name@version for NuGet, npm:name@version (a scoped name too) for npm.</summary>
+    private static WantedPackage? Wanted(string item)
+    {
+        var (ecosystem, rest) = PackageUpdates.Parse(item);
+        var at = rest.LastIndexOf('@', StringComparison.Ordinal);
+        return at > 0 && at < rest.Length - 1 ? new(ecosystem, rest[..at], rest[(at + 1)..]) : null;
+    }
+
+    /// <summary>Where a lookup problem happened: an npm registry by its address and the key that names it.</summary>
+    private static string Place(PackageSourceProblem problem) =>
+        problem.Source is "registry" || problem.Source.EndsWith(":registry", StringComparison.Ordinal)
+            ? $"{problem.Location} ({problem.Source})"
+            : problem.Source;
+
     private const string OfflineNote =
         "HARNESS_NUGET_OFFLINE is set: the marks come from the package cache alone, no package source is read";
 
+    private const string NpmOfflineNote =
+        "HARNESS_NPM_OFFLINE is set: the npm marks come from the package cache alone, no registry is read";
+
     /// <summary>
-    /// POST packages/task with {"packages":[name,…]} (TASK-0278): one task to update those of the named direct NuGet
-    /// packages that are outdated or vulnerable, with their current and target versions and advisories in its goal,
-    /// linked through their vulnerable-package and outdated-package finding keys; the packages already linked to a
-    /// task are left out. It asks the same sources the packages endpoint does, which answer from the cache it filled.
+    /// POST packages/task with {"packages":[id,…]} (TASK-0278, npm in TASK-0288): one task to update those of the named
+    /// direct packages (a NuGet package by its name, an npm one as npm:name) that are outdated or vulnerable, with
+    /// their manifests, current and target versions and advisories, linked through their vulnerable-package and
+    /// outdated-package finding keys; the packages already linked to a task are left out. It asks the same sources
+    /// the packages endpoint does, which answer from the cache it filled.
     /// </summary>
     private async Task<JsonNode?> PackageTaskAsync(
         JsonObject project,
@@ -113,12 +153,12 @@ internal sealed partial class UiReadService
         CancellationToken token
     )
     {
-        var names = new UiWriteBody(request.Body, "packages")
+        var ids = new UiWriteBody(request.Body, "packages")
             .List("packages")
             .Select(name => name.Trim())
             .Where(name => name.Length > 0)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (names.Count is 0)
+        if (ids.Count is 0)
         {
             throw new UiRequestException(400, "packages is empty: name the packages to update");
         }
@@ -130,62 +170,86 @@ internal sealed partial class UiReadService
             throw new UiRequestException(400, "package lookups are off ([architecture.packages] enabled = false)");
         }
 
-        var (_, current) = StructureMembers(project, id, root);
-        var read = await new ArchitectureReader([current]).ProjectAsync(current, null, false, token);
-        if (read.Architecture is not { Language: "dotnet" } architecture)
+        var inventory = await InventoryAsync(project, token);
+        if (inventory.Manifests.Count is 0)
         {
-            throw new UiRequestException(400, "no .NET project here: only NuGet packages are looked up");
+            throw new UiRequestException(400, "no package manifest here: no .csproj or package.json declares packages");
         }
 
-        var linked = PackageUpdates.Links(database, architecture.Projects, token);
-        names.ExceptWith(linked.Keys);
-        if (names.Count is 0)
+        var linked = PackageUpdates.Links(database, inventory, token);
+        var already = ids.Where(linked.ContainsKey).ToArray();
+        ids.ExceptWith(already);
+        if (ids.Count is 0)
         {
             throw new UiRequestException(
                 400,
-                "already a task: " + string.Join(", ", linked.Values.Select(mark => mark.TaskId).Distinct())
+                "already a task: " + string.Join(", ", already.Select(key => linked[key].TaskId).Distinct())
             );
         }
 
-        var wanted = architecture
-            .Projects.SelectMany(unit => unit.Packages)
-            .Where(package =>
-                names.Contains(package.Name) && NuGetVersion.InUse(package.Version, package.Unresolved) is not null
-            )
-            .Select(package => (package.Name, package.Version ?? ""))
+        var wanted = InventoryLookup
+            .InUse(inventory)
+            .Select(use => use.Package)
+            .Where(package => ids.Contains(PackageUpdates.Id(package.Ecosystem, package.Name)))
             .Distinct()
             .ToArray();
         var lookup =
-            await LookupAsync(root, wanted, token)
+            await LookupAsync(root, inventory, wanted, token)
             ?? throw new UiRequestException(400, NoAnswer.Replace("no marks", "no task", StringComparison.Ordinal));
-        var due = PackageUpdates.Due(architecture.Projects, lookup.Packages, names);
+        List<PackageUpdate> due = [];
+        foreach (var ecosystem in inventory.Ecosystems())
+        {
+            var names = ids.Select(PackageUpdates.Parse)
+                .Where(parsed => ReferenceEquals(parsed.Ecosystem, ecosystem))
+                .Select(parsed => parsed.Name)
+                .ToHashSet(ecosystem.Names);
+            if (names.Count > 0)
+            {
+                var units = inventory.Of(ecosystem).Select(manifest => manifest.Unit()).ToArray();
+                due.AddRange(PackageUpdates.Due(units, lookup.Packages, names, ecosystem));
+            }
+        }
+
         if (due.Count is 0)
         {
             throw new UiRequestException(
                 400,
                 "nothing to update: the package sources know no newer stable version or vulnerability of "
-                    + string.Join(", ", names.Order(StringComparer.OrdinalIgnoreCase))
+                    + string.Join(", ", ids.Order(StringComparer.OrdinalIgnoreCase))
             );
         }
 
-        var task = PackageUpdates.MakeTask(database, id, architecture.Projects, due, human, token);
+        var task = PackageUpdates.MakeTask(database, id, inventory, due, human, token);
         return new JsonObject
         {
             ["task"] = task,
-            ["packages"] = new JsonArray([.. due.Select(update => (JsonNode)update.Name)]),
+            ["packages"] = new JsonArray([
+                .. due.Select(update => (JsonNode)PackageUpdates.Id(update.Ecosystem, update.Name)),
+            ]),
         };
+    }
+
+    /// <summary>The project's package inventory: every manifest's direct packages, whichever language it is.</summary>
+    private async Task<PackageInventory> InventoryAsync(JsonObject project, CancellationToken token)
+    {
+        var id = UiProjectCatalog.Text(project, "id");
+        var root = UiProjectCatalog.Text(project, "root");
+        var (_, current) = StructureMembers(project, id, root);
+        return await new ArchitectureReader([current]).InventoryAsync(current, token);
     }
 
     private static readonly string NoAnswer =
         $"the package sources did not answer within {PackagesWait.TotalSeconds:0} s; no marks for now";
 
     /// <summary>
-    /// The packages' versions and advisories from the project's NuGet sources (the cache alone with
-    /// HARNESS_NUGET_OFFLINE); null when the sources did not answer within <see cref="PackagesWait"/>.
+    /// The packages' versions, deprecations and advisories from the project's NuGet sources and npm registries (the
+    /// cache alone with HARNESS_NUGET_OFFLINE, HARNESS_NPM_OFFLINE); null when they did not answer within
+    /// <see cref="PackagesWait"/>.
     /// </summary>
     private async Task<PackageLookup?> LookupAsync(
         string root,
-        IEnumerable<(string Name, string Version)> wanted,
+        PackageInventory inventory,
+        IReadOnlyCollection<WantedPackage> wanted,
         CancellationToken token
     )
     {
@@ -193,14 +257,16 @@ internal sealed partial class UiReadService
         limit.CancelAfter(PackagesWait);
         try
         {
-            return await PackageMetadata
-                .For(lifecycle.GlobalConfigurationPath)
-                .LookupAsync(
-                    NuGetSettings.Load(root, lifecycle.NuGetUserFile),
-                    wanted,
-                    PackageMetadata.Offline ? PackageLookupMode.CacheOnly : PackageLookupMode.Network,
-                    limit.Token
-                );
+            return await InventoryLookup.LookupAsync(
+                root,
+                inventory,
+                wanted,
+                lifecycle.GlobalConfigurationPath,
+                lifecycle.NuGetUserFile,
+                PackageMetadata.Offline ? PackageLookupMode.CacheOnly : PackageLookupMode.Network,
+                NpmMetadata.Offline ? PackageLookupMode.CacheOnly : PackageLookupMode.Network,
+                limit.Token
+            );
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {

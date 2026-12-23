@@ -31,9 +31,47 @@ public sealed class StructureAnswer
 
     public FindingSnapshot? Snapshot { get; init; }
 
-    /// <summary>The update task each package is linked to (Architecture › Packages), by package name.</summary>
+    /// <summary>
+    /// The update task each package is linked to (Architecture › Packages), by package id: a NuGet package's name, an
+    /// npm package's npm:name.
+    /// </summary>
     public IReadOnlyDictionary<string, FindingMark> PackageTasks { get; init; } =
         new Dictionary<string, FindingMark>();
+
+    /// <summary>Every manifest's direct packages (.csproj NuGet, package.json npm), whichever language this is.</summary>
+    public PackageInventory? Inventory { get; init; }
+}
+
+/// <summary>The repository's package manifests, each with its ecosystem and direct packages.</summary>
+public sealed class PackageInventory
+{
+    public IReadOnlyList<PackageManifest> Manifests { get; init; } = [];
+}
+
+/// <summary>A .csproj or package.json: its ecosystem (nuget, npm), the lock file its versions came from, its notes.</summary>
+public sealed class PackageManifest
+{
+    public required string Path { get; init; }
+    public required string Name { get; init; }
+    public required string Ecosystem { get; init; }
+    public IReadOnlyList<InventoryPackage> Packages { get; init; } = [];
+    public string? Lock { get; init; }
+    public IReadOnlyList<string>? Notes { get; init; }
+}
+
+/// <summary>A direct package: what the manifest declares and the version in use, when one is known.</summary>
+public sealed class InventoryPackage
+{
+    public required string Name { get; init; }
+    public string Declared { get; init; } = "";
+    public string? Version { get; init; }
+
+    /// <summary>registry, workspace, file, git or url.</summary>
+    public string Source { get; init; } = "registry";
+
+    public string? Alias { get; init; }
+    public string? Section { get; init; }
+    public bool Unresolved { get; init; }
 }
 
 public sealed class RepositoryArchitecture
@@ -384,7 +422,10 @@ public sealed class MissingPartner
     public required Partner Partner { get; init; }
 }
 
-/// <summary>GET …/packages?packages=name@version,…: newer stable versions and known vulnerabilities.</summary>
+/// <summary>
+/// GET …/packages?packages=name@version,…,npm:name@version: newer stable versions, deprecations and known
+/// vulnerabilities, keyed by lower-case name@version (NuGet) and npm:name@version (npm).
+/// </summary>
 public sealed class PackageMarks
 {
     public IReadOnlyDictionary<string, PackageMark> Packages { get; init; } = new Dictionary<string, PackageMark>();
@@ -397,6 +438,9 @@ public sealed class PackageMark
 
     /// <summary>A newer stable version, when there is one.</summary>
     public string? Latest { get; init; }
+
+    /// <summary>Why the version in use is deprecated, when its registry says so (npm).</summary>
+    public string? Deprecated { get; init; }
 
     public IReadOnlyList<Vulnerability> Vulnerabilities { get; init; } = [];
 }
@@ -412,7 +456,10 @@ public sealed class Vulnerability
     public string? Fixed { get; init; }
 }
 
-/// <summary>POST packages/task: the packages to update in one task (those outdated or vulnerable among them).</summary>
+/// <summary>
+/// POST packages/task: the packages to update in one task (those outdated or vulnerable among them), by id: a NuGet
+/// package's name, an npm package's npm:name.
+/// </summary>
 public sealed class PackageTaskRequest
 {
     public required IReadOnlyList<string> Packages { get; init; }

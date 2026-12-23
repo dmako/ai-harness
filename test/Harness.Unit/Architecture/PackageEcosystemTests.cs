@@ -158,11 +158,23 @@ public sealed class PackageEcosystemTests
         due.Single().Target.Should().Be("2.0.0");
         due.Single().Ecosystem.Should().BeSameAs(PackageEcosystem.NuGet);
         PackageUpdates.Definition("ARCH-0001", due).Goal.Should().StartWith("Update the NuGet package Acme.Json");
+        // a .csproj manifest keeps its unit's keys; an npm manifest's equal name stays apart by its id
+        var inventory = new PackageInventory([
+            new("src/App/App.csproj", "App", "nuget", [new("Acme.Json", "1.2.0", "1.2.0")]),
+            new("src/App/ClientApp/package.json", "client", "npm", [new("Acme.Json", "^1.2.0", "1.2.0")]),
+        ]);
         PackageUpdates
-            .Keys([project])
-            .Select(key => key.Key)
+            .Keys(inventory)
+            .Select(key => (key.Id, key.Key))
             .Should()
-            .Equal("vulnerable-package:src/App/App.csproj|Acme.Json", "outdated-package:src/App/App.csproj|Acme.Json");
+            .Equal(
+                ("Acme.Json", "vulnerable-package:src/App/App.csproj|Acme.Json"),
+                ("Acme.Json", "outdated-package:src/App/App.csproj|Acme.Json"),
+                ("npm:Acme.Json", "vulnerable-package:src/App/ClientApp/package.json|Acme.Json"),
+                ("npm:Acme.Json", "outdated-package:src/App/ClientApp/package.json|Acme.Json")
+            );
+        PackageUpdates.Parse("npm:@scope/ui").Should().Be((PackageEcosystem.Npm, "@scope/ui"));
+        PackageUpdates.Parse("Acme.Json").Should().Be((PackageEcosystem.NuGet, "Acme.Json"));
     }
 
     [Fact]

@@ -145,4 +145,169 @@ public sealed class UiPackagesTests
             .Notes.Should()
             .ContainSingle(n => n.Contains("enabled = false", StringComparison.Ordinal));
     }
+
+    private const string NpmRegistry = "https://npm.test/";
+    private const string Secret = "npm-secret-token-0288";
+
+    /// <summary>
+    /// A ClientApp beside the .NET projects (TASK-0288): left-pad 1.0.0 (deprecated, outdated and with a high
+    /// advisory) and lodash 4.17.21 (current) from its lock file and a private registry whose token its .npmrc holds,
+    /// and a tools folder without a lock file; the registry's answers are in the npm cache, as a lookup left them.
+    /// </summary>
+    internal static void WriteClientApp(SyncFixture fixture)
+    {
+        fixture.Write("ClientApp/.npmrc", $"registry={NpmRegistry}\n//npm.test/:_authToken={Secret}\n");
+        fixture.Write(
+            "ClientApp/package.json",
+            """
+            { "name": "client", "private": true,
+              "dependencies": { "left-pad": "^1.0.0", "lodash": "^4.17.0" } }
+            """
+        );
+        fixture.Write(
+            "ClientApp/package-lock.json",
+            """
+            { "name": "client", "lockfileVersion": 3, "requires": true,
+              "packages": {
+                "": { "name": "client", "dependencies": { "left-pad": "^1.0.0", "lodash": "^4.17.0" } },
+                "node_modules/left-pad": { "version": "1.0.0" },
+                "node_modules/lodash": { "version": "4.17.21" }
+              } }
+            """
+        );
+        fixture.Write(
+            "tools/package.json",
+            """
+            { "name": "tools", "private": true, "devDependencies": { "typescript": "^5.4.0" } }
+            """
+        );
+        var cache = NpmMetadataCache.For(Path.Combine(fixture.Global, "config.toml"));
+        var at = DateTimeOffset.UtcNow.AddHours(-2);
+        cache.SavePackument(
+            NpmRegistry,
+            new(
+                at,
+                true,
+                new(
+                    "left-pad",
+                    ["1.0.0", "1.1.0", "1.3.0", "2.0.0-beta.1"],
+                    new Dictionary<string, string> { ["latest"] = "1.3.0" },
+                    new Dictionary<string, string> { ["1.0.0"] = "use String.prototype.padStart()" }
+                )
+            )
+        );
+        cache.SavePackument(
+            NpmRegistry,
+            new(
+                at,
+                true,
+                new(
+                    "lodash",
+                    ["4.17.20", "4.17.21"],
+                    new Dictionary<string, string> { ["latest"] = "4.17.21" },
+                    new Dictionary<string, string>()
+                )
+            )
+        );
+        cache.SaveAdvisories(
+            NpmRegistry,
+            "left-pad",
+            new(at, ["1.0.0"], [new("high", "https://github.com/advisories/GHSA-test-lpad", "padding", "<1.1.0")])
+        );
+        cache.SaveAdvisories(NpmRegistry, "lodash", new(at, ["4.17.21"], []));
+    }
+
+    [Fact]
+    public async Task NpmPackagesOfAMixedRepositoryShowTheirMarksAndMakeTheirOwnLinkedUpdateTask()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        UiFixtureShapeTests.Seed(fixture);
+        await UiFixtureShapeTests.CodeAsync(fixture);
+        WriteClientApp(fixture);
+        await fixture.CommitAsync("a client app");
+        await using var server = await UiFixture.StartAsync(fixture);
+        var id = (string)
+            JsonNode.Parse(await server.Client.GetStringAsync("/api/projects", Token))!["projects"]![0]!["id"]!;
+        var api = new HarnessApi(server.Client) { Origin = "http://" + server.Client.BaseAddress!.Authority };
+
+        // the inventory: the .csproj NuGet packages and each package.json's npm ones, with the lock file's versions
+        var structure = await api.StructureAsync(id, Token);
+        var manifests = structure.Inventory!.Manifests.Where(m => m.Packages.Count > 0).ToArray();
+        manifests
+            .Select(m => (m.Path, m.Ecosystem, m.Lock))
+            .Should()
+            .Equal(
+                ("ClientApp/package.json", "npm", "ClientApp/package-lock.json"),
+                ("src/Fixture.Core/Fixture.Core.csproj", "nuget", null),
+                ("tools/package.json", "npm", null)
+            );
+        manifests[0]
+            .Packages.Select(p => (p.Name, p.Declared, p.Version))
+            .Should()
+            .Equal(("left-pad", "^1.0.0", "1.0.0"), ("lodash", "^4.17.0", "4.17.21"));
+        manifests[2].Packages.Single().Version.Should().BeNull("no lock file names the version installed");
+
+        // the marks, keyed per ecosystem: npm's from the cache (HARNESS_NPM_OFFLINE), deprecation included
+        var marks = await api.PackageMarksAsync(
+            id,
+            ["Newtonsoft.Json@13.0.1", "npm:left-pad@1.0.0", "npm:lodash@4.17.21"],
+            Token
+        );
+        marks
+            .Packages.Keys.Should()
+            .Contain(["npm:left-pad@1.0.0", "npm:lodash@4.17.21"], string.Join(" / ", marks.Notes));
+        var pad = marks.Packages["npm:left-pad@1.0.0"];
+        (pad.Version, pad.Latest, pad.Deprecated).Should().Be(("1.0.0", "1.3.0", "use String.prototype.padStart()"));
+        pad.Vulnerabilities.Should()
+            .ContainSingle(v =>
+                v.Severity == "high"
+                && v.Advisory == "https://github.com/advisories/GHSA-test-lpad"
+                && v.Fixed == "1.1.0"
+            );
+        marks.Packages["npm:lodash@4.17.21"].Latest.Should().BeNull();
+        marks.Notes.Should().Contain(n => n.Contains("HARNESS_NPM_OFFLINE", StringComparison.Ordinal));
+
+        // Create task on left-pad: its manifest, versions, advisory and deprecation, linked by its npm id alone
+        var made = await api.PackageTaskAsync(id, ["npm:left-pad"], Token);
+        made.Packages.Should().Equal("npm:left-pad");
+        var task = (await api.TasksAsync(id, Token)).Tasks.Single(t => t.Id == made.Task);
+        (task.Title, task.Priority).Should().Be(("Update left-pad to 1.3.0", "high"));
+        task.Goal.Should()
+            .StartWith("Update the npm package left-pad")
+            .And.Contain("**left-pad** 1.0.0 → 1.3.0")
+            .And.Contain("high https://github.com/advisories/GHSA-test-lpad (affects <1.1.0, fixed in 1.1.0)")
+            .And.Contain("deprecated: use String.prototype.padStart()");
+        task.Notes.Should().Contain("left-pad: ClientApp/package.json");
+        task.Scope.Should().Equal("ClientApp/package.json");
+        var linked = (await api.StructureAsync(id, Token)).PackageTasks;
+        linked.Keys.Should().Equal("npm:left-pad");
+        linked["npm:left-pad"].TaskId.Should().Be(made.Task);
+        using (var database = fixture.Database())
+        {
+            var findings = new FindingStore(database);
+            findings.MarkOf("vulnerable-package:ClientApp/package.json|left-pad", Token)!.TaskId.Should().Be(made.Task);
+            findings.MarkOf($"vulnerable-package:{Core}|Newtonsoft.Json", Token).Should().BeNull();
+        }
+
+        // a package without a version in use is never looked up, so it cannot be updated by a task
+        (
+            await FluentActions
+                .Awaiting(() => api.PackageTaskAsync(id, ["npm:typescript"], Token))
+                .Should()
+                .ThrowAsync<HarnessApiException>()
+        )
+            .Which.Message.Should()
+            .Contain("nothing to update");
+
+        // the .npmrc token never leaves the machine's configuration
+        var raw =
+            await server.Client.GetStringAsync($"/api/projects/{id}/structure", Token)
+            + await server.Client.GetStringAsync(
+                $"/api/projects/{id}/packages?packages=npm:left-pad@1.0.0,npm:lodash@4.17.21",
+                Token
+            )
+            + task.Goal
+            + task.Notes;
+        raw.Should().NotContain(Secret);
+    }
 }

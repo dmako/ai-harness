@@ -1222,6 +1222,126 @@ public sealed class ArchitectureViewTests
         window.Close();
     });
 
+    // A mixed repository (TASK-0288): Fixture.Core's NuGet package, a ClientApp's npm packages from its lock file
+    // (left-pad deprecated, outdated and vulnerable; lodash current) and a tools folder without a lock file
+    private static string MixedStructure(string? links = null)
+    {
+        var data = JsonNode.Parse(Structure)!;
+        data["inventory"] = JsonNode.Parse("""
+            {"manifests":[
+              {"path":"ClientApp/package.json","name":"client","ecosystem":"npm","lock":"ClientApp/package-lock.json","packages":[
+                {"name":"left-pad","declared":"^1.0.0","version":"1.0.0","source":"registry","section":"dependencies"},
+                {"name":"lodash","declared":"^4.17.0","version":"4.17.21","source":"registry","section":"dependencies"},
+                {"name":"ui-kit","declared":"workspace:*","source":"workspace","section":"dependencies"}]},
+              {"path":"src/Fixture.Core/Fixture.Core.csproj","name":"Fixture.Core","ecosystem":"nuget","packages":[
+                {"name":"Newtonsoft.Json","declared":"13.0.1","version":"13.0.1","source":"registry"}]},
+              {"path":"tools/package.json","name":"tools","ecosystem":"npm","packages":[
+                {"name":"typescript","declared":"^5.4.0","source":"registry","section":"devDependencies"}]}]}
+            """);
+        if (links is not null)
+        {
+            data["package_tasks"] = JsonNode.Parse(links);
+        }
+        return data.ToJsonString();
+    }
+
+    private const string MixedMarks = """
+        {"packages":{"newtonsoft.json@13.0.1":{"version":"13.0.1","latest":"13.0.3","vulnerabilities":[]},
+          "npm:left-pad@1.0.0":{"name":"left-pad","version":"1.0.0","latest":"1.3.0","ecosystem":"npm",
+            "deprecated":"use String.prototype.padStart()",
+            "vulnerabilities":[{"severity":"high","url":"https://github.com/advisories/GHSA-test-lpad","versions":"<1.1.0","fixed":"1.1.0"}]},
+          "npm:lodash@4.17.21":{"name":"lodash","version":"4.17.21","ecosystem":"npm","vulnerabilities":[]}},
+         "notes":["HARNESS_NPM_OFFLINE is set: the npm marks come from the package cache alone, no registry is read"]}
+        """;
+
+    private static FixtureApi MixedApi()
+    {
+        var api = Api();
+        api.Answers[Root + "/structure"] = MixedStructure();
+        api.Answers[Root + "/packages"] = MixedMarks;
+        return api;
+    }
+
+    [Fact]
+    public Task PackagesOfAMixedRepositoryNameTheirEcosystemAndMarkDeprecatedNpmVersions() => Ui.RunAsync(async () =>
+    {
+        var api = MixedApi();
+        api.Reply = (path, _) => path == Root + "/packages/task" ? """{"task":"ARCH-0010","packages":["npm:left-pad"]}""" : null;
+        var (window, _, model) = await OpenAsync("architecture/packages", api);
+        var table = Architecture(model).Structure.Dependencies;
+        await Ui.UntilAsync(() => table.Rows.Any(r => r.IsNewer));
+        Ui.Settle();
+
+        // every manifest's packages once per ecosystem, each naming its own; asked by ecosystem key
+        table.Rows.Select(r => (r.Id, r.Ecosystem, r.Version, r.Units, r.State)).Should().Equal(
+            ("npm:left-pad", "npm", "1.0.0", "client", "newer"),
+            ("npm:lodash", "npm", "4.17.21", "client", "current"),
+            ("Newtonsoft.Json", "NuGet", "13.0.1", "Fixture.Core", "newer"),
+            ("npm:typescript", "npm", "^5.4.0", "tools", "none"),
+            ("npm:ui-kit", "npm", "workspace:*", "client", "none"));
+        table.Rows.Should().OnlyContain(r => r.ShowsEcosystem);
+        table.Summary.Should().Be("5 direct packages (4 npm, 1 NuGet) · 2 with a newer stable version · 1 with known vulnerabilities · 1 deprecated");
+        table.Notes.Should().Contain("HARNESS_NPM_OFFLINE");
+        var asked = api.GetsWithQuery.Single(g => g.StartsWith(Root + "/packages", StringComparison.Ordinal));
+        Uri.UnescapeDataString(asked).Should().Contain("Newtonsoft.Json@13.0.1").And.Contain("npm:left-pad@1.0.0")
+            .And.Contain("npm:lodash@4.17.21").And.NotContain("typescript").And.NotContain("ui-kit");
+
+        // left-pad: its own latest version and advisory, and its deprecation with the registry's message
+        var pad = table.Rows[0];
+        (pad.Latest, pad.Deprecation, pad.CanTask).Should().Be(("1.3.0", "1.0.0: use String.prototype.padStart()", true));
+        pad.Advisories.Select(a => a.Label).Should().Equal("high GHSA-test-lpad");
+        pad.CreateName.Should().Be("Create a task to update left-pad (npm)");
+
+        // no version in use: the declared range, no marks, and why
+        var typescript = table.Rows[3];
+        (typescript.Reason, typescript.HasAdvisories, typescript.IsDeprecated, typescript.LatestText)
+            .Should().Be(("no lock file names the version installed", false, false, "—"));
+        typescript.LatestName.Should().Be("typescript: not looked up, no lock file names the version installed");
+        table.Rows[4].Reason.Should().Be("a workspace dependency, not from the registry");
+
+        var view = window.GetVisualDescendants().OfType<ArchitectureView>().Single();
+        Control[] Named(string name) =>
+            [.. view.GetVisualDescendants().OfType<Control>().Where(c => c.Name == name && c.IsEffectivelyVisible)];
+        Named("PkgEcosystem").OfType<TextBlock>().Select(t => t.Text).Should().Equal("npm", "npm", "NuGet", "npm", "npm");
+        Named("PkgReason").OfType<TextBlock>().Select(t => t.Text).Should().Equal(
+            "no lock file names the version installed", "a workspace dependency, not from the registry");
+        var deprecated = Named("PkgDeprecated").Should().ContainSingle().Subject;
+        ToolTip.GetTip(deprecated).Should().Be("left-pad: deprecated: 1.0.0: use String.prototype.padStart()");
+        AutomationProperties.GetName(deprecated).Should().Be(pad.DeprecationName);
+
+        // Create task on left-pad: posted by its npm id; the link comes back under that id
+        api.Answers[Root + "/structure"] = MixedStructure("""{"npm:left-pad":{"state":"task","task_id":"ARCH-0010","task_project":"prj_fixture"}}""");
+        var make = Named("PkgMakeTask").OfType<Button>().First(b => ReferenceEquals(b.DataContext, pad));
+        make.Command!.Execute(make.CommandParameter);
+        var confirm = await DialogAsync<ConfirmDialog>(model);
+        confirm.Sub.Should().Be("Update left-pad");
+        await confirm.AcceptCommand.ExecuteAsync(null);
+        await Ui.UntilAsync(() => table.Rows[0].HasTask);
+        Ui.Settle();
+        api.Posts.Should().ContainSingle(p => p.Path == Root + "/packages/task").Which.Body.Should().Be("""{"packages":["npm:left-pad"]}""");
+        (table.Rows[0].TaskId, table.Rows[2].TaskId).Should().Be(("ARCH-0010", null));
+        foreach (var theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+        {
+            Application.Current!.RequestedThemeVariant = theme;
+            Ui.Settle();
+            UiChecks.Check(window).Should().BeEmpty($"the mixed packages table should fit and remain readable in {theme}");
+        }
+        Application.Current!.RequestedThemeVariant = ThemeVariant.Default;
+        window.Close();
+    });
+
+    [Fact]
+    public Task PackagesOfAMixedRepositoryPassTheUiChecks() =>
+        Ui.RunAsync(() =>
+            UiChecks.AssertAsync(async (width, height) =>
+            {
+                var (window, _, model) = await OpenAsync("architecture/packages", MixedApi(), width, height);
+                await Ui.UntilAsync(() => Architecture(model).Structure.Dependencies.Rows.Any(row => row.IsDeprecated));
+                Ui.Settle();
+                return window;
+            })
+        );
+
     [Theory]
     [InlineData("architecture")]
     [InlineData("architecture/layers")]

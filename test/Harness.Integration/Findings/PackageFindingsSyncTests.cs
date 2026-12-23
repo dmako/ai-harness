@@ -108,4 +108,54 @@ public sealed class PackageFindingsSyncTests
                 "outdated-package info outdated-package:App/App.csproj|Acme.Http",
             ]);
     }
+
+    [Fact]
+    public async Task ASyncFindsVulnerableAndOutdatedNpmPackagesFromTheCacheBesideNuGetOnes()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        fixture.Write(
+            "App/App.csproj",
+            """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <ItemGroup><PackageReference Include="Acme.Json" Version="8.0.1" /></ItemGroup>
+            </Project>
+            """
+        );
+        Web.UiPackagesTests.WriteClientApp(fixture);
+        await fixture.CommitAsync("an app with a client app");
+
+        string[] Packages()
+        {
+            using var db = fixture.Database();
+            return new FindingStore(db)
+                .Current(Token)
+                .Findings.Where(f => f.Status is not "gone" && f.Kind.EndsWith("-package", StringComparison.Ordinal))
+                .Select(f => f.Kind + " " + f.Level + " " + f.Key)
+                .Order(StringComparer.Ordinal)
+                .ToArray();
+        }
+
+        // the npm cache alone (no registry answers here): left-pad's high advisory; lodash is current
+        await fixture.RunAsync();
+        Packages().Should().Equal("vulnerable-package problem vulnerable-package:ClientApp/package.json|left-pad");
+        using (var db = fixture.Database())
+        {
+            var finding = new FindingStore(db).Current(Token).Findings.Single(f => f.Kind == "vulnerable-package");
+            finding.Title.Should().Be("client uses left-pad 1.0.0, which has a known high vulnerability");
+            finding.Fix.Should().Be("Upgrade left-pad to 1.1.0 or later.");
+        }
+
+        await File.AppendAllTextAsync(
+            Path.Combine(fixture.Global, "config.toml"),
+            "\n[architecture.packages]\noutdated = true\n",
+            Token
+        );
+        await fixture.RunAsync();
+        Packages()
+            .Should()
+            .Equal(
+                "outdated-package info outdated-package:ClientApp/package.json|left-pad",
+                "vulnerable-package problem vulnerable-package:ClientApp/package.json|left-pad"
+            );
+    }
 }

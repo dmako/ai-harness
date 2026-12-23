@@ -686,6 +686,19 @@ folder names, as npm would; npm's own cache is never read.
   (a sync's findings) uses one up to a week old. `HARNESS_NPM_OFFLINE=1`
   keeps every npm lookup to the cache, as `HARNESS_NUGET_OFFLINE=1` does for
   NuGet; `[architecture.packages] enabled = false` reads no registry.
+- **Packages view and findings:** Architecture › Packages lists the npm
+  packages of every `package.json` beside the NuGet ones, at the version the
+  nearest lock file installs, and asks for their marks as
+  `npm:name@version` (`GET /api/projects/{id}/packages?packages=…`; NuGet
+  ones stay `name@version`); the answer is keyed the same way and carries a
+  deprecated version's message as `deprecated`. A sync adds
+  `vulnerable-package` and, with `outdated = true`, `outdated-package`
+  findings for npm packages from this cache alone, keyed
+  `kind:<package.json path>|<name>`; NuGet findings keep their
+  `kind:<project path>|<name>` keys. An update task is asked for with the
+  packages' ids (`POST /api/projects/{id}/packages/task`
+  `{"packages":["Newtonsoft.Json","npm:left-pad"]}`), and the structure
+  answer's `package_tasks` links each task by the same ids.
 - **Doctor:** `npm-registries` reads each registry of the package folders
   (up to 20, `node_modules` skipped) with `GET /-/ping` and an empty advisories
   request, neither naming a package, and names the fix for one it cannot read

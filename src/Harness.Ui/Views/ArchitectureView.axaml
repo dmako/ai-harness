@@ -173,7 +173,7 @@
           <StackPanel Name="PackagesPanel" Spacing="8" DataContext="{Binding Dependencies}" x:DataType="vm:PackagesTable"
                       IsVisible="{Binding $parent[views:ArchitectureView].((vm:ArchitectureViewModel)DataContext).ShowsPackages}">
             <TextBlock Classes="hint" TextWrapping="Wrap"
-                       Text="The packages the project references directly, once each with the versions its units use: whether a newer stable version is published, and the known vulnerabilities of the versions in use." />
+                       Text="The packages the project references directly (NuGet in .csproj files, npm in package.json), once each with the versions its manifests use: whether a newer stable version is published, whether the version in use is deprecated, and its known vulnerabilities." />
             <TextBlock Name="PackagesEmpty" Classes="empty" Text="{Binding EmptyText}" IsVisible="{Binding IsEmpty}" TextWrapping="Wrap" />
             <WrapPanel ItemSpacing="8" LineSpacing="6" IsVisible="{Binding !IsEmpty}">
               <TextBlock Name="PackagesSummary" Classes="small" Text="{Binding Summary}" TextWrapping="Wrap" VerticalAlignment="Center" />
@@ -199,7 +199,11 @@
                       <DataTemplate x:DataType="vm:PackageDependency">
                         <Border Classes="trow" Padding="14,6">
                           <Grid ColumnDefinitions="2*,120,1.2*,2*,130">
-                            <SelectableTextBlock Classes="mono small" Text="{Binding Name}" TextWrapping="Wrap" Margin="0,0,8,0" ToolTip.Tip="{Binding UsedBy}" />
+                            <StackPanel Margin="0,0,8,0" Spacing="2">
+                              <SelectableTextBlock Classes="mono small" Text="{Binding Name}" TextWrapping="Wrap" ToolTip.Tip="{Binding UsedBy}" />
+                              <TextBlock Name="PkgEcosystem" Classes="muted small" Text="{Binding Ecosystem}" IsVisible="{Binding ShowsEcosystem}" />
+                              <TextBlock Name="PkgReason" Classes="muted small" Text="{Binding Reason}" TextWrapping="Wrap" IsVisible="{Binding HasReason}" />
+                            </StackPanel>
                             <TextBlock Grid.Column="1" Classes="mono small" Text="{Binding Version}" TextWrapping="Wrap" Margin="0,0,8,0" />
                             <StackPanel Grid.Column="2" Name="PkgLatest" Orientation="Horizontal" Spacing="4" Margin="0,0,8,0" VerticalAlignment="Top"
                                         Background="Transparent" Focusable="True" ToolTip.Tip="{Binding LatestName}" AutomationProperties.Name="{Binding LatestName}">
@@ -208,23 +212,32 @@
                               <TextBlock Classes="mono small" Text="{Binding Latest}" IsVisible="{Binding IsNewer}" VerticalAlignment="Center" />
                               <TextBlock Classes="muted small" Text="{Binding LatestText}" IsVisible="{Binding !IsKnown}" VerticalAlignment="Center" />
                             </StackPanel>
-                            <ItemsControl Grid.Column="3" Name="PkgAdvisories" ItemsSource="{Binding Advisories}" Margin="0,0,8,0"
-                                          AutomationProperties.Name="{Binding AdvisoriesName}">
-                              <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate><WrapPanel ItemSpacing="4" LineSpacing="4" /></ItemsPanelTemplate>
-                              </ItemsControl.ItemsPanel>
-                              <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="vm:AdvisoryChip">
-                                  <Border Classes="pill advisory" Classes.lv-problem="{Binding Severe}" Classes.lv-warn="{Binding !Severe}" Classes.severe="{Binding Severe}"
-                                          ToolTip.Tip="{Binding Detail}" AutomationProperties.Name="{Binding Detail}">
-                                    <StackPanel Orientation="Horizontal">
-                                      <c:Icon Kind="st-warn" />
-                                      <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
-                                    </StackPanel>
-                                  </Border>
-                                </DataTemplate>
-                              </ItemsControl.ItemTemplate>
-                            </ItemsControl>
+                            <StackPanel Grid.Column="3" Spacing="4" Margin="0,0,8,0">
+                              <Border Name="PkgDeprecated" Classes="pill deprecated lv-warn" IsVisible="{Binding IsDeprecated}" HorizontalAlignment="Left"
+                                      ToolTip.Tip="{Binding DeprecationName}" AutomationProperties.Name="{Binding DeprecationName}">
+                                <StackPanel Orientation="Horizontal">
+                                  <c:Icon Kind="st-warn" />
+                                  <TextBlock Text="deprecated" />
+                                </StackPanel>
+                              </Border>
+                              <ItemsControl Name="PkgAdvisories" ItemsSource="{Binding Advisories}"
+                                            AutomationProperties.Name="{Binding AdvisoriesName}">
+                                <ItemsControl.ItemsPanel>
+                                  <ItemsPanelTemplate><WrapPanel ItemSpacing="4" LineSpacing="4" /></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                  <DataTemplate x:DataType="vm:AdvisoryChip">
+                                    <Border Classes="pill advisory" Classes.lv-problem="{Binding Severe}" Classes.lv-warn="{Binding !Severe}" Classes.severe="{Binding Severe}"
+                                            ToolTip.Tip="{Binding Detail}" AutomationProperties.Name="{Binding Detail}">
+                                      <StackPanel Orientation="Horizontal">
+                                        <c:Icon Kind="st-warn" />
+                                        <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
+                                      </StackPanel>
+                                    </Border>
+                                  </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                              </ItemsControl>
+                            </StackPanel>
                             <WrapPanel Grid.Column="4" ItemSpacing="6" LineSpacing="4">
                               <Button Name="PkgTask" Classes="ghost small" IsVisible="{Binding HasTask}" AutomationProperties.Name="{Binding TaskName}"
                                       Command="{Binding $parent[views:ArchitectureView].((vm:ArchitectureViewModel)DataContext).Structure.Dependencies.OpenTaskCommand}" CommandParameter="{Binding}">

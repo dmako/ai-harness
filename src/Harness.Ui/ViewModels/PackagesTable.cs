@@ -19,9 +19,10 @@ public sealed record AdvisoryChip(string Severity, string? Link, string? Version
 }
 
 /// <summary>
-/// A direct package in Architecture › Packages: the versions its units reference, whether a newer stable version is
-/// published (pending until the package sources answer; unknown when they could not tell), its known advisories and
-/// the update task it is linked to.
+/// A direct package in Architecture › Packages: its ecosystem (named when the repository has more than one), the
+/// versions its manifests use (else the ranges they declare, with the reason it is not looked up), whether a newer
+/// stable version is published (pending until the package sources answer; unknown when they could not tell), its
+/// deprecation and known advisories, and the update task it is linked to.
 /// </summary>
 public sealed record PackageDependency(
     string Name,
@@ -34,14 +35,31 @@ public sealed record PackageDependency(
     string? TaskProject
 )
 {
+    /// <summary>The id the server knows it by: a NuGet package's name, an npm package's npm:name.</summary>
+    public string Id { get; init; } = Name;
+
+    /// <summary>NuGet or npm (empty when not known).</summary>
+    public string Ecosystem { get; init; } = "";
+
+    /// <summary>The repository has packages of more than one ecosystem: each row names its own.</summary>
+    public bool ShowsEcosystem { get; init; }
+
+    /// <summary>Why it has no marks: no version in use (no lock file, a floating version) or not from a registry.</summary>
+    public string? Reason { get; init; }
+
+    /// <summary>What the registry says of the deprecated versions in use (npm).</summary>
+    public string? Deprecation { get; init; }
+
     /// <summary>Equal when it reads the same, its advisories too, so a reload keeps the row.</summary>
     public bool Equals(PackageDependency? other) =>
         other is not null
         && (Name, Version, Units, State, Latest, TaskId, TaskProject)
             == (other.Name, other.Version, other.Units, other.State, other.Latest, other.TaskId, other.TaskProject)
+        && (Id, Ecosystem, ShowsEcosystem, Reason, Deprecation)
+            == (other.Id, other.Ecosystem, other.ShowsEcosystem, other.Reason, other.Deprecation)
         && Advisories.SequenceEqual(other.Advisories);
 
-    public override int GetHashCode() => HashCode.Combine(Name, Version, State, Latest, TaskId);
+    public override int GetHashCode() => HashCode.Combine(Id, Version, State, Latest, TaskId);
 
     public string UsedBy => $"{Name} {Version}, referenced by {Units}";
 
@@ -53,6 +71,8 @@ public sealed record PackageDependency(
 
     public bool IsKnown => IsCurrent || IsNewer;
 
+    public bool HasReason => Reason is not null;
+
     /// <summary>What the Latest column says before or without an answer: looking it up, or not known.</summary>
     public string LatestText => State is "pending" ? "…" : "—";
 
@@ -62,8 +82,12 @@ public sealed record PackageDependency(
             "current" => $"{Name}: {Version} is the newest stable version",
             "newer" => $"{Name}: newer stable version {Latest} (you use {Version})",
             "pending" => $"{Name}: looking up the newest stable version",
+            _ when Reason is not null => $"{Name}: not looked up, {Reason}",
             _ => $"{Name}: the newest stable version is not known",
         };
+
+    public bool IsDeprecated => Deprecation is not null;
+    public string DeprecationName => $"{Name}: deprecated: {Deprecation}";
 
     public bool HasAdvisories => Advisories.Count > 0;
     public string AdvisoriesName =>
@@ -77,14 +101,15 @@ public sealed record PackageDependency(
     public bool HasTask => TaskId is not null;
     public bool CanTask => Due && !HasTask;
     public string TaskName => $"Open task {TaskId}";
-    public string CreateName => $"Create a task to update {Name}";
+    public string CreateName => $"Create a task to update {Name}" + (ShowsEcosystem ? $" ({Ecosystem})" : "");
 }
 
 /// <summary>
-/// Architecture › Packages (TASK-0278): the project's direct package dependencies once each, drawn at once from the
-/// structure read; the newest stable versions and known vulnerabilities fill in when the package sources answer (the
-/// marks Structure asks for after drawing). A Create task makes one task to update the outdated or vulnerable ones,
-/// linked to them as a finding links its task; a linked package shows the task's id, which opens it.
+/// Architecture › Packages (TASK-0278, npm in TASK-0288): the repository's direct packages of every manifest (.csproj
+/// NuGet, package.json npm) once each per ecosystem, drawn at once from the structure read; the newest stable
+/// versions, deprecations and known vulnerabilities fill in when the package sources answer (the marks Structure asks
+/// for after drawing). A Create task makes one task to update the outdated or vulnerable ones, linked to them as a
+/// finding links its task; a linked package shows the task's id, which opens it.
 /// </summary>
 public sealed partial class PackagesTable(UiServices services, string projectId, ILiveSection section)
     : ObservableObject
@@ -110,41 +135,51 @@ public sealed partial class PackagesTable(UiServices services, string projectId,
     public string TaskAllLabel => $"Create task for all {Open}";
 
     /// <summary>
-    /// Draws the packages of <paramref name="architecture"/> with their links and, once they have arrived,
-    /// <paramref name="marks"/>; NuGet packages (.NET) alone are looked up.
+    /// Draws the packages of <paramref name="inventory"/> (else of <paramref name="architecture"/>'s units, NuGet
+    /// for .NET alone) with their links and, once they have arrived, <paramref name="marks"/>.
     /// </summary>
     public void Show(
         RepositoryArchitecture? architecture,
+        PackageInventory? inventory,
         IReadOnlyDictionary<string, FindingMark>? links,
         PackageMarks? marks
     )
     {
-        var lookedUp = architecture?.Language is "dotnet";
-        Lists.Sync(
-            Rows,
-            RowsOf(architecture, links ?? new Dictionary<string, FindingMark>(), lookedUp ? marks : null, lookedUp)
-        );
-        EmptyText = architecture is null
-            ? "No structure here, so no packages to list."
-            : "The project references no package directly.";
+        var uses = Uses(architecture, inventory);
+        var lookedUp = uses.Any(use => use.Rules is not null);
+        Lists.Sync(Rows, RowsOf(uses, links ?? new Dictionary<string, FindingMark>(), lookedUp ? marks : null));
+        EmptyText =
+            architecture is null && inventory is null
+                ? "No structure here, so no packages to list."
+                : "The project references no package directly.";
         var newer = Rows.Count(row => row.IsNewer);
         var vulnerable = Rows.Count(row => row.HasAdvisories);
+        var deprecated = Rows.Count(row => row.IsDeprecated);
+        var ecosystems = Rows.GroupBy(row => row.Ecosystem).ToArray();
         Summary =
             Shell.Plural(Rows.Count, "direct package")
+            + (
+                ecosystems.Length > 1
+                    ? " (" + string.Join(", ", ecosystems.Select(group => $"{group.Count()} {group.Key}")) + ")"
+                    : ""
+            )
             + (
                 lookedUp && marks is not null
                     ? $" · {newer} with a newer stable version · {vulnerable} with known vulnerabilities"
                     : ""
-            );
+            )
+            + (deprecated > 0 ? $" · {deprecated} deprecated" : "");
         List<string> notes = [];
-        if (architecture is not null && !lookedUp && Rows.Count > 0)
+        if (!lookedUp && Rows.Count > 0)
         {
             notes.Add("Newer versions and vulnerabilities are looked up for NuGet packages only.");
         }
+        notes.AddRange((inventory?.Manifests ?? []).SelectMany(manifest => manifest.Notes ?? []));
         if (lookedUp && marks is { Notes.Count: > 0 })
         {
             notes.AddRange(marks.Notes);
         }
+        notes = [.. notes.Distinct(StringComparer.Ordinal)];
         Notes = notes.Count > 0 ? string.Join("; ", notes) : null;
         foreach (var name in new[] { nameof(IsEmpty), nameof(Open), nameof(CanTaskAll), nameof(TaskAllLabel) })
         {
@@ -152,67 +187,211 @@ public sealed partial class PackagesTable(UiServices services, string projectId,
         }
     }
 
-    /// <summary>One row per package name, with every version its units reference.</summary>
+    /// <summary>
+    /// The packages to ask the packages endpoint about, each at a version in use once: name@version (NuGet),
+    /// npm:name@version (npm).
+    /// </summary>
+    public static IReadOnlyList<string> Wanted(RepositoryArchitecture? architecture, PackageInventory? inventory) =>
+        [
+            .. Uses(architecture, inventory)
+                .Where(use => use.Rules is not null && use.InUse is not null)
+                .Select(use => use.Rules!.Ask(use.Name, use.InUse!))
+                .Distinct(StringComparer.Ordinal),
+        ];
+
+    /// <summary>An ecosystem's rules in the view: how its names compare, its marks' keys and its ids.</summary>
+    private sealed record Rules(string Name, string Display, StringComparer Names, string Prefix)
+    {
+        public static readonly Rules NuGet = new("nuget", "NuGet", StringComparer.OrdinalIgnoreCase, "");
+        public static readonly Rules Npm = new("npm", "npm", StringComparer.Ordinal, "npm:");
+
+        public static Rules? Of(string ecosystem) =>
+            ecosystem.ToUpperInvariant() switch
+            {
+                "NUGET" => NuGet,
+                "NPM" => Npm,
+                _ => null,
+            };
+
+        public string Id(string name) => Prefix + name;
+
+        public string Ask(string name, string version) => $"{Prefix}{name}@{version}";
+
+        public PackageMark? Mark(PackageMarks marks, string name, string version)
+        {
+            var key = Ask(name, version);
+            return Names == StringComparer.Ordinal
+                ? marks.Packages.GetValueOrDefault(key)
+                : marks
+                    .Packages.FirstOrDefault(m => string.Equals(m.Key, key, StringComparison.OrdinalIgnoreCase))
+                    .Value;
+        }
+    }
+
+    /// <summary>
+    /// A package as one manifest uses it: the version in use (null without one, with the reason), or the declared
+    /// text shown instead; <see cref="Rules"/> is null for an ecosystem that is not looked up.
+    /// </summary>
+    private sealed record Use(
+        Rules? Rules,
+        string Ecosystem,
+        string Unit,
+        string Name,
+        string Shown,
+        string? InUse,
+        string? Reason
+    );
+
+    private static List<Use> Uses(RepositoryArchitecture? architecture, PackageInventory? inventory)
+    {
+        if (inventory is not null)
+        {
+            return
+            [
+                .. inventory.Manifests.SelectMany(manifest =>
+                    manifest.Packages.Select(package => Inventory(manifest, package))
+                ),
+            ];
+        }
+
+        // no inventory (an older server): the units' packages, NuGet ones looked up for .NET alone
+        var rules = architecture?.Language is "dotnet" ? Rules.NuGet : null;
+        return
+        [
+            .. (architecture?.Projects ?? []).SelectMany(unit =>
+                unit.Packages.Select(package =>
+                {
+                    var asked =
+                        package.Version is { Length: > 0 } v && !package.Unresolved
+                            ? v.Trim().TrimStart('[').TrimEnd(']')
+                            : null;
+                    return new Use(
+                        rules,
+                        rules?.Display ?? "",
+                        unit.Name,
+                        package.Name,
+                        package.Version ?? "",
+                        asked,
+                        null
+                    );
+                })
+            ),
+        ];
+    }
+
+    private static Use Inventory(PackageManifest manifest, InventoryPackage package)
+    {
+        var rules = Rules.Of(manifest.Ecosystem);
+        var display = rules?.Display ?? manifest.Ecosystem;
+        var inUse =
+            package.Source is "registry" && !package.Unresolved && package.Version is { Length: > 0 } version
+                ? version
+                : null;
+        string? reason = null;
+        if (inUse is null)
+        {
+            reason = package.Source switch
+            {
+                not "registry" => $"a {package.Source} dependency, not from the registry",
+                _ when rules == Rules.Npm && manifest.Lock is null => "no lock file names the version installed",
+                _ when rules == Rules.Npm => $"{manifest.Lock} does not name the version installed",
+                _ => "no single version in use (a floating version or an unresolved property)",
+            };
+        }
+        return new Use(rules, display, manifest.Name, package.Name, inUse ?? package.Declared, inUse, reason);
+    }
+
+    /// <summary>One row per ecosystem and package name, with every version its manifests reference.</summary>
     private static IEnumerable<PackageDependency> RowsOf(
-        RepositoryArchitecture? architecture,
+        List<Use> uses,
         IReadOnlyDictionary<string, FindingMark> links,
-        PackageMarks? marks,
-        bool lookedUp
+        PackageMarks? marks
     )
     {
-        var uses = (architecture?.Projects ?? []).SelectMany(unit =>
-            unit.Packages.Select(package => (Unit: unit, Package: package))
-        );
-        foreach (
-            var group in uses.GroupBy(use => use.Package.Name, StringComparer.OrdinalIgnoreCase)
-                .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
-        )
+        var several = uses.Select(use => use.Ecosystem).Distinct(StringComparer.Ordinal).Count() > 1;
+        var groups = uses.GroupBy(use =>
+                (
+                    use.Ecosystem,
+                    Name: use.Rules?.Names == StringComparer.Ordinal ? use.Name : use.Name.ToUpperInvariant()
+                )
+            )
+            .OrderBy(g => g.First().Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(g => g.Key.Ecosystem, StringComparer.Ordinal);
+        foreach (var group in groups)
         {
+            var first = group.First();
+            var rules = first.Rules;
             var versions = group
-                .Select(use => use.Package.Version)
-                .OfType<string>()
-                .Where(v => v.Length > 0)
+                .Where(use => use.InUse is not null)
+                .Select(use => use.Shown)
                 .Distinct(StringComparer.Ordinal)
                 .Order(Comparer<string>.Create(Versions.Compare))
+                .Concat(
+                    group
+                        .Where(use => use.InUse is null)
+                        .Select(use => use.Shown)
+                        .Where(v => v.Length > 0)
+                        .Distinct(StringComparer.Ordinal)
+                        .Order(StringComparer.Ordinal)
+                )
+                .Distinct(StringComparer.Ordinal)
                 .ToArray();
-            var units = string.Join(", ", group.Select(use => use.Unit.Name).Distinct(StringComparer.Ordinal));
-            var asked = group.Where(use => use.Package.Version is { Length: > 0 } && !use.Package.Unresolved).ToArray();
-            var found = marks is null
-                ? []
-                : asked.Select(use => MarkOf(marks, use.Package)).OfType<PackageMark>().ToArray();
+            var units = string.Join(", ", group.Select(use => use.Unit).Distinct(StringComparer.Ordinal));
+            var asked = group.Where(use => use.InUse is not null).ToArray();
+            var found =
+                marks is null || rules is null
+                    ? []
+                    : asked
+                        .Select(use => (Use: use, Mark: rules.Mark(marks, use.Name, use.InUse!)))
+                        .Where(item => item.Mark is not null)
+                        .ToArray();
             var latest = found
-                .Select(mark => mark.Latest)
+                .Select(item => item.Mark!.Latest)
                 .OfType<string>()
                 .Where(v => v.Length > 0)
                 .OrderDescending(Comparer<string>.Create(Versions.Compare))
                 .FirstOrDefault();
-            var state = (lookedUp, marks, latest) switch
+            var state = (rules, marks, latest) switch
             {
-                (false, _, _) => "none",
-                (_, null, _) => asked.Length > 0 ? "pending" : "none",
+                (null, _, _) => "none",
+                _ when asked.Length is 0 => "none",
+                (_, null, _) => "pending",
                 (_, _, not null) => "newer",
                 _ => found.Length > 0 && found.Length == asked.Length ? "current" : "unknown",
             };
             var advisories = found
-                .SelectMany(mark => mark.Vulnerabilities)
+                .SelectMany(item => item.Mark!.Vulnerabilities)
                 .GroupBy(v => v.Advisory ?? "", StringComparer.OrdinalIgnoreCase)
                 .Select(same => same.First())
                 .OrderByDescending(v => Rank(v.Severity))
                 .Select(v => new AdvisoryChip(v.Severity, v.Advisory, v.Versions, v.Fixed))
                 .ToArray();
+            var deprecations = found
+                .Where(item => item.Mark!.Deprecated is { Length: > 0 })
+                .Select(item => $"{item.Use.InUse}: {item.Mark!.Deprecated}")
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            var id = rules?.Id(first.Name) ?? first.Name;
             var link =
-                links.GetValueOrDefault(group.First().Package.Name)
-                ?? links.FirstOrDefault(l => string.Equals(l.Key, group.Key, StringComparison.OrdinalIgnoreCase)).Value;
+                links.GetValueOrDefault(id)
+                ?? links.FirstOrDefault(l => string.Equals(l.Key, id, StringComparison.OrdinalIgnoreCase)).Value;
             yield return new PackageDependency(
-                group.First().Package.Name,
+                first.Name,
                 versions.Length > 0 ? string.Join(", ", versions) : "—",
                 units,
                 state,
                 state is "newer" ? latest : null,
                 advisories,
-                link?.TaskId is { Length: > 0 } id ? id : null,
+                link?.TaskId is { Length: > 0 } task ? task : null,
                 link?.TaskProject is { Length: > 0 } project ? project : null
-            );
+            )
+            {
+                Id = id,
+                Ecosystem = first.Ecosystem,
+                ShowsEcosystem = several,
+                Reason = rules is not null && asked.Length is 0 ? first.Reason : null,
+                Deprecation = deprecations.Length > 0 ? string.Join("; ", deprecations) : null,
+            };
         }
     }
 
@@ -253,6 +432,7 @@ public sealed partial class PackagesTable(UiServices services, string projectId,
             return;
         }
         var names = rows.Select(row => row.Name).ToArray();
+        var ids = rows.Select(row => row.Id).ToArray();
         var confirm = new ConfirmDialog
         {
             Title = "Make it a task?",
@@ -267,7 +447,7 @@ public sealed partial class PackagesTable(UiServices services, string projectId,
         }
         try
         {
-            var made = await services.Api.PackageTaskAsync(projectId, names, CancellationToken.None);
+            var made = await services.Api.PackageTaskAsync(projectId, ids, CancellationToken.None);
             services.Toasts.Show($"Task {made.Task} made");
             services.Live.Refresh(projectId, LiveKinds.FindingTask, section);
         }

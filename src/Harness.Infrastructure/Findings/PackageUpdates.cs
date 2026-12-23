@@ -18,12 +18,15 @@ public sealed record PackageUpdate(
 {
     /// <summary>The package's ecosystem; NuGet unless named.</summary>
     public PackageEcosystem Ecosystem { get; init; } = PackageEcosystem.NuGet;
+
+    /// <summary>Why a version in use is deprecated, when its registry says so (npm).</summary>
+    public string? Deprecation { get; init; }
 }
 
 /// <summary>
-/// Architecture › Packages' update task (TASK-0278): one task to update outdated or vulnerable direct NuGet packages,
-/// linked as a finding links its task, through the packages' vulnerable-package and outdated-package finding keys in
-/// every unit referencing them (whether or not a sync has found them yet).
+/// Architecture › Packages' update task (TASK-0278, npm in TASK-0288): one task to update outdated or vulnerable direct
+/// NuGet and npm packages, linked as a finding links its task, through the packages' vulnerable-package and
+/// outdated-package finding keys in every manifest declaring them (whether or not a sync has found them yet).
 /// </summary>
 public static class PackageUpdates
 {
@@ -31,31 +34,60 @@ public static class PackageUpdates
 
     private static readonly string[] Kinds = ["vulnerable-package", "outdated-package"];
 
-    /// <summary>Every package's finding keys, one per kind in each unit referencing it.</summary>
-    public static IEnumerable<(string Name, string Kind, string Key)> Keys(IEnumerable<BuildUnit> units)
+    /// <summary>
+    /// A package's id among Architecture › Packages' rows, links and update requests: a NuGet package's name as before
+    /// npm (TASK-0278), another ecosystem's prefixed with its name (npm:name), so equal names stay apart.
+    /// </summary>
+    public static string Id(PackageEcosystem ecosystem, string name)
     {
-        ArgumentNullException.ThrowIfNull(units);
-        return units.SelectMany(unit =>
-            unit.Packages.SelectMany(package =>
-                Kinds.Select(kind => (package.Name, kind, ArchitectureAnalyzer.Key(kind, unit.Path, package.Name)))
+        ArgumentNullException.ThrowIfNull(ecosystem);
+        return ReferenceEquals(ecosystem, PackageEcosystem.NuGet) ? name : ecosystem.Name + ":" + name;
+    }
+
+    /// <summary>The ecosystem and name an <see cref="Id"/> names.</summary>
+    public static (PackageEcosystem Ecosystem, string Name) Parse(string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        var colon = id.IndexOf(':', StringComparison.Ordinal);
+        return colon > 0 && PackageEcosystem.Find(id[..colon]) is { } ecosystem
+            ? (ecosystem, id[(colon + 1)..])
+            : (PackageEcosystem.NuGet, id);
+    }
+
+    /// <summary>
+    /// Every package's finding keys, one per kind in each manifest declaring it, with the package's
+    /// <see cref="Id"/>; a .csproj manifest's keys are those its Structure unit has always had.
+    /// </summary>
+    public static IEnumerable<(string Id, string Kind, string Key)> Keys(PackageInventory inventory)
+    {
+        ArgumentNullException.ThrowIfNull(inventory);
+        return inventory.Manifests.SelectMany(manifest =>
+            manifest.Packages.SelectMany(package =>
+                Kinds.Select(kind =>
+                    (
+                        Id(manifest.Rules, package.Name),
+                        kind,
+                        ArchitectureAnalyzer.Key(kind, manifest.Path, package.Name)
+                    )
+                )
             )
         );
     }
 
-    /// <summary>The task each package is linked to, by its name: the first task mark among its finding keys.</summary>
+    /// <summary>The task each package is linked to, by its <see cref="Id"/>: the first task mark among its finding keys.</summary>
     public static IReadOnlyDictionary<string, FindingMark> Links(
         HarnessDatabase database,
-        IEnumerable<BuildUnit> units,
+        PackageInventory inventory,
         CancellationToken token = default
     )
     {
         var marks = new FindingStore(database).AllMarks(token);
         Dictionary<string, FindingMark> links = new(StringComparer.OrdinalIgnoreCase);
-        foreach (var (name, _, key) in Keys(units))
+        foreach (var (id, _, key) in Keys(inventory))
         {
             if (marks.TryGetValue(key, out var mark) && mark is { State: "task", TaskId.Length: > 0 })
             {
-                links.TryAdd(name, mark);
+                links.TryAdd(id, mark);
             }
         }
         return links;
@@ -102,6 +134,9 @@ public static class PackageUpdates
                 .Select(same => same.First())
                 .OrderByDescending(vulnerability => PackageCheck.Rank(vulnerability.Severity))
                 .ToArray();
+            var deprecation = found
+                .Select(status => status.Deprecation)
+                .FirstOrDefault(text => text is { Length: > 0 });
             if (latest is null && vulnerabilities.Length is 0)
             {
                 continue;
@@ -118,6 +153,7 @@ public static class PackageUpdates
                 )
                 {
                     Ecosystem = rules,
+                    Deprecation = deprecation,
                 }
             );
         }
@@ -167,6 +203,11 @@ public static class PackageUpdates
                     );
             }
 
+            if (update.Deprecation is { Length: > 0 } deprecation)
+            {
+                goal.Append("; deprecated: ").Append(deprecation);
+            }
+
             goal.Append('\n');
             notes.Append("- ").Append(update.Name).Append(": ").Append(string.Join(", ", update.Units)).Append('\n');
         }
@@ -210,12 +251,12 @@ public static class PackageUpdates
 
     /// <summary>
     /// Makes the update task in <paramref name="database"/> and links it to every finding key of the packages in each
-    /// unit referencing them; returns its id.
+    /// manifest declaring them; returns its id.
     /// </summary>
     public static string MakeTask(
         HarnessDatabase database,
         string projectId,
-        IEnumerable<BuildUnit> units,
+        PackageInventory inventory,
         IReadOnlyList<PackageUpdate> updates,
         string by,
         CancellationToken token = default
@@ -226,14 +267,16 @@ public static class PackageUpdates
         var id = tasks.NextId("ARCH", token);
         tasks.Import(
             [Definition(id, updates)],
-            "packages:" + string.Join(",", updates.Select(update => update.Name)),
+            "packages:" + string.Join(",", updates.Select(update => Id(update.Ecosystem, update.Name))),
             cancellationToken: token
         );
-        var byName = updates.ToDictionary(update => update.Name, StringComparer.OrdinalIgnoreCase);
+        var byId = updates
+            .GroupBy(update => Id(update.Ecosystem, update.Name), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
         var store = new FindingStore(database);
-        foreach (var (name, kind, key) in Keys(units))
+        foreach (var (package, kind, key) in Keys(inventory))
         {
-            if (!byName.TryGetValue(name, out var update))
+            if (!byId.TryGetValue(package, out var update))
             {
                 continue;
             }
