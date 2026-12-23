@@ -94,7 +94,8 @@ internal sealed class TlsPackageServer : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await _stop.CancelAsync();
-        _listener.Stop();
+
+        // the loop ends first: accepting on a stopped listener is an InvalidOperationException
         await _serving;
         _listener.Dispose();
         _stop.Dispose();
