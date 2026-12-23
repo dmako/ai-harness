@@ -60,8 +60,9 @@ public sealed record NpmRegistryEntry(string Key, string Location, string Origin
 /// variables, then the project's .npmrc (beside the nearest package.json or node_modules), the user's (~/.npmrc or
 /// <c>npm_config_userconfig</c>) and the global one (<c>npm_config_globalconfig</c>, else {prefix}/etc/npmrc), the
 /// first that sets a key winning. <c>${VAR}</c> and <c>${VAR?}</c> are expanded in keys and values, in the
-/// repository's own file too. Only the registry settings are read: <c>registry</c>, <c>@scope:registry</c> and the
-/// credentials keyed by a URL prefix. npm's own cache is never read.
+/// repository's own file too. Only the registry settings are read: <c>registry</c>, <c>@scope:registry</c>, the
+/// credentials keyed by a URL prefix, and the CA certificates of <c>ca</c> and <c>cafile</c> (TASK-0293). npm's own
+/// cache is never read.
 /// </summary>
 [System.Diagnostics.CodeAnalysis.SuppressMessage(
     "Globalization",
@@ -74,6 +75,8 @@ public sealed partial class NpmSettings
     public const string DefaultRegistry = "https://registry.npmjs.org/";
 
     private const string EnvironmentOrigin = "environment";
+
+    private const string Authority = "ca";
 
     /// <summary>Marks a ${VAR} left as written because VAR is not set (a value never holds it otherwise).</summary>
     private const string Unset = "\u0001";
@@ -88,13 +91,19 @@ public sealed partial class NpmSettings
         "keyfile",
     ];
 
+    private const string AuthorityFile = "cafile";
+
     private readonly Dictionary<string, NpmCredential> _credentials;
+    private readonly NpmAuthorities? _authorities;
+    private readonly Dictionary<string, NpmAuthorities?> _scopedAuthorities;
 
     private NpmSettings(
         IReadOnlyList<string> files,
         NpmRegistryEntry registry,
         IReadOnlyDictionary<string, NpmRegistryEntry> scopes,
         Dictionary<string, NpmCredential> credentials,
+        NpmAuthorities? authorities,
+        Dictionary<string, NpmAuthorities?> scopedAuthorities,
         IReadOnlyList<string> errors
     )
     {
@@ -102,6 +111,8 @@ public sealed partial class NpmSettings
         Registry = registry;
         Scopes = scopes;
         _credentials = credentials;
+        _authorities = authorities;
+        _scopedAuthorities = scopedAuthorities;
         Errors = errors;
         Registries =
         [
@@ -164,6 +175,30 @@ public sealed partial class NpmSettings
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// The CA certificates trusted beside the system's store for a request URL, null for none: those of the longest
+    /// prefix of the URL with a cafile of its own (//host/path/:cafile), which replaces ca and cafile without a prefix
+    /// even when it cannot be read, else those two.
+    /// </summary>
+    public NpmAuthorities? AuthoritiesFor(Uri url)
+    {
+        ArgumentNullException.ThrowIfNull(url);
+        if (!url.IsAbsoluteUri || url.Scheme is not "https")
+        {
+            return null;
+        }
+
+        for (var key = NerfDart(url); key.Length > 2; key = Shorter(key))
+        {
+            if (_scopedAuthorities.TryGetValue(key, out var scoped))
+            {
+                return scoped;
+            }
+        }
+
+        return _authorities;
     }
 
     /// <summary>
@@ -398,7 +433,7 @@ public sealed partial class NpmSettings
             }
         }
 
-        return Build(files, values, Path.GetDirectoryName(project)!, errors);
+        return Build(files, values, Path.GetDirectoryName(project)!, Home(environment), errors);
     }
 
     /// <summary>Reads settings from .npmrc text alone (tests, one file): the default registry unless it names one.</summary>
@@ -413,7 +448,16 @@ public sealed partial class NpmSettings
         List<string> errors = [];
         Dictionary<string, (string Value, string Origin)> values = new(StringComparer.Ordinal);
         Apply(values, Parse(text, environment, origin, errors));
-        return Build([], values, Directory.GetCurrentDirectory(), errors);
+        return Build([], values, Directory.GetCurrentDirectory(), Home(environment), errors);
+    }
+
+    /// <summary>The user's folder as npm takes it for ~/: USERPROFILE on Windows, HOME elsewhere.</summary>
+    private static string Home(IReadOnlyDictionary<string, string> environment)
+    {
+        var name = OperatingSystem.IsWindows() ? "USERPROFILE" : "HOME";
+        return environment.GetValueOrDefault(name) is { Length: > 0 } home && Path.IsPathFullyQualified(home)
+            ? home
+            : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
     }
 
     private static void Apply(
@@ -464,7 +508,7 @@ public sealed partial class NpmSettings
     /// <summary>
     /// An .npmrc as npm's ini reader takes it: "key = value" lines, ';' and '#' comments, a quoted value as written
     /// (JSON for double quotes), an unquoted one cut at an unescaped ';' or '#'; keys in a [section] and array keys
-    /// (key[]) are skipped. ${VAR} and ${VAR?} are expanded in keys and values.
+    /// (key[]) are skipped, except ca[], whose values are joined. ${VAR} and ${VAR?} are expanded in keys and values.
     /// </summary>
     private static IEnumerable<(string Key, string Value, string Origin)> Parse(
         string text,
@@ -474,6 +518,8 @@ public sealed partial class NpmSettings
     )
     {
         var section = false;
+        List<string>? authorities = null;
+        var several = false;
         foreach (var raw in text.Split('\n'))
         {
             var line = raw.TrimEnd('\r').Trim();
@@ -496,6 +542,15 @@ public sealed partial class NpmSettings
             var equals = line.IndexOf('=', StringComparison.Ordinal);
             var key = Unquote(equals < 0 ? line : line[..equals]);
             var value = equals < 0 ? "true" : Unquote(line[(equals + 1)..]);
+            if (key is Authority or Authority + "[]")
+            {
+                // as npm's ini reader: a ca[] line makes a list every later line adds to, else the last line counts
+                several = several || key is not Authority;
+                authorities = several && authorities is not null ? authorities : [];
+                authorities.Add(Expand(value, environment, origin, errors));
+                continue;
+            }
+
             if (key.Length is 0 || key.EndsWith("[]", StringComparison.Ordinal))
             {
                 continue;
@@ -503,6 +558,11 @@ public sealed partial class NpmSettings
 
             key = Expand(key, environment, origin, errors);
             yield return (key, Expand(value, environment, origin, errors), origin);
+        }
+
+        if (authorities is not null)
+        {
+            yield return (Authority, string.Join('\n', authorities), origin);
         }
     }
 
@@ -609,6 +669,7 @@ public sealed partial class NpmSettings
         IReadOnlyList<string> files,
         Dictionary<string, (string Value, string Origin)> values,
         string projectFolder,
+        string home,
         List<string> errors
     )
     {
@@ -659,8 +720,60 @@ public sealed partial class NpmSettings
             }
         }
 
-        return new(files, registry, scopes, credentials, [.. errors.Distinct(StringComparer.Ordinal)]);
+        var authorities = NpmAuthorities.Read(TopAuthorities(files, values), projectFolder, home, errors);
+        var scopedAuthorities = values
+            .Where(pair =>
+                pair.Key.StartsWith("//", StringComparison.Ordinal)
+                && pair.Key.EndsWith(":" + AuthorityFile, StringComparison.Ordinal)
+            )
+            .GroupBy(pair => NormalScope(pair.Key[..^(AuthorityFile.Length + 1)]), StringComparer.Ordinal)
+            .ToDictionary(
+                group => group.Key,
+                group =>
+                    NpmAuthorities.Read(
+                        Set(group.Select(pair => (pair.Key, pair.Value.Value, pair.Value.Origin)).Take(1)),
+                        projectFolder,
+                        home,
+                        errors
+                    ),
+                StringComparer.Ordinal
+            );
+        return new(
+            files,
+            registry,
+            scopes,
+            credentials,
+            authorities,
+            scopedAuthorities,
+            [.. errors.Distinct(StringComparer.Ordinal)]
+        );
     }
+
+    /// <summary>
+    /// ca and cafile from the source with the highest precedence that sets either of them, as in npm, where the one
+    /// replaces the other: a project's cafile is not joined by the user's ca. Both of one source count.
+    /// </summary>
+    private static IEnumerable<(string Key, string Value, string Origin)> TopAuthorities(
+        IReadOnlyList<string> files,
+        Dictionary<string, (string Value, string Origin)> values
+    )
+    {
+        // the environment is no file, so its -1 comes first
+        var order = files.ToList();
+        return Set(
+            new[] { Authority, AuthorityFile }
+                .Where(values.ContainsKey)
+                .Select(key => (Key: key, values[key].Value, values[key].Origin))
+                .GroupBy(item => order.IndexOf(item.Origin))
+                .MinBy(group => group.Key)
+                ?? Enumerable.Empty<(string, string, string)>()
+        );
+    }
+
+    /// <summary>The settings without one still naming an unset ${VAR}, which is already an error.</summary>
+    private static IEnumerable<(string Key, string Value, string Origin)> Set(
+        IEnumerable<(string Key, string Value, string Origin)> settings
+    ) => settings.Where(item => !item.Value.Contains(Unset, StringComparison.Ordinal));
 
     /// <summary>The host part of a credential key in lower case, its path as written.</summary>
     private static string NormalScope(string key)

@@ -6,6 +6,7 @@ using System.Net.Sockets;
 using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using Harness.Infrastructure.Configuration;
 
 namespace Harness.Infrastructure.Architecture.PackageFeeds;
 
@@ -19,11 +20,21 @@ internal static class PackageConnection
     /// <summary>How long a connection may take to open: a host that drops packets is told apart from a slow answer.</summary>
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(10);
 
+    /// <summary>The extended key usage a server's certificate needs (id-kp-serverAuth).</summary>
+    private const string ServerAuthentication = "1.3.6.1.5.5.7.3.1";
+
+    /// <summary>A chain that found no trusted root: what further trust anchors can change.</summary>
+    private const X509ChainStatusFlags NoRoot = X509ChainStatusFlags.UntrustedRoot | X509ChainStatusFlags.PartialChain;
+
     /// <summary>
     /// Sets up a handler for package sources: decompressing, connections renewed every five minutes, and a refused
     /// certificate explained. The platform's certificate validation decides, as without the callback.
     /// </summary>
-    public static SocketsHttpHandler Configure(SocketsHttpHandler handler)
+    /// <param name="authorities">
+    /// The CAs an npm configuration names, trusted beside the system's store by every connection of this handler
+    /// (TASK-0293): npm registry requests alone give any.
+    /// </param>
+    public static SocketsHttpHandler Configure(SocketsHttpHandler handler, NpmAuthorities? authorities = null)
     {
         ArgumentNullException.ThrowIfNull(handler);
         handler.AutomaticDecompression = DecompressionMethods.All;
@@ -33,7 +44,9 @@ internal static class PackageConnection
             handler.ConnectTimeout = ConnectTimeout;
         }
 
-        handler.SslOptions.RemoteCertificateValidationCallback ??= Validate;
+        handler.SslOptions.RemoteCertificateValidationCallback ??= authorities is null
+            ? Validate
+            : (sender, certificate, chain, errors) => Validate(sender, certificate, chain, errors, authorities);
         return handler;
     }
 
@@ -54,15 +67,128 @@ internal static class PackageConnection
             );
 
     /// <summary>
+    /// The platform's own decision first. Only a certificate whose chain it did not accept is looked at again, with
+    /// the npm configuration's CAs as the only trust anchors and every other check in place (signatures, dates, basic
+    /// constraints, the use as a server); a certificate for another host stays refused whatever its chain.
+    /// </summary>
+    internal static bool Validate(
+        object sender,
+        X509Certificate? certificate,
+        X509Chain? chain,
+        SslPolicyErrors errors,
+        NpmAuthorities authorities
+    )
+    {
+        if (
+            certificate is not X509Certificate2 server
+            || chain is null
+            || errors.HasFlag(SslPolicyErrors.RemoteCertificateNotAvailable)
+            || !errors.HasFlag(SslPolicyErrors.RemoteCertificateChainErrors)
+        )
+        {
+            return Validate(sender, certificate, chain, errors);
+        }
+
+        var host = (sender as SslStream)?.TargetHostName ?? "";
+
+        // a certificate this system distrusts by name, or knows to be revoked, is not trusted by a setting
+        if ((Status(chain) & (X509ChainStatusFlags.ExplicitDistrust | X509ChainStatusFlags.Revoked)) is not 0)
+        {
+            throw new CertificateRefusedException(Refusals(host, server, chain, errors));
+        }
+
+        X509Certificate2Collection loaded = [];
+        try
+        {
+            using var own = AuthorityChain(server, chain.ChainPolicy, authorities, loaded);
+            if (own.Build(server))
+            {
+                errors &= ~SslPolicyErrors.RemoteCertificateChainErrors;
+                return errors is SslPolicyErrors.None
+                    ? true
+                    : throw new CertificateRefusedException(Refusals(host, server, own, errors));
+            }
+
+            // the chain that found its root says what else is wrong; one with a wrong signature only found a CA of the
+            // same name
+            var rooted = (Status(own) & (NoRoot | X509ChainStatusFlags.NotSignatureValid)) is 0;
+            throw new CertificateRefusedException(Refusals(host, server, rooted ? own : chain, errors, asked: true));
+        }
+        finally
+        {
+            foreach (var item in loaded)
+            {
+                item.Dispose();
+            }
+        }
+    }
+
+    /// <summary>
+    /// The chain that trusts only the CAs given. An intermediate CA certificate helps to build it without being
+    /// trusted, and a certificate that is no CA is an anchor only for the server presenting that very certificate.
+    /// </summary>
+    /// <param name="platform">The policy of the platform's own chain: its revocation and download settings, and the
+    /// certificates the server sent.</param>
+    /// <param name="loaded">Gets the certificates to dispose of after the chain.</param>
+    private static X509Chain AuthorityChain(
+        X509Certificate2 server,
+        X509ChainPolicy platform,
+        NpmAuthorities authorities,
+        X509Certificate2Collection loaded
+    )
+    {
+        var chain = new X509Chain();
+        var policy = chain.ChainPolicy;
+        policy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+        policy.VerificationFlags = X509VerificationFlags.NoFlag;
+        policy.RevocationMode = platform.RevocationMode;
+        policy.RevocationFlag = platform.RevocationFlag;
+        policy.UrlRetrievalTimeout = platform.UrlRetrievalTimeout;
+        policy.DisableCertificateDownloads = platform.DisableCertificateDownloads;
+        policy.ApplicationPolicy.Add(new Oid(ServerAuthentication));
+        policy.ExtraStore.AddRange(platform.ExtraStore);
+        var presented = server.RawData;
+        foreach (
+            var anchor in authorities.Roots.Concat(
+                authorities.Servers.Where(item => item.AsSpan().SequenceEqual(presented))
+            )
+        )
+        {
+            policy.CustomTrustStore.Add(Load(anchor));
+        }
+
+        foreach (var intermediate in authorities.Intermediates)
+        {
+            policy.ExtraStore.Add(Load(intermediate));
+        }
+
+        return chain;
+
+        X509Certificate2 Load(byte[] data)
+        {
+            var certificate = X509CertificateLoader.LoadCertificate(data);
+            loaded.Add(certificate);
+            return certificate;
+        }
+    }
+
+    /// <summary>
     /// What a failed request says of its source. No text of the exceptions is used: they may name a proxy with its
     /// password, or only point to an inner exception.
     /// </summary>
     /// <param name="timeout">How long the client waited for an answer.</param>
-    public static PackageSourceException Explain(Exception error, Uri url, TimeSpan timeout) =>
-        Explain(error, url, timeout, Proxy(url));
+    /// <param name="npm">An npm registry's request, whose CA may be named in .npmrc.</param>
+    public static PackageSourceException Explain(Exception error, Uri url, TimeSpan timeout, bool npm = false) =>
+        Explain(error, url, timeout, Proxy(url), npm);
 
     /// <param name="proxy">The proxy the request went through; null for none.</param>
-    internal static PackageSourceException Explain(Exception error, Uri url, TimeSpan timeout, Uri? proxy)
+    internal static PackageSourceException Explain(
+        Exception error,
+        Uri url,
+        TimeSpan timeout,
+        Uri? proxy,
+        bool npm = false
+    )
     {
         ArgumentNullException.ThrowIfNull(error);
         ArgumentNullException.ThrowIfNull(url);
@@ -75,7 +201,9 @@ internal static class PackageConnection
                 string.Join("; ", refusals.Select(refusal => refusal.Reason(url.IdnHost))),
                 string.Join(
                     "; ",
-                    refusals.Select(refusal => refusal.Fix(url.IdnHost)).Distinct(StringComparer.Ordinal)
+                    refusals
+                        .Select(refusal => refusal.Fix(url.IdnHost, npm ? url.Authority : ""))
+                        .Distinct(StringComparer.Ordinal)
                 ),
                 error
             );
@@ -223,12 +351,24 @@ internal static class PackageConnection
         }
     }
 
+    /// <summary>Every fault a chain and its certificates have.</summary>
+    private static X509ChainStatusFlags Status(X509Chain? chain) =>
+        (chain?.ChainStatus ?? [])
+            .Concat(
+                (chain?.ChainElements ?? Enumerable.Empty<X509ChainElement>()).SelectMany(element =>
+                    element.ChainElementStatus
+                )
+            )
+            .Aggregate(X509ChainStatusFlags.NoError, (all, item) => all | item.Status);
+
     /// <summary>Why the platform refused a certificate, each reason with its fix: the issuer first, then the name and the dates.</summary>
+    /// <param name="asked">The CAs of an npm configuration were asked too.</param>
     private static List<CertificateRefusal> Refusals(
         string host,
         X509Certificate2? certificate,
         X509Chain? chain,
-        SslPolicyErrors errors
+        SslPolicyErrors errors,
+        bool asked = false
     )
     {
         if (certificate is null || errors.HasFlag(SslPolicyErrors.RemoteCertificateNotAvailable))
@@ -240,16 +380,15 @@ internal static class PackageConnection
         if (errors.HasFlag(SslPolicyErrors.RemoteCertificateChainErrors))
         {
             var elements = chain?.ChainElements.ToArray() ?? [];
-            var status = (chain?.ChainStatus ?? [])
-                .Concat(elements.SelectMany(element => element.ChainElementStatus))
-                .Aggregate(X509ChainStatusFlags.NoError, (all, item) => all | item.Status);
-            if ((status & (X509ChainStatusFlags.UntrustedRoot | X509ChainStatusFlags.PartialChain)) is not 0)
+            var status = Status(chain);
+            if ((status & NoRoot) is not 0)
             {
                 var last = elements.Length > 0 ? elements[^1].Certificate : certificate;
                 found.Add(
                     new(CertificateFault.Untrusted, host)
                     {
                         Name = Clean(last.GetNameInfo(X509NameType.SimpleName, forIssuer: true)),
+                        BesideAuthorities = asked,
                         Incomplete = !status.HasFlag(X509ChainStatusFlags.UntrustedRoot),
                         SelfSigned = certificate
                             .SubjectName.RawData.AsSpan()

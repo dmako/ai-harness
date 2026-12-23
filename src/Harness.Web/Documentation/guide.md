@@ -763,8 +763,9 @@ name an environment variable, `%FEED_TOKEN%`; an encrypted `Password` is
 read on Windows only). Answers are cached on this machine for a day, so the
 view draws at once and the marks follow; offline, the view stays as it is
 with a short note. npm packages come from the registries each package
-folder's npm configuration names (`.npmrc`, with its tokens); see the
-reference's *npm registries*.
+folder's npm configuration names (`.npmrc`, with its tokens and the CA
+certificates of `ca` and `cafile`, trusted beside the system's for npm
+registries alone); see the reference's *npm registries*.
 
 When a source cannot be read, Architecture › Packages names it with its URL,
 says why and how to fix it, for example:
@@ -774,7 +775,8 @@ says why and how to fix it, for example:
 > presents a certificate issued by "Example Root CA", which is not in this
 > computer's trust store
 > Fix: if that is your organization's CA, or one you trust, add its root
-> certificate to the Windows trust store: …
+> certificate to the Windows trust store: …; or, for npm registries alone,
+> name its PEM file in .npmrc: cafile=<ca.pem>, …
 
 The reason tells a refused certificate (an issuer that is not trusted,
 another host's name, an expired one) from a host name that cannot be

@@ -190,7 +190,7 @@ public sealed class NpmMetadata(
             .NamingAsync(
                 () =>
                     Shared(
-                        "manifest " + registry + " " + key,
+                        "manifest " + registry + " " + key + " " + Trust(settings, registry),
                         () => _registry.ManifestAsync(settings, registry, name, version, token)
                     ),
                 error => PackageSourceProblem.Npm(entry, settings, error)
@@ -299,7 +299,7 @@ public sealed class NpmMetadata(
         try
         {
             return await Shared(
-                    "packument " + registry + " " + name,
+                    "packument " + registry + " " + name + " " + Trust(settings, registry),
                     async () =>
                     {
                         var packument = await _registry
@@ -447,6 +447,10 @@ public sealed class NpmMetadata(
                 ),
             ]),
         }.ToJsonString();
+
+    /// <summary>What tells requests with different CAs beside the system's store apart, so none waits for the other's.</summary>
+    private static string Trust(NpmSettings settings, string registry) =>
+        settings.AuthoritiesFor(new Uri(registry))?.Key ?? "";
 
     /// <summary>One request per key at a time in this process; later callers wait for the first one's answer.</summary>
     private static async Task<T> Shared<T>(string key, Func<Task<T>> request)

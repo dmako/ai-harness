@@ -31,6 +31,29 @@ public sealed class PackageConnectionTests
         systems.Select(other => refusal.Fix("packages.test", other)).Should().OnlyHaveUniqueItems();
     }
 
+    [Fact]
+    public void TheFixOfAnUntrustedRootNamesCafileForAnNpmRegistryAlone()
+    {
+        var refusal = new CertificateRefusal(CertificateFault.Untrusted, "packages.test") { Name = "Acme Root" };
+
+        refusal.Fix("packages.test").Should().Contain("trust store").And.NotContain("cafile");
+        foreach (var system in Enum.GetValues<TrustStoreSystem>())
+        {
+            refusal
+                .Fix("packages.test", system, "packages.test:8443")
+                .Should()
+                .StartWith(refusal.Fix("packages.test", system))
+                .And.Contain("cafile=<ca.pem>")
+                .And.Contain("//packages.test:8443/:cafile=<ca.pem>");
+        }
+
+        (refusal with { BesideAuthorities = true })
+            .Fix("packages.test", TrustStoreSystem.Linux, "packages.test")
+            .Should()
+            .Contain("trust store")
+            .And.Contain("add it to the PEM file that cafile names");
+    }
+
     [Theory]
     [InlineData(HttpRequestError.NameResolutionError, SocketError.HostNotFound, "the host name proxy.test cannot be")]
     [InlineData(HttpRequestError.ConnectionError, SocketError.ConnectionRefused, "the proxy proxy.test:8080 refused")]

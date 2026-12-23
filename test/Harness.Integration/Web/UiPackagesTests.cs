@@ -382,6 +382,79 @@ public sealed class UiPackagesTests
     }
 
     /// <summary>
+    /// A registry with a private CA (TASK-0293) in a real harness ui: its package is marked through the cafile named
+    /// for it, while the general cafile, which does not exist, is a note with its file and origin, as in doctor.
+    /// </summary>
+    [Fact]
+    public async Task ARegistryWithACafileIsReadWhileABrokenOneIsReportedAsDoctorDoes()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        UiFixtureShapeTests.Seed(fixture);
+        await UiFixtureShapeTests.CodeAsync(fixture);
+        using var authority = new TestAuthority();
+        await using var registry = new TlsPackageServer(authority: authority);
+        fixture.Write(
+            "ClientApp/.npmrc",
+            $"registry={registry.Url}\ncafile=absent.pem\n//127.0.0.1:{registry.Port}/:cafile=ca.pem\n"
+        );
+        fixture.Write("ClientApp/ca.pem", authority.Pem);
+        fixture.Write(
+            "ClientApp/package.json",
+            """
+            { "name": "client", "private": true, "dependencies": { "left-pad": "1.0.0" } }
+            """
+        );
+        fixture.Write(
+            "ClientApp/package-lock.json",
+            """
+            { "name": "client", "lockfileVersion": 3, "requires": true,
+              "packages": {
+                "": { "name": "client", "dependencies": { "left-pad": "1.0.0" } },
+                "node_modules/left-pad": { "version": "1.0.0" }
+              } }
+            """
+        );
+        await fixture.CommitAsync("a client app");
+        var absent = Path.Combine(fixture.DirectoryRoot, "absent.npmrc");
+        await using var server = await UiFixture.StartAsync(
+            fixture,
+            environment: new Dictionary<string, string>
+            {
+                ["HARNESS_NPM_OFFLINE"] = "0",
+                ["npm_config_userconfig"] = absent,
+                ["npm_config_globalconfig"] = absent,
+                ["NO_PROXY"] = "127.0.0.1",
+            }
+        );
+        var id = (string)
+            JsonNode.Parse(await server.Client.GetStringAsync("/api/projects", Token))!["projects"]![0]!["id"]!;
+        var api = new HarnessApi(server.Client) { Origin = "http://" + server.Client.BaseAddress!.Authority };
+
+        var marks = await api.PackageMarksAsync(id, ["npm:left-pad@1.0.0"], Token);
+
+        marks.Problems.Should().BeEmpty();
+        var mark = marks.Packages.Should().ContainKey("npm:left-pad@1.0.0").WhoseValue;
+        mark.Latest.Should().Be("1.3.0");
+        mark.Vulnerabilities.Should().ContainSingle(v => v.Severity == "high");
+        var note = marks.Notes.Should().ContainSingle().Subject;
+        note.Should().StartWith("npm configuration: cafile in ").And.Contain("does not exist");
+        note.Should().Contain(Path.Combine("ClientApp", ".npmrc")).And.Contain(Path.Combine("ClientApp", "absent.pem"));
+
+        var doctor = await NpmRegistriesCheck.CheckAsync(
+            fixture.Root,
+            Path.Combine(fixture.DirectoryRoot, "doctor", "config.toml"),
+            "",
+            "",
+            null,
+            Token,
+            new Dictionary<string, string>()
+        );
+        doctor!.Level.Should().Be("warn");
+        doctor.Detail.Should().StartWith("npm versions and advisories are read from").And.Contain("absent.pem");
+        doctor.Fix.Should().Contain("point cafile at a PEM file");
+    }
+
+    /// <summary>
     /// Machine › Tools reads the newest version of a pinned provider package from the sources of the user's folder,
     /// which the test can only point elsewhere where HOME names it.
     /// </summary>

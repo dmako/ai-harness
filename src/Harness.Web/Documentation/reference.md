@@ -707,6 +707,34 @@ folder names, as npm would; npm's own cache is never read.
   redirects itself and never from https to http). Credentials are never
   written to the cache, logs or notes. Top-level `_authToken` or `_auth`
   without a prefix is ignored, as by current npm.
+- **CA certificates:** `ca` (PEM text, with `\n` for its line breaks; also as
+  repeated `ca[]`) and `cafile` (a PEM file with one or more certificates)
+  are trusted **in addition to** the system's trust store, for npm registry
+  requests alone: NuGet sources, updates, SCM and telemetry never use them.
+  Host name, dates, signatures and the certificate's use are still checked,
+  and `strict-ssl = false` has no effect.
+  - The source with the highest precedence that sets `ca` or `cafile`
+    decides for both; when it sets both, both count. An empty value or
+    `null` takes them back.
+  - `//npm.example.com/path/:cafile=corp-ca.pem` counts for that registry
+    only, found by the same walk up as a credential and chosen again for
+    each redirect. It replaces the general `ca` and `cafile` there.
+  - A relative `cafile` starts at the project's folder (the one its `.npmrc`
+    is read from), `~/` at the user's folder.
+  - Only self-signed CA certificates become trusted roots. An intermediate CA
+    certificate in the file only completes a chain. A self-signed server
+    certificate that is no CA is accepted from the server presenting exactly
+    that certificate, for its own host names; any other certificate is not
+    used.
+  - A `cafile` that is missing, unreadable, larger than 4 MiB, damaged or
+    without a root CA certificate adds no trust. Architecture › Packages and
+    `harness doctor` name it with the file that sets it; registries that do
+    not need it are read as before.
+  - **Unlike npm:** npm's `ca` and `cafile` *replace* the public CAs,
+    so with them npm refuses a registry with a public certificate that harness
+    reads. npm ignores a missing `cafile` silently, uses only the last of `ca` and
+    `cafile` in one file, resolves a relative `cafile` from the folder it is
+    started in, and does not read a `cafile` with a registry prefix.
 - **Protocol:** `GET /{name}` with the abbreviated
   `application/vnd.npm.install-v1+json` document (a scoped name as
   `@scope%2Fname`), read as a stream; `POST
@@ -753,11 +781,12 @@ folder names, as npm would; npm's own cache is never read.
 - **Doctor:** `npm-registries` reads each registry of the package folders
   (up to 20, `node_modules` skipped) with `GET /-/ping` and an empty advisories
   request, neither naming a package, and gives the reason and fix for one it
-  cannot read. It says which registries do not answer the advisories endpoint and which
-  variables the configuration names but are not set, never a value.
+  cannot read. It says which registries do not answer the advisories endpoint, which
+  variables the configuration names but are not set, never a value, and which
+  `ca` or `cafile` cannot be used.
 
 Proxies come from the environment (`HTTPS_PROXY`, `NO_PROXY`) or the
-system; npm's `proxy`, `https-proxy`, `ca` and `strict-ssl` settings are not
+system; npm's `proxy`, `https-proxy` and `strict-ssl` settings are not
 read, and a registry URL with a user in it is not used. An answer has 20 s to
 start (60 s for `package_api`).
 
@@ -770,7 +799,7 @@ registries:
 
 | Reason | What happened | Fix |
 |---|---|---|
-| `TLS failed, the certificate's issuer is not trusted: …` | the server answers, but its certificate comes from a CA this computer does not know (a company's own CA, a proxy that inspects TLS) or is self-signed | add the root CA certificate to the trust store of the system harness runs on (below) |
+| `TLS failed, the certificate's issuer is not trusted: …` | the server answers, but its certificate comes from a CA this computer does not know (a company's own CA, a proxy that inspects TLS) or is self-signed | add the root CA certificate to the trust store of the system harness runs on (below); for an npm registry, naming it with `cafile` in `.npmrc` is enough (see *npm registries*) |
 | `TLS failed, the certificate is for …, not for …` | the certificate names another host | use the name it is for, or have the certificate reissued |
 | `TLS failed, the certificate of … expired on …` | it, or a CA certificate of its chain, is out of date (`is not valid before …` for one that is not valid yet) | have it renewed; check this computer's clock |
 | `TLS failed, the TLS handshake with … failed` | no common TLS version, an http port, or a client certificate is wanted | check the port, the TLS versions and the client certificate |
@@ -784,7 +813,7 @@ registries:
 | `invalid, …` | the address is no NuGet V3 feed or npm registry | correct the URL |
 
 A certificate with several faults gives each of them with its fix. The trust
-store is the operating system's:
+store, which NuGet sources and npm registries share, is the operating system's:
 
 - **Windows:** `certutil -addstore Root <ca.crt>` as administrator, or
   `certutil -user -addstore Root <ca.crt>` for one user.

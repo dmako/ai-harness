@@ -35,6 +35,9 @@ internal sealed record CertificateRefusal(CertificateFault Fault, string Host)
     /// <summary>The chain ends before a root: the CA is unknown here, or the server left out an intermediate one.</summary>
     public bool Incomplete { get; init; }
 
+    /// <summary>CAs the npm configuration names were asked beside the system's trust store.</summary>
+    public bool BesideAuthorities { get; init; }
+
     /// <summary>When it expired or becomes valid.</summary>
     public DateTime Date { get; init; }
 
@@ -50,7 +53,8 @@ internal sealed record CertificateRefusal(CertificateFault Fault, string Host)
             CertificateFault.Untrusted => "the certificate's issuer is not trusted: "
                 + host
                 + (SelfSigned ? " presents a self-signed certificate" : " presents a certificate issued by " + issuer)
-                + ", which is not in this computer's trust store",
+                + ", which is not in this computer's trust store"
+                + (BesideAuthorities ? ", nor among the CAs the npm configuration names" : ""),
             CertificateFault.OtherName =>
                 $"the certificate is for {(Name.Length > 0 ? Name : "no name")}, not for {host}",
             CertificateFault.Expired => $"{whose} expired on {date}",
@@ -61,14 +65,16 @@ internal sealed record CertificateRefusal(CertificateFault Fault, string Host)
         };
     }
 
-    public string Fix(string requested) => Fix(requested, ThisSystem);
+    /// <param name="registry">The host[:port] of an npm registry, whose CA .npmrc may name; empty for another source.</param>
+    public string Fix(string requested, string registry = "") => Fix(requested, ThisSystem, registry);
 
-    internal string Fix(string requested, TrustStoreSystem system)
+    internal string Fix(string requested, TrustStoreSystem system, string registry = "")
     {
         var host = Of(requested);
         return Fault switch
         {
             CertificateFault.Untrusted => TrustFix(system)
+                + (registry.Length > 0 ? AuthorityFix(registry) : "")
                 + (Incomplete ? $"; when it is already there, {host} may leave out an intermediate certificate" : ""),
             CertificateFault.OtherName =>
                 "use the host name the certificate is for in the source's URL, or ask whoever "
@@ -97,6 +103,13 @@ internal sealed record CertificateRefusal(CertificateFault Fault, string Host)
                 + "/usr/local/share/ca-certificates and run sudo update-ca-certificates; on Fedora or RHEL copy it to "
                 + "/etc/pki/ca-trust/source/anchors and run sudo update-ca-trust",
         };
+
+    /// <summary>How .npmrc names a CA certificate for npm registries alone.</summary>
+    private string AuthorityFix(string registry) =>
+        BesideAuthorities
+            ? "; or, for npm registries alone, add it to the PEM file that cafile names in .npmrc"
+            : "; or, for npm registries alone, name its PEM file in .npmrc: cafile=<ca.pem>, or "
+                + $"//{registry}/:cafile=<ca.pem> for this registry only";
 
     /// <summary>The system harness runs on.</summary>
     private static TrustStoreSystem ThisSystem

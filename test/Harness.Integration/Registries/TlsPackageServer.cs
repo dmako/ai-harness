@@ -1,8 +1,8 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
-using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 
@@ -19,47 +19,48 @@ internal sealed class TlsPackageServer : IAsyncDisposable
 
     private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
     private readonly CancellationTokenSource _stop = new();
+    private readonly TestAuthority? _own;
     private readonly X509Certificate2 _root;
     private readonly X509Certificate2 _certificate;
+    private readonly SslStreamCertificateContext _context;
     private readonly bool _silent;
+    private readonly bool _clientCertificate;
+    private readonly string? _redirect;
     private readonly Task _serving;
     private int _requests;
 
     /// <param name="name">The host name the certificate is for: null for the loopback address the server is at.</param>
     /// <param name="expired">The certificate's last day was yesterday.</param>
     /// <param name="silent">Never answers a request.</param>
-    public TlsPackageServer(string? name = null, bool expired = false, bool silent = false)
+    /// <param name="authority">The CA issuing the certificate: null for one of the server's own.</param>
+    /// <param name="certificate">The certificate to serve with instead of an issued one; the server disposes of it.</param>
+    /// <param name="intermediate">The certificate of an intermediate CA to send along.</param>
+    /// <param name="clientCertificate">Only answers a client that presents a certificate.</param>
+    /// <param name="redirect">Answers every request with a redirect to the same path below this URL.</param>
+    public TlsPackageServer(
+        string? name = null,
+        bool expired = false,
+        bool silent = false,
+        TestAuthority? authority = null,
+        X509Certificate2? certificate = null,
+        X509Certificate2? intermediate = null,
+        bool clientCertificate = false,
+        string? redirect = null
+    )
     {
         _silent = silent;
-        var now = DateTimeOffset.UtcNow;
-        using var rootKey = RSA.Create(2048);
-        var root = Request("CN=" + Issuer, rootKey);
-        root.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
-        root.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign, true));
-        using var signing = root.CreateSelfSigned(now.AddDays(-30), now.AddDays(30));
-        _root = X509CertificateLoader.LoadCertificate(signing.Export(X509ContentType.Cert));
-
-        using var key = RSA.Create(2048);
-        var leaf = Request("CN=" + (name ?? "loopback"), key);
-        var names = new SubjectAlternativeNameBuilder();
-        if (name is null)
-        {
-            names.AddIpAddress(IPAddress.Loopback);
-        }
-        else
-        {
-            names.AddDnsName(name);
-        }
-
-        leaf.CertificateExtensions.Add(names.Build());
-        leaf.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
-        leaf.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid("1.3.6.1.5.5.7.3.1")], false));
-        Expires = now.AddDays(expired ? -1 : 10);
-        using var issued = leaf.Create(signing, now.AddDays(-10), Expires, RandomNumberGenerator.GetBytes(8));
-        using var keyed = issued.CopyWithPrivateKey(key);
-
-        // SChannel cannot serve with an ephemeral key: load it as PKCS#12
-        _certificate = X509CertificateLoader.LoadPkcs12(keyed.Export(X509ContentType.Pkcs12), null);
+        _clientCertificate = clientCertificate;
+        _redirect = redirect;
+        _own = authority is null ? new() : null;
+        var issuer = authority ?? _own!;
+        _root = issuer.Certificate;
+        Expires = DateTimeOffset.UtcNow.AddDays(expired ? -1 : 10);
+        _certificate = certificate ?? issuer.Issue(name, Expires);
+        _context = SslStreamCertificateContext.Create(
+            _certificate,
+            intermediate is null ? null : [intermediate],
+            offline: true
+        );
         _listener.Start();
         _serving = ServeAsync();
     }
@@ -98,11 +99,8 @@ internal sealed class TlsPackageServer : IAsyncDisposable
         _listener.Dispose();
         _stop.Dispose();
         _certificate.Dispose();
-        _root.Dispose();
+        _own?.Dispose();
     }
-
-    private static CertificateRequest Request(string subject, RSA key) =>
-        new(subject, key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
 
     private async Task ServeAsync()
     {
@@ -129,7 +127,15 @@ internal sealed class TlsPackageServer : IAsyncDisposable
         try
         {
             await stream.AuthenticateAsServerAsync(
-                new SslServerAuthenticationOptions { ServerCertificate = _certificate },
+                new SslServerAuthenticationOptions
+                {
+                    ServerCertificateContext = _context,
+                    ClientCertificateRequired = _clientCertificate,
+
+                    // any certificate will do: what matters is that the client presented one
+                    RemoteCertificateValidationCallback = (_, certificate, _, _) =>
+                        !_clientCertificate || certificate is not null,
+                },
                 _stop.Token
             );
             using var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true);
@@ -139,9 +145,19 @@ internal sealed class TlsPackageServer : IAsyncDisposable
             }
 
             Interlocked.Increment(ref _requests);
-            while (await reader.ReadLineAsync(_stop.Token) is { Length: > 0 })
+            var length = 0;
+            while (await reader.ReadLineAsync(_stop.Token) is { Length: > 0 } header)
             {
-                // the headers say nothing the answer depends on
+                if (header.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
+                {
+                    length = int.Parse(header["Content-Length:".Length..], CultureInfo.InvariantCulture);
+                }
+            }
+
+            if (length > 0)
+            {
+                // a connection closed with a body unread is reset
+                await reader.ReadBlockAsync(new char[length], _stop.Token);
             }
 
             if (_silent)
@@ -149,10 +165,12 @@ internal sealed class TlsPackageServer : IAsyncDisposable
                 await Task.Delay(Timeout.Infinite, _stop.Token);
             }
 
-            var body = Encoding.UTF8.GetBytes(Body(line.Split(' ')[1]));
+            var path = line.Split(' ')[1];
+            var body = Encoding.UTF8.GetBytes(Body(path));
+            var status = _redirect is null ? "200 OK" : $"307 Temporary Redirect\r\nLocation: {_redirect}{path[1..]}";
             await stream.WriteAsync(
                 Encoding.ASCII.GetBytes(
-                    $"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n"
+                    $"HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n"
                 ),
                 _stop.Token
             );
@@ -171,7 +189,12 @@ internal sealed class TlsPackageServer : IAsyncDisposable
         {
             "/index.json" => $$"""{"resources":[{"@id":"{{Url}}flat/","@type":"PackageBaseAddress/3.0.0"}]}""",
             _ when path.StartsWith("/flat/", StringComparison.Ordinal) => """{"versions":["1.0.0","1.3.0"]}""",
-            "/left-pad" => """{"name":"left-pad","dist-tags":{"latest":"1.3.0"},"versions":{"1.0.0":{},"1.3.0":{}}}""",
+            _ when path.StartsWith("/-/v1/search", StringComparison.Ordinal) =>
+                """{"objects":[{"package":{"name":"left-pad","version":"1.3.0"}}]}""",
+            "/-/npm/v1/security/advisories/bulk" =>
+                """{"left-pad":[{"severity":"high","url":"https://advisories.test/1","title":"t","vulnerable_versions":"<1.1.0"}]}""",
+            "/left-pad" or "/npm/left-pad" =>
+                """{"name":"left-pad","dist-tags":{"latest":"1.3.0"},"versions":{"1.0.0":{},"1.3.0":{}}}""",
             _ => "{}",
         };
 }

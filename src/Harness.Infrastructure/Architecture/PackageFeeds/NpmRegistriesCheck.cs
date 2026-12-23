@@ -98,7 +98,8 @@ public static class NpmRegistriesCheck
                     + advisories
                     + configuration,
                 errors.Count > 0
-                    ? "set the variables the npm configuration names, or remove the settings that use them"
+                    ? "correct those settings of the npm configuration: set the variables they name, and point cafile "
+                        + "at a PEM file with the registry's root CA certificate; or remove them"
                     : null
             );
         }

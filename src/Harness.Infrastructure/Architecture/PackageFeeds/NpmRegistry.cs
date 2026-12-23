@@ -70,7 +70,8 @@ public sealed record NpmManifest(
 /// application/vnd.npm.install-v1+json, parsed as a stream), a version's manifest, the bulk advisories
 /// (POST /-/npm/v1/security/advisories/bulk) and search (GET /-/v1/search). Every request carries the credential
 /// <see cref="NpmSettings.CredentialFor"/> finds for its own URL; redirects are followed here, so a redirect to
-/// another host gets that host's credential or none, and an https registry never redirects to http.
+/// another host gets that host's credential or none, and an https registry never redirects to http. The CA certificates
+/// trusted beside the system's store are chosen for each URL the same way (<see cref="NpmSettings.AuthoritiesFor"/>).
 /// </summary>
 public sealed class NpmRegistry(HttpClient http, Func<NpmCredential, HttpClient>? certificateClients = null)
 {
@@ -88,7 +89,11 @@ public sealed class NpmRegistry(HttpClient http, Func<NpmCredential, HttpClient>
 
     private static readonly Lazy<HttpClient> SharedPatient = new(() => Create(new SocketsHttpHandler()));
 
-    private static readonly ConcurrentDictionary<string, HttpClient> CertificateClients = new(StringComparer.Ordinal);
+    /// <summary>
+    /// The clients with a client certificate or CAs of their own. A connection is only as trusted as the CAs it was
+    /// opened with, so requests with different ones never share a client, whose connections are kept.
+    /// </summary>
+    private static readonly ConcurrentDictionary<string, HttpClient> OwnClients = new(StringComparer.Ordinal);
 
     /// <summary>
     /// The process's client for npm registries: decompressing, redirects left to harness, 20 s until an answer starts,
@@ -100,11 +105,15 @@ public sealed class NpmRegistry(HttpClient http, Func<NpmCredential, HttpClient>
     public static HttpClient Patient => SharedPatient.Value;
 
     /// <summary>A client over a handler: redirects are not followed by it (harness follows them), 60 s per request.</summary>
-    public static HttpClient Create(SocketsHttpHandler handler)
+    /// <param name="authorities">The CAs trusted beside the system's store on every connection of the client.</param>
+    public static HttpClient Create(SocketsHttpHandler handler, NpmAuthorities? authorities = null)
     {
         ArgumentNullException.ThrowIfNull(handler);
         handler.AllowAutoRedirect = false;
-        var client = new HttpClient(PackageConnection.Configure(handler)) { Timeout = TimeSpan.FromSeconds(60) };
+        var client = new HttpClient(PackageConnection.Configure(handler, authorities))
+        {
+            Timeout = TimeSpan.FromSeconds(60),
+        };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("harness");
         return client;
     }
@@ -348,7 +357,10 @@ public sealed class NpmRegistry(HttpClient http, Func<NpmCredential, HttpClient>
                 }
             }
 
-            var client = credential is { Problem.Length: 0, HasCertificate: true } ? Client(credential) : http;
+            var client = Client(
+                credential is { Problem.Length: 0, HasCertificate: true } ? credential : null,
+                settings.AuthoritiesFor(url)
+            );
             HttpResponseMessage response;
             try
             {
@@ -361,7 +373,7 @@ public sealed class NpmRegistry(HttpClient http, Func<NpmCredential, HttpClient>
                     || error is OperationCanceledException && !token.IsCancellationRequested
                 )
             {
-                throw PackageConnection.Explain(error, url, client.Timeout);
+                throw PackageConnection.Explain(error, url, client.Timeout, npm: true);
             }
 
             if (response.IsSuccessStatusCode)
@@ -424,33 +436,57 @@ public sealed class NpmRegistry(HttpClient http, Func<NpmCredential, HttpClient>
         }
     }
 
-    /// <summary>A client presenting the credential's client certificate, one per certificate and timeout in this process.</summary>
-    private HttpClient Client(NpmCredential credential)
+    /// <summary>
+    /// The client for a request: the shared one, or one presenting the credential's client certificate and/or
+    /// trusting the CAs given beside the system's store, one per certificate, CAs and timeout in this process.
+    /// </summary>
+    private HttpClient Client(NpmCredential? credential, NpmAuthorities? authorities)
     {
-        if (certificateClients is not null)
+        if (credential is null && authorities is null)
+        {
+            return http;
+        }
+
+        if (credential is not null && certificateClients is not null)
         {
             return certificateClients(credential);
         }
 
         try
         {
-            return CertificateClients.GetOrAdd(
-                credential.CertificateFile + "\n" + credential.KeyFile + "\n" + http.Timeout,
+            return OwnClients.GetOrAdd(
+                string.Join(
+                    '\n',
+                    credential?.CertificateFile,
+                    credential?.KeyFile,
+                    authorities?.Key,
+                    http.Timeout.ToString()
+                ),
                 _ =>
                 {
-                    using var pem = X509Certificate2.CreateFromPemFile(credential.CertificateFile, credential.KeyFile);
-
-                    // SChannel cannot use an ephemeral PEM key for client authentication: load it as PKCS#12
-                    var certificate = X509CertificateLoader.LoadPkcs12(pem.Export(X509ContentType.Pkcs12), null);
                     var handler = new SocketsHttpHandler();
-                    handler.SslOptions.ClientCertificates = [certificate];
-                    var client = Create(handler);
+                    if (credential is not null)
+                    {
+                        using var pem = X509Certificate2.CreateFromPemFile(
+                            credential.CertificateFile,
+                            credential.KeyFile
+                        );
+
+                        // SChannel cannot use an ephemeral PEM key for client authentication: load it as PKCS#12
+                        var certificate = X509CertificateLoader.LoadPkcs12(pem.Export(X509ContentType.Pkcs12), null);
+                        handler.SslOptions.ClientCertificates = [certificate];
+                    }
+
+                    var client = Create(handler, authorities);
                     client.Timeout = http.Timeout;
                     return client;
                 }
             );
         }
-        catch (Exception error) when (error is CryptographicException or IOException or UnauthorizedAccessException)
+        catch (Exception error)
+            when (credential is not null
+                && error is CryptographicException or IOException or UnauthorizedAccessException
+            )
         {
             throw new PackageSourceException(
                 "unauthorized",
