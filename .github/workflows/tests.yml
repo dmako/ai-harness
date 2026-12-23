@@ -18,6 +18,8 @@ jobs:
       TESTINGPLATFORM_TELEMETRY_OPTOUT: '1'
       DOTNET_CLI_HOME: ${{ github.workspace }}/artifacts/cli-home
       NUGET_PACKAGES: ${{ github.workspace }}/artifacts/packages
+      # the tests against the real Roslyn-Backed-MCP run too; dnx downloads the pinned server from nuget.org
+      HARNESS_REAL_ROSLYN: '1'
     steps:
       - uses: actions/checkout@v7
         with:
@@ -38,52 +40,6 @@ jobs:
           path: |
             artifacts/tests
             artifacts/**/*.binlog
-  real-providers:
-    # Exact C# complexity is on by default only while the real Roslyn-Backed-MCP passes here ten times in a row on
-    # every platform (TASK-0245); dnx downloads the pinned server from nuget.org.
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2025, ubuntu-24.04, macos-15]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    defaults:
-      run:
-        shell: pwsh
-    env:
-      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
-      TESTINGPLATFORM_TELEMETRY_OPTOUT: '1'
-      DOTNET_CLI_HOME: ${{ github.workspace }}/artifacts/cli-home
-      NUGET_PACKAGES: ${{ github.workspace }}/artifacts/packages
-      HARNESS_REAL_ROSLYN: '1'
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          lfs: true
-          persist-credentials: false
-      - uses: actions/setup-dotnet@v6
-        with:
-          global-json-file: global.json
-      - name: Locked restore
-        run: dotnet restore Harness.slnx --locked-mode
-      - name: Build the integration tests
-        run: dotnet build test/Harness.Integration/Harness.Integration.csproj --no-restore
-      - name: Real Roslyn-Backed-MCP complexity, ten runs in a row
-        run: |
-          for ($run = 1; $run -le 10; $run++) {
-            $started = Get-Date
-            dotnet test --project test/Harness.Integration/Harness.Integration.csproj --no-build --report-trx --results-directory "$PWD/artifacts/tests/run-$run" -- --filter-class Harness.Integration.Providers.RealRoslynComplexityTests --minimum-expected-tests 1
-            $code = $LASTEXITCODE
-            $seconds = [int]((Get-Date) - $started).TotalSeconds
-            "run $run of 10: exit $code in $seconds s" | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
-            if ($code -ne 0) { exit $code }
-          }
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: real-providers-${{ matrix.os }}
-          retention-days: 7
-          path: artifacts/tests
   ui:
     runs-on: ubuntu-24.04
     # the bundle's Release publish compiles the UI's own assemblies ahead of time (TASK-0017): several minutes

@@ -119,9 +119,9 @@ asks as many functions again as were loaded, so rows and chips stay.
 
 The server runs wherever `dnx` (the .NET 10 SDK or later) does, so exact values
 are available on Windows, Linux and macOS. CI runs the real server's test
-(`RealRoslynComplexityTests`) ten times in a row on each platform. Its first
-runs passed 10 of 10 on windows-2025, ubuntu-24.04 and macos-15 at 6 to 11 s
-each, so exact complexity is on by default; `enabled = false` keeps C# to the
+(`RealRoslynComplexityTests`) with the other tests on each platform. Before
+that it ran ten times in a row there, passing 10 of 10 on windows-2025,
+ubuntu-24.04 and macos-15 at 6 to 11 s each, so exact complexity is on by default; `enabled = false` keeps C# to the
 counts from source. On macOS the server names files under the resolved root
 (`/private/var` for `/var`), so a measured path is joined to the file harness
 asked for by its end.
