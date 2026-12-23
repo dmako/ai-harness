@@ -307,6 +307,11 @@ internal sealed class DoctorCommand(
                 checks.Add(packages);
             }
 
+            if (await NpmRegistriesAsync(inspection, cancellationToken) is { } registries)
+            {
+                checks.Add(registries);
+            }
+
             failed = checks.Any(check => check.Level == "fail");
             if (settings.Json)
             {
@@ -331,6 +336,19 @@ internal sealed class DoctorCommand(
                 inspection.Location.Root,
                 lifecycle.GlobalConfigurationPath,
                 lifecycle.NuGetUserFile,
+                null,
+                token
+            )
+            : null;
+
+    /// <summary>Whether the npm registries of the repository's package folders can be read (TASK-0287).</summary>
+    private async Task<HealthCheck?> NpmRegistriesAsync(ProjectInspection inspection, CancellationToken token) =>
+        inspection.GitError is null
+            ? await Harness.Infrastructure.Architecture.PackageFeeds.NpmRegistriesCheck.CheckAsync(
+                inspection.Location.Root,
+                lifecycle.GlobalConfigurationPath,
+                null,
+                null,
                 null,
                 token
             )

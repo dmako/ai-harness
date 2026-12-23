@@ -1,0 +1,485 @@
+using System.Collections.Concurrent;
+using Harness.Core.Architecture;
+using Harness.Infrastructure.Configuration;
+
+namespace Harness.Infrastructure.Architecture.PackageFeeds;
+
+/// <summary>
+/// How a registry answered harness doctor: a problem when it could not be read, and whether it answers npm's bulk
+/// advisories endpoint (null when unknown).
+/// </summary>
+public sealed record NpmRegistryState(NpmRegistryEntry Registry, PackageSourceProblem? Problem, bool? Advisories);
+
+/// <summary>
+/// Newer versions, deprecations and known vulnerabilities of npm packages from the registries the package folder's
+/// npm configuration routes them to (TASK-0287), with a cache on disk as for NuGet: an answer is kept 24 h, and a
+/// cache-only lookup (sync's findings, HARNESS_NPM_OFFLINE) uses one up to a week old. A package's name goes only to
+/// the registry that serves it; a registry without the advisories endpoint gives a note and is never replaced by
+/// another one.
+/// </summary>
+public sealed class NpmMetadata(
+    NpmMetadataCache cache,
+    HttpClient? http = null,
+    Func<DateTimeOffset>? clock = null,
+    Func<NpmCredential, HttpClient>? certificateClients = null
+)
+{
+    /// <summary>Package names per bulk advisories request.</summary>
+    private const int BulkSize = 200;
+
+    /// <summary>Requests to the same registry and package in flight, shared by concurrent lookups of this process.</summary>
+    private static readonly ConcurrentDictionary<string, Lazy<Task>> InFlight = new(StringComparer.Ordinal);
+
+    private readonly NpmRegistry _registry = new(http ?? NpmRegistry.Default, certificateClients);
+
+    internal DateTimeOffset Now => clock?.Invoke() ?? DateTimeOffset.UtcNow;
+
+    public NpmMetadataCache Cache => cache;
+
+    /// <summary>The protocol requests go through.</summary>
+    public NpmRegistry Registry => _registry;
+
+    public static NpmMetadata For(string globalConfigurationPath, HttpClient? http = null) =>
+        new(NpmMetadataCache.For(globalConfigurationPath), http);
+
+    /// <summary>Whether this process must not read npm registries (HARNESS_NPM_OFFLINE=1): the cache alone.</summary>
+    public static bool Offline =>
+        Environment.GetEnvironmentVariable("HARNESS_NPM_OFFLINE") is { Length: > 0 } value
+        && value is not ("0" or "false");
+
+    /// <summary>
+    /// The status of each package at the version it is used in (one without a single version is skipped), keyed by
+    /// <see cref="PackageEcosystem.Key"/> of npm: the highest stable version above it up to dist-tags.latest, its
+    /// deprecation and the advisories its registry knows.
+    /// </summary>
+    public async Task<PackageLookup> LookupAsync(
+        NpmSettings settings,
+        IEnumerable<(string Name, string Version)> packages,
+        PackageLookupMode mode,
+        CancellationToken token
+    )
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(packages);
+        var wanted = packages
+            .Select(package => (package.Name, Version: PackageEcosystem.Npm.InUse(package.Version)))
+            .Where(package => package.Name.Length > 0 && package.Version is not null)
+            .DistinctBy(package => PackageEcosystem.Npm.Key(package.Name, package.Version!.Text))
+            .ToArray();
+        List<PackageSourceProblem> problems = [];
+        HashSet<string> notes = new(StringComparer.Ordinal);
+        List<PackageStatus> statuses = [];
+        foreach (var group in wanted.GroupBy(package => settings.RegistryFor(package.Name)))
+        {
+            var registry = group.Key;
+            var reading = new Reading(registry, mode);
+            using var gate = new SemaphoreSlim(6);
+            var documents = await Task.WhenAll(
+                    group
+                        .Select(package => package.Name)
+                        .Distinct(StringComparer.Ordinal)
+                        .Select(async name =>
+                        {
+                            await gate.WaitAsync(token).ConfigureAwait(false);
+                            try
+                            {
+                                return (
+                                    Name: name,
+                                    Packument: await PackumentAsync(settings, reading, name, token)
+                                        .ConfigureAwait(false)
+                                );
+                            }
+                            finally
+                            {
+                                gate.Release();
+                            }
+                        })
+                )
+                .ConfigureAwait(false);
+            var known = documents.ToDictionary(item => item.Name, item => item.Packument, StringComparer.Ordinal);
+            var advisories = await AdvisoriesAsync(
+                    settings,
+                    reading,
+                    group
+                        .GroupBy(package => package.Name, StringComparer.Ordinal)
+                        .ToDictionary(
+                            names => names.Key,
+                            names => (IReadOnlyList<string>)[.. names.Select(package => package.Version!.Text)],
+                            StringComparer.Ordinal
+                        ),
+                    notes,
+                    token
+                )
+                .ConfigureAwait(false);
+            problems.AddRange(reading.Problems());
+            foreach (var (name, version) in group)
+            {
+                var packument = known.GetValueOrDefault(name);
+                var listed = advisories.GetValueOrDefault(name) ?? [];
+                if (packument is null && listed.Count is 0)
+                {
+                    continue;
+                }
+
+                var versions = packument?.Versions ?? [];
+                statuses.Add(
+                    new PackageStatus(
+                        name,
+                        version!.Text,
+                        PackageCheck.NewerStable(version, UpToLatest(packument, versions))?.Text,
+                        PackageCheck.Vulnerable(version, listed.Select(advisory => advisory.Advisory), versions)
+                    )
+                    {
+                        Ecosystem = PackageEcosystem.Npm,
+                        Deprecation = packument?.Deprecations.GetValueOrDefault(version.Text),
+                    }
+                );
+            }
+        }
+
+        return new(
+            statuses.ToDictionary(status => status.Key, StringComparer.Ordinal),
+            problems.DistinctBy(problem => problem.Location, StringComparer.OrdinalIgnoreCase).ToArray(),
+            [.. notes.Order(StringComparer.Ordinal)]
+        );
+    }
+
+    /// <summary>
+    /// A package's versions, dist-tags and deprecations from the registry that serves it (cached 24 h, a week for a
+    /// cache-only lookup); null when it does not have it or a cache-only lookup has nothing.
+    /// </summary>
+    public Task<NpmPackument?> PackumentAsync(
+        NpmSettings settings,
+        string name,
+        PackageLookupMode mode,
+        CancellationToken token
+    )
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return PackumentAsync(settings, new Reading(settings.RegistryFor(name), mode, rethrow: true), name, token);
+    }
+
+    /// <summary>A version's manifest from the registry that serves the package (cached 24 h); null when it has none.</summary>
+    public async Task<NpmManifest?> ManifestAsync(
+        NpmSettings settings,
+        string name,
+        string version,
+        PackageLookupMode mode,
+        CancellationToken token
+    )
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        var registry = settings.RegistryFor(name).Location;
+        var key = name + "@" + version;
+        if (cache.Document(registry, "manifests", key) is { } cached && Usable(cached.Fetched, mode))
+        {
+            return cached.Text.Length is 0 ? null : NpmRegistry.ParseManifest(cached.Text);
+        }
+
+        if (mode is PackageLookupMode.CacheOnly)
+        {
+            return null;
+        }
+
+        var manifest = await Shared(
+                "manifest " + registry + " " + key,
+                () => _registry.ManifestAsync(settings, registry, name, version, token)
+            )
+            .ConfigureAwait(false);
+        cache.SaveDocument(registry, "manifests", key, manifest is null ? "" : Serialize(manifest));
+        return manifest;
+    }
+
+    /// <summary>
+    /// The search results for a text from the default registry, or the scope's when the text starts with a scoped
+    /// name (cached 24 h); null when a cache-only lookup has no answer.
+    /// </summary>
+    public async Task<IReadOnlyList<NpmSearchHit>?> SearchAsync(
+        NpmSettings settings,
+        string text,
+        int size,
+        PackageLookupMode mode,
+        CancellationToken token
+    )
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(text);
+        var registry = settings.RegistryFor(text.Trim()).Location;
+        var key = text.Trim() + "|" + size;
+        if (cache.Document(registry, "search", key) is { } cached && Usable(cached.Fetched, mode))
+        {
+            return NpmRegistry.ParseSearch(cached.Text);
+        }
+
+        if (mode is PackageLookupMode.CacheOnly)
+        {
+            return null;
+        }
+
+        var hits = await _registry.SearchAsync(settings, registry, text.Trim(), size, token).ConfigureAwait(false);
+        cache.SaveDocument(registry, "search", key, SerializeSearch(hits));
+        return hits;
+    }
+
+    /// <summary>
+    /// Reads each registry the configuration names (GET /-/ping and an empty bulk advisories request, neither
+    /// naming a package), as harness doctor does, refreshing whether it answers the advisories endpoint.
+    /// </summary>
+    /// <param name="registries">The registries to read: null for every one the configuration names.</param>
+    public async Task<IReadOnlyList<NpmRegistryState>> CheckRegistriesAsync(
+        NpmSettings settings,
+        CancellationToken token,
+        IEnumerable<NpmRegistryEntry>? registries = null
+    )
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        List<NpmRegistryState> states = [];
+        foreach (var registry in registries ?? settings.Registries)
+        {
+            try
+            {
+                var offered = await _registry.CheckAsync(settings, registry.Location, token).ConfigureAwait(false);
+                cache.SaveAdvisoriesOffered(registry.Location, Now, offered);
+                states.Add(new(registry, null, offered));
+            }
+            catch (PackageSourceException error)
+            {
+                states.Add(new(registry, Problem(registry, error), null));
+            }
+        }
+
+        return states;
+    }
+
+    internal bool Usable(DateTimeOffset fetched, PackageLookupMode mode) =>
+        Now - fetched is var age
+        && age >= TimeSpan.Zero
+        && age < (mode is PackageLookupMode.CacheOnly ? PackageMetadata.KeptAtMost : PackageMetadata.Fresh);
+
+    private static PackageSourceProblem Problem(NpmRegistryEntry registry, PackageSourceException error) =>
+        new(registry.Key, NpmSettings.Display(registry.Location), error.Kind, error.Message);
+
+    /// <summary>The versions up to dist-tags.latest (all of them without it): npm's latest is what it installs.</summary>
+    private static IEnumerable<string> UpToLatest(NpmPackument? packument, IReadOnlyList<string> versions) =>
+        packument?.Latest is { } tag && NpmVersion.Parse(tag) is { } latest
+            ? versions.Where(text => NpmVersion.Parse(text) is { } version && version <= latest)
+            : versions;
+
+    private async Task<NpmPackument?> PackumentAsync(
+        NpmSettings settings,
+        Reading reading,
+        string name,
+        CancellationToken token
+    )
+    {
+        var registry = reading.Registry.Location;
+        if (cache.Packument(registry, name) is { } cached && Usable(cached.Fetched, reading.Mode))
+        {
+            return cached.Found ? cached.Packument : null;
+        }
+
+        if (reading.Mode is PackageLookupMode.CacheOnly || reading.Failed)
+        {
+            return null;
+        }
+
+        try
+        {
+            return await Shared(
+                    "packument " + registry + " " + name,
+                    async () =>
+                    {
+                        var packument = await _registry
+                            .PackumentAsync(settings, registry, name, token)
+                            .ConfigureAwait(false);
+                        cache.SavePackument(
+                            registry,
+                            new(Now, packument is not null, packument ?? new(name, [], Empty, Empty))
+                        );
+                        return packument;
+                    }
+                )
+                .ConfigureAwait(false);
+        }
+        catch (PackageSourceException error) when (!reading.Rethrow)
+        {
+            reading.Fail(Problem(reading.Registry, error));
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The advisories of the packages at the versions in use: cached ones while they cover those versions, the rest
+    /// in bulk requests to the registry; nothing (and a note) when it does not answer the endpoint.
+    /// </summary>
+    private async Task<Dictionary<string, IReadOnlyList<NpmAdvisory>>> AdvisoriesAsync(
+        NpmSettings settings,
+        Reading reading,
+        Dictionary<string, IReadOnlyList<string>> versions,
+        HashSet<string> notes,
+        CancellationToken token
+    )
+    {
+        var registry = reading.Registry.Location;
+        Dictionary<string, IReadOnlyList<NpmAdvisory>> found = new(StringComparer.Ordinal);
+        Dictionary<string, IReadOnlyList<string>> missing = new(StringComparer.Ordinal);
+        foreach (var (name, used) in versions)
+        {
+            if (
+                cache.Advisories(registry, name) is { } cached
+                && Usable(cached.Fetched, reading.Mode)
+                && used.All(version => cached.Versions.Contains(version, StringComparer.Ordinal))
+            )
+            {
+                found[name] = cached.Advisories;
+            }
+            else
+            {
+                missing[name] = used;
+            }
+        }
+
+        var offered = cache.AdvisoriesOffered(registry);
+        if (offered is { Offered: false } known && Usable(known.Fetched, reading.Mode))
+        {
+            notes.Add(NoAdvisories(reading.Registry));
+            return found;
+        }
+
+        if (missing.Count is 0 || reading.Mode is PackageLookupMode.CacheOnly || reading.Failed)
+        {
+            return found;
+        }
+
+        foreach (var chunk in missing.Chunk(BulkSize))
+        {
+            NpmAdvisories answer;
+            try
+            {
+                answer = await _registry
+                    .AdvisoriesAsync(
+                        settings,
+                        registry,
+                        chunk.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
+                        token
+                    )
+                    .ConfigureAwait(false);
+            }
+            catch (PackageSourceException error)
+            {
+                reading.Fail(Problem(reading.Registry, error));
+                return found;
+            }
+
+            cache.SaveAdvisoriesOffered(registry, Now, answer.Offered);
+            if (!answer.Offered)
+            {
+                notes.Add(NoAdvisories(reading.Registry));
+                return found;
+            }
+
+            foreach (var (name, used) in chunk)
+            {
+                var listed = answer.Packages.GetValueOrDefault(name) ?? [];
+                cache.SaveAdvisories(registry, name, new(Now, used, listed));
+                found[name] = listed;
+            }
+        }
+
+        return found;
+    }
+
+    private static string NoAdvisories(NpmRegistryEntry registry) =>
+        $"{NpmSettings.Display(registry.Location)} ({registry.Key}) does not answer npm's advisories endpoint: "
+        + "its packages show newer versions and deprecations but no vulnerabilities";
+
+    private static readonly IReadOnlyDictionary<string, string> Empty = new Dictionary<string, string>();
+
+    private static string Serialize(NpmManifest manifest)
+    {
+        var node = new System.Text.Json.Nodes.JsonObject
+        {
+            ["name"] = manifest.Name,
+            ["version"] = manifest.Version,
+            ["description"] = manifest.Description,
+            ["license"] = manifest.License,
+            ["deprecated"] = manifest.Deprecated,
+        };
+        var dependencies = new System.Text.Json.Nodes.JsonObject();
+        foreach (var (name, range) in manifest.Dependencies)
+        {
+            dependencies[name] = range;
+        }
+
+        node["dependencies"] = dependencies;
+        return node.ToJsonString();
+    }
+
+    private static string SerializeSearch(IReadOnlyList<NpmSearchHit> hits) =>
+        new System.Text.Json.Nodes.JsonObject
+        {
+            ["objects"] = new System.Text.Json.Nodes.JsonArray([
+                .. hits.Select(hit =>
+                    (System.Text.Json.Nodes.JsonNode)
+                        new System.Text.Json.Nodes.JsonObject
+                        {
+                            ["package"] = new System.Text.Json.Nodes.JsonObject
+                            {
+                                ["name"] = hit.Name,
+                                ["version"] = hit.Version,
+                                ["description"] = hit.Description,
+                                ["date"] = hit.Date,
+                            },
+                        }
+                ),
+            ]),
+        }.ToJsonString();
+
+    /// <summary>One request per key at a time in this process; later callers wait for the first one's answer.</summary>
+    private static async Task<T> Shared<T>(string key, Func<Task<T>> request)
+    {
+        var lazy = InFlight.GetOrAdd(key, _ => new Lazy<Task>(request));
+        try
+        {
+            return await ((Task<T>)lazy.Value).ConfigureAwait(false);
+        }
+        finally
+        {
+            InFlight.TryRemove(new KeyValuePair<string, Lazy<Task>>(key, lazy));
+        }
+    }
+
+    /// <summary>
+    /// One registry's part of a lookup: once it could not be read, the rest of its packages come from the cache
+    /// alone, so an unreachable registry costs one timeout rather than one per package.
+    /// </summary>
+    private sealed class Reading(NpmRegistryEntry registry, PackageLookupMode mode, bool rethrow = false)
+    {
+        private readonly List<PackageSourceProblem> _problems = [];
+
+        public NpmRegistryEntry Registry => registry;
+
+        public PackageLookupMode Mode => mode;
+
+        public bool Rethrow => rethrow;
+
+        public bool Failed { get; private set; }
+
+        public IReadOnlyList<PackageSourceProblem> Problems()
+        {
+            lock (_problems)
+            {
+                return [.. _problems];
+            }
+        }
+
+        public void Fail(PackageSourceProblem problem)
+        {
+            lock (_problems)
+            {
+                Failed = true;
+                _problems.Add(problem);
+            }
+        }
+    }
+}

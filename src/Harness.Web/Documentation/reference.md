@@ -52,7 +52,7 @@ uninstall` alone lets you pick what to remove.
 | `harness update` | Installs the newest release from GitHub over the running harness: the archive for this platform, verified against `SHA256SUMS` before anything changes; each replaced file is moved aside (`NAME.old`, deleted once it no longer runs) and put back if the update fails. Only harness's own files are touched. `--check` only prints this version and the newest one (GitHub is asked every time; offline the newest is unknown). `--prerelease` counts prereleases. After installing, the new harness runs `harness migrate --providers` and the update says which provider versions moved and which were kept. Restart `harness ui` afterwards and run `harness migrate`. |
 | `harness migrate` | After an upgrade: brings the machine (global config, knowledge databases, user-scope MCP entries and hooks) and then every registered project (what `init` does, plus the guidance, hooks and MCP entries it already has) up to date, and syncs every worktree that exists. Projects run in parallel (`--jobs N`, default the processor count up to 4). `--full` makes the syncs full ones, `--dry-run` changes nothing, and `--json` gives a per-project result. It also moves provider versions (Providers › Provider versions); `--providers` does only that. A project's recorded calls of provider packs harness no longer ships (such as `graphify-csharp`) are dropped unless a table still names one; reports only ever count the providers a project serves with. Exits 1 when a project failed or was skipped (its folder is missing; it stays registered). |
 | `harness install` / `uninstall` | In a terminal: the setup wizard. With flags: adds or removes harness in Claude Code / Codex (`--client`, `--scope`, `--dry-run`). |
-| `harness doctor` | Checks the installation, database, clients, hooks, providers, NuGet package sources and SCM connections, with a fix for each problem (`--all`: every project on the machine; `--fix roslyn-config` writes the roslyn-backed-mcp settings it proposes, see Providers › Roslyn-Backed-MCP settings; `--fix workspace` loads a workspace that failed to load again, see Providers › Roslyn-Backed-MCP workspace). |
+| `harness doctor` | Checks the installation, database, clients, hooks, providers, NuGet package sources, npm registries and SCM connections, with a fix for each problem (`--all`: every project on the machine; `--fix roslyn-config` writes the roslyn-backed-mcp settings it proposes, see Providers › Roslyn-Backed-MCP settings; `--fix workspace` loads a workspace that failed to load again, see Providers › Roslyn-Backed-MCP workspace). |
 | `harness status` | The project, its Git state, database and clients. |
 | `harness sync` | Refreshes the recorded state (branch, HEAD, files, findings). The Git hooks run it for you. |
 | `harness instructions` | Adds the harness guidance for agents to AGENTS.md / CLAUDE.md (`--remove`). |
@@ -642,6 +642,61 @@ are out of scope. The built-in nuget provider's `package_api` (see
 *Projects with their own nuget.config*) shares this cache and these
 sources.
 
+### npm registries
+
+Harness reads npm package versions, deprecations, advisories and search
+results itself from the registries the npm configuration of each package
+folder names, as npm would; npm's own cache is never read.
+
+- **Settings:** `npm_config_*` environment variables first (`registry`,
+  `@scope:registry`, `//host/:_authToken`, …), then the project's `.npmrc`
+  (beside the nearest `package.json` or `node_modules`, or the workspace
+  root whose `workspaces` list the folder), the user's (`~/.npmrc` or
+  `npm_config_userconfig`) and the global one (`npm_config_globalconfig`,
+  else `{prefix}/etc/npmrc`, `%APPDATA%\npm\etc\npmrc` on Windows); the
+  first that sets a key wins. `${VAR}` is expanded in keys and values, in the
+  repository's own `.npmrc` too (`${VAR?}` becomes empty when VAR is unset; a
+  credential still naming an unset variable is not used and is reported).
+- **Registries:** `registry` (default `https://registry.npmjs.org/`) serves
+  unscoped packages and scopes without their own; `@scope:registry` serves
+  that scope. A package's name is sent only to the registry that serves it.
+- **Credentials:** `_authToken` (Bearer), `_auth` or `username` with a
+  base64 `_password` (Basic), and `certfile` with `keyfile` (a client
+  certificate), each keyed by a URL prefix (`//npm.example.com/api/npm/:_authToken=${NPM_TOKEN}`).
+  As npm does, the request URL's path is walked up until a prefix has one, so
+  a credential only goes to its own host, redirects included (harness follows
+  redirects itself and never from https to http). Credentials are never
+  written to the cache, logs or notes. Top-level `_authToken` or `_auth`
+  without a prefix is ignored, as by current npm.
+- **Protocol:** `GET /{name}` with the abbreviated
+  `application/vnd.npm.install-v1+json` document (a scoped name as
+  `@scope%2Fname`), read as a stream; `POST
+  /-/npm/v1/security/advisories/bulk` with the versions in use; `GET
+  /-/v1/search`; `GET /{name}/{version}` for a version's manifest. The newer
+  version offered is the highest stable one above the one in use, up to
+  `dist-tags.latest`.
+- **Without advisories:** a registry that answers the advisories endpoint
+  with 404, 405 or 501 (GitHub Packages and some mirrors) still gives newer
+  versions and deprecations, with a note; registry.npmjs.org is never asked
+  instead.
+- **Cache:** beside the global configuration in `cache/npm/<registry
+  hash>/` (`registry.json`, `packuments/` with versions, dist-tags and
+  deprecations only, `advisories/` per package with the versions asked, and
+  `manifests/` and `search/`). An answer is kept 24 h; a cache-only lookup
+  (a sync's findings) uses one up to a week old. `HARNESS_NPM_OFFLINE=1`
+  keeps every npm lookup to the cache, as `HARNESS_NUGET_OFFLINE=1` does for
+  NuGet; `[architecture.packages] enabled = false` reads no registry.
+- **Doctor:** `npm-registries` reads each registry of the package folders
+  (up to 20, `node_modules` skipped) with `GET /-/ping` and an empty advisories
+  request, neither naming a package, and names the fix for one it cannot read
+  (a token in `.npmrc` or `npm login`, the URL, the network or proxy). It
+  says which registries do not answer the advisories endpoint and which
+  variables the configuration names but are not set, never a value.
+
+Proxies come from the environment (`HTTPS_PROXY`, `NO_PROXY`) or the
+system; npm's `proxy`, `https-proxy`, `ca` and `strict-ssl` settings are not
+read, and a registry URL with a user in it is not used.
+
 ### Built-in search
 
 The MCP server and harness ui add a provider named `search` that answers
@@ -751,8 +806,8 @@ network = "info"
 process = "info"
 database = "info"
 
-[architecture.packages]           # NuGet upgrades and vulnerabilities (see Providers)
-enabled = true                    # false: no package source is read
+[architecture.packages]           # NuGet and npm upgrades and vulnerabilities (see Providers)
+enabled = true                    # false: no package source or npm registry is read
 outdated = false                  # true: an outdated package is an info finding
 
 [providers.<name>]                # see Providers

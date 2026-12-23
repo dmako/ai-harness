@@ -92,7 +92,7 @@ public static class PackageSourcesCheck
 
     private static string Quote(string key) => key.Contains(' ', StringComparison.Ordinal) ? "\"" + key + "\"" : key;
 
-    private static bool Enabled(string root, string globalConfigurationPath)
+    internal static bool Enabled(string root, string globalConfigurationPath)
     {
         try
         {
