@@ -38,19 +38,7 @@ public static partial class DeclarationReader
         List<DeclaredType> result = [];
         foreach (var file in repository.Files)
         {
-            var regex = Path.GetExtension(file).ToUpperInvariant() switch
-            {
-                ".CS" => CSharp,
-                ".GO" => Go,
-                ".TS" or ".TSX" or ".JS" or ".MJS" => TypeScript,
-                _ => null,
-            };
-            if (
-                regex is null
-                || TaskParsing.IsTestFile(file)
-                || EcosystemReader.Vendored(file)
-                || file.EndsWith(".d.ts", StringComparison.Ordinal)
-            )
+            if (DeclarationPattern(file) is not { } regex)
             {
                 continue;
             }
@@ -58,50 +46,66 @@ public static partial class DeclarationReader
             var lines = AnalysisRepository.Lines(repository.Read(file));
             for (var index = 0; index < lines.Length; index++)
             {
-                var match = regex.Match(lines[index]);
-                if (!match.Success)
+                if (regex.Match(lines[index]) is { Success: true } match)
                 {
-                    continue;
+                    result.Add(Declaration(regex, match, lines[index], file, index + 1));
                 }
-
-                var kind = string.Join(
-                    ' ',
-                    match.Groups[1].Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
-                );
-                var name = match.Groups[2].Value;
-                List<string> bases = [];
-                if (regex == Go)
-                {
-                    kind = match.Groups[1].Length > 0 ? "type" : "func";
-                    name = match.Groups[1].Length > 0 ? match.Groups[1].Value : name;
-                }
-                else
-                {
-                    var rest = lines[index][match.Length..];
-                    if (regex == CSharp && CSharpBases.Match(rest) is { Success: true } cs)
-                    {
-                        bases.AddRange(BaseNames(cs.Groups[1].Value));
-                    }
-
-                    if (regex == TypeScript)
-                    {
-                        bases.AddRange(
-                            TypeScriptBases
-                                .Matches(rest)
-                                .SelectMany(ts =>
-                                    BaseNames(
-                                        ts.Groups[1]
-                                            .Value.Replace("implements", ",", StringComparison.Ordinal)
-                                            .Replace("extends", ",", StringComparison.Ordinal)
-                                    )
-                                )
-                        );
-                    }
-                }
-                result.Add(new(name, kind, file, index + 1, bases.Count is 0 ? null : bases));
             }
         }
         return result;
+    }
+
+    /// <summary>The language's declaration pattern; null for tests, vendored and declaration-only files.</summary>
+    private static Regex? DeclarationPattern(string file)
+    {
+        var regex = Path.GetExtension(file).ToUpperInvariant() switch
+        {
+            ".CS" => CSharp,
+            ".GO" => Go,
+            ".TS" or ".TSX" or ".JS" or ".MJS" => TypeScript,
+            _ => null,
+        };
+        return
+            regex is null
+            || TaskParsing.IsTestFile(file)
+            || EcosystemReader.Vendored(file)
+            || file.EndsWith(".d.ts", StringComparison.Ordinal)
+            ? null
+            : regex;
+    }
+
+    private static DeclaredType Declaration(Regex regex, Match match, string text, string file, int line)
+    {
+        // Go's pattern captures a type's name and a function's name apart, and Go declares no bases.
+        if (regex == Go)
+        {
+            var type = match.Groups[1].Length > 0;
+            return new(match.Groups[type ? 1 : 2].Value, type ? "type" : "func", file, line, null);
+        }
+
+        var kind = string.Join(' ', match.Groups[1].Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        var bases = Bases(regex, text[match.Length..]);
+        return new(match.Groups[2].Value, kind, file, line, bases.Count is 0 ? null : bases);
+    }
+
+    /// <summary>The base types named in the rest of a C# or script declaration's line.</summary>
+    private static List<string> Bases(Regex regex, string rest)
+    {
+        if (regex == CSharp)
+        {
+            return CSharpBases.Match(rest) is { Success: true } cs ? BaseNames(cs.Groups[1].Value) : [];
+        }
+
+        return TypeScriptBases
+            .Matches(rest)
+            .SelectMany(ts =>
+                BaseNames(
+                    ts.Groups[1]
+                        .Value.Replace("implements", ",", StringComparison.Ordinal)
+                        .Replace("extends", ",", StringComparison.Ordinal)
+                )
+            )
+            .ToList();
     }
 
     private static List<string> BaseNames(string list)

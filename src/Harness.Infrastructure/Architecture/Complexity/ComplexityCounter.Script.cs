@@ -70,11 +70,7 @@ internal static partial class ComplexityCounter
 
         if (token.Text is "function")
         {
-            // function name(...) and function* name(...); an anonymous function belongs to its function.
-            var name = Next(tokens, index) is "*" ? index + 2 : index + 1;
-            return name < tokens.Count && tokens[name].Kind is 'i'
-                ? ScriptFunction(tokens, name, name + 1, arrow: false, expression: false)
-                : null;
+            return FunctionStatement(tokens, index);
         }
 
         if (CloneLexer.Control.Contains(token.Text) || CloneLexer.Keywords.Contains(token.Text))
@@ -83,36 +79,59 @@ internal static partial class ComplexityCounter
         }
 
         var before = Previous(tokens, index);
-        switch (Next(tokens, index))
+        return Next(tokens, index) switch
         {
-            case "("
-            or "<" when index is 0 || before is "{" or "}" or ";" or "," or "*" || ScriptModifiers.Contains(before):
-                // A class or object method: name(...) { ... }
-                return ScriptFunction(tokens, index, index + 1, arrow: false, expression: false);
-            case "=" or ":" when before is not "type":
-                // name = (...) => ..., name = function (...) { ... }, and name: (...) => { ... } in an object.
-                var expression = Next(tokens, index) is "=";
-                var at = index + 2;
-                if (at < tokens.Count && tokens[at].Text is "async")
-                {
-                    at++;
-                }
+            // A class or object method: name(...) { ... }
+            "(" or "<" when StartsMember(index, before) => ScriptFunction(
+                tokens,
+                index,
+                index + 1,
+                arrow: false,
+                expression: false
+            ),
+            "=" or ":" when before is not "type" => AssignedFunction(tokens, index),
+            _ => null,
+        };
+    }
 
-                if (at >= tokens.Count || tokens[at].Text is not "function")
-                {
-                    return ScriptFunction(tokens, index, at, arrow: true, expression);
-                }
+    // function name(...) and function* name(...); an anonymous function belongs to its function.
+    private static Declared? FunctionStatement(List<CodeToken> tokens, int keyword)
+    {
+        var name = AfterFunction(tokens, keyword);
+        return name < tokens.Count && tokens[name].Kind is 'i'
+            ? ScriptFunction(tokens, name, name + 1, arrow: false, expression: false)
+            : null;
+    }
 
-                at += Next(tokens, at) is "*" ? 2 : 1;
-                if (at < tokens.Count && tokens[at].Kind is 'i')
-                {
-                    at++;
-                }
+    /// <summary>The token after the function keyword and its generator star.</summary>
+    private static int AfterFunction(List<CodeToken> tokens, int keyword) =>
+        keyword + (Next(tokens, keyword) is "*" ? 2 : 1);
 
-                return ScriptFunction(tokens, index, at, arrow: false, expression: false);
-            default:
-                return null;
+    private static bool StartsMember(int index, string before) =>
+        index is 0 || before is "{" or "}" or ";" or "," or "*" || ScriptModifiers.Contains(before);
+
+    // name = (...) => ..., name = function (...) { ... }, and name: (...) => { ... } in an object.
+    private static Declared? AssignedFunction(List<CodeToken> tokens, int name)
+    {
+        var at = name + 2;
+        if (at < tokens.Count && tokens[at].Text is "async")
+        {
+            at++;
         }
+
+        if (at >= tokens.Count || tokens[at].Text is not "function")
+        {
+            // Only an assigned arrow may have an expression body; after : it needs a block.
+            return ScriptFunction(tokens, name, at, arrow: true, expression: Next(tokens, name) is "=");
+        }
+
+        at = AfterFunction(tokens, at);
+        if (at < tokens.Count && tokens[at].Kind is 'i')
+        {
+            at++;
+        }
+
+        return ScriptFunction(tokens, name, at, arrow: false, expression: false);
     }
 
     /// <summary>The parameters at cursor (after any type parameters), a return type, and a block or arrow body.</summary>

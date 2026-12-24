@@ -41,6 +41,39 @@ public sealed class ManifestReaderTests
     }
 
     [Fact]
+    public void GoAndScriptDeclarationsKeepTheirKindsAndGoHasNoBases()
+    {
+        using var tree = new ReaderTree(
+            new()
+            {
+                ["a.go"] =
+                    "package a\ntype Server struct {}\nfunc Serve(x int) {}\nfunc Generic[T any]() {}\nfunc hidden() {}\n",
+                ["a_test.go"] = "type Ignored struct {}",
+                ["b.cs"] = "public record  struct Point(int X) : IShape, Base<Point>(1)\npublic static class Plain\n",
+                ["c.tsx"] = "export default abstract class View implements A, B {}\n",
+                ["d.js"] = "export const limit = 3;\n",
+                ["e.mjs"] = "export function run() {}\n",
+                ["f.py"] = "class Ignored: pass",
+            }
+        );
+
+        DeclarationReader
+            .Read(tree.Repository())
+            .Select(d => $"{d.Path}:{d.Line} {d.Kind} {d.Name} [{string.Join(',', d.Bases ?? [])}]")
+            .Should()
+            .Equal(
+                "a.go:2 type Server []",
+                "a.go:3 func Serve []",
+                "a.go:4 func Generic []",
+                "b.cs:1 record struct Point [IShape,Base]",
+                "b.cs:2 class Plain []",
+                "c.tsx:1 class View [A,B]",
+                "d.js:1 const limit []",
+                "e.mjs:1 function run []"
+            );
+    }
+
+    [Fact]
     public void EachProjectAndImportIsParsedAndEachPathCheckedOnDiskOncePerAnalysis()
     {
         var projects = Enumerable.Range(1, 6).Select(i => $"src/group/P{i}/P{i}.csproj").ToArray();

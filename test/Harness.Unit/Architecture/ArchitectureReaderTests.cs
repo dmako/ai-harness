@@ -288,6 +288,67 @@ public sealed class ArchitectureReaderTests
     }
 
     [Fact]
+    public void AppSettingsNameDatabasesAndTheServicesTheirAddressesPointTo()
+    {
+        using var app = new ReaderTree(
+            new()
+            {
+                ["appsettings.broken.json"] = "{ \"ConnectionStrings\": ",
+                ["appsettings.json"] =
+                    "\uFEFF"
+                    + """
+                    {
+                      "ConnectionStrings": { "Main": "Server=x;Database=Shop", "Cache": "localhost:6379" },
+                      "Keys": { "Secret": "http://ignored-secret" },
+                      "Billing": { "Name": "http://not-an-address-key", "Url": "not a url" },
+                      "Local": { "Url": "http://0.0.0.0:80", "Host": "http://*:80", "Address": "http://+:80" },
+                      "OrdersClient": { "Endpoint": "https://elsewhere.invalid" },
+                      "Gateway": { "Url": "http://orders.internal:81/path" },
+                      "PaymentsGrpc": { "Address": "https://pay.invalid" },
+                      "Api": { "Url": "https://api.invalid" },
+                      "Hooks": [ { "Url": "https://hooks.invalid" }, 5, true ]
+                    }
+                    """,
+                ["appsettings.other.json"] = """
+                { "connectionstrings": { "Again": "Initial Catalog=shop" } }
+                """,
+            }
+        );
+        using var orders = new ReaderTree(
+            new() { ["appsettings.json"] = """{ "ConnectionStrings": { "Main": "Database=shop" } }""" }
+        );
+        var actual = new SystemReader([
+            new("a", "App", "app", app.Repository()),
+            new("o", "Orders", "orders", orders.Repository()),
+        ]).Read();
+
+        actual
+            .Nodes.Where(node => node.Kind is "external" or "database")
+            .Select(node => $"{node.Id} {node.Name} {node.Detail}")
+            .Should()
+            .BeEquivalentTo(
+                "ext:api Api Api.Url",
+                "ext:hooks Hooks Hooks[0].Url",
+                "ext:payments Payments PaymentsGrpc.Address"
+            );
+        actual
+            .Links.Select(link =>
+                $"{link.From}>{link.To} {link.Style} {link.Basis} [{string.Join(',', link.What)}] [{string.Join(',', link.Evidence)}]"
+            )
+            .Should()
+            .Equal(
+                "a>o http name [OrdersClient.Endpoint,Gateway.Url] [App: appsettings.json:6,App: appsettings.json:7]",
+                "a>ext:payments grpc  [PaymentsGrpc.Address] [App: appsettings.json:8]",
+                "a>ext:api http  [Api.Url] [App: appsettings.json:9]",
+                "a>ext:hooks http  [Hooks[0].Url] [App: appsettings.json:10]"
+            );
+        actual
+            .Findings.Select(f => f.Kind + " " + string.Join(';', f.Evidence ?? []))
+            .Should()
+            .Equal("shared-database App: appsettings.json:2;Orders: appsettings.json:1");
+    }
+
+    [Fact]
     public void ContractsAndDbContextsDeclaredAcrossLinesAreFoundWhileFilesNamingNeitherAreSkipped()
     {
         using var contracts = new ReaderTree(
@@ -355,8 +416,14 @@ public sealed class ArchitectureReaderTests
         EvidenceSnippets.Parse("memory mem_1").Should().BeNull();
         EvidenceSnippets.Parse("member: a.cs:1 → b.cs:2").Should().BeNull();
         EvidenceSnippets.Parse("src/a → src/b").Should().BeNull();
-        EvidenceSnippets.Parse("src/a/x.ts:12 (src/a → src/b)").Should().Be(new EvidenceSite("src/a/x.ts", 12, "src/a → src/b", null));
-        EvidenceSnippets.Parse("src/a/x.ts (src/a → src/b)").Should().Be(new EvidenceSite("src/a/x.ts", 0, "src/a → src/b", null));
+        EvidenceSnippets
+            .Parse("src/a/x.ts:12 (src/a → src/b)")
+            .Should()
+            .Be(new EvidenceSite("src/a/x.ts", 12, "src/a → src/b", null));
+        EvidenceSnippets
+            .Parse("src/a/x.ts (src/a → src/b)")
+            .Should()
+            .Be(new EvidenceSite("src/a/x.ts", 0, "src/a → src/b", null));
         EvidenceSnippets.Parse("@s/p/src/x.ts:3 (@s/p/src → @s/q)")!.Path.Should().Be("@s/p/src/x.ts");
     }
 

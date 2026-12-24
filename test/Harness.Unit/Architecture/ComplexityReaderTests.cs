@@ -373,6 +373,46 @@ public sealed class ComplexityReaderTests
     }
 
     [Fact]
+    public void ScriptMembersAreFoundInEveryDeclarationForm()
+    {
+        const string Forms = """
+            function* steps() { if (a) { } }
+            export default function () { }
+            class Box<T> extends Base {
+              static *items() { if (a) { } }
+              map<U>(x) { if (x) { } }
+            }
+            const named = async function helper(x) { if (x) { } };
+            const star = function* (x) { if (x) { } };
+            const object = { key: (x) => { return x || 1; }, typed: (a ? b : c) };
+            const quick = async x => x ?? 1;
+            type Handler = (x: string) => void;
+            const value = compute(1);
+            run(x);
+            if (x) { }
+            const cut = async
+            """;
+        using var tree = new ReaderTree(new() { ["web/forms.ts"] = Forms });
+
+        new CloneExtractor(tree.Repository())
+            .Complexity()
+            .Select(member => $"{member.Line} {member.Name} {member.Complexity}")
+            .Should()
+            .Equal(
+                "1 steps 2",
+                // A generator is read both as a function and as a * method, a named function expression under both names.
+                "1 steps 2",
+                "4 Box.items 2",
+                "5 Box.map 2",
+                "7 named 2",
+                "7 helper 2",
+                "8 star 2",
+                "9 key 2",
+                "10 quick 2"
+            );
+    }
+
+    [Fact]
     public void OnlyEnabledLanguagesAreReportedWithTheirOwnThresholds()
     {
         var go =

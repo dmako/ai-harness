@@ -23,18 +23,33 @@ public static class CloneContracts
                 operation.Variant.Values.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray()
             )
             .ToArray();
-        Dictionary<string, string[]> keys = new(StringComparer.Ordinal);
+        var sets = VariantSets(words, branches);
+        var partners = Partners(sets.Values);
+        var contracts = sets.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+            .Select(pair => Contract(pair.Value, operations, words, branches, partners))
+            .OfType<CloneContract>()
+            .ToList();
+        return Widest(contracts);
+    }
+
+    /// <summary>
+    /// The sets of two or more variant words that two operations share, or an operation shares with a branch
+    /// that chooses among them, each keyed by its words.
+    /// </summary>
+    private static Dictionary<string, string[]> VariantSets(string[][] words, IReadOnlyList<CloneBranch> branches)
+    {
+        Dictionary<string, string[]> sets = new(StringComparer.Ordinal);
         void Add(IEnumerable<string> input)
         {
             var set = input.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
             if (set.Length >= 2)
             {
-                keys[string.Join(' ', set)] = set;
+                sets[string.Join(' ', set)] = set;
             }
         }
-        for (var index = 0; index < operations.Count; index++)
+        for (var index = 0; index < words.Length; index++)
         {
-            for (var other = index + 1; other < operations.Count; other++)
+            for (var other = index + 1; other < words.Length; other++)
             {
                 Add(words[index].Intersect(words[other], StringComparer.Ordinal));
             }
@@ -44,8 +59,12 @@ public static class CloneContracts
                 Add(words[index].Intersect(branch.Words, StringComparer.Ordinal));
             }
         }
-        var partners = keys
-            .Values.SelectMany(set => set.Select(word => (word, set)))
+        return sets;
+    }
+
+    /// <summary>For each variant word, the other words it shares a set with.</summary>
+    private static Dictionary<string, HashSet<string>> Partners(IEnumerable<string[]> sets) =>
+        sets.SelectMany(set => set.Select(word => (word, set)))
             .GroupBy(pair => pair.word, StringComparer.Ordinal)
             .ToDictionary(
                 group => group.Key,
@@ -55,55 +74,84 @@ public static class CloneContracts
                         .ToHashSet(StringComparer.Ordinal),
                 StringComparer.Ordinal
             );
-        List<CloneContract> output = [];
-        foreach (var set in keys.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => pair.Value))
+
+    // Closed: no word of the set has more than one partner outside it, so the set is not a slice of a larger mix.
+    private static bool Closed(string[] set, Dictionary<string, HashSet<string>> partners) =>
+        set.All(word => partners[word].Count(other => !set.Contains(other, StringComparer.Ordinal)) <= 1);
+
+    /// <summary>The operations written for every word of the set, each cut down to the set's variants.</summary>
+    private static CloneOperation[] Applicable(string[] set, List<CloneOperation> operations, string[][] words) =>
+        operations
+            .Select((operation, index) => (operation, index))
+            .Where(pair => set.All(word => words[pair.index].Contains(word, StringComparer.Ordinal)))
+            .Select(pair => new CloneOperation(
+                pair.operation.Stem,
+                pair.operation.Functions.Where(function =>
+                        set.Contains(pair.operation.Variant[function.Id], StringComparer.Ordinal)
+                    )
+                    .ToArray(),
+                pair.operation.Variant.Where(item => set.Contains(item.Value, StringComparer.Ordinal))
+                    .ToDictionary(item => item.Key, item => item.Value, StringComparer.Ordinal)
+            ))
+            .ToArray();
+
+    /// <summary>
+    /// The set as a contract when enough operations and files choosing among its words support it; else null.
+    /// </summary>
+    private static CloneContract? Contract(
+        string[] set,
+        List<CloneOperation> operations,
+        string[][] words,
+        IReadOnlyList<CloneBranch> branches,
+        Dictionary<string, HashSet<string>> partners
+    )
+    {
+        var applicable = Applicable(set, operations, words);
+        var files = branches
+            .Where(branch => Supports(branch, set))
+            .Select(branch => branch.Path)
+            .Distinct(StringComparer.Ordinal)
+            .Count();
+        var supported =
+            files >= 2 && applicable.Length >= 1
+            || files >= 1 && applicable.Length >= 2
+            || applicable.Length >= 3 && Closed(set, partners);
+        if (!supported)
         {
-            var applicable = operations
-                .Select((operation, index) => (operation, index))
-                .Where(pair => set.All(word => words[pair.index].Contains(word, StringComparer.Ordinal)))
-                .Select(pair => new CloneOperation(
-                    pair.operation.Stem,
-                    pair.operation.Functions.Where(function =>
-                            set.Contains(pair.operation.Variant[function.Id], StringComparer.Ordinal)
-                        )
-                        .ToArray(),
-                    pair.operation.Variant.Where(item => set.Contains(item.Value, StringComparer.Ordinal))
-                        .ToDictionary(item => item.Key, item => item.Value, StringComparer.Ordinal)
-                ))
-                .ToArray();
-            var dispatch = branches.Where(branch => Supports(branch, set)).ToArray();
-            var evidence = branches
-                .Where(branch =>
-                    Supports(branch, set)
-                    || applicable.Length > 0
-                        && branch.Choices.Count <= 2
-                        && branch.Words.Intersect(set, StringComparer.Ordinal).Count() is 1
-                )
-                .ToArray();
-            var files = dispatch.Select(branch => branch.Path).Distinct(StringComparer.Ordinal).Count();
-            var closed = set.All(word =>
-                partners[word].Count(other => !set.Contains(other, StringComparer.Ordinal)) <= 1
-            );
-            if (
-                files >= 2 && applicable.Length >= 1
-                || files >= 1 && applicable.Length >= 2
-                || applicable.Length >= 3 && closed
-            )
-            {
-                output.Add(new(set, applicable, evidence.Length is 0 ? null : evidence));
-            }
+            return null;
         }
-        return output
-            .Where(contract =>
-                !output.Any(other =>
-                    other.Variants.Count > contract.Variants.Count
-                    && contract.Variants.All(word => other.Variants.Contains(word, StringComparer.Ordinal))
-                    && other.Operations.Count >= contract.Operations.Count
-                )
+
+        var evidence = Evidence(set, branches, applicable.Length > 0);
+        return new(set, applicable, evidence.Length is 0 ? null : evidence);
+    }
+
+    /// <summary>
+    /// The branches choosing among the set's words; beside an operation, a choice of at most two that names one
+    /// of the words counts as well.
+    /// </summary>
+    private static CloneBranch[] Evidence(string[] set, IReadOnlyList<CloneBranch> branches, bool besideOperation) =>
+        branches
+            .Where(branch =>
+                Supports(branch, set)
+                || besideOperation
+                    && branch.Choices.Count <= 2
+                    && branch.Words.Intersect(set, StringComparer.Ordinal).Count() is 1
             )
+            .ToArray();
+
+    /// <summary>
+    /// The contracts no larger one with as many operations covers, the best supported first.
+    /// </summary>
+    private static CloneContract[] Widest(List<CloneContract> contracts) =>
+        contracts
+            .Where(contract => !contracts.Any(other => Covers(other, contract)))
             .OrderByDescending(contract => contract.Operations.Count * 2 + (contract.Branches?.Count ?? 0))
             .ToArray();
-    }
+
+    private static bool Covers(CloneContract other, CloneContract contract) =>
+        other.Variants.Count > contract.Variants.Count
+        && contract.Variants.All(word => other.Variants.Contains(word, StringComparer.Ordinal))
+        && other.Operations.Count >= contract.Operations.Count;
 
     private static bool Supports(CloneBranch branch, string[] set) =>
         branch.Words.Intersect(set, StringComparer.Ordinal).Count() >= 2
