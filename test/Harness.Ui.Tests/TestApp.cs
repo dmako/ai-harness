@@ -191,15 +191,24 @@ internal static class Ui
         Dispatcher.UIThread.RunJobs();
     }
 
-    /// <summary>Runs the UI thread's jobs and render ticks until <paramref name="condition"/> holds, at most 5 s.</summary>
-    public static async Task UntilAsync(Func<bool> condition)
+    /// <summary>How often <see cref="UntilAsync"/> lets the view go on, however long that takes.</summary>
+    private const int LeastTurns = 20;
+
+    /// <summary>
+    /// Runs the UI thread's jobs and render ticks until <paramref name="condition"/> holds, at most 5 s. The tests share
+    /// this thread, and one that holds it past the limit must not cost the view its turns: it always gets
+    /// <see cref="LeastTurns"/> before this gives up.
+    /// </summary>
+    public static async Task UntilAsync(Func<bool> condition, TimeSpan? limit = null)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(5);
+        var most = limit ?? TimeSpan.FromSeconds(5);
+        var deadline = DateTime.UtcNow + most;
+        var turns = 0;
         while (!condition())
         {
-            if (DateTime.UtcNow > deadline)
+            if (turns++ >= LeastTurns && DateTime.UtcNow > deadline)
             {
-                throw new TimeoutException("the view did not get there in 5 s");
+                throw new TimeoutException($"the view did not get there in {most.TotalSeconds} s");
             }
             Dispatcher.UIThread.RunJobs();
             AvaloniaHeadlessPlatform.ForceRenderTimerTick();
