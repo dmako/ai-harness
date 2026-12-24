@@ -707,7 +707,10 @@ editing a file: Machine › Tools lists **Roslyn-Backed-MCP** (*Not installed*
 until `dnx` is found), and Architecture › Side effects has an **Enable**
 button while no provider answers it. Both write
 `[providers.roslyn-backed-mcp]` with `enabled = true` to the global
-configuration, which takes the pack's version. It starts in the repository, so its first start
+configuration, which takes the pack's version. After a sync, harness asks it
+about the C# files that changed (exact complexity and side effects) in the
+background, with no agent session open; Architecture › Side effects shows how
+far it is and can stop it. It starts in the repository, so its first start
 downloads the package through the repository's NuGet configuration; if
 that configuration cannot reach nuget.org, give it the source the same
 way:

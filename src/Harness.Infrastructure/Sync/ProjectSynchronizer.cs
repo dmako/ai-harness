@@ -24,14 +24,23 @@ public sealed record ProjectSyncResult(
     /// <summary>What the sync did to the potential side effects (TASK-0283); empty when no provider answers.</summary>
     public string SideEffects { get; init; } = "";
 
+    /// <summary>Whether files wait for the background measurer (TASK-0301).</summary>
+    public bool Waits { get; init; }
+
+    /// <summary>Why the background measurer could not be started for them; empty when it was, or none waits.</summary>
+    public string MeasuringProblem { get; init; } = "";
+
     /// <summary>What merging the team's shared knowledge changed; null when the file did not change.</summary>
     public Harness.Core.Memory.SharedKnowledgeMerge? Knowledge { get; init; }
 }
 
+/// <param name="inBackground">Whether the caller hands what the C# server measures to the background measurer
+/// (<see cref="ProjectSyncResult.Waits"/>), instead of having the sync ask for it (TASK-0301).</param>
 public sealed class ProjectSynchronizer(
     ProjectLifecycle lifecycle,
     TimeProvider? clock = null,
-    Harness.Core.Providers.IProviderRegistry? providers = null
+    Harness.Core.Providers.IProviderRegistry? providers = null,
+    bool inBackground = false
 )
 {
     public async Task<ProjectSyncResult> RunAsync(
@@ -71,6 +80,7 @@ public sealed class ProjectSynchronizer(
         IReadOnlyList<Harness.Infrastructure.Findings.FindingSync> findings = [];
         var metrics = "";
         var sideEffects = "";
+        var waits = false;
         // Harness's own work runs while the providers refresh; only its provider questions wait (TASK-0104).
         async Task AlongsideAsync(Task<IReadOnlyList<Harness.Core.Sync.ProviderOutcome>> refreshed)
         {
@@ -85,11 +95,15 @@ public sealed class ProjectSynchronizer(
                 database,
                 lifecycle.GlobalConfigurationPath,
                 lifecycle.Registry
-            );
+            )
+            {
+                InBackground = inBackground,
+            };
             findings = await sets.SyncAsync(head.Commit, providers, refreshed, MayKeep(options, refreshed), token)
                 .ConfigureAwait(false);
             metrics = sets.ComplexitySummary;
             sideEffects = sets.SideEffectsSummary;
+            waits = sets.Waits;
         }
 
         if (covered is 0)
@@ -124,8 +138,51 @@ public sealed class ProjectSynchronizer(
             Findings = findings,
             Metrics = metrics,
             SideEffects = sideEffects,
+            Waits = waits,
             Knowledge = knowledge,
         };
+    }
+
+    /// <summary>
+    /// Takes the findings again once the background measurer has measured more of the project (TASK-0301), under the
+    /// sync's lock but without a sync: nothing is recorded as synced, so the next one still sees every change.
+    /// </summary>
+    public async Task<IReadOnlyList<Harness.Infrastructure.Findings.FindingSync>> TakeFindingsAsync(
+        string directory,
+        CancellationToken token
+    )
+    {
+        var location = await lifecycle.LocateAsync(directory, cancellationToken: token).ConfigureAwait(false);
+        if (!location.Initialized)
+        {
+            return [];
+        }
+
+        var repository = location.Repository!;
+        await using var lease = await WorktreeSyncLock.AcquireAsync(repository.GitDir, token).ConfigureAwait(false);
+        using var files = GitRepository.ShareFileLists();
+        using var database = HarnessDatabase.Open(
+            location.DatabasePath,
+            new() { BusyTimeout = TimeSpan.FromMilliseconds(location.Configuration.Value.Storage.BusyTimeoutMs) },
+            token
+        );
+        if (ProjectStore.Load(database) is not { } project)
+        {
+            return [];
+        }
+
+        var head = await repository.ReadHeadAsync(token).ConfigureAwait(false);
+        var sets = new Harness.Infrastructure.Findings.FindingSets(
+            location.Root,
+            project.Id,
+            database,
+            lifecycle.GlobalConfigurationPath,
+            lifecycle.Registry
+        )
+        {
+            InBackground = true,
+        };
+        return await sets.SyncAsync(head.Commit, providers, null, keepUnchanged: false, token).ConfigureAwait(false);
     }
 
     /// <summary>

@@ -447,6 +447,13 @@ internal static class CommandBindings
         return result => new Harness.Cli.ProviderServeSettings { Spec = result.GetValue(specArgument) ?? "" };
     }
 
+    internal static Func<ParseResult, Harness.Cli.MeasureSettings> BindMeasureSettings(Command command)
+    {
+        var instanceOption = new Option<string>("--instance") { Description = "The name of this run" };
+        command.Options.Add(instanceOption);
+        return result => new Harness.Cli.MeasureSettings { Instance = result.GetValue(instanceOption) ?? "" };
+    }
+
     internal static Func<ParseResult, Harness.Cli.SessionStopSettings> BindSessionStopSettings(Command command)
     {
         var projectOption = new Option<string>("--project")

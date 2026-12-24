@@ -32,6 +32,7 @@ public static class UiRoutes
         "/api/projects/{id}/agents/{key}/{action}",
         "/api/projects/{id}/memories",
         "/api/projects/{id}/fix",
+        "/api/projects/{id}/measuring",
         "/api/telemetry",
         "/api/update/apply",
         "/api/projects/{id}/blueprints",

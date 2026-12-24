@@ -48,6 +48,12 @@ public sealed class ProviderException(
     public string Tool { get; } = tool;
     public string Hint { get; } = hint;
 
+    /// <summary>
+    /// The server refused the call because too many came in a while: it answers again once its window has passed, so
+    /// nothing is wrong with the question or the server (TASK-0301).
+    /// </summary>
+    public bool RateLimited { get; init; }
+
     private static string Format(string provider, string message, string tool, string hint) =>
         $"{provider}{(tool.Length is 0 ? "" : $" ({tool})")}: {message}{(hint.Length is 0 ? "" : " — " + hint)}";
 }
@@ -83,6 +89,13 @@ public sealed class ProviderNotIndexedException : Exception
 public interface IProviderWarmup : IProvider
 {
     Task WarmAsync(CancellationToken cancellationToken = default);
+}
+
+/// <summary>A provider whose server other harness processes share (TASK-0301).</summary>
+public interface ISharedProvider : IProvider
+{
+    /// <summary>The key of the shared server that answers it; empty when it has a server of its own.</summary>
+    string SharedKey { get; }
 }
 
 /// <summary>

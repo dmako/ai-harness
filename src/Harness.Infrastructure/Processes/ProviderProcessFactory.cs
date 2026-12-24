@@ -13,8 +13,7 @@ public sealed class ProviderProcessFactory(SharedServers? shared = null) : IProv
 {
     /// <summary>A broker for the key runs; false without brokers (no shared server can run then).</summary>
     public bool IsRunning(string key) =>
-        (shared ?? SharedServers.Machine) is { } brokers
-        && brokers.Files.Running().Any(record => string.Equals(record.Key, key, StringComparison.Ordinal));
+        (shared ?? SharedServers.Machine) is { } brokers && brokers.Files.IsRunning(key);
 
     public bool Shares => (shared ?? SharedServers.Machine) is not null;
 

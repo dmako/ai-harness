@@ -92,8 +92,8 @@ public sealed class ArchitectureViewTests
 
     // side effects: a page of two members (more follow), the scopes with their counts and levels
     private const string SideEffects = """
-        {"state":"partial","reason":"asked for 2 of 3 C# files; the rest wait for a later sync: no running roslyn-backed-mcp server holds the workspace",
-         "fix":"harness doctor --fix workspace","source":"roslyn-backed-mcp find_type_mutations 5.5.0","measured_at":"2026-12-22T10:00:00Z","commit":"abc1234",
+        {"state":"partial","reason":"asked for 2 of 3 C# files; the rest wait for the next sync: the measuring was stopped",
+         "askable":true,"source":"roslyn-backed-mcp find_type_mutations 5.5.0","measured_at":"2026-12-22T10:00:00Z","commit":"abc1234",
          "files":2,"total":3,"types":2,"cut":0,
          "scopes":[{"scope":"FieldWrite","members":2,"level":"off"},{"scope":"CollectionWrite","members":0,"level":"off"},{"scope":"IO","members":1,"level":"info"},
                    {"scope":"Network","members":1,"level":"warn"},{"scope":"Process","members":0,"level":"info"},{"scope":"Database","members":0,"level":"info"}],
@@ -871,8 +871,8 @@ public sealed class ArchitectureViewTests
         var s = Architecture(model).SideEffects;
         api.GetsWithQuery.Should().Contain(Root + "/side-effects?offset=0&limit=20");
         s.State.Should().Be("partial");
-        s.Reason.Should().Contain("no running roslyn-backed-mcp server holds the workspace");
-        s.Fix.Should().Be("harness doctor --fix workspace");
+        s.Reason.Should().Contain("the measuring was stopped");
+        s.Askable.Should().BeTrue();
         s.Summary.Should().Be("2 types asked in 2 of 3 C# files");
         s.Chips.Select(c => c.Label).Should().Equal("fields 2", "files 1", "network 1");
         s.Rows.Select(r => (r.Name, r.Level, r.Callers)).Should().Equal(
@@ -940,6 +940,83 @@ public sealed class ArchitectureViewTests
     [InlineData(390, true)]
     [InlineData(1280, false)]
     [InlineData(1280, true)]
+    public Task SideEffectsShowAFailureAskAgainFollowTheProgressAndStop(int width, bool dark) => Ui.RunAsync(async () =>
+    {
+        var api = Api();
+        api.Answers[Root + "/side-effects"] = """
+            {"state":"failed","reason":"asked for 1 of 40 C# files; then it failed: MSBuild was not found","askable":true,
+             "fix":"Ask again starts the server, loads the workspace and asks for the rest","files":1,"total":40,"rows":[],"scopes":[]}
+            """;
+        var (window, _, model) = await OpenAsync("architecture/side-effects", api, width);
+        window.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
+        Ui.Settle();
+        var s = Architecture(model).SideEffects;
+        var view = window.GetVisualDescendants().OfType<ArchitectureView>().Single();
+        var ask = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "SideEffectsAsk");
+        var stop = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "SideEffectsStop");
+        var progress = view.GetVisualDescendants().OfType<ProgressBar>().Single(b => b.Name == "SideEffectsProgress");
+        s.Reason.Should().Contain("MSBuild was not found");
+        s.Fix.Should().StartWith("Ask again");
+        ask.Content.Should().Be("Ask again");
+        (ask.IsEffectivelyVisible, stop.IsEffectivelyVisible, progress.IsEffectivelyVisible).Should().Be((true, false, false));
+        UiChecks.Check(window).Should().BeEmpty();
+
+        // a refused start is shown in place
+        api.Failures[Root + "/measuring"] = System.Net.HttpStatusCode.InternalServerError;
+        ask.Command!.Execute(null);
+        await Ui.UntilAsync(() => s.HasAskError);
+        Ui.Settle();
+        view.GetVisualDescendants().OfType<SelectableTextBlock>().Single(t => t.Name == "SideEffectsAskError").IsEffectivelyVisible.Should().BeTrue();
+        UiChecks.Check(window).Should().BeEmpty();
+        api.Failures.Remove(Root + "/measuring");
+
+        // started: how many files are done, and that it goes on by itself
+        api.Reply = (_, _) =>
+        {
+            api.Answers[Root + "/side-effects"] = Measuring(10);
+            return """{"state":"asking"}""";
+        };
+        ask.Command.Execute(null);
+        await Ui.UntilAsync(() => s.IsMeasuring);
+        Ui.Settle();
+        (api.Posts[^1].Path, api.Posts[^1].Body).Should().Be((Root + "/measuring", """{"action":"start"}"""));
+        s.HasAskError.Should().BeFalse();
+        s.Reason.Should().Contain("10 of 40").And.Contain("by itself");
+        (ask.IsEffectivelyVisible, stop.IsEffectivelyVisible, progress.IsEffectivelyVisible).Should().Be((false, true, true));
+        (progress.Value, progress.Maximum).Should().Be((10, 40));
+        UiChecks.Check(window).Should().BeEmpty();
+
+        // it follows the measurer without a sync
+        api.Answers[Root + "/side-effects"] = Measuring(30);
+        api.Change("""{"projects":["prj_fixture"],"kinds":{"prj_fixture":["measuring"]}}""");
+        await Ui.UntilAsync(() => s.Files is 30);
+        Ui.Settle();
+        progress.Value.Should().Be(30);
+
+        api.Reply = (_, _) =>
+        {
+            api.Answers[Root + "/side-effects"] = SideEffects;
+            return """{"state":"none"}""";
+        };
+        stop.Command!.Execute(null);
+        await Ui.UntilAsync(() => s.State == "partial");
+        Ui.Settle();
+        (api.Posts[^1].Path, api.Posts[^1].Body).Should().Be((Root + "/measuring", """{"action":"stop"}"""));
+        ask.Content.Should().Be("Ask now");
+        (ask.IsEffectivelyVisible, stop.IsEffectivelyVisible, progress.IsEffectivelyVisible).Should().Be((true, false, false));
+        window.Close();
+
+        static string Measuring(int files) =>
+            $$"""
+            {"state":"measuring","reason":"asked for {{files}} of 40 C# files; it goes on by itself in the background","files":{{files}},"total":40,"rows":[],"scopes":[]}
+            """;
+    });
+
+    [Theory]
+    [InlineData(390, false)]
+    [InlineData(390, true)]
+    [InlineData(1280, false)]
+    [InlineData(1280, true)]
     public Task SideEffectsEnableRoslynOnceConfirmed(int width, bool dark) => Ui.RunAsync(async () =>
     {
         const string Endpoint = "/api/tools/roslyn-backed-mcp/enabled";
@@ -982,7 +1059,7 @@ public sealed class ArchitectureViewTests
         api.Reply = (_, _) =>
         {
             api.Answers[Root + "/side-effects"] = """
-                {"state":"waiting","reason":"no sync has asked yet","fix":"harness doctor --fix workspace","rows":[],"scopes":[]}
+                {"state":"waiting","reason":"no sync has asked yet","askable":true,"rows":[],"scopes":[]}
                 """;
             return """{"result":{"name":"roslyn-backed-mcp","changed":true,"path":"config.toml","message":"set it"},"tools":[]}""";
         };
@@ -994,7 +1071,7 @@ public sealed class ArchitectureViewTests
         api.Posts[^1].Body.Should().Be("""{"enabled":true}""");
         button.IsEffectivelyVisible.Should().BeFalse();
         s.HasEnableError.Should().BeFalse();
-        s.Fix.Should().Be("harness doctor --fix workspace");
+        s.Askable.Should().BeTrue();
         model.Services.Toasts.Items.Should().Contain(t => t.Text == "set it");
         window.Close();
     });

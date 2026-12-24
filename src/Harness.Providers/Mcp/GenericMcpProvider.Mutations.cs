@@ -14,8 +14,7 @@ public partial class GenericMcpProvider : IMutationProvider
 {
     private bool? _offersMutations;
 
-    public string MutationsSource =>
-        _configuration.Mutations is { } mapping ? Name + " " + mapping.Tool + " " + PinnedVersion() : "";
+    public string MutationsSource => _configuration.Mutations is { } mapping ? Source(mapping.Tool) : "";
 
     public int MutationsBatch => Math.Max(1, _configuration.Mutations?.Batch ?? 1);
 

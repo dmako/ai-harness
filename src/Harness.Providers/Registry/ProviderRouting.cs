@@ -225,7 +225,8 @@ public static class ProviderRouting
             IProviderWake,
             IProviderCallSource,
             IComplexityProvider,
-            IMutationProvider
+            IMutationProvider,
+            ISharedProvider
     {
         public void SetCallObserver(Action<ProviderResult, ProviderRequest>? observer) =>
             (provider as IProviderCallSource)?.SetCallObserver(observer);
@@ -236,6 +237,8 @@ public static class ProviderRouting
 
         public Task Started =>
             inactive.Length is 0 && provider is IProviderWake wake ? wake.Started : Task.CompletedTask;
+
+        public string SharedKey => (provider as ISharedProvider)?.SharedKey ?? "";
 
         protected string InactiveReason => inactive;
 

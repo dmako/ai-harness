@@ -53,6 +53,9 @@ if (mode is "startup-spawn-exit")
     return;
 }
 using var writes = new SemaphoreSlim(1, 1);
+// rate-limit: "<calls> <window ms>", counted as Roslyn-Backed-MCP does: every answered call of the last window, all
+// sessions together; a refused call is not counted (TASK-0301).
+var answered = new Queue<long>();
 while (await Console.In.ReadLineAsync() is { } line)
 {
     _ = HandleAsync(line);
@@ -147,6 +150,29 @@ async Task HandleAsync(string line)
                 {
                     writes.Release();
                 }
+            }
+            if (await RefusedAsync(tool))
+            {
+                await SendAsync(
+                    new JsonObject
+                    {
+                        ["jsonrpc"] = "2.0",
+                        ["id"] = id,
+                        ["result"] = new JsonObject
+                        {
+                            ["isError"] = true,
+                            ["content"] = new JsonArray(
+                                new JsonObject
+                                {
+                                    ["type"] = "text",
+                                    ["text"] =
+                                        """{"error":true,"category":"RateLimited","message":"The request rate limit was exceeded. Wait for the current rate-limit window to reset, then retry."}""",
+                                }
+                            ),
+                        },
+                    }
+                );
+                return;
             }
             if (Directory.Exists(directory))
             {
@@ -294,6 +320,39 @@ async Task HandleAsync(string line)
     catch (Exception error) when (error is IOException or JsonException or InvalidOperationException)
     {
         await Console.Error.WriteLineAsync(error.GetType().Name);
+    }
+}
+
+async Task<bool> RefusedAsync(string tool)
+{
+    var file = Path.Combine(directory, "rate-limit");
+    if (!File.Exists(file))
+    {
+        return false;
+    }
+
+    await writes.WaitAsync(CancellationToken.None);
+    try
+    {
+        var parts = (await File.ReadAllTextAsync(file)).Split(' ');
+        var now = Environment.TickCount64;
+        while (answered.TryPeek(out var first) && now - first >= long.Parse(parts[1], CultureInfo.InvariantCulture))
+        {
+            answered.Dequeue();
+        }
+
+        if (answered.Count < int.Parse(parts[0], CultureInfo.InvariantCulture))
+        {
+            answered.Enqueue(now);
+            return false;
+        }
+
+        await File.AppendAllTextAsync(Path.Combine(directory, "refused.log"), tool + Environment.NewLine);
+        return true;
+    }
+    finally
+    {
+        writes.Release();
     }
 }
 

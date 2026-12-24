@@ -11,22 +11,23 @@ TASK-0041). TASK-0245 removed that worker.
 ## Exact values from Roslyn-Backed-MCP
 
 The pack's `[complexity]` table maps the server's `get_complexity_metrics` tool.
-By default (`[architecture.complexity.metrics] enabled = true`), the sync measures C#
-files after the providers refresh:
+By default (`[architecture.complexity.metrics] enabled = true`), C# files are
+measured after a sync:
 
 - **Which files:** the files the lexical counter reads, that is `.cs` files that
   are not tests, generated or vendored. A file keeps the values stored for it
   while its content (SHA-256) stays the same. Only new and changed files are
   asked again.
-- **Only from a running server:** files are asked only while a running server
-  holds the workspace, such as an agent session's shared server or one started
-  by `harness doctor --fix workspace`. A sync never starts a server just to
-  measure. Files it cannot measure keep their lexical count. The findings are
-  computed again on the next sync until they are measured.
+- **In the background:** the sync hands the project to the machine's one
+  background measurer and returns ([Side effects](side-effects.md) describes
+  it, TASK-0301). That starts a server when none runs, asks within its rate
+  limit and takes the findings again when it is done. Until then files keep
+  their lexical count.
 - **Batches and time:** ten files go in one call, with `filePaths` and
   `limit = 1000`. Version 5.5.0 has no paging, so an answer of 1000 items is
-  split in half and asked again. `timeout_ms` (default 120 s) bounds one sync's
-  measuring, and the next sync measures the rest.
+  split in half and asked again. `timeout_ms` (default 120 s) only bounds a
+  sync of a program that cannot start the measurer (harness as a library): it
+  measures by itself, from a running server only.
 - **Storage:** the values are stored beside the global configuration in
   `metrics/<project id>/complexity.json`, per file with its hash and the source
   (provider, tool and pinned version). Values from another source or version are

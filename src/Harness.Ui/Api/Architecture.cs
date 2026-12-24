@@ -323,20 +323,29 @@ public sealed class SideEffectsEnable
     public required string Config { get; init; }
 }
 
+/// <summary>POST …/measuring: start asks what waits in the background, stop ends that for the project.</summary>
+public sealed class MeasuringRequest
+{
+    public required string Action { get; init; }
+}
+
 /// <summary>
 /// GET …/side-effects: the C# members that change state (roslyn-backed-mcp's find_type_mutations), a page of them,
 /// highest level first; State and Reason say why none or only some are there.
 /// </summary>
 public sealed class SideEffectsAnswer
 {
-    /// <summary>ready, partial, waiting, failed, unavailable or off.</summary>
+    /// <summary>ready, measuring, partial, waiting, failed, unavailable or off.</summary>
     public required string State { get; init; }
 
     /// <summary>Why the members are missing or incomplete; null when all are there.</summary>
     public string? Reason { get; init; }
 
-    /// <summary>What to run to get them (harness doctor --fix workspace), if anything.</summary>
+    /// <summary>What gets them after a failure, if anything.</summary>
     public string? Fix { get; init; }
+
+    /// <summary>Whether what is missing can be asked for now (POST …/measuring).</summary>
+    public bool Askable { get; init; }
 
     /// <summary>The provider switch that would get them; null when there is none that would work.</summary>
     public SideEffectsEnable? Enable { get; init; }

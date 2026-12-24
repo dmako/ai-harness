@@ -440,17 +440,28 @@
       <views:SectionView.Body>
         <StackPanel x:DataType="vm:SideEffectsSection" Spacing="12">
           <TextBlock Classes="hint" TextWrapping="Wrap"
-                     Text="The C# members that change state when called, and where they write: their own type's fields or collections, or outside the process (files, the network, other processes, a database). Measured by Roslyn-Backed-MCP while it holds the workspace." />
+                     Text="The C# members that change state when called, and where they write: their own type's fields or collections, or outside the process (files, the network, other processes, a database). Answered by Roslyn-Backed-MCP, which harness asks in the background after a sync." />
           <Border Name="SideEffectsReason" Classes="callout" IsVisible="{Binding HasReason}">
             <StackPanel Spacing="4">
               <SelectableTextBlock Classes="small" Text="{Binding Reason}" TextWrapping="Wrap" />
               <WrapPanel ItemSpacing="6" IsVisible="{Binding HasFix}">
                 <TextBlock Classes="muted small" Text="Fix:" VerticalAlignment="Center" />
-                <SelectableTextBlock Classes="mono small" Text="{Binding Fix}" TextWrapping="Wrap" />
+                <SelectableTextBlock Classes="small" Text="{Binding Fix}" TextWrapping="Wrap" />
+              </WrapPanel>
+              <ProgressBar Name="SideEffectsProgress" Minimum="0" Maximum="{Binding Total}" Value="{Binding Files, Mode=OneWay}" IsVisible="{Binding HasProgress}"
+                           AutomationProperties.Name="C# files asked about" />
+              <WrapPanel ItemSpacing="6">
+                <Button Name="SideEffectsAsk" Classes="ghost small" Content="{Binding AskLabel}" AutomationProperties.Name="{Binding AskLabel}"
+                        IsVisible="{Binding Askable}" Command="{Binding AskCommand}" />
+                <Button Name="SideEffectsStop" Classes="ghost small" Content="Stop" AutomationProperties.Name="Stop asking about side effects"
+                        IsVisible="{Binding IsMeasuring}" Command="{Binding StopCommand}" />
               </WrapPanel>
               <Button Name="SideEffectsEnable" Classes="ghost small" HorizontalAlignment="Left" Content="Enable" AutomationProperties.Name="Enable Roslyn-Backed-MCP"
                       IsVisible="{Binding HasEnable}" IsEnabled="{Binding CanEnable}" Command="{Binding EnableCommand}" />
             </StackPanel>
+          </Border>
+          <Border Classes="callout bad" IsVisible="{Binding HasAskError}">
+            <SelectableTextBlock Name="SideEffectsAskError" Classes="small" Text="{Binding AskError}" TextWrapping="Wrap" />
           </Border>
           <Border Classes="callout bad" IsVisible="{Binding HasEnableError}">
             <SelectableTextBlock Name="SideEffectsEnableError" Classes="small" Text="{Binding EnableError}" TextWrapping="Wrap" />

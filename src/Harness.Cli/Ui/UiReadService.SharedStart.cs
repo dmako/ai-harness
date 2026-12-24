@@ -203,6 +203,11 @@ internal sealed partial class UiReadService
             name,
             root
         );
+        if (running && recorded is not { State: "failed" })
+        {
+            await MeasureLoadedAsync(root).ConfigureAwait(false);
+        }
+
         lock (Starts)
         {
             if (Starts.GetValueOrDefault(key) != start)

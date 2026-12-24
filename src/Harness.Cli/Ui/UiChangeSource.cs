@@ -4,6 +4,9 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Harness.Core.Web;
+using Harness.Infrastructure.Architecture.Measuring;
+using Harness.Infrastructure.Architecture.Metrics;
+using Harness.Infrastructure.Architecture.Mutations;
 using Harness.Infrastructure.Projects;
 using Harness.Infrastructure.Storage;
 using Microsoft.Data.Sqlite;
@@ -15,6 +18,7 @@ internal sealed class UiChangeSource(ProjectLifecycle lifecycle, UiProjectCatalo
     : IUiChangeSource
 {
     private readonly Dictionary<string, DatabaseWatch> _databases = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _measured = new(StringComparer.Ordinal);
     private Dictionary<string, JsonObject> _entries = new(StringComparer.Ordinal);
     private string _registryStamp = "";
     private string _workspacesStamp = "";
@@ -64,6 +68,10 @@ internal sealed class UiChangeSource(ProjectLifecycle lifecycle, UiProjectCatalo
                 Add(kinds, id, changed);
             }
         }
+        foreach (var id in _entries.Keys.Where(Measured))
+        {
+            Add(kinds, id, ["measuring"]);
+        }
         // not on the first poll, whose answer nobody gets: what came before it is told by the next one
         foreach (var id in _started ? catalog.Drain() : [])
         {
@@ -95,6 +103,25 @@ internal sealed class UiChangeSource(ProjectLifecycle lifecycle, UiProjectCatalo
             result["agents"] = drained;
         }
         return Task.FromResult(result);
+    }
+
+    /// <summary>
+    /// Whether the background measurer stored answers about the project's C# files, or took it up or finished it, since
+    /// the last poll (TASK-0301): those are files beside the global configuration, not in the project's database.
+    /// </summary>
+    private bool Measured(string id)
+    {
+        var global = lifecycle.GlobalConfigurationPath;
+        string[] files =
+        [
+            MutationStore.For(global, id).Watched,
+            ComplexityStore.For(global, id).Watched,
+            .. MeasureQueue.For(global).Watched(id),
+        ];
+        var stamp = string.Join(' ', files.Select(Stamp));
+        var known = _measured.GetValueOrDefault(id);
+        _measured[id] = stamp;
+        return known is not null && known != stamp;
     }
 
     /// <summary>

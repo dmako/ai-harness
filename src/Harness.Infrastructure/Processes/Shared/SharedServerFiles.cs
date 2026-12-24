@@ -120,6 +120,10 @@ public sealed class SharedServerFiles(string directory)
         return running;
     }
 
+    /// <summary>Whether the server <paramref name="key"/> has a running broker.</summary>
+    public bool IsRunning(string key) =>
+        Running().Any(record => string.Equals(record.Key, key, StringComparison.Ordinal));
+
     private static bool Alive(int pid)
     {
         if (pid <= 0)

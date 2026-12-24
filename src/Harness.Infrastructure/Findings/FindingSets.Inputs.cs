@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Harness.Core.Memory;
 using Harness.Infrastructure.Architecture.Metrics;
+using Harness.Infrastructure.Architecture.Mutations;
 using Harness.Infrastructure.Configuration;
 using Harness.Infrastructure.Git;
 using Harness.Infrastructure.Memory;
@@ -27,7 +28,7 @@ public sealed partial class FindingSets
     /// and project configuration (thresholds, rules, providers); this repository's and its workspace members' HEAD
     /// and changed or untracked paths with size and modification time (members' builds decide which published code
     /// is unused); the file hashes sync recorded; when the NuGet package cache last changed; the constraints,
-    /// decisions and conventions of the project, its workspaces and the user (boundary rules and knowledge drift); the exact C# complexity (TASK-0245); and the
+    /// decisions and conventions of the project, its workspaces and the user (boundary rules and knowledge drift); the exact C# complexity (TASK-0245) and side effects (TASK-0283); and the
     /// configured providers' executables. Providers are not asked: their answers change only with their index,
     /// which a sync refreshes after a change (a refreshing sync never keeps the findings), their configuration or
     /// their executable. Null when an input cannot be read: the findings are then computed.
@@ -72,20 +73,9 @@ public sealed partial class FindingSets
             }
 
             Knowledge(text, token);
-            if (projectId.Length > 0 && Complexity().Metrics.Enabled)
+            if (!Measurements(text))
             {
-                // Files still waiting for a server are measured by a later sync, so the findings are computed again;
-                // with no measurement (no provider measures C# here) the counts from source are all there is.
-                if (ComplexityStore.For(globalConfigurationPath, projectId).Load() is { } measured)
-                {
-                    if (measured.Files.Count < measured.Total)
-                    {
-                        return null;
-                    }
-
-                    text.Append("complexity ").Append(measured.Source).Append(' ').Append(measured.MeasuredAt);
-                    text.Append('\n');
-                }
+                return null;
             }
 
             // the cached package metadata the vulnerable-package findings read (TASK-0141)
@@ -102,6 +92,45 @@ public sealed partial class FindingSets
         { /* Unknown inputs: compute the findings. */
             return null;
         }
+    }
+
+    /// <summary>
+    /// The exact complexity and the side effects the findings are made from. False while files of either still wait: a
+    /// later sync finds more, so the findings are computed again, and the sync notes that files wait. With no
+    /// measurement (no provider measures C# here) there is nothing to add.
+    /// </summary>
+    private bool Measurements(StringBuilder text)
+    {
+        if (projectId.Length is 0)
+        {
+            return true;
+        }
+
+        var settings = ArchitectureSettings();
+        if (
+            settings.Complexity.Metrics.Enabled
+            && ComplexityStore.For(globalConfigurationPath, projectId).Load() is { } measured
+        )
+        {
+            if (measured.Files.Count < measured.Total)
+            {
+                return false;
+            }
+
+            text.Append("complexity ").Append(measured.Source).Append(' ').Append(measured.MeasuredAt).Append('\n');
+        }
+
+        if (settings.Mutations.Enabled && MutationStore.For(globalConfigurationPath, projectId).Load() is { } asked)
+        {
+            if (asked.Files.Count < asked.Total)
+            {
+                return false;
+            }
+
+            text.Append("side effects ").Append(asked.Source).Append(' ').Append(asked.MeasuredAt).Append('\n');
+        }
+
+        return true;
     }
 
     /// <summary>The constraints, decisions and conventions boundary rules and knowledge drift read.</summary>

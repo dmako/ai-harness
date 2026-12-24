@@ -774,7 +774,7 @@ public sealed partial class ComplexitySection : SectionViewModel
     private readonly UiServices _services;
 
     public ComplexitySection(UiServices services, string projectId)
-        : base("Complexity distribution", projectId, ["sync", "findings"])
+        : base("Complexity distribution", projectId, ["sync", "findings", "measuring"])
     {
         _services = services;
         Board = new FindingsBoard(

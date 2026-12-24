@@ -1,11 +1,18 @@
 using System.Runtime.InteropServices;
 using Harness.Cli;
+using Harness.Infrastructure.Architecture.Measuring;
+using Harness.Infrastructure.Configuration;
 using Harness.Infrastructure.Processes.Shared;
 
 try
 {
     // This harness can start the brokers of shared provider servers.
     SharedServers.Machine = new(SharedServerFiles.Machine(), SharedServers.Self());
+    // It can also start the background measurer syncs leave the C# files to (TASK-0301).
+    BackgroundMeasuring.Machine = MeasureCommand.Background(
+        ConfigurationPaths.GlobalPath(),
+        BuildInformation.Current().Version
+    );
 }
 catch (InvalidOperationException)
 {

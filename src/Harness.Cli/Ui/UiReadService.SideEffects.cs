@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json.Nodes;
 using Harness.Core.Architecture;
 using Harness.Core.Web;
+using Harness.Infrastructure.Architecture.Measuring;
 using Harness.Infrastructure.Architecture.Mutations;
 using Harness.Infrastructure.Configuration;
 using Harness.Infrastructure.Tools;
@@ -12,6 +13,9 @@ internal sealed partial class UiReadService
 {
     private const int SideEffectRows = 20;
     private const int MaxSideEffectRows = 500;
+
+    /// <summary>What fixes a failure, on the page itself: its Ask again.</summary>
+    private const string AskAgain = "Ask again starts the server, loads the workspace and asks for the rest";
 
     /// <summary>
     /// Architecture › Side effects (TASK-0283): the C# members the last syncs found changing state, as
@@ -43,7 +47,8 @@ internal sealed partial class UiReadService
         var levels = configuration.Architecture.Mutations;
         var provider = configuration.Providers.Values.Any(p => p.IsEnabled() && p.Mutations is not null);
         var measurement = id.Length > 0 ? MutationStore.For(lifecycle.GlobalConfigurationPath, id).Load() : null;
-        var (state, reason, fix) = SideEffectsState(levels.Enabled, provider, measurement);
+        var measuring = levels.Enabled && id.Length > 0 ? Measuring.State(id) : MeasureState.None;
+        var (state, reason, fix) = SideEffectsState(levels.Enabled, provider, measurement, measuring);
         JsonObject? enable = null;
         if (state is "unavailable")
         {
@@ -62,6 +67,8 @@ internal sealed partial class UiReadService
             ["state"] = state,
             ["reason"] = reason,
             ["fix"] = fix,
+            // whether the page can have the rest asked now
+            ["askable"] = provider && state is "waiting" or "partial" or "failed",
             ["enable"] = enable,
             ["source"] = measurement?.Source ?? "",
             ["measured_at"] = measurement?.MeasuredAt ?? "",
@@ -92,11 +99,15 @@ internal sealed partial class UiReadService
         return answer;
     }
 
-    /// <summary>Why the side effects are (partly) unavailable, and what fixes it; ready answers no reason.</summary>
+    /// <summary>
+    /// Why the side effects are (partly) unavailable, and what fixes it; ready answers no reason. While the background
+    /// measurer works on them they are measuring, whatever the last attempt ended with (TASK-0301).
+    /// </summary>
     private static (string State, string? Reason, string? Fix) SideEffectsState(
         bool enabled,
         bool provider,
-        MutationMeasurement? measurement
+        MutationMeasurement? measurement,
+        MeasureState measuring
     )
     {
         if (!enabled)
@@ -104,14 +115,18 @@ internal sealed partial class UiReadService
             return ("off", "turned off in the configuration ([architecture.mutations] enabled = false)", null);
         }
 
+        if (measuring is not MeasureState.None && (measurement is null || measurement.Files.Count < measurement.Total))
+        {
+            return ("measuring", MeasuringReason(measurement, measuring), null);
+        }
+
         if (measurement is null)
         {
             return provider
                 ? (
                     "waiting",
-                    "no sync has asked about the C# types yet; syncs ask while a roslyn-backed-mcp server holds the"
-                        + " workspace (an agent session, or the fix)",
-                    MutationStore.Fix
+                    "the C# types were not asked about yet; the next sync has it done in the background",
+                    null
                 )
                 : (
                     "unavailable",
@@ -120,30 +135,36 @@ internal sealed partial class UiReadService
                 );
         }
 
-        var files = measurement.Files.Count.ToString(CultureInfo.InvariantCulture);
-        var total = measurement.Total.ToString(CultureInfo.InvariantCulture);
+        var asked = Asked(measurement);
         var stale = provider ? "" : "; roslyn-backed-mcp is no longer enabled here, so these are its last answers";
         if (measurement.Failed)
         {
-            return (
-                "failed",
-                $"asked for {files} of {total} C# files; then it failed: {measurement.Waiting}{stale}",
-                MutationStore.Fix
-            );
+            return ("failed", $"{asked}; then it failed: {measurement.Waiting}{stale}", provider ? AskAgain : null);
         }
 
         if (measurement.Files.Count < measurement.Total)
         {
-            var server = measurement.Waiting?.Contains("server", StringComparison.Ordinal) is true;
-            return (
-                "partial",
-                $"asked for {files} of {total} C# files; the rest wait for a later sync: {measurement.Waiting}{stale}",
-                server ? MutationStore.Fix : null
-            );
+            // cut short with its last words still "being asked": the measurer or the computer ended
+            var why = measurement.Waiting is null or MeasureQuestions.UnderWay ? "" : ": " + measurement.Waiting;
+            return ("partial", $"{asked}; the rest wait for the next sync{why}{stale}", null);
         }
 
         return ("ready", stale.Length is 0 ? null : stale[2..], null);
     }
+
+    private static string Asked(MutationMeasurement measurement) =>
+        $"asked for {measurement.Files.Count.ToString(CultureInfo.InvariantCulture)} of"
+        + $" {measurement.Total.ToString(CultureInfo.InvariantCulture)} C# files";
+
+    private static string MeasuringReason(MutationMeasurement? measurement, MeasureState measuring) =>
+        (measuring, measurement) switch
+        {
+            (MeasureState.Queued, null) => "waiting for its turn; it goes on by itself in the background",
+            (MeasureState.Queued, _) => Asked(measurement)
+                + "; the rest wait for their turn and go on by themselves in the background",
+            (_, null) => "starting; it goes on by itself in the background",
+            _ => Asked(measurement) + "; it goes on by itself in the background",
+        };
 
     /// <summary>
     /// Whether switching Roslyn-Backed-MCP on for this machine would answer this project's side effects (TASK-0291):

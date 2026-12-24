@@ -465,7 +465,9 @@ public sealed class ProjectLifecycle(string? globalConfigurationPath = null, str
                     && Architecture.ArchitectureProviders.MeasuresComplexity(loaded.Value, store)
                 )
                 {
-                    var status = store.Status();
+                    var status = store.Status(
+                        Architecture.Measuring.MeasureQueue.For(GlobalConfigurationPath).State(project.Id)
+                    );
                     inspection = inspection with
                     {
                         Metrics = new(

@@ -48,7 +48,10 @@ internal static class McpMapping
                     CredentialRedactor.Redact(message),
                     tool,
                     CredentialRedactor.Redact(String(Lookup(body.RootElement, "hint")))
-                );
+                )
+                {
+                    RateLimited = RateLimited(message),
+                };
             }
         }
         catch (JsonException)
@@ -60,8 +63,18 @@ internal static class McpMapping
                 ? "tool reported an error without details"
                 : CredentialRedactor.Redact(Utf8Prefix(text, 500, "…")),
             tool
-        );
+        )
+        {
+            RateLimited = RateLimited(text),
+        };
     }
+
+    /// <summary>
+    /// Whether an error is a refusal by the server's rate limit, as Roslyn-Backed-MCP words it ("The request rate limit
+    /// was exceeded. ...", "Rate limit exceeded: ..."): no field says so.
+    /// </summary>
+    private static bool RateLimited(string message) =>
+        message.Contains("rate limit", StringComparison.OrdinalIgnoreCase);
 
     internal static JsonElement Body(CallToolResult result)
     {

@@ -309,25 +309,24 @@ public sealed partial class FindingSets(
 
         try
         {
-            var head = await (await GitRepository.DiscoverAsync(root, token).ConfigureAwait(false))
-                .ReadHeadAsync(token)
-                .ConfigureAwait(false);
-            var outcome = await ExactComplexity
-                .MeasureAsync(
-                    ComplexityStore.For(globalConfigurationPath, projectId),
-                    providers,
-                    root,
-                    head.Commit,
-                    repository
-                        .Files.Where(file =>
-                            file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) && CloneExtractor.Reads(file)
-                        )
-                        .ToArray(),
-                    TimeSpan.FromMilliseconds(complexity.Metrics.TimeoutMs),
-                    token
-                )
-                .ConfigureAwait(false);
+            var commit = await CommitAsync(token).ConfigureAwait(false);
+            var store = ComplexityStore.For(globalConfigurationPath, projectId);
+            var files = Measured(repository);
+            var outcome = InBackground
+                ? ExactComplexity.Stored(store, providers, root, commit, files)
+                : await ExactComplexity
+                    .MeasureAsync(
+                        store,
+                        providers,
+                        root,
+                        commit,
+                        files,
+                        TimeSpan.FromMilliseconds(complexity.Metrics.TimeoutMs),
+                        token
+                    )
+                    .ConfigureAwait(false);
             ComplexitySummary = outcome.Summary;
+            Waits |= outcome.Waits;
             return outcome.Measurement?.AllMembers();
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
@@ -358,21 +357,24 @@ public sealed partial class FindingSets(
 
         try
         {
-            var head = await (await GitRepository.DiscoverAsync(root, token).ConfigureAwait(false))
-                .ReadHeadAsync(token)
-                .ConfigureAwait(false);
-            var outcome = await SideEffects
-                .MeasureAsync(
-                    MutationStore.For(globalConfigurationPath, projectId),
-                    providers,
-                    root,
-                    head.Commit,
-                    repository.Files.Where(MutationTargets.Reads).ToArray(),
-                    TimeSpan.FromMilliseconds(mutations.TimeoutMs),
-                    token
-                )
-                .ConfigureAwait(false);
+            var commit = await CommitAsync(token).ConfigureAwait(false);
+            var store = MutationStore.For(globalConfigurationPath, projectId);
+            var files = Asked(repository);
+            var outcome = InBackground
+                ? SideEffects.Stored(store, providers, root, commit, files)
+                : await SideEffects
+                    .MeasureAsync(
+                        store,
+                        providers,
+                        root,
+                        commit,
+                        files,
+                        TimeSpan.FromMilliseconds(mutations.TimeoutMs),
+                        token
+                    )
+                    .ConfigureAwait(false);
             SideEffectsSummary = outcome.Summary;
+            Waits |= outcome.Waits;
             return outcome.Measurement is { } measurement
                 ? SideEffectsReader.Findings(measurement.AllMembers(), mutations)
                 : [];
@@ -621,7 +623,7 @@ public sealed partial class FindingSets(
         {
             var stamp = database.Path + ".findings-inputs";
             var inputs = await ProjectInputsAsync(token).ConfigureAwait(false);
-            if (keepUnchanged && inputs is not null && StoredInputs(stamp) == inputs)
+            if (keepUnchanged && inputs is not null && StoredInputs(stamp) == inputs && !NeverMeasured(providers))
             {
                 results.Add(new("project", null) { Kept = new FindingStore(database).Current(token).Findings.Count });
             }

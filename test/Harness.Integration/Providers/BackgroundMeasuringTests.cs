@@ -1,0 +1,268 @@
+using System.Text.Json.Nodes;
+using AwesomeAssertions;
+using Harness.Infrastructure.Processes.Shared;
+using Harness.Integration.Sync;
+using Harness.Integration.Web;
+using Xunit;
+
+namespace Harness.Integration.Providers;
+
+/// <summary>
+/// A sync leaves what waits for the C# server to one background measurer (TASK-0301): with the real harness and fake
+/// servers, in a configuration directory and home of its own.
+/// </summary>
+[Collection("Provider processes")]
+public sealed class BackgroundMeasuringTests
+{
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task OneSyncWithoutASessionMeasuresEveryFileTakesTheFindingsAndLeavesNoServer()
+    {
+        using var fixture = await MeasuringFixture.CreateAsync(files: 30);
+
+        var synced = await fixture.CliAsync("sync");
+
+        synced.Code.Should().Be(0, synced.Error);
+        synced
+            .Output.Should()
+            .Contain("side effects asked for 0 of 30 C# files (asked 0, kept 0); the rest are asked in the background");
+        await fixture.UntilMeasuredAsync();
+        var measured = fixture.Mutations()!;
+        (measured.Files.Count, measured.Waiting, measured.Failed).Should().Be((30, null, false));
+        fixture.Starts.Should().ContainSingle();
+        fixture
+            .SideEffectFindings()
+            .Should()
+            .Be(30, "the findings are taken again without another sync: {0}", fixture.Log);
+
+        // nothing waits any more: the next sync starts neither a measurer nor a server, and keeps the findings
+        var again = await fixture.CliAsync("sync");
+        again.Output.Should().Contain("nothing they depend on changed").And.NotContain("in the background");
+        fixture.Starts.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task AProjectFiveTimesTheRateLimitIsMeasuredAfterOneSyncWithoutARefusal()
+    {
+        const int Limit = 40;
+        using var fixture = await MeasuringFixture.CreateAsync(files: 5 * Limit, Limit, windowSeconds: 1);
+        fixture.Server.Write("rate-limit", $"{Limit} 1000");
+
+        (await fixture.CliAsync("sync")).Code.Should().Be(0);
+
+        await fixture.UntilMeasuredAsync();
+        fixture.Mutations()!.Files.Should().HaveCount(5 * Limit);
+        fixture.Calls.Count(call => call is "mutations").Should().Be(5 * Limit);
+        fixture.Refused.Should().BeEmpty("the measurer takes half the limit");
+    }
+
+    [Fact]
+    public async Task TheSyncReturnsWhileTheMeasuringGoesOnAndSeveralSyncsStartOneMeasurer()
+    {
+        using var fixture = await MeasuringFixture.CreateAsync(files: 3);
+        // loading takes until the test lets it end, far longer than any sync
+        fixture.Server.Write("workspace_load.delay", "600000");
+
+        var syncs = await Task.WhenAll(fixture.CliAsync("sync"), fixture.CliAsync("sync"), fixture.CliAsync("sync"));
+
+        syncs.Should().AllSatisfy(sync => sync.Code.Should().Be(0, sync.Error));
+        await MeasuringFixture.EventuallyAsync(() => fixture.Calls.Contains("workspace_load"));
+        var measurer = fixture.Measurer.Read()!;
+        (await fixture.CliAsync("sync")).Code.Should().Be(0);
+        fixture.Measurer.Read()!.Instance.Should().Be(measurer.Instance);
+        fixture.Starts.Should().ContainSingle();
+        fixture.Complete().Should().BeFalse("the syncs did not wait for it");
+    }
+
+    [Fact]
+    public async Task AGitHookLeadsToACompleteMeasurement()
+    {
+        using var fixture = await MeasuringFixture.CreateAsync(files: 4);
+        var installed = await fixture.CliAsync(
+            "hooks",
+            "install",
+            "--kind",
+            "git",
+            "--command",
+            MeasuringFixture.Harness
+        );
+        installed.Code.Should().Be(0, installed.Error);
+        fixture.Mutations().Should().BeNull();
+
+        fixture.Sync.Write("App/Extra.cs", "namespace App;\npublic class Extra { }\n");
+        var committed = await fixture.RunAsync("git", ["-C", fixture.Sync.Root, "add", "-A"]);
+        committed.Code.Should().Be(0, committed.Error);
+        // the output is read to its end, as a Git client does: the background work must not hold it open
+        committed = await fixture.RunAsync("git", ["-C", fixture.Sync.Root, "commit", "-m", "extra"]);
+        committed.Code.Should().Be(0, committed.Error);
+
+        await fixture.UntilMeasuredAsync();
+        fixture.Mutations()!.Files.Should().HaveCount(5);
+    }
+
+    [Fact]
+    public async Task MigrateMeasuresEveryProjectWithOneServerAtATimeAndStopsThemAll()
+    {
+        using var fixture = await MeasuringFixture.CreateAsync(files: 3);
+        using var second = await fixture.AddProjectAsync(files: 4);
+        using var third = await fixture.AddProjectAsync(files: 5);
+        SyncFixture?[] projects = [null, second, third];
+        using var done = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var most = MostServersAsync(fixture.Servers, done.Token);
+
+        var migrated = await fixture.CliAsync("migrate", "--jobs", "3");
+
+        migrated.Code.Should().Be(0, migrated.Error + migrated.Output);
+        await MeasuringFixture.EventuallyAsync(() => projects.All(project => fixture.Complete(project)));
+        await fixture.IdleAsync();
+        await done.CancelAsync();
+        (await most).Should().Be(1);
+        fixture.Starts.Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task AServerAnAgentUsesIsMeasuredWithAnswersItMeanwhileAndGoesOnAfterwards()
+    {
+        const int Limit = 60;
+        using var fixture = await MeasuringFixture.CreateAsync(files: 90, Limit, windowSeconds: 2);
+        fixture.Server.Write("rate-limit", $"{Limit} 2000");
+        await using var session = await SharedServerTests.SessionAsync(fixture.Global, fixture.Sync.Root);
+        (await SharedServerTests.ReferencesAsync(session)).Should().Contain("\"Handle\"");
+        var server = fixture.Servers.Running().Should().ContainSingle().Subject;
+
+        (await fixture.CliAsync("sync")).Code.Should().Be(0);
+        await MeasuringFixture.EventuallyAsync(() => fixture.Calls.Contains("mutations"));
+        var asked = 0;
+        while (!fixture.Complete())
+        {
+            (await SharedServerTests.ReferencesAsync(session))
+                .Should()
+                .Contain("\"Handle\"")
+                .And.NotContain("rate limit");
+            asked++;
+            await Task.Delay(100, Token);
+        }
+
+        asked.Should().BeGreaterThan(5);
+        fixture.Refused.Should().BeEmpty();
+        await MeasuringFixture.EventuallyAsync(() => !fixture.Measurer.IsRunning());
+        fixture.Servers.Running().Should().ContainSingle().Which.BrokerPid.Should().Be(server.BrokerPid);
+        fixture.Starts.Should().ContainSingle();
+        (await SharedServerTests.ReferencesAsync(session)).Should().Contain("\"Handle\"");
+    }
+
+    [Fact]
+    public async Task TheDoctorsWorkspaceFixIsFollowedByTheMeasuring()
+    {
+        using var fixture = await MeasuringFixture.CreateAsync(files: 3);
+
+        var fix = await fixture.CliAsync("doctor", "--fix", "workspace");
+
+        fix.Code.Should().Be(0, fix.Error + fix.Output);
+        await MeasuringFixture.EventuallyAsync(() => fixture.Complete());
+        await MeasuringFixture.EventuallyAsync(() => !fixture.Measurer.IsRunning());
+        fixture.Servers.Running().Should().ContainSingle("the user started this server");
+    }
+
+    [Fact]
+    public async Task SyncNowStartAndAskNowInHarnessUiAreFollowedByTheMeasuringAndStopEndsIt()
+    {
+        using var fixture = await MeasuringFixture.CreateAsync(files: 3);
+        using var second = await fixture.AddProjectAsync(files: 4);
+        using var third = await fixture.AddProjectAsync(files: 60);
+        await using var ui = await UiFixture.StartAsync(fixture.Sync);
+
+        // Sync now
+        var synced = await UiWriteTests.PostAsync(ui.Client, Path("fix"), """{"sync":true}""");
+        ((bool?)synced["ok"]).Should().BeTrue(synced.ToJsonString());
+        await fixture.UntilMeasuredAsync();
+        ((string?)(await EffectsAsync(null))["state"]).Should().Be("ready");
+
+        // Start in the C# sessions loads the workspace
+        var body = new JsonObject { ["project"] = fixture.ProjectId(second), ["provider"] = "fake" }.ToJsonString();
+        _ = await UiWriteTests.PostAsync(ui.Client, "/api/shared-servers/start", body);
+        await MeasuringFixture.EventuallyAsync(() => fixture.Complete(second));
+
+        // Ask now, seen on the page while it goes on, and Stop: what is answered stays
+        var before = await EffectsAsync(third);
+        ((string?)before["state"], (bool?)before["askable"]).Should().Be(("waiting", true));
+        fixture.Server.Write("mutations.delay", "1000");
+        using var follow = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        follow.CancelAfter(TimeSpan.FromSeconds(60));
+        var opened = new TaskCompletionSource();
+        var told = ToldAsync(ui.Client, fixture.ProjectId(third), opened, follow.Token);
+        await opened.Task.WaitAsync(follow.Token);
+        _ = await UiWriteTests.PostAsync(ui.Client, Path("measuring", third), """{"action":"start"}""");
+        await told;
+        await MeasuringFixture.EventuallyAsync(() => fixture.Mutations(third) is { Files.Count: > 0 });
+        var during = await EffectsAsync(third);
+        ((string?)during["state"], (bool?)during["askable"]).Should().Be(("measuring", false));
+        ((string?)during["reason"])
+            .Should()
+            .Match("asked for * of 60 C# files; it goes on by itself in the background");
+        _ = await UiWriteTests.PostAsync(ui.Client, Path("measuring", third), """{"action":"stop"}""");
+        await MeasuringFixture.EventuallyAsync(() => !fixture.Measurer.IsRunning());
+        var after = await EffectsAsync(third);
+        ((string?)after["state"], (bool?)after["askable"]).Should().Be(("partial", true));
+        ((int)after["files"]!).Should().BeInRange(1, 59);
+
+        string Path(string what, SyncFixture? project = null) => $"/api/projects/{fixture.ProjectId(project)}/{what}";
+        async Task<JsonNode> EffectsAsync(SyncFixture? project) =>
+            await UiTests.ReadAsync(ui.Client, Path("side-effects", project));
+    }
+
+    [Fact]
+    public async Task AServerThatRefusesTheLoadIsAFailureWithItsReason()
+    {
+        using var fixture = await MeasuringFixture.CreateAsync(files: 3);
+        fixture.Server.Write("workspace_load.json", """{"error":"MSBuild was not found"}""");
+        fixture.Server.Write("workspace_load.error", "");
+
+        (await fixture.CliAsync("sync")).Code.Should().Be(0);
+
+        await MeasuringFixture.EventuallyAsync(() => fixture.Mutations() is { Failed: true });
+        await fixture.IdleAsync();
+        fixture.Mutations()!.Waiting.Should().Contain("MSBuild was not found");
+        fixture.Complexity()!.Failed.Should().BeTrue();
+    }
+
+    /// <summary>Reads the live updates until one says the project's measuring moved on.</summary>
+    private static async Task ToldAsync(
+        HttpClient client,
+        string project,
+        TaskCompletionSource opened,
+        CancellationToken token
+    )
+    {
+        await using var stream = await client.GetStreamAsync("/api/events", token);
+        using var reader = new StreamReader(stream);
+        while (await reader.ReadLineAsync(token) is { } line)
+        {
+            // the stream's first line says it is open
+            opened.TrySetResult();
+            if (
+                line.Contains(project, StringComparison.Ordinal)
+                && line.Contains("\"measuring\"", StringComparison.Ordinal)
+            )
+            {
+                return;
+            }
+        }
+
+        Assert.Fail("the live updates ended");
+    }
+
+    /// <summary>The most servers seen running at once until cancelled.</summary>
+    private static async Task<int> MostServersAsync(SharedServerFiles servers, CancellationToken token)
+    {
+        var most = 0;
+        while (!token.IsCancellationRequested)
+        {
+            most = Math.Max(most, servers.Running().Count);
+            await Task.Delay(20, CancellationToken.None);
+        }
+
+        return most;
+    }
+}

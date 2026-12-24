@@ -59,7 +59,7 @@ public sealed class UiContractTests
         switched.Result.Message.Should().Contain("[providers.roslyn-backed-mcp]");
         var after = await api.SideEffectsAsync(id, 0, 20, null, Token);
         (after.State, after.Enable).Should().Be(("waiting", null));
-        after.Fix.Should().Be("harness doctor --fix workspace");
+        (after.Fix, after.Askable).Should().Be((null, true), "the page has it asked itself");
     }
 
     [Fact]

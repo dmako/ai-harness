@@ -146,11 +146,10 @@ not the level, so a changed threshold or value shows the same finding as
 changed.
 
 By default (`[architecture.complexity.metrics] enabled = true`), C# members get exact
-values from the `roslyn-backed-mcp` provider (TASK-0245). After the providers
-refresh, a sync measures the C# files whose content changed. It asks the pack's
-`[complexity]` call (`get_complexity_metrics`) in batches, only while a running
-server holds the workspace, and within `timeout_ms`; it never starts a server
-for this. A file keeps its stored values while its content hash stays the same.
+values from the `roslyn-backed-mcp` provider (TASK-0245). After a sync,
+the machine's background measurer (TASK-0301, [Side effects](side-effects.md))
+asks the pack's `[complexity]` call (`get_complexity_metrics`) in batches for
+the C# files whose content changed, starting the server when none runs. A file keeps its stored values while its content hash stays the same.
 The values are stored in one file per project next to the global configuration
 (`metrics/<project id>/complexity.json`), never in the repository or the
 database. Findings use the measured value of the same member (joined by file,

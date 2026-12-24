@@ -11,8 +11,10 @@ namespace Harness.Providers.Mcp;
 /// by a sync when the solution or project files changed, closed when harness no longer needs it, and its state and
 /// readiness written for harness doctor, harness ui and provider_status.
 /// </summary>
-public partial class GenericMcpProvider
+public partial class GenericMcpProvider : ISharedProvider
 {
+    public string SharedKey => _factory is ISharedServerProbe { Shares: true } ? _shared?.Key ?? "" : "";
+
     private readonly CancellationTokenSource _lifetime = new();
     private int _readinessDue;
     private int _warmed;

@@ -89,6 +89,17 @@ public sealed partial class HarnessApi
             : throw new HarnessApiException("packages/task: empty answer");
     }
 
+    /// <summary>
+    /// Has the project's C# files that wait measured in the background (<paramref name="start"/>), or stops that.
+    /// </summary>
+    public Task MeasureAsync(string projectId, bool start, CancellationToken token) =>
+        PostAsync(
+            Project(projectId, "measuring"),
+            new MeasuringRequest { Action = start ? "start" : "stop" },
+            UiJsonContext.Default.MeasuringRequest,
+            token
+        );
+
     /// <summary>A finding's triage: mark (by design, with a reason), task (in a member), or unmark.</summary>
     public Task FindingAsync(string projectId, string action, FindingAction body, CancellationToken token) =>
         PostAsync(Project(projectId, "findings/" + action), body, UiJsonContext.Default.FindingAction, token);

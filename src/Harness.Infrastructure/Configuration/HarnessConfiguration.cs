@@ -73,8 +73,8 @@ public sealed record ArchitectureConfiguration
 
 /// <summary>
 /// Potential side effects (TASK-0283): C# types' mutating members and their mutation scopes, from roslyn-backed-mcp's
-/// workspace. Enabled lets syncs ask about the types of changed C# files while a running server holds it, for at most
-/// TimeoutMs; each scope's level is what a member writing that way is reported as (off, info, warn or problem), the
+/// workspace. Enabled has the types of changed C# files asked after a sync, in the background (TASK-0301); TimeoutMs bounds
+/// a sync that cannot hand that over and asks by itself. Each scope's level is what a member writing that way is reported as (off, info, warn or problem), the
 /// highest of its scopes winning.
 /// </summary>
 public sealed record MutationsConfiguration
@@ -164,8 +164,8 @@ public sealed record ComplexityConfiguration
 
 /// <summary>
 /// Exact C# complexity from roslyn-backed-mcp's workspace (TASK-0245): Enabled (the default, since its real-server tests
-/// passed ten runs in a row on Windows, Linux and macOS) lets syncs measure changed C# files while a running server
-/// holds it; TimeoutMs is how long one sync measures.
+/// passed ten runs in a row on Windows, Linux and macOS) has changed C# files measured after a sync, in the
+/// background (TASK-0301); TimeoutMs bounds a sync that cannot hand that over and measures by itself.
 /// </summary>
 public sealed record MetricsConfiguration
 {
