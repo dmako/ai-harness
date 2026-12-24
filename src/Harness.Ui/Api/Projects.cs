@@ -94,7 +94,7 @@ public sealed class ProjectInfo
 
     /// <summary>How many things wait for a person here (app.js waitingIn): proposals, failing checks, unreadable state.</summary>
     [JsonIgnore]
-    public int Waiting => Live.KnowledgeWaiting + Live.WorkProposals + Live.ChecksFailed + (Live.State is "ok" ? 0 : 1);
+    public int Waiting => Live.KnowledgeWaiting + Live.WorkProposals + Live.ChecksFailed + (Live.Unreadable ? 1 : 0);
 }
 
 /// <summary>A project's live state (ProjectOverview.InspectAsync): readable or not, what waits, and its code's state.</summary>
@@ -106,6 +106,14 @@ public sealed class ProjectLive
     /// <summary>Why the code index is stale ("" or absent while it is fresh): a reason, not a flag.</summary>
     public string? Stale { get; init; }
     public string? Detail { get; init; }
+
+    /// <summary>The server still reads it: nothing is known yet, good or bad.</summary>
+    [JsonIgnore]
+    public bool Checking => State is "checking";
+
+    /// <summary>Its state was read and is not ok: <see cref="Detail"/> says why.</summary>
+    [JsonIgnore]
+    public bool Unreadable => State is not ("ok" or "checking");
     public required int PendingProposals { get; init; }
     public required int PendingArchProposals { get; init; }
     public required int PendingTaskProposals { get; init; }
@@ -132,13 +140,14 @@ public sealed class ProjectLive
     [JsonIgnore]
     public int WorkProposals => PendingArchProposals + PendingTaskProposals + PendingBlueprintProposals;
 
-    /// <summary>ok, stale, warn or bad (app.js stateKind): the shape the sidebar draws.</summary>
+    /// <summary>ok, stale, warn, bad (app.js stateKind) or checking: the shape the sidebar draws.</summary>
     [JsonIgnore]
     public string Kind =>
         State switch
         {
             "ok" => Stale is { Length: > 0 } ? "stale" : "ok",
             "missing" or "error" => "bad",
+            "checking" => "checking",
             _ => "warn",
         };
 
@@ -172,6 +181,10 @@ public sealed class ProjectLive
             "stale" => "stale index",
             _ => State.Replace('_', ' '),
         };
+
+    /// <summary>The state in words, with why it is not known or cannot be read.</summary>
+    [JsonIgnore]
+    public string Tip => State is not "ok" && Detail is { Length: > 0 } detail ? $"{Words}: {detail}" : Words;
 }
 
 /// <summary>POST /api/projects/{id}/rename and /api/workspaces/{name}/rename: what changes; null stays.</summary>

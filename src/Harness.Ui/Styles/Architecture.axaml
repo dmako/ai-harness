@@ -57,6 +57,7 @@
     <Setter Property="CornerRadius" Value="12" />
     <Setter Property="Padding" Value="8,3" />
   </Style>
+  <Style Selector="TextBlock.health-dot"><Setter Property="Foreground" Value="{DynamicResource Muted}" /></Style>
   <Style Selector="TextBlock.health-dot.g-ok"><Setter Property="Foreground" Value="{DynamicResource GoodInk}" /></Style>
   <Style Selector="TextBlock.health-dot.g-warn"><Setter Property="Foreground" Value="{DynamicResource GoldInk}" /></Style>
   <Style Selector="TextBlock.health-dot.g-bad"><Setter Property="Foreground" Value="{DynamicResource Critical}" /></Style>

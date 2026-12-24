@@ -1,4 +1,6 @@
 using System.Net;
+using System.Net.Sockets;
+using System.Runtime.Versioning;
 using System.Text.Json;
 
 namespace Harness.Ui.Hosting;
@@ -33,8 +35,7 @@ public sealed class UiProbe(HttpMessageHandler handler) : IDisposable
     public const string Identity = "harness ui";
 
     /// <summary>
-    /// How long a connection may take before nothing listens there. Windows needs about 2 s to report that a port of
-    /// this computer is closed.
+    /// How long a connection may take before nothing listens there.
     /// </summary>
     public static TimeSpan ConnectTimeout { get; } = TimeSpan.FromSeconds(3);
 
@@ -46,7 +47,53 @@ public sealed class UiProbe(HttpMessageHandler handler) : IDisposable
     };
 
     /// <summary>A handler that tells a connection never made from an answer that is late.</summary>
-    public static SocketsHttpHandler CreateHandler() => new() { ConnectTimeout = ConnectTimeout, AllowAutoRedirect = false };
+    public static SocketsHttpHandler CreateHandler() =>
+        new()
+        {
+            ConnectTimeout = ConnectTimeout,
+            AllowAutoRedirect = false,
+            ConnectCallback = ConnectAsync,
+        };
+
+    private static async ValueTask<Stream> ConnectAsync(SocketsHttpConnectionContext context, CancellationToken token)
+    {
+#pragma warning disable CA2000 // the returned stream owns it
+        var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+#pragma warning restore CA2000
+        try
+        {
+            if (OperatingSystem.IsWindows() && context.InitialRequestMessage.RequestUri is { IsLoopback: true })
+            {
+                TakeFirstRefusal(socket);
+            }
+            await socket.ConnectAsync(context.DnsEndPoint, token);
+            return new NetworkStream(socket, ownsSocket: true);
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Windows asks a closed port again three times, 0.5 s apart, so a refusal takes 2 s. On this computer the first
+    /// one is final (libuv connects to loopback the same way).
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    private static void TakeFirstRefusal(Socket socket)
+    {
+        // SIO_TCP_INITIAL_RTO with TCP_INITIAL_RTO_PARAMETERS { Rtt = 0xFFFF (the default), MaxSynRetransmissions = 0xFE (none) }
+        const int InitialRto = unchecked((int)0x98000011);
+        try
+        {
+            socket.IOControl(InitialRto, [0xFF, 0xFF, 0xFE, 0], null);
+        }
+        catch (SocketException)
+        {
+            // not offered here: the refusal only takes longer
+        }
+    }
 
     /// <summary>Asks once and waits for the answer until <paramref name="token"/> is cancelled.</summary>
     /// <returns>Never <see cref="UiServerProbe.Silent"/>: that is for the caller who stops waiting.</returns>

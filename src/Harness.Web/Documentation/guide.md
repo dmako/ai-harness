@@ -291,9 +291,15 @@ project and from any page; the row's state mark says why the project is not
 synced. One sync per project runs at a time: asking again while it runs (from
 the page, the sidebar, Health or another browser) joins it.
 
-The lists do not wait for slow checks. A project that takes longer than a
-second to read shows as still being read, or as it was last seen, and one
-that cannot be read says why; the others are not held up. Whether
+harness ui shows itself first and fills in the rest as it is read: the
+sidebar with every project's name, then each project's state. A project that
+takes longer than a second to read shows three quiet dots, or its state as
+it was last seen, until it is read. It is not counted as waiting or failing
+meanwhile, the other projects are not held up, and its own page can be
+opened: its sections fill in as soon as harness has read it. A project whose
+state cannot be read says why, in its row's tip and on its page, where
+**Retry** reads it again. If the list of projects itself could not be
+loaded, the page says why, also with **Retry**. Whether
 codebase-memory's `auto_index` is on is asked once for all projects, so its
 warning can join a project's count a moment after the list appears. A change
 you make to that setting outside harness ui shows when you open Health, or

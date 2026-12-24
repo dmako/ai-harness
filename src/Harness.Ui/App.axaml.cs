@@ -22,8 +22,10 @@ public sealed class UiStartup
     public Func<IProgress<string>, CancellationToken, Task>? Connect { get; init; }
 
     /// <summary>
-    /// Told how far the start got (the release smoke check): "window" once the window opened, "ui" once the main view
-    /// loaded its lists, or "failed: " and why it could not connect.
+    /// Told how far the start got (the release smoke check): "window" once the window opened, "server" once
+    /// <see cref="Connect"/> found or started harness ui, "shell" once the main view is there
+    /// without its lists, "names" once the sidebar has every project, "ui" once the lists with their states are
+    /// loaded, or "failed: " and why it could not connect.
     /// </summary>
     public Action<string>? Reached { get; init; }
 
@@ -86,6 +88,7 @@ public sealed partial class App : Application
             try
             {
                 await connect(new Progress<string>(status.Report), CancellationToken.None);
+                startup.Reached?.Invoke("server");
             }
             catch (Hosting.UiServerException exception)
             {
@@ -96,15 +99,27 @@ public sealed partial class App : Application
         }
         var model = new MainViewModel(new UiServices(startup.Api, startup.Host));
         host.Content = new MainView { DataContext = model };
+        if (startup.Reached is { } reached)
+        {
+            model.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(MainViewModel.SidebarLoading) && !model.SidebarLoading && model.Error is null)
+                {
+                    reached("names");
+                }
+            };
+        }
+        var started = model.StartAsync(CancellationToken.None);
+        startup.Reached?.Invoke("shell");
         if (startup.Ready is not { } ready)
         {
-            await model.StartAsync(CancellationToken.None);
+            await started;
             startup.Reached?.Invoke("ui");
             return;
         }
         try
         {
-            await model.StartAsync(CancellationToken.None);
+            await started;
             startup.Reached?.Invoke("ui");
             if (model.Error is { } error)
             {

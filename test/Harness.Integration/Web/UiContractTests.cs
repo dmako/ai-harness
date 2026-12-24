@@ -94,6 +94,9 @@ public sealed class UiContractTests
         var workspace = (await api.WorkspacesAsync(Token)).Should().ContainSingle().Subject;
         workspace.DisplayName.Should().Be("Main workspace");
         workspace.Members.Should().ContainSingle(m => m.ProjectId == id);
+        // the same without waiting for a state: what the start shows first
+        (await api.KnownProjectsAsync(Token)).Select(p => p.DisplayName).Should().Equal("Fixture project");
+        (await api.KnownWorkspacesAsync(Token)).Single().Members.Should().ContainSingle(m => m.ProjectId == id);
 
         // the Board, and a write that round-trips
         var board = await api.BoardAsync(id, Token);

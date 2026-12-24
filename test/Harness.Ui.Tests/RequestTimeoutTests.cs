@@ -276,6 +276,8 @@ public sealed class RequestTimeoutTests
                 {
                     // ALiveChangeWhoseListsTimeOutKeepsThePageAndTheNextChangeLoadsThemAgain
                     ["MainViewModel.Applied"] = 1,
+                    // StartTests.ListsThatFailWhenTheStreamOpensKeepThePage
+                    ["MainViewModel.Connected"] = 1,
                     // SidebarOrderTests.AMoveThatTimesOutIsAToastAndLeavesTheSidebarAsItWas
                     ["Sidebar.Released"] = 1,
                     ["Sidebar.Keyed"] = 1,

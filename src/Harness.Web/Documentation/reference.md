@@ -1380,7 +1380,11 @@ The default listener is `127.0.0.1:17477`, or `HARNESS_UI_ADDR` when that is set
 nothing, so it answers at once, even while the project list is still being
 read. Releases before 0.21 do not have it.
 
-The desktop app asks it before anything else:
+`GET /api/projects` and `GET /api/workspaces` wait up to a second for the
+projects' states. With `?wait=0` they answer at once, each project with its
+state as last read, or `checking`: harness ui shows the names with that.
+
+The desktop app asks for the version before anything else:
 
 - **harness ui answers:** the app uses it and leaves it running when it
   closes. It recognises a harness ui from before 0.21 too.

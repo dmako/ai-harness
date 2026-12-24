@@ -49,8 +49,18 @@ public sealed class WorkspaceContext(UiServices services, WorkspaceInfo workspac
 }
 
 /// <summary>A member's card on the workspace's Overview (app.js memberTile): its state, what waits, context hits, agents.</summary>
-public sealed record MemberTile(ProjectInfo Project)
+public sealed class MemberTile(ProjectInfo project) : ObservableObject
 {
+    public ProjectInfo Project { get; private set; } = project;
+
+    /// <summary>A reload's figures for the same member: the card stays and shows them.</summary>
+    public void Update(ProjectInfo project)
+    {
+        Project = project;
+        // every line is read from the project
+        OnPropertyChanged(string.Empty);
+    }
+
     public string Name => Project.DisplayName;
     public string Href => Route.ProjectHref(Project.Id);
     public string Kind => Project.Live.Kind;
@@ -123,7 +133,14 @@ public sealed partial class WorkspaceOverviewViewModel : ObservableObject, IDisp
     public void Update()
     {
         var sorted = _context.Members.OrderByDescending(p => p.Waiting).ThenBy(p => p.DisplayName, StringComparer.OrdinalIgnoreCase).ToArray();
-        Lists.Sync(Tiles, sorted.Take(Cap).Select(p => new MemberTile(p)));
+        Lists.Sync(
+            Tiles,
+            sorted.Take(Cap),
+            p => p.Id,
+            tile => tile.Project.Id,
+            p => new MemberTile(p),
+            (tile, p) => tile.Update(p)
+        );
         AllLabel = sorted.Length > Cap ? $"All {sorted.Length} projects →" : null;
         OnPropertyChanged(nameof(HasAll));
         OnPropertyChanged(nameof(NoMembers));

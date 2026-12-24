@@ -23,7 +23,7 @@ public sealed partial class ProjectSync(string projectId) : ObservableObject
     [NotifyPropertyChangedFor(nameof(Needed), nameof(ShowNotice), nameof(Tip), nameof(Heading))]
     public partial string Reason { get; private set; } = "";
 
-    /// <summary>The project's state in words (the sidebar's state mark).</summary>
+    /// <summary>The project's state in words, with why it cannot be read (the sidebar's state mark).</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Tip))]
     public partial string Words { get; private set; } = "";
@@ -88,7 +88,7 @@ public sealed partial class ProjectSync(string projectId) : ObservableObject
         ArgumentNullException.ThrowIfNull(project);
         var live = project.Live;
         Name = project.DisplayName;
-        Words = live.Words;
+        Words = live.Tip;
         Reason = live.State switch
         {
             "ok" => live.Stale ?? "",

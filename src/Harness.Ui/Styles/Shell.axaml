@@ -147,6 +147,8 @@
 
   <!-- state shapes (app.js stateGlyph): a shape per state, never colour alone -->
   <Style Selector="c|Icon.state">
+    <!-- a state not known yet (still being read) stays quiet; the known ones colour it below -->
+    <Setter Property="Foreground" Value="{DynamicResource Muted}" />
     <Setter Property="Size" Value="14" />
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>

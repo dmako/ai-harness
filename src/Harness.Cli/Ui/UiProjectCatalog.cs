@@ -81,13 +81,21 @@ internal sealed class UiProjectCatalog(ProjectLifecycle lifecycle)
         }
     }
 
-    public async Task<IReadOnlyList<JsonObject>> ListAsync(CancellationToken token)
+    /// <summary>
+    /// The registered projects with their state. With <paramref name="wait"/> false the answer comes at once, each
+    /// state as it was last seen: a page's first look, whose next list waits as any other for the inspections this one
+    /// started.
+    /// </summary>
+    public async Task<IReadOnlyList<JsonObject>> ListAsync(CancellationToken token, bool wait = true)
     {
         var projects = Registered();
         var runs = projects.Select(Refresh).ToArray();
         try
         {
-            await Task.WhenAll(Awaited(runs)).WaitAsync(Patience, token);
+            if (wait)
+            {
+                await Task.WhenAll(Awaited(runs)).WaitAsync(Patience, token);
+            }
         }
         catch (TimeoutException)
         { /* The slow ones follow as changes. */
@@ -104,12 +112,13 @@ internal sealed class UiProjectCatalog(ProjectLifecycle lifecycle)
             List<JsonObject> answers = [];
             foreach (var (project, run) in projects.Zip(runs))
             {
-                if (run.Answer is null)
+                var answer = run.Answer ?? _entries.GetValueOrDefault(Text(project, "id"))?.Answer ?? Unread(project);
+                if (wait && run.Answer is null)
                 {
-                    run.Instead = _entries.GetValueOrDefault(Text(project, "id"))?.Answer ?? Unread(project);
+                    run.Instead = answer;
                 }
 
-                answers.Add((JsonObject)(run.Answer ?? run.Instead!).DeepClone());
+                answers.Add((JsonObject)answer.DeepClone());
             }
 
             return answers;

@@ -8,50 +8,102 @@ using Harness.Ui.Services;
 
 namespace Harness.Ui.ViewModels;
 
-/// <summary>A project's row in the sidebar or a workspace card (app.js navProject): its name, state shape and badge.</summary>
-public sealed record NavProject(string Id, string Name, string Href, string StateKind, string StateWords, int Waiting, bool Current)
+/// <summary>
+/// A project's row in the sidebar or a workspace card (app.js navProject): its name, state shape and badge. One row
+/// stays for the project and is told what changed, so it keeps its controls and its place while states arrive.
+/// </summary>
+public sealed partial class NavProject(string id, ProjectSync? sync = null, ProjectLanguage? language = null) : ObservableObject
 {
-    public string ContextLine { get; init; } = "Context hits: N/A";
-    public string AgentLine { get; init; } = "Agents: N/A";
+    public string Id { get; } = id;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Mark))]
+    public partial string Name { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial string Href { get; private set; } = "";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StateIcon), nameof(NothingWaiting))]
+    public partial string StateKind { get; private set; } = "checking";
+
+    /// <summary>Its state in words, with why it cannot be read.</summary>
+    [ObservableProperty]
+    public partial string StateWords { get; private set; } = "";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasWaiting), nameof(NothingWaiting), nameof(WaitingTip))]
+    public partial int Waiting { get; private set; }
+
+    [ObservableProperty]
+    public partial bool Current { get; private set; }
+
+    [ObservableProperty]
+    public partial string ContextLine { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial string AgentLine { get; private set; } = "";
 
     /// <summary>The project's language badge on Home; the same object for the project's whole life on the page.</summary>
-    public ProjectLanguage Lang { get; init; } = ProjectLanguage.None;
+    public ProjectLanguage Lang { get; } = language ?? ProjectLanguage.None;
 
-    /// <summary>
-    /// Its sync (why it is not synced, a sync running): the same object for the project's whole life on the page, so a
-    /// change reaches the row's mark and menu alone and the row is kept.
-    /// </summary>
-    public ProjectSync Sync { get; init; } = ProjectSync.None;
+    /// <summary>Its sync (why it is not synced, a sync running); the same object for the project's whole life on the page.</summary>
+    public ProjectSync Sync { get; } = sync ?? ProjectSync.None;
 
     public string Language => Lang.Text;
     public bool HasLanguage => Lang.HasText;
     public string Mark => ProjectInfo.MarkFor(Name);
     public string MarkColor => ProjectInfo.MarkColorFor(Id);
     public bool HasWaiting => Waiting > 0;
+
+    /// <summary>Known to have nothing waiting (not while it is still being read).</summary>
+    public bool NothingWaiting => Waiting is 0 && StateKind is not "checking";
+
     public string WaitingTip => $"{Waiting} waiting for you: proposals, failing checks or unreadable state";
     public string StateIcon => Shell.StateIcon(StateKind);
 
-    public static NavProject Of(ProjectInfo p, Route route, string view, Func<string, ProjectSync>? sync = null) =>
-        new NavProject(
-            p.Id,
-            p.DisplayName,
-            Route.ProjectHref(p.Id, view),
-            p.Live.Kind,
-            p.Live.Words,
-            p.Waiting,
-            route.Page is "project" && route.Id == p.Id
-        )
-        {
-            ContextLine = p.Live.ContextAnswers30d > 0 ? $"{Overview.Pct(p.Live.ContextHitRate30d)} context hits" : "Context hits: N/A",
-            AgentLine = p.LastMcp is { Length: > 0 } at ? "Agents " + Shell.Ago(at) : "Agents: N/A",
-            Sync = sync?.Invoke(p.Id) ?? ProjectSync.None,
-        };
+    /// <summary>Takes the project's newer list entry, and whether <paramref name="route"/> is on it.</summary>
+    public void Show(ProjectInfo p, Route route, string view)
+    {
+        ArgumentNullException.ThrowIfNull(p);
+        ArgumentNullException.ThrowIfNull(route);
+        Name = p.DisplayName;
+        Href = Route.ProjectHref(p.Id, view);
+        StateKind = p.Live.Kind;
+        StateWords = p.Live.Tip;
+        Waiting = p.Waiting;
+        Current = route.Page is "project" && route.Id == p.Id;
+        ContextLine = p.Live.ContextAnswers30d > 0 ? $"{Overview.Pct(p.Live.ContextHitRate30d)} context hits" : "Context hits: N/A";
+        AgentLine = p.LastMcp is { Length: > 0 } at ? "Agents " + Shell.Ago(at) : "Agents: N/A";
+    }
+
+    /// <summary>Makes <paramref name="rows"/> show <paramref name="projects"/>: a project's row stays its row.</summary>
+    public static void Follow(
+        ObservableCollection<NavProject> rows,
+        IEnumerable<ProjectInfo> projects,
+        Route route,
+        string view,
+        Func<string, NavProject> create
+    ) =>
+        Lists.Sync(
+            rows,
+            projects,
+            p => p.Id,
+            row => row.Id,
+            p =>
+            {
+                var row = create(p.Id);
+                row.Show(p, route, view);
+                return row;
+            },
+            (row, p) => row.Show(p, route, view)
+        );
 }
 
 /// <summary>
 /// A project's language badge on Home (its stack's badge or language), filled in when the stack answers. One per
-/// project, shared by the project's cards: the answer reaches only the badge's binding, so the card records stay equal
-/// and Lists.Sync keeps their controls (a new language once replaced whole workspace cards, TASK-0225).
+/// project, shared by the project's cards: the answer reaches only the badge's binding (a new language once replaced
+/// whole workspace cards, TASK-0225).
 /// </summary>
 public sealed partial class ProjectLanguage : ObservableObject
 {
@@ -65,10 +117,7 @@ public sealed partial class ProjectLanguage : ObservableObject
     public bool HasText => Text.Length > 0;
 }
 
-/// <summary>
-/// Whether a workspace's projects show in the sidebar (app.js ws-open.&lt;name&gt;): one per workspace, kept across live
-/// updates and navigation so a row never flickers open.
-/// </summary>
+/// <summary>Whether a workspace's projects show in the sidebar (app.js ws-open.&lt;name&gt;).</summary>
 public sealed partial class WorkspaceFold : ObservableObject
 {
     [ObservableProperty]
@@ -82,41 +131,111 @@ public sealed record ProjectStateCount(string Kind, int Count)
     public string Words => $"{Count} {Shell.StateWord(Kind)}";
 }
 
-/// <summary>A workspace in the sidebar: its name and badge, and its first projects (at most 8, app.js NAV_CAP).</summary>
-public sealed record NavWorkspace(string Name, string Title, string Href, int Waiting, bool Current, IReadOnlyList<NavProject> Members, int MoreCount)
+/// <summary>
+/// A workspace in the sidebar or on Home: its name and badge, and its first projects (at most 8, app.js NAV_CAP). One
+/// card stays for the workspace, and its members' rows in it, while their states arrive and change.
+/// </summary>
+public sealed partial class NavWorkspace(string name, Func<string, NavProject> row) : ObservableObject
 {
-    /// <summary>Whether its projects show (the sidebar's toggle); Home's cards leave it open.</summary>
-    public WorkspaceFold Fold { get; init; } = new();
+    private static readonly string[] Kinds = ["bad", "warn", "stale", "ok"];
 
-    /// <summary>Its id (ws_…), which keeps its place in the sidebar's order across renames.</summary>
-    public string Id { get; init; } = "";
+    public string Name { get; } = name;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ToggleName))]
+    public partial string Title { get; private set; } = "";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasWaiting))]
+    public partial int Waiting { get; private set; }
+
+    [ObservableProperty]
+    public partial bool Current { get; private set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasMore), nameof(MoreText))]
+    public partial int MoreCount { get; private set; }
 
     /// <summary>All its projects, shown or not.</summary>
-    public int Count { get; init; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CountTip), nameof(MoreText))]
+    public partial int Count { get; private set; }
 
-    /// <summary>Its projects by state, the worst first, for the collapsed row.</summary>
-    public IReadOnlyList<ProjectStateCount> States { get; init; } = [];
+    public ObservableCollection<NavProject> Members { get; } = [];
 
+    /// <summary>Whether its projects show (the sidebar's toggle); Home's cards leave it open.</summary>
+    public WorkspaceFold Fold { get; } = new();
+
+    /// <summary>Its projects by state, the worst first, for the collapsed row; one still being read is not counted.</summary>
+    public ObservableCollection<ProjectStateCount> States { get; } = [];
+
+    public string Href => Route.WorkspaceHref(Name);
     public string ToggleName => $"Show or hide the projects of {Title}";
     public string CountTip => Shell.Plural(Count, "project");
     public bool HasWaiting => Waiting > 0;
     public bool HasMore => MoreCount > 0;
-    public string MoreText => $"All {Members.Count + MoreCount} projects →";
+    public string MoreText => $"All {Count} projects →";
     public string MoreHref => Route.WorkspaceHref(Name, "members");
 
-    public bool Equals(NavWorkspace? other) =>
-        other is not null
-        && Name == other.Name
-        && Title == other.Title
-        && Waiting == other.Waiting
-        && Current == other.Current
-        && MoreCount == other.MoreCount
-        && Count == other.Count
-        && ReferenceEquals(Fold, other.Fold)
-        && States.SequenceEqual(other.States)
-        && Members.SequenceEqual(other.Members);
+    /// <summary>
+    /// Takes the workspace's newer entry: its first <paramref name="cap"/> projects by name, or in the sidebar's
+    /// <paramref name="order"/> (past the cap, those waiting and the current one are kept), and how many more there are.
+    /// </summary>
+    public void Show(
+        WorkspaceInfo w,
+        IReadOnlyList<ProjectInfo> projects,
+        Route route,
+        int cap,
+        IReadOnlyList<string>? order = null
+    )
+    {
+        ArgumentNullException.ThrowIfNull(w);
+        ArgumentNullException.ThrowIfNull(route);
+        var members = w.Members.Select(m => projects.FirstOrDefault(p => p.Id == m.ProjectId)).OfType<ProjectInfo>().ToArray();
+        var byName = SidebarOrdering.Arrange(members, p => p.Id, p => p.DisplayName, order);
+        var keep = members
+            .OrderByDescending(p => p.Waiting)
+            .ThenByDescending(p => p.Id == route.Id)
+            .ThenBy(p => p.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .Take(cap)
+            .Select(p => p.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        var shown = members.Length <= cap ? [.. byName] : byName.Where(p => keep.Contains(p.Id)).ToArray();
+        Title = w.DisplayName;
+        Waiting = members.Sum(p => p.Waiting);
+        Current = route.Page is "workspace" && route.Workspace == w.Name;
+        Count = members.Length;
+        MoreCount = members.Length - shown.Length;
+        NavProject.Follow(Members, shown, route, route.Page is "project" ? route.View : "", row);
+        Lists.Sync(
+            States,
+            Kinds.Select(kind => new ProjectStateCount(kind, members.Count(p => p.Live.Kind == kind))).Where(c => c.Count > 0)
+        );
+    }
 
-    public override int GetHashCode() => HashCode.Combine(Name, Waiting, Current, Members.Count);
+    /// <summary>Makes <paramref name="cards"/> show <paramref name="workspaces"/>: a workspace's card stays its card.</summary>
+    public static void Follow(
+        ObservableCollection<NavWorkspace> cards,
+        IEnumerable<WorkspaceInfo> workspaces,
+        Func<string, NavProject> row,
+        Action<NavWorkspace, WorkspaceInfo> show
+    )
+    {
+        ArgumentNullException.ThrowIfNull(show);
+        Lists.Sync(
+            cards,
+            workspaces,
+            w => w.Name,
+            card => card.Name,
+            w =>
+            {
+                var card = new NavWorkspace(w.Name, row);
+                show(card, w);
+                return card;
+            },
+            show
+        );
+    }
 }
 
 /// <summary>A tab of a page's views (app.js projectHead/workspaceHead): its badge, red for Health's failing checks.</summary>
@@ -139,6 +258,9 @@ public abstract class PageViewModel : ObservableObject, IDisposable
 
     protected virtual void Dispose(bool disposing) { }
 }
+
+/// <summary>The page's place while the project or workspace it shows is not known yet: the lists are being read.</summary>
+public sealed class LoadingPage : PageViewModel;
 
 /// <summary>A message instead of a page: an unknown project or workspace (app.js's texts), with a link Home.</summary>
 public sealed class MessagePage(string message) : PageViewModel
@@ -197,13 +319,17 @@ public sealed partial class HomePage : PageViewModel
         var inWorkspace = workspaces.SelectMany(w => w.Members.Select(m => m.ProjectId)).ToHashSet(StringComparer.Ordinal);
         var knowledge = projects.Sum(p => p.Live.KnowledgeWaiting);
         var work = projects.Sum(p => p.Live.WorkProposals);
-        var failing = projects.Count(p => p.Live.ChecksFailed > 0 || p.Live.State is not "ok");
+        var failing = projects.Count(p => p.Live.ChecksFailed > 0 || p.Live.Unreadable);
+        var checking = projects.Count(p => p.Live.Checking);
         var waiting = projects.Where(p => p.Waiting > 0).ToArray();
         var states = new[] { ("bad", "unreadable"), ("warn", "needs a fix"), ("stale", "stale index") }
             .Select(k => (Count: projects.Count(p => p.Live.Kind == k.Item1), Word: k.Item2))
             .Where(k => k.Count > 0)
             .Select(k => $"{k.Count} {k.Word}")
+            .Concat(checking > 0 ? [$"{checking} still being read"] : [])
             .ToArray();
+        // nothing is known to wait, or to fail, only once every project has been read
+        string Nothing(string words) => checking > 0 ? Shell.BeingRead(checking) : words;
         Lists.Sync(
             Tiles,
             [
@@ -211,30 +337,26 @@ public sealed partial class HomePage : PageViewModel
                 new(
                     "Waiting for you",
                     Text(waiting.Sum(p => p.Waiting)),
-                    waiting.Length > 0 ? $"in {Shell.Plural(waiting.Length, "project")}: the badges in the sidebar" : "nothing waiting"
+                    waiting.Length > 0 ? $"in {Shell.Plural(waiting.Length, "project")}: the badges in the sidebar" : Nothing("nothing waiting")
                 ),
                 new(
                     "Proposals to review",
                     Text(knowledge + work),
-                    knowledge + work > 0 ? $"{knowledge} knowledge · {work} tasks" : "nothing waiting"
+                    knowledge + work > 0 ? $"{knowledge} knowledge · {work} tasks" : Nothing("nothing waiting")
                 ),
                 new(
                     "Failing checks",
                     Text(failing),
                     failing > 0
                         ? $"{Shell.Plural(failing, "project")} with a failing check or unreadable state"
-                        : "every project passes 'harness doctor'"
+                        : Nothing("every project passes 'harness doctor'")
                 ),
             ]
         );
-        Lists.Sync(WorkspaceCards, workspaces.Select(w =>
-        {
-            var card = Shell.Card(w, projects, route, 6);
-            return card with { Members = [.. card.Members.Select(WithLanguage)] };
-        }));
+        NavWorkspace.Follow(WorkspaceCards, workspaces, Row, (card, w) => card.Show(w, projects, route, 6));
         HasWorkspaces = workspaces.Count > 0;
         var outside = projects.Where(p => !inWorkspace.Contains(p.Id)).ToArray();
-        Lists.Sync(Outside, outside.Select(p => WithLanguage(NavProject.Of(p, route, ""))));
+        NavProject.Follow(Outside, outside, route, "", Row);
         if (_services is not null)
         {
             // each project's stack once: Add is false for a project already asked
@@ -255,9 +377,9 @@ public sealed partial class HomePage : PageViewModel
 
     private static string Text(int n) => n.ToString(CultureInfo.InvariantCulture);
 
-    private NavProject WithLanguage(NavProject project) => project with { Lang = LanguageOf(project.Id) };
+    private NavProject Row(string id) => new(id, language: LanguageOf(id));
 
-    /// <summary>The project's badge, the same object every time, so the cards holding it stay equal across updates.</summary>
+    /// <summary>The project's badge, the same object for each of its cards.</summary>
     private ProjectLanguage LanguageOf(string id)
     {
         if (!_languages.TryGetValue(id, out var language))
@@ -343,7 +465,7 @@ public sealed partial class ProjectPage : PageViewModel
     public ObservableCollection<TabItem> Tabs { get; } = [];
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Copy), nameof(ShortNote), nameof(Facts), nameof(HasFacts), nameof(Detail))]
+    [NotifyPropertyChangedFor(nameof(Copy), nameof(ShortNote), nameof(Facts), nameof(HasFacts), nameof(Detail), nameof(CanRetry))]
     public partial ProjectInfo Project { get; private set; }
 
     [ObservableProperty]
@@ -385,13 +507,32 @@ public sealed partial class ProjectPage : PageViewModel
 
     public bool HasFacts => Facts.Length > 0;
 
+    /// <summary>Why its state is not known: still being read, or what failed.</summary>
     public string? Detail => Project.Live.Detail;
+
+    /// <summary>Its state cannot be read: the reason is shown with Retry.</summary>
+    public bool CanRetry => Project.Live.Unreadable;
+
+    /// <summary>Has the server read the project again: its entry in the lists follows, here and in the sidebar.</summary>
+    [RelayCommand]
+    private void RetryState() => _services.Live.Refresh(Id, LiveKinds.All);
 
     /// <summary>The project's newer list entry (a rename, a live change) without leaving the view.</summary>
     public void Update(ProjectInfo project, Route route)
     {
+        var before = Project.Live;
         Project = project;
         Sync.Show(project);
+        if (before.Checking && project.Live.Unreadable)
+        {
+            // its views were opened before anything was known of it, and could load nothing
+            Body = null;
+            _bodies.Dispose();
+        }
+        if (Stack is null && !before.State.Equals("ok", StringComparison.Ordinal) && project.Live.State is "ok")
+        {
+            _ = LoadStackAsync();
+        }
         (Body as OverviewViewModel)?.Update(project);
         (Body as WorkViewModel)?.Update(project, route);
         (Body as KnowledgeViewModel)?.Update(project, route);
@@ -402,7 +543,7 @@ public sealed partial class ProjectPage : PageViewModel
     public void Show(Route route)
     {
         Lists.Sync(Tabs, TabsOf(Project, route.View));
-        if (View == route.View && Body is not null)
+        if (View == route.View && Body is not null && (Body is not UnreadableBody || !Readable(route)))
         {
             (Body as WorkViewModel)?.Show(route);
             (Body as KnowledgeViewModel)?.Show(route);
@@ -442,9 +583,12 @@ public sealed partial class ProjectPage : PageViewModel
     /// <summary>The views kept built, the shown one among them, for the page to keep their controls.</summary>
     public ObservableCollection<object> KeptBodies => _bodies.Kept;
 
-    /// <summary>Whether the view can be shown: Health and Architecture read no project state (Architecture reads the repository's files).</summary>
+    /// <summary>
+    /// Whether the view can be shown. While the project is still being read its sections load: the server answers them
+    /// once it has read it. Health and Architecture read no project state (Architecture reads the repository's files).
+    /// </summary>
     private bool Readable(Route route) =>
-        Project.Live.State is "ok" || route.View is "health" || (route.View is "architecture" && Project.Live.State is not "missing");
+        !Project.Live.Unreadable || route.View is "health" || (route.View is "architecture" && Project.Live.State is not "missing");
 
     [RelayCommand]
     private async Task RenameAsync()
@@ -589,7 +733,8 @@ public sealed partial class WorkspacePage : PageViewModel
         var waiting = members.Sum(p => p.Waiting);
         var unavailable = workspace.Members.Count - members.Length + members.Count(p => p.Live.HealthKind == "bad" && p.Live.State != "ok");
         var failures = members.Where(p => p.Live.State == "ok").Sum(p => p.Live.ChecksFailed);
-        var unknown = members.Count(p => p.Live.State != "ok" && p.Live.HealthKind != "bad");
+        var unknown = members.Count(p => p.Live.Unreadable && p.Live.HealthKind != "bad");
+        var checking = members.Count(p => p.Live.Checking);
         var stale = members.Count(p => p.Live.State == "ok" && p.Live.Stale is { Length: > 0 });
         var warnings = members.Where(p => p.Live.State == "ok").Sum(p => p.Live.ChecksWarned);
         (HealthWords, HealthKind) = (unavailable, failures, unknown, stale, warnings) switch
@@ -599,6 +744,7 @@ public sealed partial class WorkspacePage : PageViewModel
             (_, _, > 0, _, _) => ($"{Shell.Plural(unknown, "project")} needs attention", "warn"),
             (_, _, _, > 0, _) => ($"{Shell.Plural(stale, "index")} stale", "warn"),
             (_, _, _, _, > 0) => (Shell.Plural(warnings, "warning"), "warn"),
+            _ when checking > 0 => (Shell.BeingRead(checking), "checking"),
             _ => ("healthy", "ok"),
         };
         Path = $"{Shell.Plural(workspace.Members.Count, "project")}, created {Shell.Ago(workspace.Created)}"

@@ -49,7 +49,13 @@
         <TextBlock Name="LanguageBadge" Classes="facts" Text="{Binding Stack.Badge}" VerticalAlignment="Center" />
         <TextBlock Classes="facts" Text="{Binding Facts}" IsVisible="{Binding HasFacts}" VerticalAlignment="Center" />
       </WrapPanel>
-      <TextBlock Classes="facts" Text="{Binding Detail}" IsVisible="{Binding Detail, Converter={x:Static ObjectConverters.IsNotNull}}" />
+      <!-- why its state is not known; when it could not be read, Retry reads it again -->
+      <WrapPanel ItemSpacing="10">
+        <TextBlock Classes="facts" Text="{Binding Detail}" TextWrapping="Wrap" VerticalAlignment="Center"
+                   IsVisible="{Binding Detail, Converter={x:Static ObjectConverters.IsNotNull}}" />
+        <Button Name="RetryState" Classes="ghost" Content="Retry" Command="{Binding RetryStateCommand}" IsVisible="{Binding CanRetry}"
+                AutomationProperties.Name="Read this project again" />
+      </WrapPanel>
       <!-- not synced (never, HEAD moved, the last sync failed, a provider's refresh failed): why, and Sync now; while it
            runs it says so, and a failed sync shows its error and what to do. Gone once the project is synced -->
       <Border Name="SyncNotice" Classes="callout" Classes.bad="{Binding Sync.HasError}" IsVisible="{Binding Sync.ShowNotice}" Margin="0,8,0,0">

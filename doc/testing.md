@@ -122,6 +122,9 @@ $env:HARNESS_UI_PAGE_TIMING_URL = 'http://127.0.0.1:17477/'
 dotnet test --project test/Harness.Integration -- --filter-class Harness.Integration.Web.UiPageTimingTests
 ```
 
+The desktop app times its own start: `harness-ui-app <address> --timing` prints each step's milliseconds and closes
+once the first page has loaded.
+
 [ui-performance.md](architecture/ui-performance.md) keeps the measurements and what they found.
 
 The `ui` job of `tests.yml` does all of this on Linux with Chrome, in order:

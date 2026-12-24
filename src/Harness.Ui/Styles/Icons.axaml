@@ -15,6 +15,7 @@
   <StreamGeometry x:Key="Icon.st-ok">M5 12.5 l4.5 4.5L19 7.5</StreamGeometry>
   <StreamGeometry x:Key="Icon.st-warn">M12 4.5 21 19.5H3z M12 10v4.5 M12 17h.01</StreamGeometry>
   <StreamGeometry x:Key="Icon.st-fail">M7 7l10 10 M17 7 7 17</StreamGeometry>
+  <StreamGeometry x:Key="IconFill.st-checking">M3.5 12a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0-3.6 0z M10.2 12a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0-3.6 0z M16.9 12a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0-3.6 0z</StreamGeometry>
   <StreamGeometry x:Key="Icon.trash">M4 7h16 M10 11v6M14 11v6 M6 7l1 13h10l1-13 M9 7V4h6v3</StreamGeometry>
   <StreamGeometry x:Key="Icon.plus">M12 5v14 M5 12h14</StreamGeometry>
   <StreamGeometry x:Key="Icon.feature">M12 3l2.4 5.3 5.6.6-4.2 3.8 1.2 5.6L12 15.6 6.9 18.3l1.2-5.6L4 8.9l5.6-.6z</StreamGeometry>

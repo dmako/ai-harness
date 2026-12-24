@@ -57,6 +57,35 @@ public sealed class UiProjectCatalogTests : IDisposable
     }
 
     [Fact]
+    public async Task AFirstLookWaitsForNothingAndTheNextListWaitsForWhatItStarted()
+    {
+        TaskCompletionSource slow = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = 0;
+        var catalog = new UiProjectCatalog(_lifecycle)
+        {
+            Patience = Limit,
+            Inspect = async _ =>
+            {
+                Interlocked.Increment(ref started);
+                await slow.Task;
+                return Live("ok");
+            },
+        };
+
+        var first = await catalog.ListAsync(Token, wait: false);
+        States(first).Should().OnlyContain(s => s == UiProjectCatalog.Checking);
+        first.Select(p => p["name"]!.GetValue<string>()).Should().Equal("a", "b", "c");
+        var next = catalog.ListAsync(Token);
+        next.IsCompleted.Should().BeFalse("it waits as any list does");
+        slow.SetResult();
+
+        States(await next).Should().Equal("ok", "ok", "ok");
+        started.Should().Be(3, "it took the inspections the first one started");
+        catalog.Drain().Should().BeEmpty("the page already has them");
+        States(await catalog.ListAsync(Token, wait: false)).Should().Equal("ok", "ok", "ok");
+    }
+
+    [Fact]
     public async Task AProjectTheListGaveUpOnIsNotWaitedForAgainUntilItAnswers()
     {
         TaskCompletionSource<JsonObject> slow = new(TaskCreationOptions.RunContinuationsAsynchronously);
