@@ -13,6 +13,7 @@ using Harness.Ui.Services;
 using Harness.Ui.ViewModels;
 using Harness.Ui.Views;
 using Xunit;
+using System.Net;
 using System.Text.Json.Nodes;
 
 namespace Harness.Ui.Tests;
@@ -30,7 +31,7 @@ public sealed class ArchitectureViewTests
     private const string App = "src/Fixture.App/Fixture.App.csproj";
 
     private const string Structure = """
-        {"known":true,"language":"dotnet","input":"solution at the repository root","workspaces":1,
+        {"known":true,"language":"dotnet","has_csharp":true,"input":"solution at the repository root","workspaces":1,
          "architecture":{"language":"dotnet","noun":"project","solutions":[{"path":"Fixture.slnx","projects":[]}],"layers":2,
            "projects":[
              {"name":"Fixture.App","path":"src/Fixture.App/Fixture.App.csproj","layer":1,"kind":"entry","references":["src/Fixture.Core/Fixture.Core.csproj"],"referenced_by":["test/Fixture.Tests/Fixture.Tests.csproj"],"solutions":["Fixture.slnx"]},
@@ -912,6 +913,156 @@ public sealed class ArchitectureViewTests
         s.Rows.Single().Name.Should().Be("Store.Save");
         window.Close();
     });
+
+    [Theory]
+    [InlineData("dotnet", true, true)] // C#
+    [InlineData("typescript", false, false)] // none
+    [InlineData("typescript", true, true)] // mixed: C# is not the main language
+    [InlineData("dotnet", null, true)] // an older server does not say
+    public Task SideEffectsAreListedOnlyForAProjectWithCsharpCode(string language, bool? csharp, bool listed) => Ui.RunAsync(async () =>
+    {
+        var api = Api();
+        api.Answers[Root + "/structure"] = WithCsharp(csharp, language);
+        var (window, _, model) = await OpenAsync("architecture", api);
+
+        string[] others = ["Structure", "Layers", "Packages", "Complexity", "Change coupling"];
+        string[] expected = listed ? [.. others, "Side effects"] : others;
+        Architecture(model).Sections.Select(s => s.Label).Should().Equal(expected);
+        SideEffectsRequests(api).Should().Be(0);
+        window.Close();
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task TheSideEffectsAddressWaitsToLearnOfCsharpCode(bool csharp) => Ui.RunAsync(async () =>
+    {
+        var api = Api();
+        api.Answers[Root + "/structure"] = WithCsharp(csharp);
+        var held = new TaskCompletionSource();
+        api.Hold = path => path is Root + "/structure" ? held.Task : Task.CompletedTask;
+        var (window, _, model) = await Ui.OpenMainAsync(1280, 800, api: api, address: "#/p/prj_fixture/architecture/side-effects");
+        await Ui.UntilAsync(() => model.Page is ProjectPage { Body: ArchitectureViewModel { Complexity.HasContent: true } });
+        Ui.Settle();
+        var architecture = Architecture(model);
+
+        // not known yet: the section stays as the address names it, loading, and nothing is asked of it
+        architecture.ShowsSideEffects.Should().BeTrue();
+        architecture.Sections.Single(s => s.Selected).Label.Should().Be("Side effects");
+        architecture.SideEffects.Loading.Should().BeTrue();
+        SideEffectsRequests(api).Should().Be(0);
+
+        held.SetResult();
+        await Ui.UntilAsync(() => architecture.Structure.HasContent && (!csharp || architecture.SideEffects.HasContent));
+        Ui.Settle();
+
+        architecture.ShowsSideEffects.Should().Be(csharp);
+        architecture.ShowsStructure.Should().Be(!csharp);
+        architecture.Sections.Single(s => s.Selected).Label.Should().Be(csharp ? "Side effects" : "Structure");
+        architecture.Sections.Any(s => s.Label is "Side effects").Should().Be(csharp);
+        SideEffectsRequests(api).Should().Be(csharp ? 1 : 0);
+        model.Services.Host.Navigation.Current.Href.Should().Be("#/p/prj_fixture/architecture" + (csharp ? "/side-effects" : ""));
+        window.Close();
+    });
+
+    [Fact]
+    public Task TheSideEffectsTabComesOnceCsharpCodeIsKnownOf() => Ui.RunAsync(async () =>
+    {
+        var api = Api();
+        var held = new TaskCompletionSource();
+        api.Hold = path => path is Root + "/structure" ? held.Task : Task.CompletedTask;
+        var (window, _, model) = await Ui.OpenMainAsync(1280, 800, api: api, address: "#/p/prj_fixture/architecture");
+        await Ui.UntilAsync(() => model.Page is ProjectPage { Body: ArchitectureViewModel { Complexity.HasContent: true } });
+        var architecture = Architecture(model);
+        architecture.Sections.Select(s => s.Label).Should().NotContain("Side effects");
+        var before = architecture.Sections.ToArray();
+
+        held.SetResult();
+        await Ui.UntilAsync(() => architecture.Structure.HasContent);
+
+        // added last: no other tab moves or is built again
+        string[] after = [.. before.Select(s => s.Label), "Side effects"];
+        architecture.Sections.Select(s => s.Label).Should().Equal(after);
+        architecture.Sections.Take(before.Length).Should().Equal(before, ReferenceEquals);
+        window.Close();
+    });
+
+    [Fact]
+    public Task AFailedStructureReadLeavesTheSideEffectsAddressReachable() => Ui.RunAsync(async () =>
+    {
+        var api = Api();
+        api.Failures[Root + "/structure"] = HttpStatusCode.InternalServerError;
+        var (window, _, model) = await Ui.OpenMainAsync(1280, 800, api: api, address: "#/p/prj_fixture/architecture/side-effects");
+        await Ui.UntilAsync(() => model.Page is ProjectPage { Body: ArchitectureViewModel { SideEffects.HasContent: true, Structure.HasError: true } });
+        var architecture = Architecture(model);
+
+        architecture.ShowsSideEffects.Should().BeTrue();
+        architecture.Sections.Single(s => s.Selected).Label.Should().Be("Side effects");
+        architecture.Structure.Error.Should().Contain("fixture failure 500");
+        window.Close();
+    });
+
+    [Fact]
+    public Task SideEffectsGoAndComeAsASyncRemovesAndAddsTheCsharpCode() => Ui.RunAsync(async () =>
+    {
+        var api = Api();
+        var (window, _, model) = await Ui.OpenMainAsync(1280, 800, api: api, fastLive: true, address: "#/p/prj_fixture/architecture/side-effects");
+        await Ui.UntilAsync(() => model.Page is ProjectPage { Body: ArchitectureViewModel { Structure.HasContent: true, Complexity.HasContent: true, SideEffects.HasContent: true } });
+        Ui.Settle();
+        var architecture = Architecture(model);
+        var others = architecture.Sections.Where(s => s.Label is "Layers" or "Packages" or "Complexity" or "Change coupling").ToArray();
+        var groups = architecture.Structure.Board.Groups.ToArray();
+        var languages = architecture.Complexity.Languages.ToArray();
+        const string Synced = """{"projects":["prj_fixture"],"kinds":{"prj_fixture":["sync","findings"]}}""";
+
+        api.Answers[Root + "/structure"] = WithCsharp(false);
+        api.Change(Synced);
+        await Ui.UntilAsync(() => architecture.ShowsStructure);
+        Ui.Settle();
+        architecture.Sections.Select(s => s.Label).Should().NotContain("Side effects");
+        architecture.Sections.Single(s => s.Selected).Label.Should().Be("Structure");
+        architecture.Sections.Where(s => others.Contains(s)).Should().Equal(others, ReferenceEquals);
+        architecture.Structure.Board.Groups.Should().Equal(groups, ReferenceEquals);
+        architecture.Complexity.Languages.Should().Equal(languages, ReferenceEquals);
+
+        // gone, it follows no more changes
+        var asked = SideEffectsRequests(api);
+        var reads = api.Gets.Count(g => g == Root + "/structure");
+        api.Change(Synced);
+        await Ui.UntilAsync(() => api.Gets.Count(g => g == Root + "/structure") > reads);
+        Ui.Settle();
+        SideEffectsRequests(api).Should().Be(asked);
+
+        // its address, opened again, shows Structure
+        model.Navigate("#/p/prj_fixture/architecture/side-effects");
+        await Ui.UntilAsync(() => model.Services.Host.Navigation.Current.Href is "#/p/prj_fixture/architecture");
+        architecture.ShowsStructure.Should().BeTrue();
+        SideEffectsRequests(api).Should().Be(asked);
+
+        // and back: listed again, the shown section left alone until chosen
+        api.Answers[Root + "/structure"] = WithCsharp(true);
+        api.Change(Synced);
+        await Ui.UntilAsync(() => architecture.Sections.Any(s => s.Label is "Side effects"));
+        architecture.ShowsStructure.Should().BeTrue();
+        model.Navigate("#/p/prj_fixture/architecture/side-effects");
+        await Ui.UntilAsync(() => architecture.ShowsSideEffects && SideEffectsRequests(api) > asked);
+        window.Close();
+    });
+
+    private static int SideEffectsRequests(FixtureApi api) => api.Gets.Count(g => g == Root + "/side-effects");
+
+    private static string WithCsharp(bool? csharp, string language = "dotnet")
+    {
+        var data = JsonNode.Parse(Structure)!.AsObject();
+        data["language"] = language;
+        data["architecture"]!["language"] = language;
+        data.Remove("has_csharp");
+        if (csharp is { } known)
+        {
+            data["has_csharp"] = known;
+        }
+        return data.ToJsonString();
+    }
 
     [Theory]
     [InlineData("unavailable", "they come from roslyn-backed-mcp's find_type_mutations, and no enabled provider here answers it", false)]

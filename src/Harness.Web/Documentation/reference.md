@@ -504,6 +504,8 @@ result (`side-effect` findings), from roslyn-backed-mcp's read-only
 `find_type_mutations` (Roslyn-Backed-MCP 5.5.0 or later; the pack's
 `[mutations]` table):
 
+- **Shown:** only for projects with C# code, by the files a sync would ask about
+  (no tests, generated or vendored code), whatever the project's main language.
 - **Enable:** while no enabled provider answers it, the tab has an **Enable**
   button. After a confirmation it switches Roslyn-Backed-MCP on in the global
   configuration (for every C# project on the machine; the first start downloads

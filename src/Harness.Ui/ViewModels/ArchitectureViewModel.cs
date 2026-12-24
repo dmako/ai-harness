@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Harness.Ui.Api;
@@ -76,7 +78,8 @@ public sealed record UserRow(string Member, string Projects);
 /// <summary>
 /// A project's Architecture (app.js "architecture"): Structure, Layers, Packages, Complexity, Change coupling or Side
 /// effects by the address. Structure, Layers and Packages share what they read; Complexity loads on its own; Change
-/// coupling (which may start providers) and Side effects only once they are shown.
+/// coupling (which may start providers) and Side effects only once they are shown. Side effects are listed only for a
+/// project with C# code.
 /// </summary>
 public sealed partial class ArchitectureViewModel : ObservableObject, IDisposable
 {
@@ -93,6 +96,7 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
         Complexity = new ComplexitySection(services, projectId);
         Coupling = new CouplingSection(services, projectId);
         SideEffects = new SideEffectsSection(services, projectId);
+        Structure.PropertyChanged += StructureChanged;
         Show(route);
     }
 
@@ -141,6 +145,29 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
         Section = route.Item is "layers" or "packages" or "complexity" or "coupling" or "side-effects"
             ? route.Item
             : "structure";
+        Arrange();
+    }
+
+    /// <summary>
+    /// The structure read says whether there is C# code (null: it does not say); false until it or its failure is
+    /// here.
+    /// </summary>
+    private bool CsharpAnswered => Structure.HasCsharp is not null || Structure.HasContent || Structure.HasError;
+
+    /// <summary>
+    /// Which sections are listed, given the one shown. Side effects are about C# code (TASK-0302): without any, not
+    /// listed, and Structure is shown in their place. Until that is known they are listed only when shown, so their tab
+    /// does not come and go; where it cannot be known (a failed read, an older server) they are listed.
+    /// </summary>
+    private void Arrange()
+    {
+        if (Structure.HasCsharp is false && ShowsSideEffects)
+        {
+            Section = "structure";
+            // after this turn: the shell may be in the middle of showing the address
+            Dispatcher.UIThread.Post(LeaveSideEffectsAddress);
+        }
+        var sideEffects = Structure.HasCsharp ?? (ShowsSideEffects || CsharpAnswered);
         Lists.Sync(
             Sections,
             new[]
@@ -151,20 +178,53 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
                 ("complexity", "Complexity"),
                 ("coupling", "Change coupling"),
                 ("side-effects", "Side effects"),
-            }.Select(s => new TabItem(
-                s.Item1,
-                s.Item2,
-                Route.ProjectHref(_id, "architecture", s.Item1 is "structure" ? null : s.Item1),
-                0,
-                s.Item1 == Section
-            ))
+            }
+                .Where(s => sideEffects || s.Item1 is not "side-effects")
+                .Select(s => new TabItem(
+                    s.Item1,
+                    s.Item2,
+                    Route.ProjectHref(_id, "architecture", s.Item1 is "structure" ? null : s.Item1),
+                    0,
+                    s.Item1 == Section
+                ))
         );
         StartCoupling();
         StartSideEffects();
     }
 
+    /// <summary>
+    /// The address follows what is shown, so that applying it again (a reload of the shell's lists) does not bring Side
+    /// effects up once there is C# code, while its tab still leads there.
+    /// </summary>
+    private void LeaveSideEffectsAddress()
+    {
+        var navigation = _services.Host.Navigation;
+        if (
+            navigation.Current
+                is { Page: "project", View: "architecture", Item: "side-effects" } route
+            && route.Id == _id
+        )
+        {
+            navigation.Replace(Route.ProjectHref(_id, "architecture"));
+        }
+    }
+
+    private void StructureChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (
+            e.PropertyName
+            is nameof(StructureSection.HasCsharp)
+                or nameof(StructureSection.HasContent)
+                or nameof(StructureSection.Error)
+        )
+        {
+            Arrange();
+        }
+    }
+
     public void Dispose()
     {
+        Structure.PropertyChanged -= StructureChanged; // a late answer starts nothing
         Structure.Dispose();
         Complexity.Dispose();
         Coupling.Dispose();
@@ -183,11 +243,23 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
         _ = Coupling.LoadAsync();
     }
 
-    /// <summary>Side effects: only once it is shown, then it follows live updates.</summary>
+    /// <summary>
+    /// Side effects: only once it is shown and there may be C# code, then it follows live updates until there is none.
+    /// </summary>
     private void StartSideEffects()
     {
+        if (Structure.HasCsharp is false && _sideEffectsStarted)
+        {
+            _sideEffectsStarted = false;
+            SideEffects.Dispose();
+        }
         if (!ShowsSideEffects || _sideEffectsStarted || Structure.ProjectId is null)
         {
+            return;
+        }
+        if (!CsharpAnswered)
+        {
+            SideEffects.Expect();
             return;
         }
         _sideEffectsStarted = true;
@@ -244,6 +316,10 @@ public sealed partial class StructureSection : SectionViewModel
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(LanguageMark))]
     public partial string? Language { get; private set; }
+
+    /// <summary>Whether there is C# code whose side effects are measured; null while the server has not said.</summary>
+    [ObservableProperty]
+    public partial bool? HasCsharp { get; private set; }
 
     [ObservableProperty]
     public partial string Summary { get; private set; } = "";
@@ -339,6 +415,7 @@ public sealed partial class StructureSection : SectionViewModel
     private void Draw(StackAnswer? stack)
     {
         var s = _structure!;
+        HasCsharp = s.HasCsharp;
         Language = stack?.Stack?.Language;
         var st = stack?.Stack;
         Lists.Sync(Parts, new[] { st?.Runtime }.OfType<StackPart>().Concat(st?.Frameworks ?? []));

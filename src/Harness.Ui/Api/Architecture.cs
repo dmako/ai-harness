@@ -15,6 +15,12 @@ public sealed class StructureAnswer
 
     public string? Language { get; init; }
 
+    /// <summary>
+    /// Whether there is C# code whose side effects are measured, whatever the main language; null from a server that
+    /// does not say.
+    /// </summary>
+    public bool? HasCsharp { get; init; }
+
     /// <summary>What a C# tool loads (.NET).</summary>
     public string? Input { get; init; }
 

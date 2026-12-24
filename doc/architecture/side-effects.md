@@ -112,7 +112,10 @@ its type call it, and points at its line.
 help (`enable`: the tool and the global configuration file; absent when `dnx` is
 not found or the project's own table replaces the machine's), the counts per scope with their levels, and the
 members ordered by level, outside callers and place, paged with `offset`,
-`limit` and `more` and filtered by `scope`. Architecture › Side effects
+`limit` and `more` and filtered by `scope`. Architecture lists Side effects only
+for a project with C# code: the structure answer's `has_csharp` says whether a
+file passes `MutationTargets.Reads`; without one the address shows Structure.
+Architecture › Side effects
 (`#/p/<id>/architecture/side-effects`) loads it only once shown, reloads it on
 sync, findings and measuring changes keeping its rows, shows a progress bar and
 **Stop** while the measurer works and **Ask now** or **Ask again** when files

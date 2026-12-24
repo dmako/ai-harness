@@ -705,8 +705,8 @@ roslyn-backed-mcp (compiler-exact C# callers, references and impact) is
 started with `dnx` too, at a pinned version, so it needs only the .NET 10
 SDK and no install. Switch it on for this machine in harness ui, without
 editing a file: Machine › Tools lists **Roslyn-Backed-MCP** (*Not installed*
-until `dnx` is found), and Architecture › Side effects has an **Enable**
-button while no provider answers it. Both write
+until `dnx` is found), and Architecture › Side effects (listed for projects with
+C# code) has an **Enable** button while no provider answers it. Both write
 `[providers.roslyn-backed-mcp]` with `enabled = true` to the global
 configuration, which takes the pack's version. After a sync, harness asks it
 about the C# files that changed (exact complexity and side effects) in the

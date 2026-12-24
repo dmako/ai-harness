@@ -99,6 +99,9 @@ public abstract partial class SectionViewModel : ObservableObject, ILiveSection,
         _ = RefreshAsync(force);
     }
 
+    /// <summary>Shown before its load may start: the loading line stands in until then.</summary>
+    public void Expect() => Loading = !HasContent;
+
     /// <summary>Loads; a newer load wins over an older one still running, and a failure is shown, not thrown.</summary>
     public async Task RefreshAsync(bool force)
     {

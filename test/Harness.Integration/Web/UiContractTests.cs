@@ -313,6 +313,7 @@ public sealed class UiContractTests
         (structure.Known, structure.Architecture!.Language, structure.Architecture.Layers).Should().Be((true, "dotnet", 3));
         structure.Architecture.Projects.Select(p => p.Name).Should().BeEquivalentTo("Fixture.App", "Fixture.Core", "Fixture.Tests");
         structure.Architecture.Projects.Single(p => p.Name == "Fixture.Core").Packages.Should().ContainSingle(p => p.Name == "Newtonsoft.Json");
+        structure.HasCsharp.Should().BeTrue();
         var boundary = structure.Findings!.Should().ContainSingle(f => f.Kind == "boundary").Subject;
         boundary.Rule!.Memory.Should().StartWith("mem_");
         await api.FindingAsync(id, "mark", new FindingAction { Key = boundary.Key!, Reason = "an entry point" }, Token);
