@@ -1375,6 +1375,23 @@ to use it; no separate UI directory is required.
 
 The default listener is `127.0.0.1:17477`, or `HARNESS_UI_ADDR` when that is set (a loopback address, as for `--addr`). Use `--addr` to override it and `--no-open` to leave the browser closed.
 
+`GET /api/version` tells whether harness ui serves an address:
+`{"app":"harness ui","version":"0.21"}`. It reads no project and starts
+nothing, so it answers at once, even while the project list is still being
+read. Releases before 0.21 do not have it.
+
+The desktop app asks it before anything else:
+
+- **harness ui answers:** the app uses it and leaves it running when it
+  closes. It recognises a harness ui from before 0.21 too.
+- **Something listens but has not answered yet:** the app says so and waits
+  up to 60 seconds. It does not start a second harness ui.
+- **Another program answers:** the app says so and starts nothing.
+- **Nothing listens:** on a local address the app starts
+  `harness ui --no-open`, waits up to 60 seconds for its answer, and stops it
+  when it closes. If two apps are opened together, both use the harness ui
+  that got the port.
+
 `harness ui` opens a local page (loopback only, nothing leaves the machine)
 over every project on this machine: overview, knowledge (with the Inbox of
 proposals to approve), work, how harness serves the agents and what to

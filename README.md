@@ -28,8 +28,8 @@ developer-tools archive contains `harness-collect` and `harness-share`.
 The `harness-ui-app-VERSION-OS-ARCH` archive holds `harness-ui-app`
 (`harness-ui-app.exe` on Windows): harness ui in a native window instead of a
 browser tab. Install the main archive too. The app uses a harness ui already
-answering on `127.0.0.1:17477`, or on the address passed as its first argument or
-in `HARNESS_UI_ADDR`. If none answers on a local address, it starts
+serving `127.0.0.1:17477`, or on the address passed as its first argument or
+in `HARNESS_UI_ADDR`. If nothing listens on a local address, it starts
 `harness ui --no-open` with the `harness` beside it or on PATH, and stops that
 server when its window closes. Extract it beside `harness` or anywhere else, and
 keep its native libraries beside it: `libSkiaSharp` and `libHarfBuzzSharp`,

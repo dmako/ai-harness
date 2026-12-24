@@ -55,7 +55,8 @@ public static class UiHost
         Func<IServiceProvider, IUiReadApi> api,
         Func<IServiceProvider, IUiWriteApi>? writes = null,
         Func<IUiChangeSource>? changes = null,
-        string? assetsDirectory = null
+        string? assetsDirectory = null,
+        string version = "dev"
     )
     {
         ArgumentNullException.ThrowIfNull(api);
@@ -158,6 +159,13 @@ public static class UiHost
                 }
             );
         }
+        // Asked by the desktop app to know harness ui, however busy it is: no service, project or provider behind it.
+        var identity = new JsonObject { ["app"] = UiRoutes.App, ["version"] = version }.ToJsonString();
+        app.MapMethods(
+            UiRoutes.Version,
+            ["GET", "HEAD"],
+            () => Results.Text(identity, "application/json; charset=utf-8")
+        );
         UiAssets.Map(app);
         UiBundleAssets.Map(app, assetsDirectory ?? Path.Combine(AppContext.BaseDirectory, UiBundleAssets.DirectoryName));
         if (writes is not null)

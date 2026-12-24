@@ -839,6 +839,11 @@ or `enabled = false` to read no package source at all.
   or knowledge. It starts over at 512 KB, keeping the one before as
   `harness-ui-app.previous.log`. Windows' Event Viewer has the same error
   under .NET Runtime.
+- If the desktop app says that something listens on its address but has not
+  answered yet, wait: it goes on by itself once a busy harness ui answers. If
+  it gives up after 60 seconds, stop the harness ui on that address and open
+  the app again, or start the app with another address:
+  `harness-ui-app 127.0.0.1:17478`.
 - "no answer within 100 s" in harness ui means the server took longer than
   the page waits. What the page shows stays; use Retry, or do nothing: the
   next change loads it again. A change you made may still have been done, so

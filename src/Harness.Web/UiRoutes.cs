@@ -2,6 +2,12 @@ namespace Harness.Web;
 
 public static class UiRoutes
 {
+    /// <summary>Which program serves the address, and its version: answered at once, whatever else the server does.</summary>
+    public const string Version = "/api/version";
+
+    /// <summary>The <c>app</c> of <see cref="Version"/>'s answer. Released apps look for it: do not change it.</summary>
+    public const string App = "harness ui";
+
     public static IReadOnlyList<string> Writes { get; } =
     [
         "/api/projects/{id}/memories/{mid}/supersede",

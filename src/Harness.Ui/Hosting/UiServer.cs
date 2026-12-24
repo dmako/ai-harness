@@ -1,21 +1,7 @@
 using System.Diagnostics;
 using System.Net;
-using System.Text.Json;
 
 namespace Harness.Ui.Hosting;
-
-/// <summary>What answers on the UI's address.</summary>
-public enum UiServerProbe
-{
-    /// <summary>A harness UI API: GET /api/projects answers {"projects": [...]}.</summary>
-    Harness,
-
-    /// <summary>Nothing listens there (refused, or no answer in time).</summary>
-    Nothing,
-
-    /// <summary>Something else answers: another program holds the port.</summary>
-    Foreign,
-}
 
 /// <summary>Why the desktop app could not reach a harness UI API; its message is shown in the window as it is.</summary>
 public sealed class UiServerException : Exception
@@ -47,22 +33,29 @@ public interface IServerProcessStarter
 }
 
 /// <summary>
-/// The desktop app's server (TASK-0214): it connects to a harness UI API already answering on its address, or, on a
-/// loopback address where nothing answers, starts <c>harness ui --no-open --addr &lt;address&gt;</c> (from its own folder,
-/// else from PATH), waits until it answers and connects to it. A server it started is stopped with the app.
+/// The desktop app's server (TASK-0214): it connects to a harness ui already serving its address, waiting for one that
+/// is slow to answer, or, on a loopback address where nothing listens, starts <c>harness ui --no-open --addr
+/// &lt;address&gt;</c> (from its own folder, else from PATH), waits until it answers and connects to it. A server it
+/// started is stopped with the app.
 /// </summary>
 public sealed class UiServer(HttpMessageHandler handler, IServerProcessStarter starter) : IDisposable
 {
-    private readonly HttpClient _probe = new(handler, disposeHandler: false) { Timeout = Timeout.InfiniteTimeSpan };
+    private readonly UiProbe _probe = new(handler);
 
-    /// <summary>How long one probe waits for an answer.</summary>
-    public TimeSpan ProbeTimeout { get; init; } = TimeSpan.FromSeconds(1.5);
+    /// <summary>How long a server may take to answer: one it started, or one that listens but is still silent.</summary>
+    public TimeSpan StartTimeout { get; init; } = TimeSpan.FromSeconds(60);
 
-    /// <summary>How long a started server may take to answer.</summary>
-    public TimeSpan StartTimeout { get; init; } = TimeSpan.FromSeconds(30);
+    /// <summary>
+    /// When the status says that something listens but has not answered. Longer than <see cref="UiProbe.ConnectTimeout"/>:
+    /// a probe still waiting by then has its connection.
+    /// </summary>
+    public TimeSpan SilentAfter { get; init; } = UiProbe.ConnectTimeout + TimeSpan.FromSeconds(1);
 
-    /// <summary>The pause between probes while it starts.</summary>
+    /// <summary>The pause between probes while it starts, and between looks at whether it still runs.</summary>
     public TimeSpan PollInterval { get; init; } = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>The clock of these times (a test passes one that does not wait).</summary>
+    public TimeProvider Time { get; init; } = TimeProvider.System;
 
     /// <summary>Where the app's own files are (a harness beside it is preferred).</summary>
     public string AppDirectory { get; init; } = AppContext.BaseDirectory;
@@ -74,8 +67,8 @@ public sealed class UiServer(HttpMessageHandler handler, IServerProcessStarter s
     public IServerProcess? Started { get; private set; }
 
     /// <summary>
-    /// Makes sure a harness UI API answers on <paramref name="server"/>: connects to a running one, else starts one
-    /// (loopback only) and waits for it. <paramref name="status"/> hears what it is doing.
+    /// Makes sure a harness ui answers on <paramref name="server"/>: connects to a running one, else starts one
+    /// (loopback only, and only where nothing listens) and waits for it. <paramref name="status"/> hears what it is doing.
     /// </summary>
     /// <exception cref="UiServerException">Nothing usable answers there; the message says what happened.</exception>
     public async Task ConnectAsync(Uri server, IProgress<string>? status, CancellationToken token)
@@ -83,14 +76,18 @@ public sealed class UiServer(HttpMessageHandler handler, IServerProcessStarter s
         ArgumentNullException.ThrowIfNull(server);
         var address = server.GetLeftPart(UriPartial.Authority);
         status?.Report($"Connecting to harness ui at {address}…");
-        switch (await ProbeAsync(server, token))
+        var silent = $"Something listens at {address} but has not answered yet. Waiting up to {StartTimeout.TotalSeconds:0} s…";
+        switch (await WaitAsync(server, null, Time.GetTimestamp(), () => status?.Report(silent), token))
         {
             case UiServerProbe.Harness:
                 return;
             case UiServerProbe.Foreign:
+                throw Foreign(address);
+            case UiServerProbe.Silent:
                 throw new UiServerException(
-                    $"Something other than harness ui answers at {address}. Stop the program using that port, or start the "
-                        + "desktop app with another address (its first argument or HARNESS_UI_ADDR)."
+                    $"Something listens at {address} but did not answer within {StartTimeout.TotalSeconds:0} s. If it is harness "
+                        + "ui, stop it and start the app again; else start the app with another address (its first argument or "
+                        + "HARNESS_UI_ADDR)."
                 );
             default:
                 break;
@@ -123,56 +120,78 @@ public sealed class UiServer(HttpMessageHandler handler, IServerProcessStarter s
             throw new UiServerException($"Could not start harness ui at {address} ({command}): {exception.Message}", exception);
         }
         Started = process;
-        var deadline = Stopwatch.StartNew();
+        await AnswerAsync(server, address, command, process, token);
+    }
+
+    /// <summary>Waits until harness ui answers after <paramref name="process"/> was started for it.</summary>
+    private async Task AnswerAsync(Uri server, string address, string command, IServerProcess process, CancellationToken token)
+    {
+        var since = Time.GetTimestamp();
         while (true)
         {
-            if (process.HasExited)
+            // Read before asking: once it has exited, an answer comes from another harness ui that took the port first
+            // (two apps opened together), which is as good.
+            var exited = process.HasExited;
+            var answer = await WaitAsync(server, exited ? null : process, since, null, token);
+            if (exited)
             {
                 Started = null;
-                var exited = Failure($"harness ui exited with code {process.ExitCode} before it answered at {address}.", command, process);
+                var failure = Failure($"harness ui exited with code {process.ExitCode} before it answered at {address}.", command, process);
                 process.Dispose();
-                throw exited;
+                switch (answer)
+                {
+                    case UiServerProbe.Harness:
+                        return;
+                    case UiServerProbe.Foreign:
+                        throw Foreign(address);
+                    default:
+                        throw failure;
+                }
             }
-            if (await ProbeAsync(server, token) is UiServerProbe.Harness)
+            if (answer is UiServerProbe.Harness)
             {
                 return;
             }
-            if (deadline.Elapsed >= StartTimeout)
+            if (Time.GetElapsedTime(since) >= StartTimeout)
             {
                 var late = Failure($"harness ui did not answer at {address} within {StartTimeout.TotalSeconds:0} s.", command, process);
                 Stop();
                 throw late;
             }
-            await Task.Delay(PollInterval, token);
+            await Task.Delay(PollInterval, Time, token);
         }
     }
 
-    /// <summary>What answers on <paramref name="server"/>, asked once with <see cref="ProbeTimeout"/>.</summary>
-    public async Task<UiServerProbe> ProbeAsync(Uri server, CancellationToken token)
+    /// <summary>
+    /// Asks once and keeps waiting for that one answer, until <see cref="StartTimeout"/> after <paramref name="since"/> or
+    /// until <paramref name="process"/> exits: then <see cref="UiServerProbe.Silent"/>.
+    /// </summary>
+    private async Task<UiServerProbe> WaitAsync(Uri server, IServerProcess? process, long since, Action? silent, CancellationToken token)
     {
-        ArgumentNullException.ThrowIfNull(server);
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(ProbeTimeout);
+        using var abandon = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var probe = _probe.AskAsync(server, abandon.Token);
+        while (!probe.IsCompleted)
+        {
+            await Task.WhenAny(probe, Task.Delay(PollInterval, Time, abandon.Token));
+            var waited = Time.GetElapsedTime(since);
+            if (process is { HasExited: true } || waited >= StartTimeout)
+            {
+                await abandon.CancelAsync();
+                break;
+            }
+            if (waited >= SilentAfter && !probe.IsCompleted)
+            {
+                silent?.Invoke();
+                silent = null;
+            }
+        }
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(server, "/api/projects"));
-            request.Headers.Add("X-Harness-UI", "1");
-            using var response = await _probe.SendAsync(request, timeout.Token);
-            var body = await response.Content.ReadAsStringAsync(timeout.Token);
-            return response.StatusCode is HttpStatusCode.OK && IsProjects(body) ? UiServerProbe.Harness : UiServerProbe.Foreign;
+            return await probe;
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
-            return UiServerProbe.Nothing;
-        }
-        catch (HttpRequestException exception) when (exception.HttpRequestError is HttpRequestError.ConnectionError or HttpRequestError.NameResolutionError)
-        {
-            return UiServerProbe.Nothing;
-        }
-        catch (HttpRequestException)
-        {
-            // it accepted the connection but did not speak HTTP as harness does
-            return UiServerProbe.Foreign;
+            return UiServerProbe.Silent;
         }
     }
 
@@ -218,20 +237,11 @@ public sealed class UiServer(HttpMessageHandler handler, IServerProcessStarter s
         _probe.Dispose();
     }
 
-    private static bool IsProjects(string body)
-    {
-        try
-        {
-            using var document = JsonDocument.Parse(body);
-            return document.RootElement.ValueKind is JsonValueKind.Object
-                && document.RootElement.TryGetProperty("projects", out var projects)
-                && projects.ValueKind is JsonValueKind.Array;
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
-    }
+    private static UiServerException Foreign(string address) =>
+        new(
+            $"Something other than harness ui answers at {address}. Stop the program using that port, or start the "
+                + "desktop app with another address (its first argument or HARNESS_UI_ADDR)."
+        );
 
     private static UiServerException Failure(string what, string command, IServerProcess process)
     {

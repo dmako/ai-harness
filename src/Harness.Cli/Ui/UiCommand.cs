@@ -33,7 +33,8 @@ internal sealed class UiCommand(
             settings.Address,
             _ => new UiReadService(lifecycle, catalog, views, agents, updates),
             _ => new UiReadService(lifecycle, catalog, views, agents, updates),
-            () => new UiChangeSource(lifecycle, catalog, agents)
+            () => new UiChangeSource(lifecycle, catalog, agents),
+            version: BuildInformation.Current().Version
         );
         await app.StartAsync(cancellationToken);
         var address = UiHost.Address(app);

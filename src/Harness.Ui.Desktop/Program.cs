@@ -14,6 +14,7 @@ internal static class Program
     /// <summary>The release smoke check: start, report how far it got on stdout, and exit (0 once the UI loaded).</summary>
     private const string SmokeFlag = "--smoke";
 
+    /// <summary>Longer than <see cref="UiServer.StartTimeout"/> (60 s) and the first probe, with time left to load the UI.</summary>
     private static readonly TimeSpan SmokeTimeout = TimeSpan.FromSeconds(90);
 
     [STAThread]
@@ -28,7 +29,7 @@ internal static class Program
         var server = new Uri(address.Contains("://", StringComparison.Ordinal) ? address : "http://" + address);
         using var http = new HttpClient { BaseAddress = server };
         // a harness ui already on the address is used; else the app starts one there and stops it when it closes
-        using var handler = new SocketsHttpHandler();
+        using var handler = UiProbe.CreateHandler();
         using var ui = new UiServer(handler, new ServerProcessStarter());
         using var deadline = smoke ? new Timer(_ => Exit("timeout", 4), null, SmokeTimeout, Timeout.InfiniteTimeSpan) : null;
         App.Startup = new UiStartup
