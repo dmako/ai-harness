@@ -55,6 +55,10 @@ internal static class Program
                 // a check of the start is no visit: it leaves the user's file alone
                 Preferences = smoke || timing ? new InMemoryPreferences() : new FilePreferences(FilePreferences.DefaultPath()),
                 PageSettled = timing ? _ => Settled() : null,
+
+                ReducedMotion = SystemMotion.Reduced,
+                // the start screen covers the UI until the first view has loaded: what moves waits until then
+                Covered = true,
             },
             Connect = (status, token) => ui.ConnectAsync(server, status, token),
             Reached = Reporter(smoke, timing),

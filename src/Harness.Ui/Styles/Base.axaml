@@ -52,4 +52,12 @@
     <Setter Property="Foreground" Value="{DynamicResource Critical}" />
     <Setter Property="TextWrapping" Value="Wrap" />
   </Style>
+  <!-- the start screen's name (main.css .splash-name) -->
+  <Style Selector="TextBlock.splashName">
+    <Setter Property="FontFamily" Value="{StaticResource SystemUi}" />
+    <Setter Property="FontSize" Value="48" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="LetterSpacing" Value="0.96" />
+    <Setter Property="Foreground" Value="{DynamicResource SplashInk}" />
+  </Style>
 </Styles>

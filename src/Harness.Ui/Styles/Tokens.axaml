@@ -11,6 +11,8 @@
       <SolidColorBrush x:Key="Chip" Color="#ffffff" />
       <SolidColorBrush x:Key="Inset" Color="#ffffff" />
       <SolidColorBrush x:Key="Ink" Color="#1c1c1b" />
+      <!-- the start screen's name, as the web page's splash draws it (main.css) -->
+      <SolidColorBrush x:Key="SplashInk" Color="#1c1c1b" />
       <SolidColorBrush x:Key="ProjectMarkFill0" Color="#2e1b8f66" />
       <SolidColorBrush x:Key="ProjectMarkBorder0" Color="#661b8f66" />
       <SolidColorBrush x:Key="ProjectMarkInk0" Color="#1c4a39" />
@@ -175,6 +177,8 @@
       <SolidColorBrush x:Key="Chip" Color="#252523" />
       <SolidColorBrush x:Key="Inset" Color="#252523" />
       <SolidColorBrush x:Key="Ink" Color="#f3ecdf" />
+      <!-- the start screen's name, as the web page's splash draws it (main.css) -->
+      <SolidColorBrush x:Key="SplashInk" Color="#ededeb" />
       <SolidColorBrush x:Key="ProjectMarkFill0" Color="#2e3fbf8f" />
       <SolidColorBrush x:Key="ProjectMarkBorder0" Color="#663fbf8f" />
       <SolidColorBrush x:Key="ProjectMarkInk0" Color="#abdabf" />
@@ -331,6 +335,8 @@
   <x:Double x:Key="TextMd">14</x:Double>
   <x:Double x:Key="TextLg">16</x:Double>
   <x:Double x:Key="TextXl">24</x:Double>
+  <!-- the web page's system-ui, for the start screen's name -->
+  <FontFamily x:Key="SystemUi">Segoe UI, .AppleSystemUIFont, Cantarell, Noto Sans, $Default</FontFamily>
   <FontFamily x:Key="Mono">Cascadia Mono, Consolas, Menlo, monospace</FontFamily>
 
   <!-- shape -->

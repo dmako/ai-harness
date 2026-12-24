@@ -17,7 +17,8 @@ public sealed class UiStartup
 
     /// <summary>
     /// What must happen before the UI talks to its API (the desktop app: find or start harness ui). The window shows
-    /// what it reports meanwhile; a <see cref="Hosting.UiServerException"/> is shown in place of the UI.
+    /// the start screen (<see cref="Views.StartupView"/>) with what it reports meanwhile, and keeps it over the UI
+    /// until the first view has loaded; a <see cref="Hosting.UiServerException"/> is shown in place of the UI.
     /// </summary>
     public Func<IProgress<string>, CancellationToken, Task>? Connect { get; init; }
 
@@ -35,7 +36,10 @@ public sealed class UiStartup
     /// </summary>
     public Action<string?>? Ready { get; init; }
 
-    /// <summary>How long <see cref="Ready"/> waits for the first view's sections before a slow one shows its own loading line.</summary>
+    /// <summary>What times the start screen's minimum and fade.</summary>
+    public TimeProvider Time { get; init; } = TimeProvider.System;
+
+    /// <summary>How long <see cref="Ready"/>, and the start screen, wait for the first view's sections before a slow one shows its own loading line.</summary>
     public static TimeSpan ReadyCap { get; } = TimeSpan.FromSeconds(3);
 }
 
@@ -78,27 +82,45 @@ public sealed partial class App : Application
         base.OnFrameworkInitializationCompleted();
     }
 
-    /// <summary>Connects first when the host asks to (showing its progress, or why it failed), then shows the UI.</summary>
+    /// <summary>
+    /// Connects first when the host asks to, behind the start screen (showing its progress, or why it failed), then
+    /// shows the UI: under the start screen until its first view has loaded, when there is one.
+    /// </summary>
     internal static async Task ShowAsync(UiStartup startup, ContentControl host)
     {
+        StartupView? splash = null;
+        var shownFor = startup.Time.GetTimestamp();
+        Panel? layers = null;
         if (startup.Connect is { } connect)
         {
-            var status = new StartupView();
-            host.Content = status;
+            // the chosen theme from the first frame, not only once the view model is there
+            PageSettings.ApplyTheme(startup.Host.Preferences);
+            splash = new StartupView(Controls.Motion.Allowed(startup.Host));
+            layers = new Panel { Children = { splash } };
+            host.Content = layers;
             try
             {
-                await connect(new Progress<string>(status.Report), CancellationToken.None);
+                await connect(new Progress<string>(splash.Report), CancellationToken.None);
                 startup.Reached?.Invoke("server");
             }
             catch (Hosting.UiServerException exception)
             {
-                status.Fail(exception.Message);
+                splash.Fail(exception.Message);
                 startup.Reached?.Invoke("failed: " + exception.Message);
                 return;
             }
         }
         var model = new MainViewModel(new UiServices(startup.Api, startup.Host));
-        host.Content = new MainView { DataContext = model };
+        var view = new MainView { DataContext = model };
+        if (layers is null)
+        {
+            host.Content = view;
+        }
+        else
+        {
+            // behind the start screen, where it is built and loads
+            layers.Children.Insert(0, view);
+        }
         if (startup.Reached is { } reached)
         {
             model.PropertyChanged += (_, e) =>
@@ -111,7 +133,7 @@ public sealed partial class App : Application
         }
         var started = model.StartAsync(CancellationToken.None);
         startup.Reached?.Invoke("shell");
-        if (startup.Ready is not { } ready)
+        if (startup.Ready is null && splash is null)
         {
             await started;
             startup.Reached?.Invoke("ui");
@@ -123,18 +145,56 @@ public sealed partial class App : Application
             startup.Reached?.Invoke("ui");
             if (model.Error is { } error)
             {
-                ready(error);
-                return;
+                startup.Ready?.Invoke(error);
             }
-            await model.SettleAsync(UiStartup.ReadyCap, CancellationToken.None);
-            ready(null);
-            startup.Host.Uncover();
+            else
+            {
+                await model.SettleAsync(UiStartup.ReadyCap, CancellationToken.None);
+                startup.Ready?.Invoke(null);
+                if (splash is null)
+                {
+                    startup.Host.Uncover();
+                }
+            }
         }
         catch (Exception exception)
         {
             // nothing else would end the splash: say why, then let it surface as before
-            ready(exception.Message);
+            startup.Ready?.Invoke(exception.Message);
+            if (splash is not null)
+            {
+                Remove(layers!, splash);
+                startup.Host.Uncover();
+            }
             throw;
         }
+        if (splash is not null)
+        {
+            // a failed first load too: the shell says why and offers to try again
+            await LeaveAsync(startup, layers!, splash, shownFor);
+        }
+    }
+
+    /// <summary>The start screen goes, once it has shown for its minimum.</summary>
+    private static async Task LeaveAsync(UiStartup startup, Panel layers, StartupView splash, long shownFor)
+    {
+        var rest = SplashTimeline.Minimum - startup.Time.GetElapsedTime(shownFor);
+        if (rest > TimeSpan.Zero)
+        {
+            await Task.Delay(rest, startup.Time);
+        }
+        var fading = splash.Leave();
+        startup.Host.Uncover();
+        if (fading > TimeSpan.Zero)
+        {
+            await Task.Delay(fading, startup.Time);
+        }
+        Remove(layers, splash);
+    }
+
+    private static void Remove(Panel layers, StartupView splash)
+    {
+        splash.Stop();
+        layers.Children.Remove(splash);
     }
 }

@@ -19,6 +19,15 @@ The window's navigation and preferences live in memory for as long as the window
 
 The native window uses the shared application logo; Windows executables also embed it as an ICO. A macOS app bundle or Linux desktop launcher would need its own platform packaging and icon metadata, if those packages are ever produced.
 
+## Start screen
+
+The app opens with the web page's splash (`Harness.Ui/Views/StartupView`, TASK-0296): the logo whose rays light up one by one, the breathing glow, the name, and under them what the app is doing. The drawing and timings are those of `Harness.Ui.Browser/wwwroot` (`index.html`, `main.css`, `main.js`); keep `SplashMark` and `SplashTimeline` in step with them.
+
+- It covers the main view, which loads underneath, until the first view has loaded: as in the browser, the wait for the page's sections is capped at `UiStartup.ReadyCap` (3 s). It shows for at least 1.1 s, then fades over 0.35 s. If the first load fails, it goes too, and the shell says why and offers Retry.
+- A failed connection stops the light and shows the reason, the command and the server's last output as selectable text.
+- The movement is composition animations: they run on the render thread, so building the main view does not stop them, they lay nothing out, and they end when the splash is taken away.
+- With reduced motion the finished logo is still and goes without a fade, and the rest of the UI leaves its motion out too. The app reads the setting on Windows (Settings › Accessibility › Visual effects › Animation effects). On macOS and Linux it is not read, so the UI moves: macOS needs AppKit through the Objective-C runtime, and Linux a desktop-specific settings service.
+
 ## Release
 
 Every release ships the app as its own archive, `ui-app/harness-ui-app-VERSION-OS-ARCH` (TASK-0219; see [releases](../releases.md)). The archive is published as trimmed Native AOT for `win-x64`, `linux-x64`, `linux-arm64` and `osx-arm64`. Each runtime is built on its own host, like the CLI tools, and `src/Harness.Ui.Desktop/packages.publish.lock.json` locks that publish graph.

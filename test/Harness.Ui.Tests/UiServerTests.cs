@@ -297,11 +297,11 @@ public sealed class UiServerTests : IDisposable
         var window = Ui.Show(host, 800, 600);
 
         var shown = App.ShowAsync(startup, host);
-        await Ui.UntilAsync(() => host.Content is StartupView { Status: "Starting harness ui at http://127.0.0.1:17477…" });
+        await Ui.UntilAsync(() => host.Content is Panel { Children: [StartupView { Status: "Starting harness ui at http://127.0.0.1:17477…" }] });
         gate.SetResult();
         await shown;
 
-        var view = (StartupView)host.Content!;
+        var view = (StartupView)((Panel)host.Content!).Children.Single();
         view.Status.Should().Be("Could not reach harness ui.");
         view.Error.Should().Contain("exited with code 3").And.Contain("Command: harness ui --no-open");
         UiChecks.Check(window).Should().BeEmpty();
