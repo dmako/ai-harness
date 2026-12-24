@@ -120,7 +120,7 @@ public sealed partial class MainViewModel
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
             Services.Toasts.Fail("The project was not moved", exception.Message);
-            await ReloadSidebarAsync();
+            await ReloadListsAsync();
             return;
         }
 
@@ -226,17 +226,12 @@ public sealed partial class MainViewModel
         try
         {
             _order = await Services.Api.SetSidebarOrderAsync(change, CancellationToken.None);
+            _orderWrites++;
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
             Services.Toasts.Fail("The sidebar's order was not saved", exception.Message);
         }
-        await ReloadSidebarAsync();
-    }
-
-    private async Task ReloadSidebarAsync()
-    {
-        await LoadListsAsync(CancellationToken.None);
-        Show(Route);
+        await ReloadListsAsync();
     }
 }

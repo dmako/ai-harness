@@ -24,7 +24,7 @@ public sealed partial class HarnessApi
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, Project(projectId, "agent-models"));
         request.Headers.Add("X-Harness-UI", "1");
-        using var response = await http.SendAsync(request, token);
+        using var response = await SendAsync(request, token);
         await EnsureAsync(response, token);
         return await response.Content.ReadFromJsonAsync(UiJsonContext.Default.AgentModels, token)
             ?? throw new HarnessApiException("empty model catalog");

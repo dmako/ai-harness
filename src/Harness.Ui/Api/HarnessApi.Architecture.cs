@@ -51,7 +51,7 @@ public sealed partial class HarnessApi
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, Project(projectId, "coupling"));
         request.Headers.Add("X-Harness-UI", "1");
-        using var response = await http.SendAsync(request, token);
+        using var response = await SendAsync(request, token);
         await EnsureAsync(response, token);
         return System.Text.Json.JsonSerializer.Deserialize(await response.Content.ReadAsStringAsync(token), UiJsonContext.Default.CouplingAnswer)
             ?? throw new HarnessApiException("coupling: empty answer");

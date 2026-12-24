@@ -19,6 +19,8 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        // an exception nothing handles ends the app: it leaves its stack in the log
+        new CrashLog(CrashLog.DefaultPath()).Follow();
         var smoke = args.Contains(SmokeFlag, StringComparer.Ordinal);
         args = [.. args.Where(a => a != SmokeFlag)];
         var address = args.Length > 0 ? args[0] : Environment.GetEnvironmentVariable("HARNESS_UI_ADDR");

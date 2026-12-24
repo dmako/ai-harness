@@ -36,7 +36,7 @@ public sealed partial class HarnessApi
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, Project(projectId, "architecture"));
         request.Headers.Add("X-Harness-UI", "1");
-        using var response = await http.SendAsync(request, token);
+        using var response = await SendAsync(request, token);
         await EnsureAsync(response, token);
         return System.Text.Json.JsonElement.Parse(await response.Content.ReadAsStringAsync(token));
     }

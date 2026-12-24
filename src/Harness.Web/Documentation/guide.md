@@ -823,3 +823,15 @@ or `enabled = false` to read no package source at all.
   Codex) holds or imports the harness section (`harness instructions`
   adds it) and that the session-start hook is installed
   (`harness hooks install --kind claude-code`).
+- If the desktop app (`harness-ui-app`) closes by itself, look in
+  `harness-ui-app.log` in the folder `harness/ui-app` of your local
+  application data: `%LOCALAPPDATA%` on Windows, `~/.local/share` on Linux,
+  `~/Library/Application Support` on macOS. It holds the time, the version
+  and the error with its stack, not what the server answered, so no tasks
+  or knowledge. It starts over at 512 KB, keeping the one before as
+  `harness-ui-app.previous.log`. Windows' Event Viewer has the same error
+  under .NET Runtime.
+- "no answer within 100 s" in harness ui means the server took longer than
+  the page waits. What the page shows stays; use Retry, or do nothing: the
+  next change loads it again. A change you made may still have been done, so
+  look before you repeat it.

@@ -24,6 +24,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private IReadOnlyList<WorkspaceInfo> _workspaces = [];
     private SidebarOrderAnswer _order = new();
     private bool _loaded;
+    private bool _disposed;
+
+    /// <summary>The list reload running, if any, and whether something changed since it asked for the lists.</summary>
+    private Task _reload = Task.CompletedTask;
+    private bool _reloadAgain;
+
+    /// <summary>How many times the page's own writes changed <see cref="_order"/>.</summary>
+    private int _orderWrites;
 
     public MainViewModel(UiServices services)
     {
@@ -76,8 +84,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>Loads the lists, shows the address the history starts at, and follows live updates.</summary>
     public async Task StartAsync(CancellationToken token)
     {
-        await LoadListsAsync(token);
-        Show(Navigation.Current);
+        await ReloadListsAsync().WaitAsync(token);
         _ = Services.Live.FollowAsync(Services.Api, token);
         _ = WatchUpdatesAsync(token);
     }
@@ -216,6 +223,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        _disposed = true;
         Services.Live.Applied -= Applied;
         Navigation.Changed -= Navigated;
         _pages.Dispose();
@@ -234,22 +242,57 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             || change.Kinds.Values.Any(kinds => kinds.Any(k => k is not "activity"))
         )
         {
-            await LoadListsAsync(CancellationToken.None);
-            Show(Route);
+            await ReloadListsAsync();
         }
         Services.Host.LiveReloaded?.Invoke();
     }
 
+    /// <summary>
+    /// Loads the lists and shows the page with them, one reload at a time (the server may need long for each): asked
+    /// while one runs, it is joined, and one more follows it for everything that changed meanwhile. So an older answer
+    /// never comes after a newer one. Completes when the lists are current, or their failure is shown.
+    /// </summary>
+    private Task ReloadListsAsync()
+    {
+        if (!_reload.IsCompleted)
+        {
+            _reloadAgain = true;
+            return _reload;
+        }
+        return _reload = RunAsync();
+
+        async Task RunAsync()
+        {
+            do
+            {
+                _reloadAgain = false;
+                await LoadListsAsync(CancellationToken.None);
+                if (_disposed)
+                {
+                    return;
+                }
+                Show(Navigation.Current);
+            } while (_reloadAgain);
+        }
+    }
+
     private async Task LoadListsAsync(CancellationToken token)
     {
+        var orderWrites = _orderWrites;
         try
         {
             var projects = Services.Api.ProjectsAsync(token);
             var workspaces = Services.Api.WorkspacesAsync(token);
             var order = SidebarOrderOrNoneAsync(token);
+            // all three answered, or failed, before anything is taken: the next reload never overlaps this one
+            await Task.WhenAll(projects, workspaces, order);
             _projects = [.. (await projects).OrderBy(p => p.DisplayName, StringComparer.OrdinalIgnoreCase)];
             _workspaces = [.. (await workspaces).OrderBy(w => w.DisplayName, StringComparer.OrdinalIgnoreCase)];
-            _order = await order;
+            // an order saved since this was asked for is newer than the answer
+            if (orderWrites == _orderWrites)
+            {
+                _order = await order;
+            }
             _loaded = true;
             Error = null;
         }

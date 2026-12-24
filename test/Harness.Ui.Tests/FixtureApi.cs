@@ -24,6 +24,12 @@ internal sealed class FixtureApi : HttpMessageHandler
     /// <summary>Endpoints answered with this status and {"error": …} instead, by concrete path or template.</summary>
     public Dictionary<string, HttpStatusCode> Failures { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>Endpoints that never answer: they fail at once as HttpClient fails at its Timeout.</summary>
+    public HashSet<string> Timeouts { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Waits before a GET's answer, taken when the request came, is sent (a server still computing it).</summary>
+    public Func<string, Task>? Hold { get; set; }
+
     public List<(string Path, string Body, string? Origin, string? Ui)> Posts { get; } = [];
     public List<string> Gets { get; } = [];
 
@@ -75,6 +81,13 @@ internal sealed class FixtureApi : HttpMessageHandler
                 )
             );
         }
+        if (Timeouts.Any(t => t == path || Matches(t, path)))
+        {
+            throw new TaskCanceledException(
+                "The request was canceled due to the configured HttpClient.Timeout of 100 seconds elapsing.",
+                new TimeoutException()
+            );
+        }
         if (Find(Failures, path) is { } status)
         {
             return new HttpResponseMessage(status)
@@ -97,7 +110,12 @@ internal sealed class FixtureApi : HttpMessageHandler
         {
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new EventStream(_events.Reader)) };
         }
-        return (ByQuery(path, request.RequestUri.Query) ?? Find(Answers, path) ?? Find(_files, path)) is { } answer
+        var found = ByQuery(path, request.RequestUri.Query) ?? Find(Answers, path) ?? Find(_files, path);
+        if (Hold is { } hold)
+        {
+            await hold(path).WaitAsync(cancellationToken);
+        }
+        return found is { } answer
             ? Json(answer)
             : new HttpResponseMessage(HttpStatusCode.NotFound)
             {

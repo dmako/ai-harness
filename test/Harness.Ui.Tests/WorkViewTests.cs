@@ -927,6 +927,32 @@ public sealed class WorkViewTests
     });
 
     [Fact]
+    public Task ADropThatTimesOutIsAToast() => Ui.RunAsync(async () =>
+    {
+        var (window, api, model) = await OpenAsync("tasks", height: 1800);
+        api.Timeouts.UnionWith([Root + "/tasks/TASK-0001/blueprint", Root + "/blueprints-order"]);
+        var view = window.GetVisualDescendants().OfType<WorkView>().Single();
+        var row = view.GetVisualDescendants().OfType<Border>().First(b => b.Classes.Contains("drag-task") && b.DataContext is TaskRow { Id: "TASK-0001" });
+        var from = Center(row, window);
+        window.MouseDown(from, MouseButton.Left);
+        window.MouseMove(from + new Point(0, 20));
+        Ui.Settle();
+        var target = view.GetVisualDescendants().OfType<Border>().First(b => b.Classes.Contains("drop-blueprint") && b.DataContext is TaskGroup { Id: "BP-008" } && b.IsEffectivelyVisible);
+        var to = Center(target, window);
+        window.MouseMove(to);
+        window.MouseUp(to, MouseButton.Left);
+
+        await Ui.UntilAsync(() => model.Services.Toasts.Items.Count is 1);
+        var toast = model.Services.Toasts.Items[0];
+        toast.Bad.Should().BeTrue();
+        toast.Text.Should().Be($"POST {Root}/tasks/TASK-0001/blueprint: no answer within 100 s");
+
+        // the other drop the handler makes: a blueprint placed
+        await Work(model).Plan.PlaceAsync("BP-009", "BP-008", after: true);
+        model.Services.Toasts.Items.Should().HaveCount(2).And.OnlyContain(t => t.Bad);
+    });
+
+    [Fact]
     public Task DraggingATaskHighlightsTheBlueprintItWouldMoveTo() => Ui.RunAsync(async () =>
     {
         var (window, api, _) = await OpenAsync("tasks");

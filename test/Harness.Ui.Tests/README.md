@@ -31,6 +31,8 @@ drawing: no window and no browser. Each test opens a view against `FixtureApi`, 
 | Replace an answer | `Answers[path or template]` |
 | Slow an endpoint | `Delays[...]` |
 | Fail an endpoint | `Failures[...]` |
+| Time an endpoint out | `Timeouts.Add(...)` |
+| Keep answers back until the test says so | `Hold` |
 | Send live events | `Change(json)` / `Agent(json)` on `/api/events` |
 | See writes | `Posts`, with body, `Origin` and `X-Harness-UI` |
 

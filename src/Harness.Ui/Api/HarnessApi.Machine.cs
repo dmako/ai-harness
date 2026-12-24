@@ -114,6 +114,15 @@ public sealed partial class HarnessApi
     public Task<DocText> DocAsync(string slug, CancellationToken token) =>
         GetAsync("api/docs/" + Uri.EscapeDataString(slug), UiJsonContext.Default.DocText, token);
 
-    private static T Read<T>(JsonElement answer, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type) =>
-        answer.Deserialize(type) ?? throw new HarnessApiException("empty answer");
+    private static T Read<T>(JsonElement answer, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type)
+    {
+        try
+        {
+            return answer.Deserialize(type) ?? throw new HarnessApiException("empty answer");
+        }
+        catch (JsonException exception)
+        {
+            throw new HarnessApiException("the answer cannot be read", exception);
+        }
+    }
 }
