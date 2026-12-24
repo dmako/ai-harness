@@ -391,6 +391,53 @@ public sealed class MemoryTests
     }
 
     [Fact]
+    public void SearchFiltersTypesAndLimitsWhatTheScopeKeepsInRankOrder()
+    {
+        using var state = new State();
+        using var database = HarnessDatabase.Open(state.Path, cancellationToken: TestContext.Current.CancellationToken);
+        var store = new MemoryStore(database);
+        string Put(string type, string content, string scope) =>
+            store
+                .Put(
+                    Input(content) with
+                    {
+                        Type = type,
+                        Scope = MemoryScope.Parse(scope),
+                        Force = true,
+                    },
+                    cancellationToken: TestContext.Current.CancellationToken
+                )
+                .Memory!.Id;
+        IReadOnlyList<string> Ids(MemoryQuery query) =>
+            store
+                .Search(query, cancellationToken: TestContext.Current.CancellationToken)
+                .Select(memory => memory.Id)
+                .ToArray();
+
+        var elsewhere = Put("decision", "cache cache cache elsewhere", "path:docs");
+        var general = Put("goal", "cache cache general rule", "project");
+        var near = Put("warning", "cache once, near the storage code", "path:src/storage");
+        for (var index = 0; index < 20; index++)
+        {
+            Put("convention", $"Unrelated naming rule number {index}", "project");
+        }
+
+        Ids(new() { Types = ["goal", "warning"] }).Should().BeEquivalentTo(general, near);
+        Ids(new() { Text = "cache" }).Should().Equal(elsewhere, general, near);
+        Ids(
+                new()
+                {
+                    Text = "cache",
+                    Scope = MemoryScope.Parse("path:src/storage"),
+                    Limit = 1,
+                }
+            )
+            .Should()
+            .Equal(general);
+        Ids(new() { Limit = -1 }).Should().HaveCount(20);
+    }
+
+    [Fact]
     public void LayersKeepPrecedenceAndTheOriginalUnfilteredOverrideRules()
     {
         using var project = new State();

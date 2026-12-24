@@ -212,6 +212,33 @@ public sealed class ForgejoProviderTests
         details.Draft.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("WIP: Fix login", "false", "conflict")]
+    [InlineData("[wip] Fix login", "null", null)]
+    public async Task DraftsAreAlsoToldByTheTitleAndUnknownMergeabilityHasNoStatus(
+        string title,
+        string mergeable,
+        string? status
+    )
+    {
+        var pull = PullJson
+            .Replace("Fix login", title, StringComparison.Ordinal)
+            .Replace("\"mergeable\":true", "\"mergeable\":" + mergeable, StringComparison.Ordinal)
+            .Replace("\"sha\":\"basesha\"", "\"sha\":\"tip\"", StringComparison.Ordinal)
+            .Replace("\"merge_base\":\"mergebase\",", "", StringComparison.Ordinal)
+            .Replace("[{\"name\":\"bug\"}]", "[{\"name\":\"\"},{}]", StringComparison.Ordinal);
+        using var server = new FakeScmServer();
+        server.Json("GET", RepoPath + "/pulls", "[" + pull + "]");
+        using var client = Connect(server);
+
+        var listed = (await client.ListMergeRequestsAsync(Project, MergeRequestState.Opened, Token)).Single();
+
+        (listed.Draft, listed.MergeStatus, listed.BaseSha).Should().Be((true, status, "tip"));
+        listed.Labels.Should().BeEmpty();
+        listed.ApprovedBy.Should().BeEmpty();
+        listed.Author.Should().Be(new ScmUser("alice", "Alice"));
+    }
+
     [Fact]
     public async Task CommentsJoinIssueCommentsReviewBodiesAndInlineReviewComments()
     {

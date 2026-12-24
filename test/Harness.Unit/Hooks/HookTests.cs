@@ -43,6 +43,44 @@ public sealed class HookTests
         malformed.Should().Throw<Exception>();
     }
 
+    private static HookCall Call(string tool, string input) =>
+        HookPayload.Parse(
+            Encoding.UTF8.GetBytes(
+                $$"""{"session_id":"s","cwd":"/repo","tool_name":"{{tool}}","tool_input":{{input}}}"""
+            )
+        );
+
+    [Theory]
+    [InlineData("Read", """{"file_path":"a.cs","path":"b"}""", "read", "a.cs")]
+    [InlineData("NotebookEdit", """{"file_path":"","notebook_path":"n.ipynb"}""", "edit", "n.ipynb")]
+    [InlineData("Grep", """{"path":"src"}""", "search", "src")]
+    [InlineData("Glob", "{}", "search", "")]
+    [InlineData("Bash", """{"command":"cat a.cs","path":"src"}""", "read", "src")]
+    [InlineData("Bash", """{"command":["bash","-lc","rg x"]}""", "search", "")]
+    [InlineData("Bash", """{"command":"dotnet build","path":"src"}""", "other", "")]
+    [InlineData("apply_patch", """{"input":"*** Update File: a.cs\n*** Move to: b.cs"}""", "edit", "a.cs,b.cs")]
+    [InlineData("mcp__server", """{"path":"src"}""", "other", "")]
+    [InlineData("mcp____tool", """{"path":"src"}""", "other", "")]
+    [InlineData("mcp__server__", """{"path":"src"}""", "other", "")]
+    public void AToolCallKeepsItsKindAndTheFirstPathItNames(string tool, string input, string kind, string paths)
+    {
+        var call = Call(tool, input);
+
+        (call.Kind, string.Join(',', call.Paths)).Should().Be((kind, paths));
+        (call.McpServer, call.McpTool, call.Task, call.TaskId).Should().Be(("", "", "", ""));
+    }
+
+    [Theory]
+    [InlineData("mcp__harness__get_context", "harness", "get_context", "fix it")]
+    [InlineData("mcp__other__get_context", "other", "get_context", "")]
+    public void OnlyHarnessGetContextKeepsItsTask(string tool, string server, string name, string task)
+    {
+        var call = Call(tool, """{"task":"fix it","path":"src"}""");
+
+        (call.Kind, call.McpServer, call.McpTool, call.Task).Should().Be(("mcp", server, name, task));
+        call.Paths.Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData("/c/repos/project", true, "C:\\repos\\project")]
     [InlineData("/d", true, "D:\\")]

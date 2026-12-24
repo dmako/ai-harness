@@ -227,54 +227,70 @@ public static class TranscriptReader
                 return new(at, model, TokenCounts.Zero, 0);
             case ("event_msg", "task_complete"):
                 return new(at, model, TokenCounts.Zero, Math.Max(0, Number(payload, "duration_ms")));
-            case ("event_msg", "token_count")
-                when payload.TryGetProperty("info", out var info)
-                    && info.ValueKind is JsonValueKind.Object
-                    && info.TryGetProperty("total_token_usage", out var total)
-                    && total.ValueKind is JsonValueKind.Object:
-                // Codex counts cumulatively, and its input includes what was read from or written to the cache.
-                var input = Number(total, "input_tokens");
-                var cached = Number(total, "cached_input_tokens");
-                var written = Number(total, "cache_write_input_tokens");
-                var now = new TokenCounts(
-                    Math.Max(0, input - cached - written),
-                    cached,
-                    written,
-                    Number(total, "output_tokens"),
-                    Number(total, "reasoning_output_tokens")
-                );
-                var before =
-                    state["totals"] is JsonArray saved && saved.Count is 5
-                        ? new TokenCounts(
-                            saved[0]!.GetValue<long>(),
-                            saved[1]!.GetValue<long>(),
-                            saved[2]!.GetValue<long>(),
-                            saved[3]!.GetValue<long>(),
-                            saved[4]!.GetValue<long>()
-                        )
-                        : TokenCounts.Zero;
-                state["totals"] = new JsonArray(now.Input, now.CachedInput, now.CacheWrite, now.Output, now.Reasoning);
-                // Counters that went back started again (a new process on the same rollout): all of it is new.
-                var restarted =
-                    now.Input < before.Input
-                    || now.CachedInput < before.CachedInput
-                    || now.CacheWrite < before.CacheWrite
-                    || now.Output < before.Output
-                    || now.Reasoning < before.Reasoning;
-                var delta = restarted
-                    ? now
-                    : new TokenCounts(
-                        now.Input - before.Input,
-                        now.CachedInput - before.CachedInput,
-                        now.CacheWrite - before.CacheWrite,
-                        now.Output - before.Output,
-                        now.Reasoning - before.Reasoning
-                    );
-                return new(at, model, delta, 0);
+            case ("event_msg", "token_count") when TotalUsage(payload) is { } total:
+                return new(at, model, SinceLastTotals(CumulativeCounts(total), state), 0);
             default:
                 return null;
         }
     }
+
+    // A token_count event's info.total_token_usage; null when it has none (rate limits only).
+    private static JsonElement? TotalUsage(JsonElement payload) =>
+        payload.TryGetProperty("info", out var info)
+        && info.ValueKind is JsonValueKind.Object
+        && info.TryGetProperty("total_token_usage", out var total)
+        && total.ValueKind is JsonValueKind.Object
+            ? total
+            : null;
+
+    // Codex counts cumulatively, and its input includes what was read from or written to the cache.
+    private static TokenCounts CumulativeCounts(JsonElement total)
+    {
+        var input = Number(total, "input_tokens");
+        var cached = Number(total, "cached_input_tokens");
+        var written = Number(total, "cache_write_input_tokens");
+        return new(
+            Math.Max(0, input - cached - written),
+            cached,
+            written,
+            Number(total, "output_tokens"),
+            Number(total, "reasoning_output_tokens")
+        );
+    }
+
+    /// <summary>The tokens added since the state's last totals, which these replace.</summary>
+    private static TokenCounts SinceLastTotals(TokenCounts now, JsonObject state)
+    {
+        var before = SavedTotals(state);
+        state["totals"] = new JsonArray(now.Input, now.CachedInput, now.CacheWrite, now.Output, now.Reasoning);
+        // Counters that went back started again (a new process on the same rollout): all of it is new.
+        var restarted =
+            now.Input < before.Input
+            || now.CachedInput < before.CachedInput
+            || now.CacheWrite < before.CacheWrite
+            || now.Output < before.Output
+            || now.Reasoning < before.Reasoning;
+        return restarted
+            ? now
+            : new TokenCounts(
+                now.Input - before.Input,
+                now.CachedInput - before.CachedInput,
+                now.CacheWrite - before.CacheWrite,
+                now.Output - before.Output,
+                now.Reasoning - before.Reasoning
+            );
+    }
+
+    private static TokenCounts SavedTotals(JsonObject state) =>
+        state["totals"] is JsonArray saved && saved.Count is 5
+            ? new TokenCounts(
+                saved[0]!.GetValue<long>(),
+                saved[1]!.GetValue<long>(),
+                saved[2]!.GetValue<long>(),
+                saved[3]!.GetValue<long>(),
+                saved[4]!.GetValue<long>()
+            )
+            : TokenCounts.Zero;
 
     private static DateTimeOffset? Time(JsonObject state, string key) =>
         state[key]?.GetValue<string>() is { } text

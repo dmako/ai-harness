@@ -578,12 +578,7 @@ internal sealed class ForgejoClient(ScmConnection connection, HttpMessageHandler
             pull.Number,
             pull.Title ?? "",
             pull.Body ?? "",
-            (pull.State, pull.Merged) switch
-            {
-                (_, true) => MergeRequestState.Merged,
-                ("closed", _) => MergeRequestState.Closed,
-                _ => MergeRequestState.Opened,
-            },
+            State(pull),
             User(pull.User),
             pull.Head?.Ref ?? "",
             pull.Base?.Ref ?? "",
@@ -591,23 +586,42 @@ internal sealed class ForgejoClient(ScmConnection connection, HttpMessageHandler
             pull.MergeBase ?? pull.Base?.Sha,
             null,
             WebUrl(pull.HtmlUrl),
-            pull.Draft
-                || (pull.Title ?? "").StartsWith("WIP:", StringComparison.OrdinalIgnoreCase)
-                || (pull.Title ?? "").StartsWith("[WIP]", StringComparison.OrdinalIgnoreCase),
+            IsDraft(pull),
             pull.CreatedAt,
             pull.UpdatedAt,
             pull.MergedAt,
             null,
             reviews is null ? [] : ApprovedBy(reviews),
             (pull.RequestedReviewers ?? []).Select(User).OfType<ScmUser>().ToList(),
-            (pull.Labels ?? []).Select(label => label.Name ?? "").Where(name => name.Length > 0).ToList(),
-            pull.Mergeable switch
-            {
-                true => "mergeable",
-                false => "conflict",
-                null => null,
-            }
+            LabelNames(pull),
+            MergeStatus(pull.Mergeable)
         );
+
+    // a merged pull request is also "closed", so the merged flag is asked first
+    private static MergeRequestState State(FjPull pull) =>
+        (pull.State, pull.Merged) switch
+        {
+            (_, true) => MergeRequestState.Merged,
+            ("closed", _) => MergeRequestState.Closed,
+            _ => MergeRequestState.Opened,
+        };
+
+    /// <summary>Flagged as a draft, or titled as work in progress.</summary>
+    private static bool IsDraft(FjPull pull) =>
+        pull.Draft
+        || (pull.Title ?? "").StartsWith("WIP:", StringComparison.OrdinalIgnoreCase)
+        || (pull.Title ?? "").StartsWith("[WIP]", StringComparison.OrdinalIgnoreCase);
+
+    private static List<string> LabelNames(FjPull pull) =>
+        (pull.Labels ?? []).Select(label => label.Name ?? "").Where(name => name.Length > 0).ToList();
+
+    private static string? MergeStatus(bool? mergeable) =>
+        mergeable switch
+        {
+            true => "mergeable",
+            false => "conflict",
+            null => null,
+        };
 
     private static ScmComment Comment(FjComment comment) =>
         new(
