@@ -86,10 +86,14 @@ public static class CodebaseMemoryAutoIndex
         };
     }
 
-    /// <summary>The check for the configured providers; null (skipped) without an enabled codebase-memory provider or a runnable executable.</summary>
+    /// <summary>
+    /// The check for the configured providers; null (skipped) without an enabled codebase-memory provider or a runnable
+    /// executable. <paramref name="read"/> tells the setting in place of the executable (harness ui shares one read).
+    /// </summary>
     public static async Task<HealthCheck?> CheckAsync(
         IReadOnlyDictionary<string, ProviderConfiguration> providers,
-        CancellationToken cancellationToken = default
+        Func<ProviderConfiguration, CancellationToken, Task<AutoIndexState>>? read,
+        CancellationToken cancellationToken
     )
     {
         if (Find(providers) is not { } found)
@@ -97,7 +101,7 @@ public static class CodebaseMemoryAutoIndex
             return null;
         }
 
-        return Health(found.Name, await ReadAsync(found.Provider, cancellationToken).ConfigureAwait(false));
+        return Health(found.Name, await (read ?? ReadAsync)(found.Provider, cancellationToken).ConfigureAwait(false));
     }
 
     /// <summary>The check for a state, with the provider it concerns; null while the state is unknown.</summary>

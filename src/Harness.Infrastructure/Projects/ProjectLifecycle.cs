@@ -343,7 +343,19 @@ public sealed class ProjectLifecycle(string? globalConfigurationPath = null, str
         }
     }
 
-    public async Task<ProjectInspection> InspectAsync(string directory, CancellationToken cancellationToken = default)
+    /// <summary>The project's state and checks, every one read now.</summary>
+    public Task<ProjectInspection> InspectAsync(string directory, CancellationToken cancellationToken = default) =>
+        InspectAsync(directory, null, cancellationToken);
+
+    /// <summary>
+    /// The project's state and checks. codebase-memory's auto_index setting is read from its executable, unless
+    /// <paramref name="autoIndex"/> tells it (harness ui, which shares one read between the projects).
+    /// </summary>
+    public async Task<ProjectInspection> InspectAsync(
+        string directory,
+        Func<ProviderConfiguration, CancellationToken, Task<AutoIndexState>>? autoIndex,
+        CancellationToken cancellationToken
+    )
     {
         var root = Path.GetFullPath(directory);
         GitRepository? repository = null;
@@ -408,7 +420,7 @@ public sealed class ProjectLifecycle(string? globalConfigurationPath = null, str
             inspection = inspection with
             {
                 AutoIndex = await CodebaseMemoryAutoIndex
-                    .CheckAsync(loaded.Value.Providers, cancellationToken)
+                    .CheckAsync(loaded.Value.Providers, autoIndex, cancellationToken)
                     .ConfigureAwait(false),
             };
 

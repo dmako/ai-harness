@@ -90,7 +90,12 @@ internal sealed partial class UiReadService
         CancellationToken token
     )
     {
-        var inspection = await lifecycle.InspectAsync(UiProjectCatalog.Text(project, "root"), token);
+        // auto_index as it is now, so a change made by hand shows; what is read here is what the list counts
+        var inspection = await lifecycle.InspectAsync(
+            UiProjectCatalog.Text(project, "root"),
+            catalog.AutoIndex.ReadAsync,
+            token
+        );
         var checks = inspection.Checks(lifecycle.Version).ToList();
         checks.AddRange(ClientChecks(inspection.Location.Root));
         // a removed pack still in use is among the inspection's own checks (it fails there, for doctor too)
@@ -108,7 +113,11 @@ internal sealed partial class UiReadService
         return (inspection, checks);
     }
 
-    internal static IReadOnlyList<HealthCheck> ClientChecks(string root)
+    /// <summary>
+    /// The agents' configurations as checks. <paramref name="locate"/> finds the program of one harness is not set up
+    /// in, along PATH by default: it only words a passing check, so the project list, which counts, leaves it out.
+    /// </summary>
+    internal static IReadOnlyList<HealthCheck> ClientChecks(string root, Func<string, string>? locate = null)
     {
         var clients = new ClientConfiguration(ClientPaths.Current());
         return clients
@@ -127,7 +136,7 @@ internal sealed partial class UiReadService
                 if (!status.Configured)
                 {
                     // not using a client is a choice, not a problem: a detected one is offered, a missing one noted
-                    var found = MachineTools.Locate(client.Id);
+                    var found = locate is null ? MachineTools.Locate(client.Id) : locate(client.Id);
                     return new HealthCheck(
                         client.Id,
                         "ok",
@@ -320,7 +329,11 @@ internal sealed partial class UiReadService
         // the roslyn-backed-mcp provider's settings against the repository, with Fix where harness proposes a value
         var roslyn = RoslynProviderFix.Check(location.Configuration, location.Root, lifecycle.GlobalConfigurationPath);
         // whether codebase-memory indexes a repository on its own (TASK-0281), with Fix to turn it on
-        var autoIndex = await CodebaseMemoryAutoIndex.CheckAsync(configuration.Providers, token);
+        var autoIndex = await CodebaseMemoryAutoIndex.CheckAsync(
+            configuration.Providers,
+            catalog.AutoIndex.ReadAsync,
+            token
+        );
         var autoIndexProvider = CodebaseMemoryAutoIndex.Find(configuration.Providers)?.Name;
         // whether codebase-memory can start next to Codex's sandbox on Windows (TASK-0282); a warning outweighs auto_index
         var runtime = CodebaseMemoryRuntimeCheck.Check(configuration.Providers, RuntimeSecurity.Current, location.Root);

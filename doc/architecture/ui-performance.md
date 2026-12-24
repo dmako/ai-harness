@@ -144,6 +144,42 @@ the server:
 
 Both are server work (see BP-003), not layout.
 
+### The project list answers at once (TASK-0294)
+
+`GET /api/projects` is what every start of the UI waits for. It inspected the projects one after another, and each
+inspection started `codebase-memory-mcp config get auto_index` (0.6–0.7 s) to read the same per-user setting. Now:
+
+- **One read of the setting per command** (`UiAutoIndex`), shared by all projects and kept for 30 s. The list takes
+  what is known and never waits for it; a read that changes a warning reaches the page as a `summary` change of the
+  projects it concerns, and one that changes nothing tells nobody. Health and Providers still read the setting now,
+  and what they read is what the list counts. `harness doctor` and `harness status` read it themselves, as before.
+- **Projects are inspected side by side**, each shared by every request that needs it (`UiProjectCatalog`). A
+  cancelled request leaves the work to the next one. A project's own pages reuse it too.
+- **The list waits one second at most.** A project not read by then is answered as last seen, or as `checking`, and
+  follows as a change. It is not waited for again until it answers.
+- The list no longer looks along `PATH` for the agents harness is not set up in: that only worded a passing check,
+  and was about a sixth of what remained.
+
+Measured with curl on a machine with 23 projects (Windows, 24 cores), a Native AOT build of each version, its own
+`harness ui`, seconds. "First" is a new process's first list; "later" is 2.6 s after the previous one, past the 2 s
+a project's state is kept:
+
+| Request | Before | After |
+| --- | ---: | ---: |
+| `/api/projects`, first | 13.3 | 0.24–0.38 |
+| `/api/projects`, later | 12.9–13.0 | 0.19–0.24 |
+| `/api/workspaces` | 12.8 | 0.19–0.21 |
+| `/api/shared-servers` | 23.8 | 0.27–0.31 |
+| A project's `/summary` | 1.13 | 0.03–0.05 |
+| A project's `/health` | 1.33 | 0.57–0.59 |
+
+The task's own earlier measurement of the released 0.20 was 16.0–16.4 s. A framework-dependent Release build is
+slower on its first list (about 0.7 s) while the code is compiled.
+
+What remains is about 45 ms a project one after another (1 s for all): parsing the configuration files again for
+each project (the global `config.toml` and `scm.toml`, about 20 ms), the agents' configuration files, SQLite, and
+`git check-ignore` (about 35 ms) for a project with shared knowledge, the one program the list still starts.
+
 ### Cheaper Board cards and task rows (TASK-0015)
 
 The Board's columns cannot be virtualized yet, so every card is built. TASK-0015

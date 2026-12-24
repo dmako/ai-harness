@@ -291,6 +291,14 @@ project and from any page; the row's state mark says why the project is not
 synced. One sync per project runs at a time: asking again while it runs (from
 the page, the sidebar, Health or another browser) joins it.
 
+The lists do not wait for slow checks. A project that takes longer than a
+second to read shows as still being read, or as it was last seen, and one
+that cannot be read says why; the others are not held up. Whether
+codebase-memory's `auto_index` is on is asked once for all projects, so its
+warning can join a project's count a moment after the list appears. A change
+you make to that setting outside harness ui shows when you open Health, or
+within about half a minute of using the pages.
+
 Each blueprint has a colour, one of 16: its id and title are framed in it on
 the Board and in Work › Tasks. A new blueprint gets the first colour no other
 uses (once all 16 are, they start again from the first); pick another in its

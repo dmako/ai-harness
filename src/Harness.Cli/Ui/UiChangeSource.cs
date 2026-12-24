@@ -64,6 +64,11 @@ internal sealed class UiChangeSource(ProjectLifecycle lifecycle, UiProjectCatalo
                 Add(kinds, id, changed);
             }
         }
+        // not on the first poll, whose answer nobody gets: what came before it is told by the next one
+        foreach (var id in _started ? catalog.Drain() : [])
+        {
+            Add(kinds, id, ["summary"]);
+        }
         if (kinds.Count > 0)
         {
             result["kinds"] = kinds;

@@ -100,7 +100,7 @@ public sealed class ProjectInfo
 /// <summary>A project's live state (ProjectOverview.InspectAsync): readable or not, what waits, and its code's state.</summary>
 public sealed class ProjectLive
 {
-    /// <summary>ok, missing, error, migrate_needed, newer_schema…</summary>
+    /// <summary>ok, missing, error, migrate_needed, newer_schema…; checking while the server still reads it.</summary>
     public required string State { get; init; }
 
     /// <summary>Why the code index is stale ("" or absent while it is fresh): a reason, not a flag.</summary>
