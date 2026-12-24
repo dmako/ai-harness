@@ -291,6 +291,155 @@ public sealed class NpmRegistryTests : IDisposable
         _registry.Requests.Should().NotContain(request => request.Url.StartsWith("http://", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.MovedPermanently, "GET")]
+    [InlineData(HttpStatusCode.Found, "GET")]
+    [InlineData(HttpStatusCode.SeeOther, "GET")]
+    [InlineData(HttpStatusCode.TemporaryRedirect, "POST")]
+    [InlineData(HttpStatusCode.PermanentRedirect, "POST")]
+    public async Task ARedirectedPostKeepsItsMethodAndBodyOnlyWhereTheStatusSaysSo(HttpStatusCode status, string method)
+    {
+        var settings = NpmSettings.Parse("//reg.test/:_authToken=t", Environment());
+        _registry.Redirect("https://reg.test/-/npm/v1/security/advisories/bulk", "/moved", status);
+        _registry.Answer("https://reg.test/moved", "{}");
+        var versions = new Dictionary<string, IReadOnlyList<string>> { ["a"] = ["1.0.0"] };
+
+        var advisories = await new NpmRegistry(_http).AdvisoriesAsync(
+            settings,
+            "https://reg.test/",
+            versions,
+            TestContext.Current.CancellationToken
+        );
+
+        advisories.Offered.Should().BeTrue();
+        var followed = _registry.Requests.Single(request => request.Url == "https://reg.test/moved");
+        followed.Method.Should().Be(method);
+        followed.Body.Should().Be(method == "GET" ? "" : NpmRegistry.BulkBody(versions));
+        followed.Authorization.Should().Be("Bearer t");
+        followed.Accept.Should().Be("application/json");
+    }
+
+    [Fact]
+    public async Task RedirectsStopAfterFiveAndOnlyGoToHttpOrHttps()
+    {
+        var settings = NpmSettings.Parse("", Environment());
+        for (var hop = 0; hop < 6; hop++)
+        {
+            _registry.Redirect($"https://reg.test/{hop}/a", $"https://reg.test/{hop + 1}/a");
+        }
+
+        _registry.Answer("https://reg.test/6/a", Document("a", "1.0.0", ("1.0.0", null)));
+        _registry.Redirect("https://reg.test/ftp/a", "ftp://reg.test/a");
+        var registry = new NpmRegistry(_http);
+        var token = TestContext.Current.CancellationToken;
+
+        (await registry.PackumentAsync(settings, "https://reg.test/1/", "a", token)).Should().NotBeNull();
+        var endless = async () => await registry.PackumentAsync(settings, "https://reg.test/0/", "a", token);
+        (await endless.Should().ThrowAsync<PackageSourceException>())
+            .Which.Message.Should()
+            .Contain("more than 5 redirects");
+        var other = async () => await registry.PackumentAsync(settings, "https://reg.test/ftp/", "a", token);
+        (await other.Should().ThrowAsync<PackageSourceException>()).Which.Message.Should().Contain("insecure URL");
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, "", "(no credential for //reg.test/)")]
+    [InlineData(HttpStatusCode.Forbidden, "//reg.test/:_authToken=${GONE}\n//reg.test/:_auth=YTpi", "GONE in")]
+    [InlineData(HttpStatusCode.Unauthorized, "//reg.test/:_authToken=t", "401")]
+    public async Task ARefusedRequestSaysWhatWasWrongWithItsCredential(
+        HttpStatusCode status,
+        string npmrc,
+        string expected
+    )
+    {
+        var settings = NpmSettings.Parse(npmrc, Environment());
+        _registry.Answer("https://reg.test/a", "", status);
+
+        var refused = async () =>
+            await new NpmRegistry(_http).PackumentAsync(
+                settings,
+                "https://reg.test/",
+                "a",
+                TestContext.Current.CancellationToken
+            );
+
+        var error = (await refused.Should().ThrowAsync<PackageSourceException>()).Which;
+        error.Kind.Should().Be("unauthorized");
+        error.Message.Should().Contain(expected);
+        if (npmrc.EndsWith("=t", StringComparison.Ordinal))
+        {
+            error.Message.Should().NotContain("credential");
+        }
+        else
+        {
+            _registry.AuthorizationOf("https://reg.test/a").Should().BeEmpty("a credential with a problem is not sent");
+        }
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.MethodNotAllowed)]
+    [InlineData(HttpStatusCode.NotImplemented)]
+    public async Task AnUnofferedEndpointIsAnAnswerForAdvisoriesAlone(HttpStatusCode status)
+    {
+        var settings = NpmSettings.Parse("", Environment());
+        _registry.Answer("https://reg.test/-/npm/v1/security/advisories/bulk", "", status);
+        _registry.Answer("https://reg.test/a", "", status);
+        _registry.Answer("https://reg.test/b", "", HttpStatusCode.NotFound);
+        _registry.Answer("https://reg.test/c", "", HttpStatusCode.Found);
+        var registry = new NpmRegistry(_http);
+        var token = TestContext.Current.CancellationToken;
+
+        var versions = new Dictionary<string, IReadOnlyList<string>>();
+        (await registry.AdvisoriesAsync(settings, "https://reg.test/", versions, token)).Offered.Should().BeFalse();
+        (await registry.PackumentAsync(settings, "https://reg.test/", "b", token)).Should().BeNull();
+        foreach (var name in new[] { "a", "c" })
+        {
+            var refused = async () => await registry.PackumentAsync(settings, "https://reg.test/", name, token);
+            await refused.Should().ThrowAsync<PackageSourceException>();
+        }
+    }
+
+    [Theory]
+    [InlineData("_authToken= t \n_auth=YTpi\nusername=u", "token", "t", "")]
+    [InlineData("_auth=YTpi\nusername=u\n_password=cA==", "basic", "YTpi", "")]
+    [InlineData("username=u\n_password=cA==", "basic", "dTpw", "")]
+    [InlineData("username=u\n_password=!!", "none", "", "//reg.test/:_password is not base64, as npm expects it")]
+    [InlineData("username=u", "none", "", "//reg.test/ has username without _password")]
+    [InlineData("_password=cA==", "none", "", "//reg.test/ has _password without username")]
+    [InlineData("certfile=a.pem", "none", "", "//reg.test/ has certfile without keyfile")]
+    [InlineData("keyfile=a.key", "none", "", "//reg.test/ has keyfile without certfile")]
+    [InlineData(
+        "certfile=absent.pem\nkeyfile=absent.key",
+        "none",
+        "",
+        "//reg.test/:certfile or keyfile names a file that does not exist"
+    )]
+    [InlineData(
+        "_authToken=${A}\nusername=u\nkeyfile=${B}",
+        "none",
+        "",
+        "A in //reg.test/:_authToken is not set; B in //reg.test/:keyfile is not set; "
+            + "//reg.test/ has username without _password"
+    )]
+    public void ACredentialTakesOneFormAndSaysWhatIsWrongWithIt(string keys, string kind, string value, string problem)
+    {
+        var npmrc = string.Join('\n', keys.Split('\n').Select(line => "//reg.test/:" + line));
+
+        var credential = NpmSettings.Parse(npmrc, Environment()).CredentialFor(new Uri("https://reg.test/a"))!;
+
+        credential.Kind.Should().Be(kind);
+        (credential.Token + credential.Basic).Should().Be(value);
+        credential.Problem.Should().Be(problem);
+    }
+
+    [Fact]
+    public void KeysWithNothingInThemAreNoCredential() =>
+        NpmSettings
+            .Parse("//reg.test/:_authToken=\n//reg.test/:username=", Environment())
+            .CredentialFor(new Uri("https://reg.test/a"))
+            .Should()
+            .BeNull();
+
     [Fact]
     public async Task APackageOfAScopedOrReplacedRegistryIsNeverNamedToNpmjs()
     {
@@ -580,7 +729,8 @@ public sealed class NpmRegistryTests : IDisposable
         public void Advisories(string registry, string body) =>
             Answer(registry + "-/npm/v1/security/advisories/bulk", body);
 
-        public void Redirect(string url, string location) => _answers[url] = (HttpStatusCode.Found, "", location);
+        public void Redirect(string url, string location, HttpStatusCode status = HttpStatusCode.Found) =>
+            _answers[url] = (status, "", location);
 
         public void Fail(string url) => _failing.Add(url);
 
@@ -626,7 +776,7 @@ public sealed class NpmRegistryTests : IDisposable
             };
             if (location is not null)
             {
-                response.Headers.Location = new Uri(location);
+                response.Headers.Location = new Uri(location, UriKind.RelativeOrAbsolute);
             }
 
             return response;

@@ -229,52 +229,77 @@ public sealed partial class WorkspaceEvidenceReader(IReadOnlyList<WorkspaceMembe
             "Go modules" => QuotedImport,
             _ => ScriptImport,
         };
+        var needles = ImportNeedles(ecosystem, roots);
         foreach (
             var file in repository.Files.Where(file => CodeFile(file, ecosystem) && !EcosystemReader.Vendored(file))
         )
         {
-            var found = false;
             var lines = AnalysisRepository.Lines(repository.Read(file));
-            for (var index = 0; index < lines.Length; index++)
-            {
-                foreach (var root in roots)
-                {
-                    var text = ecosystem switch
-                    {
-                        "NuGet" => "using " + root,
-                        "Go modules" => '"' + root,
-                        _ => root,
-                    };
-                    if (!lines[index].Contains(text, StringComparison.Ordinal))
-                    {
-                        continue;
-                    }
-
-                    var match = import.Match(lines[index]);
-                    var ns =
-                        match.Success && match.Groups[1].Value.StartsWith(root, StringComparison.Ordinal)
-                            ? match.Groups[1].Value
-                            : root;
-                    if (!namespaces.Contains(ns, StringComparer.Ordinal))
-                    {
-                        namespaces.Add(ns);
-                    }
-
-                    if (!found && imports.Count < 5)
-                    {
-                        imports.Add(new(file, index + 1, ns));
-                    }
-
-                    found = true;
-                }
-            }
-
-            if (found)
+            if (AddFileImports(file, lines, import, needles, namespaces, imports))
             {
                 count++;
             }
         }
         return (count, namespaces.Order(WorkspaceNameComparer.Instance).ToArray(), imports);
+    }
+
+    /// <summary>The text a line must hold to import each root, built once for all files and lines.</summary>
+    private static (string Root, string Text)[] ImportNeedles(string ecosystem, IReadOnlyList<string> roots)
+    {
+        var prefix = ecosystem switch
+        {
+            "NuGet" => "using ",
+            "Go modules" => "\"",
+            _ => "",
+        };
+        return roots.Select(root => (root, prefix + root)).ToArray();
+    }
+
+    /// <summary>
+    /// Adds the namespaces the file imports, and its first import among the few shown; false when it has none.
+    /// </summary>
+    private static bool AddFileImports(
+        string file,
+        string[] lines,
+        Regex import,
+        (string Root, string Text)[] needles,
+        List<string> namespaces,
+        List<ManifestReference> imports
+    )
+    {
+        var found = false;
+        for (var index = 0; index < lines.Length; index++)
+        {
+            foreach (var (root, text) in needles)
+            {
+                if (!lines[index].Contains(text, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var ns = ImportedNamespace(import, lines[index], root);
+                if (!namespaces.Contains(ns, StringComparer.Ordinal))
+                {
+                    namespaces.Add(ns);
+                }
+
+                if (!found && imports.Count < 5)
+                {
+                    imports.Add(new(file, index + 1, ns));
+                }
+
+                found = true;
+            }
+        }
+        return found;
+    }
+
+    private static string ImportedNamespace(Regex import, string line, string root)
+    {
+        var match = import.Match(line);
+        return match.Success && match.Groups[1].Value.StartsWith(root, StringComparison.Ordinal)
+            ? match.Groups[1].Value
+            : root;
     }
 
     private static bool CodeFile(string file, string ecosystem) =>

@@ -195,52 +195,72 @@ internal static class PackageConnection
         var chain = Chain(error).ToArray();
         if (chain.OfType<CertificateRefusedException>().FirstOrDefault() is { } refused)
         {
-            var refusals = refused.Refusals;
-            return new(
-                "tls",
-                string.Join("; ", refusals.Select(refusal => refusal.Reason(url.IdnHost))),
-                string.Join(
-                    "; ",
-                    refusals
-                        .Select(refusal => refusal.Fix(url.IdnHost, npm ? url.Authority : ""))
-                        .Distinct(StringComparer.Ordinal)
-                ),
-                error
-            );
+            return Refused(refused.Refusals, url, npm, error);
         }
 
-        var kind =
-            chain
-                .Select(item =>
-                    item switch
-                    {
-                        HttpRequestException request => request.HttpRequestError,
-                        HttpIOException io => io.HttpRequestError,
-                        _ => (HttpRequestError?)null,
-                    }
-                )
-                .FirstOrDefault(item => item is not null and not HttpRequestError.Unknown)
-            ?? HttpRequestError.Unknown;
         var socket = chain.OfType<SocketException>().FirstOrDefault()?.SocketErrorCode;
-        var server = Address(url);
-        var peer = proxy is null ? server : "the proxy " + Address(proxy);
-        var proxied = proxy is null ? "" : "; the proxy comes from HTTPS_PROXY or HTTP_PROXY, or the system's settings";
-        PackageSourceException Unreachable(string detail, string fix) => new("unreachable", detail, fix, error);
 
         // the connection itself could not be opened in time (ConnectTimeout), or no answer came within the client's
         if (chain.Any(item => item is OperationCanceledException or TimeoutException) || socket is SocketError.TimedOut)
         {
-            return IsConnectTimeout(chain) || socket is SocketError.TimedOut
-                ? Unreachable(
-                    $"no connection to {peer} in time",
-                    "check the network, VPN or firewall between this computer and " + peer + proxied
-                )
-                : Unreachable(
-                    $"{server} did not answer within {timeout.TotalSeconds.ToString("0.#", CultureInfo.InvariantCulture)} s",
-                    $"try again, and check that {server} is up and the network, VPN or proxy lets its answers through"
-                );
+            return TimedOut(chain, socket, url, proxy, timeout, error);
         }
 
+        return Broken(chain, socket, url, proxy, error);
+    }
+
+    private static PackageSourceException Refused(
+        IReadOnlyList<CertificateRefusal> refusals,
+        Uri url,
+        bool npm,
+        Exception error
+    ) =>
+        new(
+            "tls",
+            string.Join("; ", refusals.Select(refusal => refusal.Reason(url.IdnHost))),
+            string.Join(
+                "; ",
+                refusals
+                    .Select(refusal => refusal.Fix(url.IdnHost, npm ? url.Authority : ""))
+                    .Distinct(StringComparer.Ordinal)
+            ),
+            error
+        );
+
+    private static PackageSourceException TimedOut(
+        Exception[] chain,
+        SocketError? socket,
+        Uri url,
+        Uri? proxy,
+        TimeSpan timeout,
+        Exception error
+    )
+    {
+        var server = Address(url);
+        var peer = Peer(url, proxy);
+        return IsConnectTimeout(chain) || socket is SocketError.TimedOut
+            ? Unreachable(
+                $"no connection to {peer} in time",
+                "check the network, VPN or firewall between this computer and " + peer + Proxied(proxy),
+                error
+            )
+            : Unreachable(
+                $"{server} did not answer within {timeout.TotalSeconds.ToString("0.#", CultureInfo.InvariantCulture)} s",
+                $"try again, and check that {server} is up and the network, VPN or proxy lets its answers through",
+                error
+            );
+    }
+
+    /// <summary>A connection that failed for another reason than time: the proxy, the name, TLS or the network.</summary>
+    private static PackageSourceException Broken(
+        Exception[] chain,
+        SocketError? socket,
+        Uri url,
+        Uri? proxy,
+        Exception error
+    )
+    {
+        var kind = KindOf(chain);
         if (kind is HttpRequestError.ProxyTunnelError)
         {
             var status = chain.OfType<HttpRequestException>().FirstOrDefault(item => item.StatusCode is not null);
@@ -254,12 +274,14 @@ internal static class PackageConnection
         {
             return Unreachable(
                 $"the host name {(proxy ?? url).IdnHost} cannot be resolved",
-                "check the spelling of the host name and the DNS; an internal name may need the VPN" + proxied
+                "check the spelling of the host name and the DNS; an internal name may need the VPN" + Proxied(proxy),
+                error
             );
         }
 
         if (kind is HttpRequestError.SecureConnectionError)
         {
+            var server = Address(url);
             return new(
                 "tls",
                 $"the TLS handshake with {server} failed",
@@ -269,27 +291,66 @@ internal static class PackageConnection
             );
         }
 
+        return NoConnection(kind, socket, url, proxy, error);
+    }
+
+    private static PackageSourceException NoConnection(
+        HttpRequestError kind,
+        SocketError? socket,
+        Uri url,
+        Uri? proxy,
+        Exception error
+    )
+    {
+        var peer = Peer(url, proxy);
         var code = socket?.ToString() ?? (kind is HttpRequestError.Unknown ? "" : kind.ToString());
         return socket switch
         {
             SocketError.ConnectionRefused => Unreachable(
                 $"{peer} refused the connection",
-                "check the port, and that the server is running" + proxied
+                "check the port, and that the server is running" + Proxied(proxy),
+                error
             ),
             SocketError.HostUnreachable or SocketError.NetworkUnreachable or SocketError.NetworkDown => Unreachable(
                 $"there is no network route to {peer}",
-                "check the network or VPN connection" + proxied
+                "check the network or VPN connection" + Proxied(proxy),
+                error
             ),
             _ when kind is HttpRequestError.ResponseEnded => Unreachable(
-                $"{server} closed the connection before its answer was complete",
-                "try again, and check the network or proxy"
+                $"{Address(url)} closed the connection before its answer was complete",
+                "try again, and check the network or proxy",
+                error
             ),
             _ => Unreachable(
                 $"the connection to {peer} failed" + (code.Length > 0 ? $" ({code})" : ""),
-                "check the network or proxy"
+                "check the network or proxy",
+                error
             ),
         };
     }
+
+    /// <summary>The first cause .NET names, the outermost exception first.</summary>
+    private static HttpRequestError KindOf(Exception[] chain) =>
+        chain
+            .Select(item =>
+                item switch
+                {
+                    HttpRequestException request => request.HttpRequestError,
+                    HttpIOException io => io.HttpRequestError,
+                    _ => (HttpRequestError?)null,
+                }
+            )
+            .FirstOrDefault(item => item is not null and not HttpRequestError.Unknown)
+        ?? HttpRequestError.Unknown;
+
+    /// <summary>What the connection was opened to: the proxy, when there is one.</summary>
+    private static string Peer(Uri url, Uri? proxy) => proxy is null ? Address(url) : "the proxy " + Address(proxy);
+
+    private static string Proxied(Uri? proxy) =>
+        proxy is null ? "" : "; the proxy comes from HTTPS_PROXY or HTTP_PROXY, or the system's settings";
+
+    private static PackageSourceException Unreachable(string detail, string fix, Exception error) =>
+        new("unreachable", detail, fix, error);
 
     /// <summary>
     /// What an answer that is neither a success nor a missing document says: a proxy that wants credentials, or the

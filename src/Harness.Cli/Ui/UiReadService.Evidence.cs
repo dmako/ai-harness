@@ -6,6 +6,7 @@ using Harness.Core.Serialization;
 using Harness.Core.Web;
 using Harness.Core.Workspaces;
 using Harness.Infrastructure.Architecture;
+using Harness.Infrastructure.Architecture.Mutations;
 using Harness.Infrastructure.Findings;
 using Harness.Infrastructure.Memory;
 using Harness.Infrastructure.Projects;
@@ -122,6 +123,8 @@ internal sealed partial class UiReadService
         {
             ["known"] = read.Architecture is not null,
             ["language"] = read.Architecture?.Language ?? "",
+            // whatever the main language, and without a readable project too (TASK-0302)
+            ["has_csharp"] = repository.Files.Any(MutationTargets.Reads),
         };
         if (read.Architecture is not { } architecture)
         {

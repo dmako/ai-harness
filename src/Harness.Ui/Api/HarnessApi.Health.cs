@@ -19,7 +19,7 @@ public sealed partial class HarnessApi
         {
             request.Headers.Add("X-Harness-UI", "1");
         }
-        using var response = await http.SendAsync(request, token);
+        using var response = await SendAsync(request, token);
         await EnsureAsync(response, token);
         return JsonSerializer.Deserialize(await response.Content.ReadAsStringAsync(token), UiJsonContext.Default.HealthReport)
             ?? throw new HarnessApiException("health: empty answer");

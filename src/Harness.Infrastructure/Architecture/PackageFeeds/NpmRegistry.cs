@@ -338,44 +338,9 @@ public sealed class NpmRegistry(HttpClient http, Func<NpmCredential, HttpClient>
         while (true)
         {
             var credential = settings.CredentialFor(url);
-            using var request = new HttpRequestMessage(method, url);
-            request.Headers.Accept.ParseAdd(accept);
-            if (body is not null)
-            {
-                request.Content = new StringContent(body, Encoding.UTF8, "application/json");
-            }
-
-            if (credential is { Problem.Length: 0 })
-            {
-                if (credential.Token.Length > 0)
-                {
-                    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential.Token);
-                }
-                else if (credential.Basic.Length > 0)
-                {
-                    request.Headers.Authorization = new AuthenticationHeaderValue("Basic", credential.Basic);
-                }
-            }
-
-            var client = Client(
-                credential is { Problem.Length: 0, HasCertificate: true } ? credential : null,
-                settings.AuthoritiesFor(url)
-            );
-            HttpResponseMessage response;
-            try
-            {
-                response = await client
-                    .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token)
-                    .ConfigureAwait(false);
-            }
-            catch (Exception error)
-                when (error is HttpRequestException
-                    || error is OperationCanceledException && !token.IsCancellationRequested
-                )
-            {
-                throw PackageConnection.Explain(error, url, client.Timeout, npm: true);
-            }
-
+            using var request = Request(method, url, accept, body, credential);
+            var response = await ExchangeAsync(request, url, credential, settings.AuthoritiesFor(url), token)
+                .ConfigureAwait(false);
             if (response.IsSuccessStatusCode)
             {
                 return response;
@@ -383,24 +348,15 @@ public sealed class NpmRegistry(HttpClient http, Func<NpmCredential, HttpClient>
 
             using (response)
             {
-                var status = (int)response.StatusCode;
-                if (status is 301 or 302 or 303 or 307 or 308 && response.Headers.Location is { } next)
+                if (RedirectTarget(response, url) is { } target)
                 {
-                    var target = next.IsAbsoluteUri ? next : new Uri(url, next);
                     if (++hop > MostRedirects)
                     {
                         throw new PackageSourceException("unreachable", "more than " + MostRedirects + " redirects");
                     }
 
-                    if (target.Scheme is not ("http" or "https") || url.Scheme is "https" && target.Scheme is "http")
-                    {
-                        throw new PackageSourceException(
-                            "unreachable",
-                            "a redirect from " + PackageSourceProblem.Shown(url.AbsoluteUri) + " to an insecure URL"
-                        );
-                    }
-
-                    if (status is 301 or 302 or 303 && method != HttpMethod.Get)
+                    RequireNoLessSecure(url, target);
+                    if ((int)response.StatusCode is 301 or 302 or 303 && method != HttpMethod.Get)
                     {
                         method = HttpMethod.Get;
                         body = null;
@@ -410,31 +366,119 @@ public sealed class NpmRegistry(HttpClient http, Func<NpmCredential, HttpClient>
                     continue;
                 }
 
-                switch (response.StatusCode)
+                if (IsAbsent(response.StatusCode, notOffered))
                 {
-                    case HttpStatusCode.NotFound:
-                        return null;
-                    case HttpStatusCode.MethodNotAllowed or HttpStatusCode.NotImplemented when notOffered:
-                        return null;
-                    case HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden:
-                        throw new PackageSourceException(
-                            "unauthorized",
-                            PackageConnection.Status(response)
-                                + credential switch
-                                {
-                                    { Problem.Length: > 0 } => " (" + credential.Problem + ")",
-                                    null => " (no credential for "
-                                        + PackageSourceProblem.Shown(NpmSettings.NerfDart(url))
-                                        + ")",
-                                    _ => "",
-                                }
-                        );
-                    default:
-                        throw PackageConnection.Answered(response, url);
+                    return null;
                 }
+
+                throw Failure(response, url, credential);
             }
         }
     }
+
+    /// <summary>One hop's request: it authorizes only with its own URL's credential, never one with a problem.</summary>
+    private static HttpRequestMessage Request(
+        HttpMethod method,
+        Uri url,
+        string accept,
+        string? body,
+        NpmCredential? credential
+    )
+    {
+        var request = new HttpRequestMessage(method, url);
+        request.Headers.Accept.ParseAdd(accept);
+        if (body is not null)
+        {
+            request.Content = new StringContent(body, Encoding.UTF8, "application/json");
+        }
+
+        if (credential is not { Problem.Length: 0 })
+        {
+            return request;
+        }
+
+        if (credential.Token.Length > 0)
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential.Token);
+        }
+        else if (credential.Basic.Length > 0)
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Basic", credential.Basic);
+        }
+
+        return request;
+    }
+
+    /// <summary>
+    /// Sends over the client the URL's certificate and CAs ask for; a connection that fails or times out says why.
+    /// </summary>
+    private async Task<HttpResponseMessage> ExchangeAsync(
+        HttpRequestMessage request,
+        Uri url,
+        NpmCredential? credential,
+        NpmAuthorities? authorities,
+        CancellationToken token
+    )
+    {
+        var client = Client(credential is { Problem.Length: 0, HasCertificate: true } ? credential : null, authorities);
+        try
+        {
+            return await client
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token)
+                .ConfigureAwait(false);
+        }
+        catch (Exception error)
+            when (error is HttpRequestException || error is OperationCanceledException && !token.IsCancellationRequested
+            )
+        {
+            throw PackageConnection.Explain(error, url, client.Timeout, npm: true);
+        }
+    }
+
+    /// <summary>Where a redirect answer points, resolved against the request's URL; null for any other answer.</summary>
+    private static Uri? RedirectTarget(HttpResponseMessage response, Uri url)
+    {
+        if (
+            (int)response.StatusCode is not (301 or 302 or 303 or 307 or 308)
+            || response.Headers.Location is not { } next
+        )
+        {
+            return null;
+        }
+
+        return next.IsAbsoluteUri ? next : new Uri(url, next);
+    }
+
+    /// <summary>A redirect stays on http(s) and never leaves https for http.</summary>
+    private static void RequireNoLessSecure(Uri url, Uri target)
+    {
+        if (target.Scheme is not ("http" or "https") || url.Scheme is "https" && target.Scheme is "http")
+        {
+            throw new PackageSourceException(
+                "unreachable",
+                "a redirect from " + PackageSourceProblem.Shown(url.AbsoluteUri) + " to an insecure URL"
+            );
+        }
+    }
+
+    private static bool IsAbsent(HttpStatusCode status, bool notOffered) =>
+        status is HttpStatusCode.NotFound
+        || notOffered && status is HttpStatusCode.MethodNotAllowed or HttpStatusCode.NotImplemented;
+
+    /// <summary>What an answer that is no success, redirect or absence means; it names no credential.</summary>
+    private static PackageSourceException Failure(HttpResponseMessage response, Uri url, NpmCredential? credential) =>
+        response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
+            ? new PackageSourceException(
+                "unauthorized",
+                PackageConnection.Status(response)
+                    + credential switch
+                    {
+                        { Problem.Length: > 0 } => " (" + credential.Problem + ")",
+                        null => " (no credential for " + PackageSourceProblem.Shown(NpmSettings.NerfDart(url)) + ")",
+                        _ => "",
+                    }
+            )
+            : PackageConnection.Answered(response, url);
 
     /// <summary>
     /// The client for a request: the shared one, or one presenting the credential's client certificate and/or

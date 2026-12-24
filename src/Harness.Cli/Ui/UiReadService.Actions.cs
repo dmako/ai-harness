@@ -188,7 +188,19 @@ internal sealed partial class UiReadService
         var command = HarnessFix.Command(fix)!;
         if (!fields.Flag("preview"))
         {
-            var result = await HarnessFix.RunAsync(root, command, token);
+            JsonObject result;
+            try
+            {
+                result = await HarnessFix.RunAsync(root, command, token);
+            }
+            finally
+            {
+                if (name == CodebaseMemoryAutoIndex.Name)
+                {
+                    catalog.AutoIndex.Forget();
+                }
+            }
+
             return name switch
             {
                 RoslynProviderCheck.Name => WithRestart(result, root),

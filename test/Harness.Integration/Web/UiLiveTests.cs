@@ -106,7 +106,7 @@ public sealed class UiLiveTests
         throw new IOException("Event stream closed before a complete frame");
     }
 
-    private static async Task<JsonNode> ChangeAsync(StreamReader reader)
+    internal static async Task<JsonNode> ChangeAsync(StreamReader reader)
     {
         var frame = await FrameAsync(reader);
         frame.Should().StartWith("event: change\ndata: ");

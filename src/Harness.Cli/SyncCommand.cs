@@ -1,10 +1,9 @@
 using Harness.Cli.Memory;
 using Harness.Core.Sync;
+using Harness.Infrastructure.Architecture.Measuring;
 using Harness.Infrastructure.Findings;
-using Harness.Infrastructure.Processes;
 using Harness.Infrastructure.Projects;
 using Harness.Infrastructure.Sync;
-using Harness.Providers.Packs;
 
 namespace Harness.Cli;
 
@@ -46,7 +45,8 @@ internal sealed class SyncCommand(
     /// <summary>
     /// One sync of the worktree holding <paramref name="directory"/>, with the project's providers. With
     /// <paramref name="wake"/> (harness sync and the Git hooks' sync) a stopped shared server starts in the background
-    /// at once, so the sync's refresh and exact complexity find it running and wait only for its load (TASK-0261).
+    /// at once, so the sync's refresh finds it running and waits only for its load (TASK-0261). What the C# server
+    /// measures is handed to the background measurer, whoever asked for the sync (TASK-0301).
     /// </summary>
     internal static async Task<ProjectSyncResult> RunAsync(
         ProjectLifecycle lifecycle,
@@ -58,51 +58,19 @@ internal sealed class SyncCommand(
     )
     {
         var location = await lifecycle.LocateAsync(directory, cancellationToken: cancellationToken);
-        var configured = location.Configuration.Value.Providers;
-        // A provider that answered it does not know this repository is not started again for it (TASK-0103).
-        var notIndexed = new Harness.Providers.Mcp.NotIndexedMemo(
-            Path.Combine(
-                Path.GetDirectoryName(Path.GetFullPath(lifecycle.GlobalConfigurationPath))!,
-                "providers",
-                "not-indexed"
-            )
-        );
-        // The calls sync makes on providers (exact complexity, reloads, refreshes) count in their statistics as
-        // harness's own, apart from agents' questions (TASK-0265); declared first, so it outlives the providers.
-        await using var calls = new Infrastructure.Telemetry.TelemetryRecorder(
-            location.DatabasePath,
-            location.Configuration.Value.Storage.BusyTimeoutMs
-        );
-        await using var registry = ConfiguredProviders.Build(
-            configured,
-            location.Root,
-            new ProviderProcessFactory(),
-            notIndexed: notIndexed,
-            observations: new Core.Providers.ProviderObservations(
-                Core.Providers.ProviderObservations.DirectoryFor(lifecycle.GlobalConfigurationPath)
-            ),
-            workspaces: new Core.Providers.ProviderWorkspaces(
-                Core.Providers.ProviderWorkspaces.DirectoryFor(lifecycle.GlobalConfigurationPath)
-            )
-        );
-        registry.SetObserver(
-            (answer, request) =>
-                calls.Observe(
-                    Core.Telemetry.ProviderCallResults.IsInternal(answer.Capability)
-                        ? answer
-                        : answer with
-                        {
-                            Capability = Core.Telemetry.ProviderCallResults.Internal + "sync." + answer.Capability,
-                        },
-                    request
-                )
-        );
+        await using var providers = new SyncProviders(lifecycle, location);
+        var registry = providers.Registry;
+        var background = BackgroundMeasuring.Machine;
         if (wake)
         {
-            _ = registry.Wake();
+            Wake(registry, measured: background is not null);
         }
 
-        var result = await new ProjectSynchronizer(lifecycle, providers: registry).RunAsync(
+        var result = await new ProjectSynchronizer(
+            lifecycle,
+            providers: registry,
+            inBackground: background is not null
+        ).RunAsync(
             directory,
             new SyncOptions
             {
@@ -121,7 +89,33 @@ internal sealed class SyncCommand(
                 .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
 
-        return result;
+        var problem =
+            result.Waits && background is not null
+                ? await background.RequestAsync(
+                    new MeasureRequest(result.Registration.Project.Id, result.Location.Root),
+                    cancellationToken
+                )
+                : null;
+        return problem is null ? result : result with { MeasuringProblem = problem };
+    }
+
+    /// <summary>
+    /// Starts the stopped shared servers, except, when what they measure is left to the background measurer, those that
+    /// measure: the measurer starts them when there is something to ask, one project at a time, and stops them, so that
+    /// syncing every project leaves no server behind in each (TASK-0301).
+    /// </summary>
+    private static void Wake(Harness.Providers.Registry.ProviderRegistry registry, bool measured)
+    {
+        foreach (var provider in registry.Providers())
+        {
+            var measures =
+                provider is Core.Providers.IComplexityProvider { ComplexitySource.Length: > 0 }
+                || provider is Core.Providers.IMutationProvider { MutationsSource.Length: > 0 };
+            if (provider is Core.Providers.IProviderWake wake && !(measured && measures))
+            {
+                _ = wake.Wake();
+            }
+        }
     }
 
     private async Task PrintAsync(ProjectSyncResult result)
@@ -189,6 +183,14 @@ internal sealed class SyncCommand(
         if (result.SideEffects.Length > 0)
         {
             await output.WriteLineAsync($"Metrics   side effects {result.SideEffects}");
+        }
+
+        if (result.MeasuringProblem.Length > 0)
+        {
+            await output.WriteLineAsync(
+                "Metrics   the background measuring could not be started, the next sync tries again: "
+                    + result.MeasuringProblem
+            );
         }
 
         await output.WriteLineAsync("\nSynced.");

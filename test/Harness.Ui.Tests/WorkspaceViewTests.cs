@@ -520,6 +520,37 @@ public sealed class WorkspaceViewTests
     });
 
     [Fact]
+    public Task TheVersionsTableGroupsByKindMergesOneOwnersPackagesAndMarksStaleDeclarations() => Ui.RunAsync(async () =>
+    {
+        var api = Api();
+        api.Answers[Root + "/stack"] = """
+            {"stacks":{},
+             "rows":[
+               {"kind":"framework","name":"Avalonia","versions":{"prj_api":["11.0","12.0"]},"differ":false},
+               {"kind":"framework","name":"Serilog","versions":{"prj_api":["11.0","12.0"]},"differ":false},
+               {"kind":"core","name":"Core.Contracts","versions":{"prj_api":["1.3.0"]},"owner":"prj_core","published":"1.2.0","differ":false},
+               {"kind":"core","name":"Core.Client","versions":{"prj_api":["1.3.0"]},"owner":"prj_core","published":"1.3.0","differ":false},
+               {"kind":"core","name":"Core.Unused","versions":{"prj_api":["1.3.0"]},"differ":false}]}
+            """;
+        var (_, _, model) = await OpenAsync("issues/versions", api);
+        var issues = (WorkspaceIssuesViewModel)Page(model).Body!;
+        await Ui.UntilAsync(() => issues.Versions.HasContent);
+        var v = issues.Versions;
+
+        v.Columns.Should().Equal("Api");
+        v.Rows.Select(r => r.IsGroup ? "# " + r.Group : r.Name).Should().Equal(
+            "# Frameworks", "Avalonia", "Serilog", "# The members' own packages", "Core.Contracts", "Core.Client", "Core.Unused");
+        v.Rows.Where(r => r.IsRow).Select(r => (r.Declared, r.Stale, r.Owner, r.More)).Should().Equal(
+            ("", false, null, null),
+            ("", false, null, null),
+            ("1.2.0", true, "from Core", null),
+            ("1.3.0", false, "from Core", null),
+            ("—", false, null, null));
+        v.Rows[1].Cells.Single().Should().Match<VersionCell>(c => c.Text == "11.0, 12.0" && c.Behind);
+        v.Rows[4].Cells.Single().Behind.Should().BeFalse();
+    });
+
+    [Fact]
     public Task MembersAreRemovedAddedAndTheWorkspaceDeletedAfterAReview() => Ui.RunAsync(async () =>
     {
         var api = Api();

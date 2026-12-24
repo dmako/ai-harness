@@ -342,6 +342,61 @@ public sealed class SidebarOrderTests
     });
 
     [Fact]
+    public Task AMoveThatTimesOutIsAToastAndLeavesTheSidebarAsItWas() => Ui.RunAsync(async () =>
+    {
+        var (window, api, model) = await OpenAsync(new Machine());
+        // the pointer's drop: the write and the reload after it both time out
+        api.Timeouts.UnionWith(["/api/sidebar", "/api/projects", "/api/workspaces", "/api/workspaces/{name}/join"]);
+        Grab(window, Header(window, "Beta"));
+        Release(window, Top(Block(window, "Alpha"), window));
+        await Ui.UntilAsync(() => model.Services.Toasts.Items.Count is 1 && model.Error is not null);
+        model.Services.Toasts.Items[0].Text.Should().Be("The sidebar's order was not saved");
+        model.Services.Toasts.Items[0].Detail.Should().Be("POST /api/sidebar: no answer within 100 s");
+
+        Grab(window, Project(window, "Elder"));
+        Release(window, Center(Header(window, "Beta"), window));
+        await Ui.UntilAsync(() => model.Services.Toasts.Items.Count is 2);
+        model.Services.Toasts.Items[1].Text.Should().Be("The project was not moved");
+
+        // Alt+Down
+        Project(window, "Apple").Focus(NavigationMethod.Tab);
+        window.KeyPress(Key.Down, RawInputModifiers.Alt, PhysicalKey.ArrowDown, null);
+        window.KeyRelease(Key.Down, RawInputModifiers.Alt, PhysicalKey.ArrowDown, null);
+        await Ui.UntilAsync(() => model.Services.Toasts.Items.Count is 3);
+        Ui.Settle();
+
+        WorkspaceTitles(model).Should().Equal("Alpha", "Beta");
+        Members(model, "Alpha").Should().Equal("Apple", "Banana", "Cherry");
+        Outside(model).Should().Equal("Elder", "Fig");
+        window.Close();
+    });
+
+    [Fact]
+    public Task AListReloadStartedBeforeAMoveDoesNotBringTheOldOrderBack() => Ui.RunAsync(async () =>
+    {
+        var (window, api, model) = await OpenAsync(new Machine());
+        var held = new TaskCompletionSource();
+        api.Hold = path => path is "/api/projects" ? held.Task : Task.CompletedTask;
+        var before = api.Gets.Count(g => g is "/api/projects");
+        model.Services.Live.RefreshAll();
+        await Ui.UntilAsync(() => api.Gets.Count(g => g is "/api/projects") == before + 1);
+
+        // the order is saved while that reload, which read the old one, still runs
+        var orders = new List<string>();
+        model.Workspaces.CollectionChanged += (_, _) => orders.Add(string.Join(",", WorkspaceTitles(model)));
+        var moved = model.MoveWorkspaceAsync("beta", "alpha");
+        await Ui.UntilAsync(() => api.Posts.Count is 1);
+        api.Gets.Count(g => g is "/api/projects").Should().Be(before + 1, "the running reload is joined");
+        held.SetResult();
+        await moved;
+
+        WorkspaceTitles(model).Should().Equal("Beta", "Alpha");
+        orders.SkipWhile(o => o is not "Beta,Alpha").Should().OnlyContain(o => o == "Beta,Alpha");
+        api.Gets.Count(g => g is "/api/projects").Should().Be(before + 2);
+        window.Close();
+    });
+
+    [Fact]
     public Task AltUpAndDownMoveTheFocusedRow() => Ui.RunAsync(async () =>
     {
         var (window, api, model) = await OpenAsync(new Machine());

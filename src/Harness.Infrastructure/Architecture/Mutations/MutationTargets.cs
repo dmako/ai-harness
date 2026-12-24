@@ -18,7 +18,10 @@ public static partial class MutationTargets
     )]
     private static partial Regex Declaration { get; }
 
-    /// <summary>Whether a sync asks about this file's types: C# source harness reads (no tests, generated or vendored code).</summary>
+    /// <summary>
+    /// Whether a sync asks about this file's types: C# source harness reads (no tests, generated or vendored code).
+    /// harness ui shows Architecture › Side effects only where a file passes.
+    /// </summary>
     public static bool Reads(string file) =>
         file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) && Clones.CloneExtractor.Reads(file);
 

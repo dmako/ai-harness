@@ -13,6 +13,7 @@ using Harness.Ui.Services;
 using Harness.Ui.ViewModels;
 using Harness.Ui.Views;
 using Xunit;
+using System.Net;
 using System.Text.Json.Nodes;
 
 namespace Harness.Ui.Tests;
@@ -30,7 +31,7 @@ public sealed class ArchitectureViewTests
     private const string App = "src/Fixture.App/Fixture.App.csproj";
 
     private const string Structure = """
-        {"known":true,"language":"dotnet","input":"solution at the repository root","workspaces":1,
+        {"known":true,"language":"dotnet","has_csharp":true,"input":"solution at the repository root","workspaces":1,
          "architecture":{"language":"dotnet","noun":"project","solutions":[{"path":"Fixture.slnx","projects":[]}],"layers":2,
            "projects":[
              {"name":"Fixture.App","path":"src/Fixture.App/Fixture.App.csproj","layer":1,"kind":"entry","references":["src/Fixture.Core/Fixture.Core.csproj"],"referenced_by":["test/Fixture.Tests/Fixture.Tests.csproj"],"solutions":["Fixture.slnx"]},
@@ -92,8 +93,8 @@ public sealed class ArchitectureViewTests
 
     // side effects: a page of two members (more follow), the scopes with their counts and levels
     private const string SideEffects = """
-        {"state":"partial","reason":"asked for 2 of 3 C# files; the rest wait for a later sync: no running roslyn-backed-mcp server holds the workspace",
-         "fix":"harness doctor --fix workspace","source":"roslyn-backed-mcp find_type_mutations 5.5.0","measured_at":"2026-12-22T10:00:00Z","commit":"abc1234",
+        {"state":"partial","reason":"asked for 2 of 3 C# files; the rest wait for the next sync: the measuring was stopped",
+         "askable":true,"source":"roslyn-backed-mcp find_type_mutations 5.5.0","measured_at":"2026-12-22T10:00:00Z","commit":"abc1234",
          "files":2,"total":3,"types":2,"cut":0,
          "scopes":[{"scope":"FieldWrite","members":2,"level":"off"},{"scope":"CollectionWrite","members":0,"level":"off"},{"scope":"IO","members":1,"level":"info"},
                    {"scope":"Network","members":1,"level":"warn"},{"scope":"Process","members":0,"level":"info"},{"scope":"Database","members":0,"level":"info"}],
@@ -871,8 +872,8 @@ public sealed class ArchitectureViewTests
         var s = Architecture(model).SideEffects;
         api.GetsWithQuery.Should().Contain(Root + "/side-effects?offset=0&limit=20");
         s.State.Should().Be("partial");
-        s.Reason.Should().Contain("no running roslyn-backed-mcp server holds the workspace");
-        s.Fix.Should().Be("harness doctor --fix workspace");
+        s.Reason.Should().Contain("the measuring was stopped");
+        s.Askable.Should().BeTrue();
         s.Summary.Should().Be("2 types asked in 2 of 3 C# files");
         s.Chips.Select(c => c.Label).Should().Equal("fields 2", "files 1", "network 1");
         s.Rows.Select(r => (r.Name, r.Level, r.Callers)).Should().Equal(
@@ -914,6 +915,156 @@ public sealed class ArchitectureViewTests
     });
 
     [Theory]
+    [InlineData("dotnet", true, true)] // C#
+    [InlineData("typescript", false, false)] // none
+    [InlineData("typescript", true, true)] // mixed: C# is not the main language
+    [InlineData("dotnet", null, true)] // an older server does not say
+    public Task SideEffectsAreListedOnlyForAProjectWithCsharpCode(string language, bool? csharp, bool listed) => Ui.RunAsync(async () =>
+    {
+        var api = Api();
+        api.Answers[Root + "/structure"] = WithCsharp(csharp, language);
+        var (window, _, model) = await OpenAsync("architecture", api);
+
+        string[] others = ["Structure", "Layers", "Packages", "Complexity", "Change coupling"];
+        string[] expected = listed ? [.. others, "Side effects"] : others;
+        Architecture(model).Sections.Select(s => s.Label).Should().Equal(expected);
+        SideEffectsRequests(api).Should().Be(0);
+        window.Close();
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task TheSideEffectsAddressWaitsToLearnOfCsharpCode(bool csharp) => Ui.RunAsync(async () =>
+    {
+        var api = Api();
+        api.Answers[Root + "/structure"] = WithCsharp(csharp);
+        var held = new TaskCompletionSource();
+        api.Hold = path => path is Root + "/structure" ? held.Task : Task.CompletedTask;
+        var (window, _, model) = await Ui.OpenMainAsync(1280, 800, api: api, address: "#/p/prj_fixture/architecture/side-effects");
+        await Ui.UntilAsync(() => model.Page is ProjectPage { Body: ArchitectureViewModel { Complexity.HasContent: true } });
+        Ui.Settle();
+        var architecture = Architecture(model);
+
+        // not known yet: the section stays as the address names it, loading, and nothing is asked of it
+        architecture.ShowsSideEffects.Should().BeTrue();
+        architecture.Sections.Single(s => s.Selected).Label.Should().Be("Side effects");
+        architecture.SideEffects.Loading.Should().BeTrue();
+        SideEffectsRequests(api).Should().Be(0);
+
+        held.SetResult();
+        await Ui.UntilAsync(() => architecture.Structure.HasContent && (!csharp || architecture.SideEffects.HasContent));
+        Ui.Settle();
+
+        architecture.ShowsSideEffects.Should().Be(csharp);
+        architecture.ShowsStructure.Should().Be(!csharp);
+        architecture.Sections.Single(s => s.Selected).Label.Should().Be(csharp ? "Side effects" : "Structure");
+        architecture.Sections.Any(s => s.Label is "Side effects").Should().Be(csharp);
+        SideEffectsRequests(api).Should().Be(csharp ? 1 : 0);
+        model.Services.Host.Navigation.Current.Href.Should().Be("#/p/prj_fixture/architecture" + (csharp ? "/side-effects" : ""));
+        window.Close();
+    });
+
+    [Fact]
+    public Task TheSideEffectsTabComesOnceCsharpCodeIsKnownOf() => Ui.RunAsync(async () =>
+    {
+        var api = Api();
+        var held = new TaskCompletionSource();
+        api.Hold = path => path is Root + "/structure" ? held.Task : Task.CompletedTask;
+        var (window, _, model) = await Ui.OpenMainAsync(1280, 800, api: api, address: "#/p/prj_fixture/architecture");
+        await Ui.UntilAsync(() => model.Page is ProjectPage { Body: ArchitectureViewModel { Complexity.HasContent: true } });
+        var architecture = Architecture(model);
+        architecture.Sections.Select(s => s.Label).Should().NotContain("Side effects");
+        var before = architecture.Sections.ToArray();
+
+        held.SetResult();
+        await Ui.UntilAsync(() => architecture.Structure.HasContent);
+
+        // added last: no other tab moves or is built again
+        string[] after = [.. before.Select(s => s.Label), "Side effects"];
+        architecture.Sections.Select(s => s.Label).Should().Equal(after);
+        architecture.Sections.Take(before.Length).Should().Equal(before, ReferenceEquals);
+        window.Close();
+    });
+
+    [Fact]
+    public Task AFailedStructureReadLeavesTheSideEffectsAddressReachable() => Ui.RunAsync(async () =>
+    {
+        var api = Api();
+        api.Failures[Root + "/structure"] = HttpStatusCode.InternalServerError;
+        var (window, _, model) = await Ui.OpenMainAsync(1280, 800, api: api, address: "#/p/prj_fixture/architecture/side-effects");
+        await Ui.UntilAsync(() => model.Page is ProjectPage { Body: ArchitectureViewModel { SideEffects.HasContent: true, Structure.HasError: true } });
+        var architecture = Architecture(model);
+
+        architecture.ShowsSideEffects.Should().BeTrue();
+        architecture.Sections.Single(s => s.Selected).Label.Should().Be("Side effects");
+        architecture.Structure.Error.Should().Contain("fixture failure 500");
+        window.Close();
+    });
+
+    [Fact]
+    public Task SideEffectsGoAndComeAsASyncRemovesAndAddsTheCsharpCode() => Ui.RunAsync(async () =>
+    {
+        var api = Api();
+        var (window, _, model) = await Ui.OpenMainAsync(1280, 800, api: api, fastLive: true, address: "#/p/prj_fixture/architecture/side-effects");
+        await Ui.UntilAsync(() => model.Page is ProjectPage { Body: ArchitectureViewModel { Structure.HasContent: true, Complexity.HasContent: true, SideEffects.HasContent: true } });
+        Ui.Settle();
+        var architecture = Architecture(model);
+        var others = architecture.Sections.Where(s => s.Label is "Layers" or "Packages" or "Complexity" or "Change coupling").ToArray();
+        var groups = architecture.Structure.Board.Groups.ToArray();
+        var languages = architecture.Complexity.Languages.ToArray();
+        const string Synced = """{"projects":["prj_fixture"],"kinds":{"prj_fixture":["sync","findings"]}}""";
+
+        api.Answers[Root + "/structure"] = WithCsharp(false);
+        api.Change(Synced);
+        await Ui.UntilAsync(() => architecture.ShowsStructure);
+        Ui.Settle();
+        architecture.Sections.Select(s => s.Label).Should().NotContain("Side effects");
+        architecture.Sections.Single(s => s.Selected).Label.Should().Be("Structure");
+        architecture.Sections.Where(s => others.Contains(s)).Should().Equal(others, ReferenceEquals);
+        architecture.Structure.Board.Groups.Should().Equal(groups, ReferenceEquals);
+        architecture.Complexity.Languages.Should().Equal(languages, ReferenceEquals);
+
+        // gone, it follows no more changes
+        var asked = SideEffectsRequests(api);
+        var reads = api.Gets.Count(g => g == Root + "/structure");
+        api.Change(Synced);
+        await Ui.UntilAsync(() => api.Gets.Count(g => g == Root + "/structure") > reads);
+        Ui.Settle();
+        SideEffectsRequests(api).Should().Be(asked);
+
+        // its address, opened again, shows Structure
+        model.Navigate("#/p/prj_fixture/architecture/side-effects");
+        await Ui.UntilAsync(() => model.Services.Host.Navigation.Current.Href is "#/p/prj_fixture/architecture");
+        architecture.ShowsStructure.Should().BeTrue();
+        SideEffectsRequests(api).Should().Be(asked);
+
+        // and back: listed again, the shown section left alone until chosen
+        api.Answers[Root + "/structure"] = WithCsharp(true);
+        api.Change(Synced);
+        await Ui.UntilAsync(() => architecture.Sections.Any(s => s.Label is "Side effects"));
+        architecture.ShowsStructure.Should().BeTrue();
+        model.Navigate("#/p/prj_fixture/architecture/side-effects");
+        await Ui.UntilAsync(() => architecture.ShowsSideEffects && SideEffectsRequests(api) > asked);
+        window.Close();
+    });
+
+    private static int SideEffectsRequests(FixtureApi api) => api.Gets.Count(g => g == Root + "/side-effects");
+
+    private static string WithCsharp(bool? csharp, string language = "dotnet")
+    {
+        var data = JsonNode.Parse(Structure)!.AsObject();
+        data["language"] = language;
+        data["architecture"]!["language"] = language;
+        data.Remove("has_csharp");
+        if (csharp is { } known)
+        {
+            data["has_csharp"] = known;
+        }
+        return data.ToJsonString();
+    }
+
+    [Theory]
     [InlineData("unavailable", "they come from roslyn-backed-mcp's find_type_mutations, and no enabled provider here answers it", false)]
     [InlineData("off", "turned off in the configuration ([architecture.mutations] enabled = false)", false)]
     [InlineData("failed", "asked for 0 of 3 C# files; then it failed: the server does not offer find_type_mutations", true)]
@@ -933,6 +1084,83 @@ public sealed class ArchitectureViewTests
         var view = window.GetVisualDescendants().OfType<ArchitectureView>().Single();
         view.FindControl<Border>("SideEffectsReason")!.IsEffectivelyVisible.Should().BeTrue();
         window.Close();
+    });
+
+    [Theory]
+    [InlineData(390, false)]
+    [InlineData(390, true)]
+    [InlineData(1280, false)]
+    [InlineData(1280, true)]
+    public Task SideEffectsShowAFailureAskAgainFollowTheProgressAndStop(int width, bool dark) => Ui.RunAsync(async () =>
+    {
+        var api = Api();
+        api.Answers[Root + "/side-effects"] = """
+            {"state":"failed","reason":"asked for 1 of 40 C# files; then it failed: MSBuild was not found","askable":true,
+             "fix":"Ask again starts the server, loads the workspace and asks for the rest","files":1,"total":40,"rows":[],"scopes":[]}
+            """;
+        var (window, _, model) = await OpenAsync("architecture/side-effects", api, width);
+        window.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
+        Ui.Settle();
+        var s = Architecture(model).SideEffects;
+        var view = window.GetVisualDescendants().OfType<ArchitectureView>().Single();
+        var ask = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "SideEffectsAsk");
+        var stop = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "SideEffectsStop");
+        var progress = view.GetVisualDescendants().OfType<ProgressBar>().Single(b => b.Name == "SideEffectsProgress");
+        s.Reason.Should().Contain("MSBuild was not found");
+        s.Fix.Should().StartWith("Ask again");
+        ask.Content.Should().Be("Ask again");
+        (ask.IsEffectivelyVisible, stop.IsEffectivelyVisible, progress.IsEffectivelyVisible).Should().Be((true, false, false));
+        UiChecks.Check(window).Should().BeEmpty();
+
+        // a refused start is shown in place
+        api.Failures[Root + "/measuring"] = System.Net.HttpStatusCode.InternalServerError;
+        ask.Command!.Execute(null);
+        await Ui.UntilAsync(() => s.HasAskError);
+        Ui.Settle();
+        view.GetVisualDescendants().OfType<SelectableTextBlock>().Single(t => t.Name == "SideEffectsAskError").IsEffectivelyVisible.Should().BeTrue();
+        UiChecks.Check(window).Should().BeEmpty();
+        api.Failures.Remove(Root + "/measuring");
+
+        // started: how many files are done, and that it goes on by itself
+        api.Reply = (_, _) =>
+        {
+            api.Answers[Root + "/side-effects"] = Measuring(10);
+            return """{"state":"asking"}""";
+        };
+        ask.Command.Execute(null);
+        await Ui.UntilAsync(() => s.IsMeasuring);
+        Ui.Settle();
+        (api.Posts[^1].Path, api.Posts[^1].Body).Should().Be((Root + "/measuring", """{"action":"start"}"""));
+        s.HasAskError.Should().BeFalse();
+        s.Reason.Should().Contain("10 of 40").And.Contain("by itself");
+        (ask.IsEffectivelyVisible, stop.IsEffectivelyVisible, progress.IsEffectivelyVisible).Should().Be((false, true, true));
+        (progress.Value, progress.Maximum).Should().Be((10, 40));
+        UiChecks.Check(window).Should().BeEmpty();
+
+        // it follows the measurer without a sync
+        api.Answers[Root + "/side-effects"] = Measuring(30);
+        api.Change("""{"projects":["prj_fixture"],"kinds":{"prj_fixture":["measuring"]}}""");
+        await Ui.UntilAsync(() => s.Files is 30);
+        Ui.Settle();
+        progress.Value.Should().Be(30);
+
+        api.Reply = (_, _) =>
+        {
+            api.Answers[Root + "/side-effects"] = SideEffects;
+            return """{"state":"none"}""";
+        };
+        stop.Command!.Execute(null);
+        await Ui.UntilAsync(() => s.State == "partial");
+        Ui.Settle();
+        (api.Posts[^1].Path, api.Posts[^1].Body).Should().Be((Root + "/measuring", """{"action":"stop"}"""));
+        ask.Content.Should().Be("Ask now");
+        (ask.IsEffectivelyVisible, stop.IsEffectivelyVisible, progress.IsEffectivelyVisible).Should().Be((true, false, false));
+        window.Close();
+
+        static string Measuring(int files) =>
+            $$"""
+            {"state":"measuring","reason":"asked for {{files}} of 40 C# files; it goes on by itself in the background","files":{{files}},"total":40,"rows":[],"scopes":[]}
+            """;
     });
 
     [Theory]
@@ -982,7 +1210,7 @@ public sealed class ArchitectureViewTests
         api.Reply = (_, _) =>
         {
             api.Answers[Root + "/side-effects"] = """
-                {"state":"waiting","reason":"no sync has asked yet","fix":"harness doctor --fix workspace","rows":[],"scopes":[]}
+                {"state":"waiting","reason":"no sync has asked yet","askable":true,"rows":[],"scopes":[]}
                 """;
             return """{"result":{"name":"roslyn-backed-mcp","changed":true,"path":"config.toml","message":"set it"},"tools":[]}""";
         };
@@ -994,7 +1222,7 @@ public sealed class ArchitectureViewTests
         api.Posts[^1].Body.Should().Be("""{"enabled":true}""");
         button.IsEffectivelyVisible.Should().BeFalse();
         s.HasEnableError.Should().BeFalse();
-        s.Fix.Should().Be("harness doctor --fix workspace");
+        s.Askable.Should().BeTrue();
         model.Services.Toasts.Items.Should().Contain(t => t.Text == "set it");
         window.Close();
     });
@@ -1388,6 +1616,39 @@ public sealed class ArchitectureViewTests
         api.Answers[Root + "/packages"] = MixedMarks;
         return api;
     }
+
+    [Fact]
+    public Task PackagesMergeTheSpellingsAndVersionsOfOnePackageAndAreUnknownUntilEveryVersionIsMarked() => Ui.RunAsync(async () =>
+    {
+        var data = JsonNode.Parse(Structure)!;
+        data["inventory"] = JsonNode.Parse("""
+            {"manifests":[
+              {"path":"a.csproj","name":"A","ecosystem":"nuget","packages":[
+                {"name":"Serilog","declared":"4.*","source":"registry"},
+                {"name":"Dapper","declared":"2.0.0","version":"2.0.0","source":"registry"}]},
+              {"path":"b.csproj","name":"B","ecosystem":"nuget","packages":[
+                {"name":"serilog","declared":"10.0.0","version":"10.0.0","source":"registry"},
+                {"name":"Dapper","declared":"2.1.0","version":"2.1.0","source":"registry"}]},
+              {"path":"c.csproj","name":"C","ecosystem":"nuget","packages":[
+                {"name":"Serilog","declared":"9.0.0","version":"9.0.0","source":"registry"}]}]}
+            """);
+        data["package_tasks"] = JsonNode.Parse("""{"DAPPER":{"state":"task","task_id":"ARCH-0011","task_project":"prj_fixture"}}""");
+        var api = Api();
+        api.Answers[Root + "/structure"] = data.ToJsonString();
+        api.Answers[Root + "/packages"] = """
+            {"packages":{"dapper@2.0.0":{"version":"2.0.0","vulnerabilities":[{"severity":"low","url":"https://github.com/advisories/GHSA-a","versions":"< 3"}]},
+              "serilog@9.0.0":{"version":"9.0.0","vulnerabilities":[{"severity":"low","url":"https://github.com/advisories/GHSA-b","versions":"< 11"}]},
+              "serilog@10.0.0":{"version":"10.0.0","vulnerabilities":[{"severity":"low","url":"https://github.com/advisories/GHSA-B","versions":"< 11"}]}},"notes":[]}
+            """;
+        var (window, _, model) = await OpenAsync("architecture/packages", api);
+        var table = Architecture(model).Structure.Dependencies;
+        await Ui.UntilAsync(() => table.Rows.Any(r => r.HasAdvisories));
+
+        table.Rows.Select(r => (r.Name, r.Version, r.Units, r.State, r.Advisories.Count, r.TaskId)).Should().Equal(
+            ("Dapper", "2.0.0, 2.1.0", "A, B", "unknown", 1, "ARCH-0011"),
+            ("Serilog", "9.0.0, 10.0.0, 4.*", "A, B, C", "current", 1, null));
+        window.Close();
+    });
 
     [Fact]
     public Task PackagesOfAMixedRepositoryNameTheirEcosystemAndMarkDeprecatedNpmVersions() => Ui.RunAsync(async () =>

@@ -419,7 +419,7 @@ public sealed class TaskExecutionTests
     }
 
     [Fact]
-    public async Task McpEditsOnlyAReadyTaskAndDeletesOneOnlyWhenAskedAndFree()
+    public async Task McpEditsAnUnclaimedTaskAndDeletesOneOnlyWhenAskedAndFree()
     {
         using var state = new State();
         state.Store.Import(
@@ -460,9 +460,11 @@ public sealed class TaskExecutionTests
         var cycle = await CallAsync("task_edit", new() { ["id"] = "T-1", ["depends_on"] = new[] { "T-2" } });
         cycle.IsError.Should().BeTrue();
         Text(cycle).Should().Contain("dependency cycle");
+        Snapshot(state.Database).Should().Be(before, "a refused edit changes nothing");
         var waiting = await CallAsync("task_edit", new() { ["id"] = "T-2", ["title"] = "Not yet" });
-        waiting.IsError.Should().BeTrue("a task waiting on its dependencies is not ready");
-        Text(waiting).Should().Contain("only a ready task can be edited");
+        waiting.IsError.Should().NotBe(true, "a task waiting on its dependencies is unclaimed too: " + Text(waiting));
+        state.Store.Get("T-2", Token).Definition.Title.Should().Be("Not yet");
+        before = Snapshot(state.Database);
         var claimed = await CallAsync("task_edit", new() { ["id"] = "T-3", ["title"] = "Taken" });
         claimed.IsError.Should().BeTrue();
         Text(claimed).Should().Contain("status claimed");
@@ -483,6 +485,128 @@ public sealed class TaskExecutionTests
         deleted.IsError.Should().NotBe(true, Text(deleted));
         deleted.StructuredContent!.Value.GetProperty("deleted").GetString().Should().Be("T-4");
         FluentActions.Invoking(() => state.Store.Get("T-4", Token)).Should().Throw<KeyNotFoundException>();
+    }
+
+    [Theory]
+    [InlineData("ready")]
+    [InlineData("backlog")]
+    public async Task McpRestatesAReadyAndABacklogTaskTheSameWay(string status)
+    {
+        using var state = new State();
+        var task = Definition("T-2", status is "backlog" ? ["T-1"] : []) with
+        {
+            Validation = ["run the tests"],
+            Notes = "keep me",
+        };
+        state.Store.Import([Definition("T-1"), task], "fixture", cancellationToken: Token);
+        await using var client = await StartAsync(state.Directory, "codex");
+
+        var edited = await client.CallToolAsync(
+            "task_edit",
+            new Dictionary<string, object?> { ["id"] = "t-2", ["title"] = "Restated" },
+            cancellationToken: Token
+        );
+
+        edited.IsError.Should().NotBe(true, ((TextContentBlock)edited.Content[0]).Text);
+        edited.StructuredContent!.Value.GetProperty("task").GetProperty("status").GetString().Should().Be(status);
+        var stored = state.Store.Get("T-2", Token);
+        stored.Status.Should().Be(status);
+        stored.Definition.Id.Should().Be("T-2");
+        stored.Definition.Title.Should().Be("Restated");
+        stored.Definition.Goal.Should().Be("verify execution", "a field left out keeps its value");
+        stored.Definition.DependsOn.Should().Equal(task.DependsOn);
+        stored.Definition.Validation.Should().Equal("run the tests");
+        stored.Definition.Notes.Should().Be("keep me");
+        stored.Criteria.Select(a => a.Criterion).Should().Equal("one", "two");
+        state
+            .Store.Events("T-2", Token)
+            .Should()
+            .ContainSingle(e => e.Event == "definition_updated")
+            .Which.Actor.Should()
+            .StartWith("codex");
+    }
+
+    [Fact]
+    public async Task McpRefusesToEditAClaimedStartedReviewedBlockedDeferredOrDoneTask()
+    {
+        using var state = new State();
+        string[] ids = ["T-1", "T-2", "T-3", "T-4", "T-5", "T-6"];
+        state.Store.Import(ids.Select(id => Definition(id)).ToArray(), "fixture", cancellationToken: Token);
+        // the server reads the real time, so the claims' leases start from it too
+        var store = new TaskStore(state.Database);
+        TaskActor Claim(string id) => new("agent", store.Claim(id, new("agent"), cancellationToken: Token).Token);
+        TaskActor human = new("human", Privileged: true);
+        Claim("T-1");
+        store.Update("T-2", Claim("T-2"), new("in_progress"), Token);
+        store.Update("T-3", Claim("T-3"), new("review"), Token);
+        store.Block("T-4", human, "stuck", Token);
+        store.Defer("T-5", human, "later", Token);
+        store.Complete("T-6", Claim("T-6"), new("completed", Acceptance: [new(1, "pass"), new(2, "pass")]), Token);
+        await using var client = await StartAsync(state.Directory, "codex");
+        var before = Snapshot(state.Database);
+
+        string[] statuses = ["claimed", "in progress", "review", "blocked", "deferred", "done"];
+        foreach (var (id, status) in ids.Zip(statuses))
+        {
+            var refused = await client.CallToolAsync(
+                "task_edit",
+                new Dictionary<string, object?> { ["id"] = id, ["title"] = "Taken" },
+                cancellationToken: Token
+            );
+            refused.IsError.Should().BeTrue(status);
+            ((TextContentBlock)refused.Content[0])
+                .Text.Should()
+                .Contain($"{id}: only a ready or backlog task can be edited (status {status})");
+        }
+
+        Snapshot(state.Database).Should().Be(before, "a refused edit changes nothing");
+    }
+
+    [Fact]
+    public async Task McpEditOfDependenciesMovesATaskBetweenBacklogAndReady()
+    {
+        using var state = new State();
+        state.Store.Import(
+            [Definition("T-1"), Definition("T-2"), Definition("T-3", "T-2")],
+            "fixture",
+            cancellationToken: Token
+        );
+        await using var client = await StartAsync(state.Directory, "codex");
+        Task<CallToolResult> EditAsync(string id, params string[] dependencies) =>
+            client
+                .CallToolAsync(
+                    "task_edit",
+                    new Dictionary<string, object?> { ["id"] = id, ["depends_on"] = dependencies },
+                    cancellationToken: Token
+                )
+                .AsTask();
+        static string Text(CallToolResult result) => ((TextContentBlock)result.Content[0]).Text;
+        static string Status(CallToolResult result) =>
+            result.StructuredContent!.Value.GetProperty("task").GetProperty("status").GetString()!;
+
+        var waiting = await EditAsync("T-2", "T-1");
+        waiting.IsError.Should().NotBe(true, Text(waiting));
+        Status(waiting).Should().Be("backlog");
+        state.Store.Get("T-2", Token).Status.Should().Be("backlog");
+
+        // T-3 (backlog) waits for T-2, which now waits for T-1; T-1 is ready
+        var before = Snapshot(state.Database);
+        foreach (var id in new[] { "T-1", "T-2" })
+        {
+            var unknown = await EditAsync(id, "T-99");
+            unknown.IsError.Should().BeTrue(id);
+            Text(unknown).Should().Contain("depends on unknown task T-99");
+            var cycle = await EditAsync(id, "T-3");
+            cycle.IsError.Should().BeTrue(id);
+            Text(cycle).Should().Contain("dependency cycle");
+        }
+
+        Snapshot(state.Database).Should().Be(before, "a refused edit changes nothing");
+
+        var freed = await EditAsync("T-2");
+        freed.IsError.Should().NotBe(true, Text(freed));
+        Status(freed).Should().Be("ready");
+        state.Store.Get("T-2", Token).Status.Should().Be("ready");
     }
 
     [Fact]

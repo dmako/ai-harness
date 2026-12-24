@@ -24,7 +24,9 @@ forgotten and answers agents' questions about the code in one place:
   agents take one at a time and complete with evidence.
 
 Everything lives in the repository's `.harness/` folder; harness ui
-(`harness ui`) shows it all.
+(`harness ui`) shows it all. `harness ui` holds its console until Ctrl-C;
+`harness ui --detach` runs it in the background instead, and
+`harness ui --stop` ends that one.
 
 ## How knowledge gets into memory
 
@@ -161,11 +163,12 @@ Work can also start without the backlog file:
 Until an agent claims a task, you can restate it in harness ui: Work ›
 Tasks, the pencil in the task's row (disabled once an agent claims it)
 opens the same form as New task; the id, validation and notes stay. An
-agent may correct a task too, while it is ready (`task_edit`: the fields
-it gives replace the task's, the others stay), and tells you what it
-changed; the change is in the task's audit trail under the agent's name.
-A claimed, started, blocked or done task, or one still waiting in the
-backlog, it cannot change. A task
+agent may correct a task too, while it is ready or backlog (`task_edit`:
+the fields it gives replace the task's, the others stay), and tells you
+what it changed; the change is in the task's audit trail under the agent's
+name. A new `depends_on` may move the task between backlog and ready. A
+claimed, started, in review, blocked, deferred or done task it cannot
+change. A task
 that is also in the backlog file is restated from the file again at its
 next import. Drag a task onto another blueprint's group to move it there;
 the move is in its audit trail.
@@ -223,6 +226,10 @@ the proposal waits in Work › Inbox, or `harness tasks proposals`, beside the
 proposed tasks.
 
 ## What harness ui shows
+
+Start it with `harness ui`, which serves it until you press Ctrl-C. With
+`harness ui --detach` it runs in the background: the command returns once the
+page answers, and you can close the console. `harness ui --stop` ends it.
 
 The Avalonia application is embedded in the release executable and opens in your browser. The header's theme
 menu lets you choose light, dark or the system setting. Use Ctrl+F (Command+F
@@ -290,6 +297,20 @@ its output and what to do. The same sync is **Sync** in the context menu
 project and from any page; the row's state mark says why the project is not
 synced. One sync per project runs at a time: asking again while it runs (from
 the page, the sidebar, Health or another browser) joins it.
+
+harness ui shows itself first and fills in the rest as it is read: the
+sidebar with every project's name, then each project's state. A project that
+takes longer than a second to read shows three quiet dots, or its state as
+it was last seen, until it is read. It is not counted as waiting or failing
+meanwhile, the other projects are not held up, and its own page can be
+opened: its sections fill in as soon as harness has read it. A project whose
+state cannot be read says why, in its row's tip and on its page, where
+**Retry** reads it again. If the list of projects itself could not be
+loaded, the page says why, also with **Retry**. Whether
+codebase-memory's `auto_index` is on is asked once for all projects, so its
+warning can join a project's count a moment after the list appears. A change
+you make to that setting outside harness ui shows when you open Health, or
+within about half a minute of using the pages.
 
 Each blueprint has a colour, one of 16: its id and title are framed in it on
 the Board and in Work › Tasks. A new blueprint gets the first colour no other
@@ -684,10 +705,13 @@ roslyn-backed-mcp (compiler-exact C# callers, references and impact) is
 started with `dnx` too, at a pinned version, so it needs only the .NET 10
 SDK and no install. Switch it on for this machine in harness ui, without
 editing a file: Machine › Tools lists **Roslyn-Backed-MCP** (*Not installed*
-until `dnx` is found), and Architecture › Side effects has an **Enable**
-button while no provider answers it. Both write
+until `dnx` is found), and Architecture › Side effects (listed for projects with
+C# code) has an **Enable** button while no provider answers it. Both write
 `[providers.roslyn-backed-mcp]` with `enabled = true` to the global
-configuration, which takes the pack's version. It starts in the repository, so its first start
+configuration, which takes the pack's version. After a sync, harness asks it
+about the C# files that changed (exact complexity and side effects) in the
+background, with no agent session open; Architecture › Side effects shows how
+far it is and can stop it. It starts in the repository, so its first start
 downloads the package through the repository's NuGet configuration; if
 that configuration cannot reach nuget.org, give it the source the same
 way:
@@ -823,3 +847,20 @@ or `enabled = false` to read no package source at all.
   Codex) holds or imports the harness section (`harness instructions`
   adds it) and that the session-start hook is installed
   (`harness hooks install --kind claude-code`).
+- If the desktop app (`harness-ui-app`) closes by itself, look in
+  `harness-ui-app.log` in the folder `harness/ui-app` of your local
+  application data: `%LOCALAPPDATA%` on Windows, `~/.local/share` on Linux,
+  `~/Library/Application Support` on macOS. It holds the time, the version
+  and the error with its stack, not what the server answered, so no tasks
+  or knowledge. It starts over at 512 KB, keeping the one before as
+  `harness-ui-app.previous.log`. Windows' Event Viewer has the same error
+  under .NET Runtime.
+- If the desktop app says that something listens on its address but has not
+  answered yet, wait: it goes on by itself once a busy harness ui answers. If
+  it gives up after 60 seconds, stop the harness ui on that address and open
+  the app again, or start the app with another address:
+  `harness-ui-app 127.0.0.1:17478`.
+- "no answer within 100 s" in harness ui means the server took longer than
+  the page waits. What the page shows stays; use Retry, or do nothing: the
+  next change loads it again. A change you made may still have been done, so
+  look before you repeat it.

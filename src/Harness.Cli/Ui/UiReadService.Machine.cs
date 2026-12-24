@@ -59,9 +59,9 @@ internal sealed partial class UiReadService
         );
     }
 
-    private async Task<JsonNode?> WorkspacesAsync(CancellationToken token)
+    private async Task<JsonNode?> WorkspacesAsync(bool wait, CancellationToken token)
     {
-        var projects = await catalog.ListAsync(token);
+        var projects = await catalog.ListAsync(token, wait);
         var result = Workspaces
             .Load()
             .Select(workspace =>

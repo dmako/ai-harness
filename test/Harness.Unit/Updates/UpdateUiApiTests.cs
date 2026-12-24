@@ -25,7 +25,6 @@ public sealed class UpdateUiApiTests : IAsyncDisposable
 
     public ValueTask DisposeAsync()
     {
-        _catalog.Dispose();
         _global.Dispose();
         _install.Dispose();
         _github.Dispose();

@@ -21,5 +21,7 @@
     <!-- the Avalonia UI's API contracts and client (no Avalonia in them), checked against a real harness ui by
          UiContractTests without referencing the UI project -->
     <Compile Include="../../src/Harness.Ui/Api/*.cs" Link="UiApi/%(Filename)%(Extension)" />
+    <!-- the desktop app's probe, asked against a real server by UiProbeTests -->
+    <Compile Include="../../src/Harness.Ui/Hosting/UiProbe.cs" Link="UiApi/UiProbe.cs" />
   </ItemGroup>
 </Project>

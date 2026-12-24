@@ -288,6 +288,16 @@ internal static class CliCommands
                     .ExecuteAsync(settings, token)
         );
         providers.Subcommands.Single(command => command.Name is "serve").Hidden = true;
+        // Started detached by a sync, harness ui or harness doctor when C# files wait (TASK-0301); not for people.
+        Add(
+            providers,
+            "measure",
+            "Measure the projects whose C# files wait, one after another",
+            CommandBindings.BindMeasureSettings,
+            (settings, token) =>
+                ActivatorUtilities.CreateInstance<Harness.Cli.MeasureCommand>(services).ExecuteAsync(settings, token)
+        );
+        providers.Subcommands.Single(command => command.Name is "measure").Hidden = true;
         Add(
             root,
             "report",

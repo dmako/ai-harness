@@ -571,7 +571,7 @@ public sealed class LiveReloadTests
            "files":{"src/Fixture.Core/Rules.cs":60}}],"bin_width":5}
         """;
 
-    private static FixtureApi ArchitectureApi()
+    internal static FixtureApi ArchitectureApi()
     {
         var api = new FixtureApi();
         api.Answers[Root + "/structure"] = ArchitectureStructure;

@@ -676,7 +676,7 @@ public sealed class SharedServerTests
         }
     }
 
-    private static async Task<McpClient> SessionAsync(string config, string project)
+    internal static async Task<McpClient> SessionAsync(string config, string project)
     {
         var environment = StdioClientTransportOptions.GetDefaultEnvironmentVariables();
         environment["HARNESS_CONFIG_DIR"] = config;
@@ -697,7 +697,7 @@ public sealed class SharedServerTests
         );
     }
 
-    private static async Task<string> ReferencesAsync(McpClient session)
+    internal static async Task<string> ReferencesAsync(McpClient session)
     {
         var answer = await session.CallToolAsync(
             "search_project",

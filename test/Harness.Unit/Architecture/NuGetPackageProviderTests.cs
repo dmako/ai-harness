@@ -139,6 +139,31 @@ public sealed class NuGetPackageProviderTests : IDisposable
     }
 
     [Fact]
+    public async Task InfoSaysWhenAVersionHasNoMetadataOrIsUnlisted()
+    {
+        _feed.Answer(
+            "https://feed.test/registration/acme.refs/index.json",
+            """
+            {"count":1,"items":[{"@id":"https://feed.test/registration/acme.refs/index.json#page/1.0.0/1.0.0","lower":"1.0.0","upper":"1.0.0","items":[
+              {"catalogEntry":{"id":"Acme.Refs","version":"1.0.0","listed":false,"dependencyGroups":[{"dependencies":[]}]}}]}]}
+            """
+        );
+
+        var unknown = await Provider()
+            .ExecuteAsync(new(Capabilities.PackageInfo, Package: "Acme.Widgets", Version: "3.0.0-beta.1"), Token);
+        var unlisted = await Provider().ExecuteAsync(new(Capabilities.PackageInfo, Package: "Acme.Refs"), Token);
+
+        unknown
+            .Text.Should()
+            .Contain("(source: public)\n(the source offers no metadata for this version)\nVulnerabilities: ")
+            .And.NotContain("Dependencies");
+        unlisted
+            .Text.Should()
+            .Contain("Listed: no (unlisted)\n")
+            .And.Contain("Dependencies:\n  any framework: none\nVersions (1): 1.0.0\n");
+    }
+
+    [Fact]
     public async Task TypesListThePublicTypesOfTheFrameworkFolderThatFitsTheRepository()
     {
         await File.WriteAllTextAsync(

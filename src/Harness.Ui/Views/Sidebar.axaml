@@ -44,8 +44,13 @@
                 AutomationProperties.Name="Sort the sidebar by name" ToolTip.Tip="Forget the order you arranged: everything by name" />
         <TextBlock Classes="nhead" Text="WORKSPACES" />
       </DockPanel>
+      <!-- the shape of the rows to come, until the lists are read -->
+      <StackPanel Name="SidebarLoading" Classes="skel" Margin="12,4" IsVisible="{Binding SidebarLoading}"
+                  AutomationProperties.Name="Loading">
+        <Border Classes="bar" /><Border Classes="bar" /><Border Classes="bar" />
+      </StackPanel>
       <TextBlock Classes="nempty" Text="No workspaces yet: create one on Home."
-                 IsVisible="{Binding !Workspaces.Count}" />
+                 IsVisible="{Binding NoWorkspaces}" />
       <ItemsControl Name="WorkspaceList" ItemsSource="{Binding Workspaces}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:NavWorkspace">

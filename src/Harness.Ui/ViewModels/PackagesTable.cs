@@ -334,81 +334,112 @@ public sealed partial class PackagesTable(UiServices services, string projectId,
             .ThenBy(g => g.Key.Ecosystem, StringComparer.Ordinal);
         foreach (var group in groups)
         {
-            var first = group.First();
-            var rules = first.Rules;
-            var versions = group
-                .Where(use => use.InUse is not null)
+            yield return RowOf([.. group], links, marks, several);
+        }
+    }
+
+    /// <summary>The row of one package: <paramref name="uses"/> are its references, all of one ecosystem.</summary>
+    private static PackageDependency RowOf(
+        Use[] uses,
+        IReadOnlyDictionary<string, FindingMark> links,
+        PackageMarks? marks,
+        bool several
+    )
+    {
+        var first = uses[0];
+        var rules = first.Rules;
+        var versions = VersionsOf(uses);
+        var units = string.Join(", ", uses.Select(use => use.Unit).Distinct(StringComparer.Ordinal));
+        var asked = uses.Where(use => use.InUse is not null).ToArray();
+        var found = Found(asked, rules, marks);
+        var latest = found
+            .Select(item => item.Mark.Latest)
+            .OfType<string>()
+            .Where(v => v.Length > 0)
+            .OrderDescending(Comparer<string>.Create(Versions.Compare))
+            .FirstOrDefault();
+        var state = StateOf(rules, marks, latest, asked.Length, found.Length);
+        var deprecations = found
+            .Where(item => item.Mark.Deprecated is { Length: > 0 })
+            .Select(item => $"{item.Use.InUse}: {item.Mark.Deprecated}")
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        var id = rules?.Id(first.Name) ?? first.Name;
+        var link = LinkOf(links, id);
+        return new PackageDependency(
+            first.Name,
+            versions.Length > 0 ? string.Join(", ", versions) : "—",
+            units,
+            state,
+            state is "newer" ? latest : null,
+            AdvisoriesOf(found.Select(item => item.Mark)),
+            link?.TaskId is { Length: > 0 } task ? task : null,
+            link?.TaskProject is { Length: > 0 } project ? project : null
+        )
+        {
+            Id = id,
+            Ecosystem = first.Ecosystem,
+            ShowsEcosystem = several,
+            Reason = rules is not null && asked.Length is 0 ? first.Reason : null,
+            Deprecation = deprecations.Length > 0 ? string.Join("; ", deprecations) : null,
+        };
+    }
+
+    /// <summary>The versions in use, oldest first, then what is only declared, each once.</summary>
+    private static string[] VersionsOf(Use[] uses) =>
+        [
+            .. uses.Where(use => use.InUse is not null)
                 .Select(use => use.Shown)
                 .Distinct(StringComparer.Ordinal)
                 .Order(Comparer<string>.Create(Versions.Compare))
                 .Concat(
-                    group
-                        .Where(use => use.InUse is null)
+                    uses.Where(use => use.InUse is null)
                         .Select(use => use.Shown)
                         .Where(v => v.Length > 0)
                         .Distinct(StringComparer.Ordinal)
                         .Order(StringComparer.Ordinal)
                 )
-                .Distinct(StringComparer.Ordinal)
-                .ToArray();
-            var units = string.Join(", ", group.Select(use => use.Unit).Distinct(StringComparer.Ordinal));
-            var asked = group.Where(use => use.InUse is not null).ToArray();
-            var found =
-                marks is null || rules is null
-                    ? []
-                    : asked
-                        .Select(use => (Use: use, Mark: rules.Mark(marks, use.Name, use.InUse!)))
-                        .Where(item => item.Mark is not null)
-                        .ToArray();
-            var latest = found
-                .Select(item => item.Mark!.Latest)
-                .OfType<string>()
-                .Where(v => v.Length > 0)
-                .OrderDescending(Comparer<string>.Create(Versions.Compare))
-                .FirstOrDefault();
-            var state = (rules, marks, latest) switch
-            {
-                (null, _, _) => "none",
-                _ when asked.Length is 0 => "none",
-                (_, null, _) => "pending",
-                (_, _, not null) => "newer",
-                _ => found.Length > 0 && found.Length == asked.Length ? "current" : "unknown",
-            };
-            var advisories = found
-                .SelectMany(item => item.Mark!.Vulnerabilities)
+                .Distinct(StringComparer.Ordinal),
+        ];
+
+    /// <summary>The marks of the versions in use that have been looked up.</summary>
+    private static (Use Use, PackageMark Mark)[] Found(Use[] asked, Rules? rules, PackageMarks? marks) =>
+        marks is null || rules is null
+            ? []
+            :
+            [
+                .. asked
+                    .Select(use => (Use: use, Mark: rules.Mark(marks, use.Name, use.InUse!)))
+                    .Where(item => item.Mark is not null)
+                    .Select(item => (item.Use, item.Mark!)),
+            ];
+
+    /// <summary>"current" only when every version in use has its marks and none names a newer one.</summary>
+    private static string StateOf(Rules? rules, PackageMarks? marks, string? latest, int asked, int found) =>
+        (rules, marks, latest) switch
+        {
+            (null, _, _) => "none",
+            _ when asked is 0 => "none",
+            (_, null, _) => "pending",
+            (_, _, not null) => "newer",
+            _ => found > 0 && found == asked ? "current" : "unknown",
+        };
+
+    /// <summary>Each advisory once, the most severe first.</summary>
+    private static AdvisoryChip[] AdvisoriesOf(IEnumerable<PackageMark> marks) =>
+        [
+            .. marks
+                .SelectMany(mark => mark.Vulnerabilities)
                 .GroupBy(v => v.Advisory ?? "", StringComparer.OrdinalIgnoreCase)
                 .Select(same => same.First())
                 .OrderByDescending(v => Rank(v.Severity))
-                .Select(v => new AdvisoryChip(v.Severity, v.Advisory, v.Versions, v.Fixed))
-                .ToArray();
-            var deprecations = found
-                .Where(item => item.Mark!.Deprecated is { Length: > 0 })
-                .Select(item => $"{item.Use.InUse}: {item.Mark!.Deprecated}")
-                .Distinct(StringComparer.Ordinal)
-                .ToArray();
-            var id = rules?.Id(first.Name) ?? first.Name;
-            var link =
-                links.GetValueOrDefault(id)
-                ?? links.FirstOrDefault(l => string.Equals(l.Key, id, StringComparison.OrdinalIgnoreCase)).Value;
-            yield return new PackageDependency(
-                first.Name,
-                versions.Length > 0 ? string.Join(", ", versions) : "—",
-                units,
-                state,
-                state is "newer" ? latest : null,
-                advisories,
-                link?.TaskId is { Length: > 0 } task ? task : null,
-                link?.TaskProject is { Length: > 0 } project ? project : null
-            )
-            {
-                Id = id,
-                Ecosystem = first.Ecosystem,
-                ShowsEcosystem = several,
-                Reason = rules is not null && asked.Length is 0 ? first.Reason : null,
-                Deprecation = deprecations.Length > 0 ? string.Join("; ", deprecations) : null,
-            };
-        }
-    }
+                .Select(v => new AdvisoryChip(v.Severity, v.Advisory, v.Versions, v.Fixed)),
+        ];
+
+    /// <summary>The finding mark of a package: by its id as written, else in any casing.</summary>
+    private static FindingMark? LinkOf(IReadOnlyDictionary<string, FindingMark> links, string id) =>
+        links.GetValueOrDefault(id)
+        ?? links.FirstOrDefault(l => string.Equals(l.Key, id, StringComparison.OrdinalIgnoreCase)).Value;
 
     private static int Rank(string severity) =>
         severity switch

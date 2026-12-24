@@ -1,5 +1,5 @@
 {
-  "description": "Restate a task that is still ready (not claimed or started): its title, goal, acceptance criteria, type, priority, blueprint, depends_on or scope. Fields left out keep their value; a list given replaces the whole list. A task in any other status is refused. Use it to correct or sharpen a ready task, and tell the user what changed; propose new work with task_propose instead.",
+  "description": "Restate a task that is still ready or backlog (not claimed or started): its title, goal, acceptance criteria, type, priority, blueprint, depends_on or scope. Fields left out keep their value; a list given replaces the whole list. A task in any other status is refused. Changing depends_on may move the task between backlog and ready; the answer gives its status. Use it to correct or sharpen such a task, and tell the user what changed; propose new work with task_propose instead.",
   "inputSchema": {
     "type": "object",
     "properties": {

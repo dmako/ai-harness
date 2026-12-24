@@ -131,7 +131,35 @@ public sealed partial class MemoryStore(HarnessDatabase database, TimeProvider? 
         }
 
         var limit = query.Limit <= 0 ? 20 : query.Limit;
+        // a scope without text ranks by specificity, so every row is read before the limit applies
         var scoped = query.Scope is not null && string.IsNullOrWhiteSpace(query.Text);
+        var (sql, parameters) = SearchStatement(query, fullText);
+        using var connection = database.OpenConnection();
+        using var command = Command(connection, null, sql, parameters);
+        using var reader = command.ExecuteReader();
+        List<MemoryRecord> output = [];
+        while ((scoped || output.Count < limit) && reader.Read())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var memory = Read(reader);
+            if (InScope(memory, query))
+            {
+                output.Add(memory);
+            }
+        }
+
+        IEnumerable<MemoryRecord> sorted = output;
+        if (scoped)
+        {
+            sorted = output.OrderByDescending(memory => memory.Scope.Specificity);
+        }
+
+        return sorted.Take(limit).ToArray();
+    }
+
+    /// <summary>Best matches first for a full-text query, else the most recently updated first.</summary>
+    private (string Sql, (string Name, object? Value)[] Parameters) SearchStatement(MemoryQuery query, string fullText)
+    {
         List<string> where = [];
         List<(string Name, object? Value)> parameters = [];
         if (fullText.Length is not 0)
@@ -142,15 +170,7 @@ public sealed partial class MemoryStore(HarnessDatabase database, TimeProvider? 
 
         if (query.Types.Count is not 0)
         {
-            List<string> names = [];
-            for (var index = 0; index < query.Types.Count; index++)
-            {
-                var name = "$type" + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                names.Add(name);
-                parameters.Add((name, query.Types[index]));
-            }
-
-            where.Add("m.type IN (" + string.Join(',', names) + ")");
+            where.Add(TypeFilter(query.Types, parameters));
         }
 
         if (!query.IncludeInactive)
@@ -171,34 +191,27 @@ public sealed partial class MemoryStore(HarnessDatabase database, TimeProvider? 
             + (where.Count is 0 ? "" : " WHERE " + string.Join(" AND ", where))
             + " ORDER BY "
             + order;
-        using var connection = database.OpenConnection();
-        using var command = Command(connection, null, sql, [.. parameters]);
-        using var reader = command.ExecuteReader();
-        List<MemoryRecord> output = [];
-        while ((scoped || output.Count < limit) && reader.Read())
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var memory = Read(reader);
-            if (
-                query.Scope is not null
-                && !memory.Scope.AppliesTo(query.Scope)
-                && !(query.Branch.Length is not 0 && memory.Scope == new MemoryScope("branch", query.Branch))
-            )
-            {
-                continue;
-            }
-
-            output.Add(memory);
-        }
-
-        IEnumerable<MemoryRecord> sorted = output;
-        if (scoped)
-        {
-            sorted = output.OrderByDescending(memory => memory.Scope.Specificity);
-        }
-
-        return sorted.Take(limit).ToArray();
+        return (sql, [.. parameters]);
     }
+
+    private static string TypeFilter(IReadOnlyList<string> types, List<(string Name, object? Value)> parameters)
+    {
+        List<string> names = [];
+        for (var index = 0; index < types.Count; index++)
+        {
+            var name = "$type" + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            names.Add(name);
+            parameters.Add((name, types[index]));
+        }
+
+        return "m.type IN (" + string.Join(',', names) + ")";
+    }
+
+    /// <summary>Whether the memory applies to the asked scope or belongs to the asked branch.</summary>
+    private static bool InScope(MemoryRecord memory, MemoryQuery query) =>
+        query.Scope is null
+        || memory.Scope.AppliesTo(query.Scope)
+        || query.Branch.Length is not 0 && memory.Scope == new MemoryScope("branch", query.Branch);
 
     public IReadOnlyList<SimilarMemory> Similar(
         string type,

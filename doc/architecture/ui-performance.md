@@ -144,6 +144,42 @@ the server:
 
 Both are server work (see BP-003), not layout.
 
+### The project list answers at once (TASK-0294)
+
+`GET /api/projects` is what every start of the UI waits for. It inspected the projects one after another, and each
+inspection started `codebase-memory-mcp config get auto_index` (0.6–0.7 s) to read the same per-user setting. Now:
+
+- **One read of the setting per command** (`UiAutoIndex`), shared by all projects and kept for 30 s. The list takes
+  what is known and never waits for it; a read that changes a warning reaches the page as a `summary` change of the
+  projects it concerns, and one that changes nothing tells nobody. Health and Providers still read the setting now,
+  and what they read is what the list counts. `harness doctor` and `harness status` read it themselves, as before.
+- **Projects are inspected side by side**, each shared by every request that needs it (`UiProjectCatalog`). A
+  cancelled request leaves the work to the next one. A project's own pages reuse it too.
+- **The list waits one second at most.** A project not read by then is answered as last seen, or as `checking`, and
+  follows as a change. It is not waited for again until it answers.
+- The list no longer looks along `PATH` for the agents harness is not set up in: that only worded a passing check,
+  and was about a sixth of what remained.
+
+Measured with curl on a machine with 23 projects (Windows, 24 cores), a Native AOT build of each version, its own
+`harness ui`, seconds. "First" is a new process's first list; "later" is 2.6 s after the previous one, past the 2 s
+a project's state is kept:
+
+| Request | Before | After |
+| --- | ---: | ---: |
+| `/api/projects`, first | 13.3 | 0.24–0.38 |
+| `/api/projects`, later | 12.9–13.0 | 0.19–0.24 |
+| `/api/workspaces` | 12.8 | 0.19–0.21 |
+| `/api/shared-servers` | 23.8 | 0.27–0.31 |
+| A project's `/summary` | 1.13 | 0.03–0.05 |
+| A project's `/health` | 1.33 | 0.57–0.59 |
+
+The task's own earlier measurement of the released 0.20 was 16.0–16.4 s. A framework-dependent Release build is
+slower on its first list (about 0.7 s) while the code is compiled.
+
+What remains is about 45 ms a project one after another (1 s for all): parsing the configuration files again for
+each project (the global `config.toml` and `scm.toml`, about 20 ms), the agents' configuration files, SQLite, and
+`git check-ignore` (about 35 ms) for a project with shared knowledge, the one program the list still starts.
+
 ### Cheaper Board cards and task rows (TASK-0015)
 
 The Board's columns cannot be virtualized yet, so every card is built. TASK-0015
@@ -178,6 +214,81 @@ fewer. `BoardViewTests.ACardIsBuiltFromFewVisuals` and
 `WorkViewTests.ATaskRowIsBuiltFromFewVisuals` pin the new counts. On a project's
 Board, the project tag is still built hidden on every card (3 visuals). Creating
 it only on a workspace's Board would save more (see "Hidden is not free").
+
+## The start, step by step (TASK-0297)
+
+The rule for both hosts: start fast, and load each item once it is available. The shell needs no list; the sidebar
+and the page need the projects' names; only a project's own state needs its inspection.
+
+### Desktop app
+
+Milliseconds since the process started, median of 6 runs, 23 projects, Native AOT builds on Windows. A step counts
+once the frame that shows it has been drawn. "Cold" starts its own `harness ui`; "running" finds one that has
+already read the projects. "Before" is commit 8d12578 with only the timing added.
+
+| Step | Cold, before | Cold, after | Running, before | Running, after |
+| --- | ---: | ---: | ---: | ---: |
+| `window`: the window is open | 314 | 310 | 372 | 398 |
+| `server`: harness ui answered | 2905 | 622 | 372 | 398 |
+| `shell`: the main view, its lists still to come | – | 622 | – | 398 |
+| `names`: the sidebar with every project | 3823 | 1083 | 1031 | 873 |
+| `ui`: the projects' states too | 3823 | 1211 | 1031 | 874 |
+| `page`: the first page has loaded | 3878 | 1233 | 1407 | 1339 |
+
+From the server's answer to the names it took 0.44–0.54 s in all 12 runs after the change. Single runs vary: the
+first run after a build, and now and then another one, opens its window about 0.5 s later.
+
+What stood out, and what was done:
+
+- **2.3 s of a cold start was Windows, not harness.** It asks a closed port of this computer again three times, 0.5 s
+  apart, before it reports a refusal, and the app only then starts its server. `UiProbe` tells the socket to take the
+  first refusal, for loopback addresses only.
+- **The names waited for the states.** `GET /api/projects?wait=0` (and `/api/workspaces?wait=0`) answers in about
+  10 ms with what is known; the next list takes the inspections that one started. Without it, one slow project would
+  hold the sidebar for the list's whole second.
+- What remains is layout: about 0.45 s to build and draw the sidebar and the page's frame.
+
+A project not read yet is `checking`: a neutral mark, in no count and no warning. Its row and its page stay the same
+objects when the state arrives (`NavProject.Follow`, `NavWorkspace.Follow`). A state read before the page's change
+stream opened would be told to nobody, so the lists are asked for once more when it opens while one is `checking`.
+
+To repeat it, publish both programs, put `harness` (and its libraries) beside `harness-ui-app`, and start the app on
+a free port. It prints each step and closes once the page has loaded:
+
+```powershell
+harness-ui-app.exe 127.0.0.1:18471 --timing          # cold: nothing listens there
+harness ui --no-open --addr 127.0.0.1:18472          # running: start this first, wait a few seconds
+harness-ui-app.exe 127.0.0.1:18472 --timing
+```
+
+### Browser
+
+Milliseconds, `UiPageTimingTests` with `HARNESS_UI_PAGE_TIMING_URL` against a running `harness ui` with the same 23
+projects (Edge headless). One run each, except the two Overviews: the median of 4. "Loaded" is from `runtimeReady`.
+
+| Page opened first | Runtime ready, before | Loaded, before | Runtime ready, after | Loaded, after |
+| --- | ---: | ---: | ---: | ---: |
+| Home | 586 | 2105 | 569 | 1981 |
+| Project Overview | 568 | 1650 | 574 | 1572 |
+| Project Architecture | 572 | 2176 | 484 | 2029 |
+| Project Knowledge | 472 | 1598 | 473 | 1465 |
+| Project Work | 470 | 1548 | 466 | 1401 |
+| Project Board | 487 | 1475 | 469 | 1449 |
+| Project Agents | 482 | 1931 | 466 | 1858 |
+| Project Health | 507 | 1898 | 463 | 1940 |
+| Workspace Overview | 486 | 2954 | 478 | 2829 |
+| Workspace Architecture | 483 | 1457 | 457 | 1502 |
+| Workspace Knowledge | 501 | 1420 | 476 | 1380 |
+| Workspace Issues | 481 | 1372 | 463 | 1638 |
+| Workspace Members | 482 | 1291 | 502 | 1282 |
+| Machine | 485 | 1909 | 463 | 1973 |
+| Search | 494 | 1125 | 474 | 1148 |
+| Docs | 478 | 1224 | 473 | 1402 |
+
+The differences are within run-to-run variation: with the server warm, the browser's start is the runtime's work, and
+the splash covers the page until it has loaded (3 s at most). No page stalled for over 200 ms after settling; the
+longest was 113 ms. Every page meets 3 s after `runtimeReady`. Counted from the navigation, Workspace Overview does
+not (3.2–3.4 s): the server takes about 1.8 s to work out the workspace's system view the first time.
 
 ## Where a first open goes
 

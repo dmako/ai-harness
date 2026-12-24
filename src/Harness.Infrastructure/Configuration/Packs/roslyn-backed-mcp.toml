@@ -35,7 +35,8 @@ memory_mb = 3072
 #   ROSLYNMCP_RESTORE_TIMEOUT_SECONDS (90) a load's automatic restore.
 #   ROSLYNMCP_RATE_LIMIT_MAX_REQUESTS (120) calls per
 #     ROSLYNMCP_RATE_LIMIT_WINDOW_SECONDS (60), every session together: set
-#     above the 200 calls one impact search may make.
+#     above the 200 calls one impact search may make. Refused calls are not
+#     counted. The background measurer reads it here and takes half at most.
 #   ROSLYNMCP_TEST_TIMEOUT_SECONDS (600), ROSLYNMCP_VULN_SCAN_TIMEOUT_SECONDS
 #     (300), ROSLYNMCP_SCRIPT_TIMEOUT_SECONDS (10),
 #     ROSLYNMCP_PREVIEW_MAX_ENTRIES (20), ROSLYNMCP_PREVIEW_TTL_MINUTES (5):
@@ -57,8 +58,7 @@ close = "workspace_close"
 close_args = { workspaceId = "{load}" }
 
 # A sync (the Git hooks after a checkout, merge or rewrite, or harness sync) reloads the workspace when a solution,
-# project or build file changed and a server holds it (a sync first starts a stopped shared server in the background);
-# edits to sources the server follows by itself.
+# project or build file changed and a server holds it; edits to sources the server follows by itself.
 [refresh]
 tool = "workspace_reload"
 args = { workspaceId = "{load}", verbose = false }
@@ -141,8 +141,8 @@ items = "unusedSymbols"
 fields = { name = "symbolName", label = "symbolKind", path = "filePath", start_line = "line", related_name = "containingType" }
 evidence = "exact"
 
-# Exact cyclomatic complexity of C# members (TASK-0245): a sync asks it for the C# files whose content changed, while a
-# running server holds the workspace and [architecture.complexity.metrics] is enabled. One answer holds at most 1000
+# Exact cyclomatic complexity of C# members (TASK-0245): after a sync, the background measurer (TASK-0301) asks it for the
+# C# files whose content changed, while [architecture.complexity.metrics] is enabled. One answer holds at most 1000
 # items, so a batch answered with 1000 is split and asked again.
 [complexity]
 tool = "get_complexity_metrics"
@@ -161,8 +161,8 @@ maintainability = "maintainabilityIndex"
 
 # Potential side effects (TASK-0283): each C# type's mutating members (settable properties, methods writing its state)
 # with their mutation scopes (FieldWrite, CollectionWrite, IO, Network, Process, Database) and their callers outside the
-# type. A sync asks it about the types (classes, records, structs; not static ones, which hold no state) of the C# files
-# whose content changed, while a running server holds the workspace and [architecture.mutations] is enabled. Read-only.
+# type. After a sync, the background measurer (TASK-0301) asks it about the types (classes, records, structs; not static
+# ones, which hold no state) of the C# files whose content changed, while [architecture.mutations] is enabled. Read-only.
 # The tool answers about one type, named by the position of its name; batch types are asked at once. It lists at most
 # limit mutating members of a type (hasMore says more were left out). On this repository a type took 10 ms to 13 s,
 # most of it finding the callers.

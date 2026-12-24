@@ -16,5 +16,7 @@
     <PackageReference Include="System.CommandLine" />
     <PackageReference Include="Spectre.Console" />
     <InternalsVisibleTo Include="Harness.Unit" />
+    <!-- the desktop app's probe: a detached start asks an address as the app does -->
+    <Compile Include="../Harness.Ui/Hosting/UiProbe.cs" Link="Ui/UiProbe.cs" />
   </ItemGroup>
 </Project>

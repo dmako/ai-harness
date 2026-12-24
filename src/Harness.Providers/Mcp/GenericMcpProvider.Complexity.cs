@@ -14,7 +14,7 @@ namespace Harness.Providers.Mcp;
 public partial class GenericMcpProvider
 {
     public string ComplexitySource =>
-        _configuration.Complexity is { } mapping ? Name + " " + mapping.Tool + " " + PinnedVersion() : "";
+        _configuration.Complexity is { } mapping ? Source(mapping.Tool) : "";
 
     public int ComplexityBatch => Math.Max(1, _configuration.Complexity?.Batch ?? 1);
 
@@ -144,8 +144,13 @@ public partial class GenericMcpProvider
             ?? (Path.IsPathRooted(path) ? Path.GetRelativePath(_root, path) : path);
     }
 
-    /// <summary>The version the command pins (Package@1.2.3), else the version the server reported.</summary>
-    private string PinnedVersion() =>
-        _configuration.Args.Select(arg => arg.Split('@')).FirstOrDefault(parts => parts.Length is 2)?[1]
-        ?? ServerVersion;
+    /// <summary>
+    /// What stored answers name as their source: the tool, and the version the command pins (Package@1.2.3), if any. Not
+    /// the version a running server reports: a sync without one would take the same answers for another tool's.
+    /// </summary>
+    private string Source(string tool)
+    {
+        var pinned = _configuration.Args.Select(arg => arg.Split('@')).FirstOrDefault(parts => parts.Length is 2)?[1];
+        return string.Join(' ', new[] { Name, tool, pinned }.Where(part => part is { Length: > 0 }));
+    }
 }

@@ -23,6 +23,8 @@ public sealed partial class SystemReader
     )]
     private static partial Regex Topic { get; }
 
+    private static readonly string[] AddressWords = ["url", "address", "endpoint", "host"];
+
     private static readonly (string Match, string Broker)[] Brokers =
     [
         ("masstransit", "message bus"),
@@ -91,100 +93,121 @@ public sealed partial class SystemReader
     private void AppSettings(SystemMember member, string file)
     {
         var text = member.Repository.Read(file);
-        JsonDocument document;
-        try
-        {
-            document = JsonDocument.Parse(text.TrimStart('\uFEFF'));
-        }
-        catch (JsonException)
+        using var document = ParseSettings(text);
+        if (document is null)
         {
             return;
         }
-        using (document)
-        {
-            Walk(
-                document.RootElement,
-                [],
-                (keys, value) =>
+
+        Walk(
+            document.RootElement,
+            [],
+            (keys, value) =>
+            {
+                if (keys.Length >= 2 && keys[0].Equals("ConnectionStrings", StringComparison.OrdinalIgnoreCase))
                 {
-                    var key = string.Join('.', keys);
-                    var leaf = keys[^1];
-                    string LineOf(string match)
-                    {
-                        var lines = AnalysisRepository.Lines(text);
-                        var index = Array.FindIndex(
-                            lines,
-                            line =>
-                                line.Contains('"' + leaf + '"', StringComparison.Ordinal)
-                                && (match.Length is 0 || line.Contains(match, StringComparison.Ordinal))
-                        );
-                        return index < 0 ? file : At(file, index + 1);
-                    }
-                    if (keys.Length >= 2 && keys[0].Equals("ConnectionStrings", StringComparison.OrdinalIgnoreCase))
-                    {
-                        var database = First(Database, value).ToLowerInvariant();
-                        if (database.Length is 0)
-                        {
-                            return;
-                        }
-
-                        if (!_databases.TryGetValue(database, out var places))
-                        {
-                            places = [];
-                            _databases.Add(database, places);
-                        }
-                        if (!places.Any(place => place.Member == member.Id))
-                        {
-                            places.Add((member.Id, LineOf("")));
-                        }
-
-                        return;
-                    }
-                    if (
-                        Plumbing.IsMatch(Norm(key))
-                        || !UrlHost.IsMatch(value)
-                        || !new[] { "url", "address", "endpoint", "host" }.Any(word =>
-                            leaf.Contains(word, StringComparison.OrdinalIgnoreCase)
-                        )
-                    )
-                    {
-                        return;
-                    }
-
-                    var host = First(UrlHost, value);
-                    if (host is "+" or "*" or "0.0.0.0")
-                    {
-                        return;
-                    }
-
-                    var section = keys[0].Split('[')[0];
-                    var target = MatchMember(section);
-                    var basis = target is null ? null : "name";
-                    if (target is null)
-                    {
-                        target = MatchMember(host.Split('.')[0]);
-                        basis = target is null ? null : "host";
-                    }
-                    if (target is null)
-                    {
-                        target = "ext:" + (Token(section).Length is 0 ? host : Token(section));
-                        Node(new(target, Display(section), "external", Detail: key));
-                    }
-                    Link(
-                        new(
-                            member.Id,
-                            target,
-                            key.Contains("grpc", StringComparison.OrdinalIgnoreCase) ? "grpc" : "http"
-                        )
-                        {
-                            What = [key],
-                            Evidence = [Place(member.Id, LineOf(value[..Math.Min(value.Length, 40)]))],
-                            Basis = basis,
-                        }
-                    );
+                    ConnectionString(member, file, text, keys[^1], value);
                 }
-            );
+                else
+                {
+                    ServiceAddress(member, file, text, keys, value);
+                }
+            }
+        );
+    }
+
+    /// <summary>A file that is not JSON says nothing about the member, so it is skipped.</summary>
+    private static JsonDocument? ParseSettings(string text)
+    {
+        try
+        {
+            return JsonDocument.Parse(text.TrimStart('\uFEFF'));
         }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Where the setting is written: the first line naming its key and holding match, else the file.</summary>
+    private static string SettingPlace(string file, string text, string key, string match)
+    {
+        var index = Array.FindIndex(
+            AnalysisRepository.Lines(text),
+            line =>
+                line.Contains('"' + key + '"', StringComparison.Ordinal)
+                && (match.Length is 0 || line.Contains(match, StringComparison.Ordinal))
+        );
+        return index < 0 ? file : At(file, index + 1);
+    }
+
+    private void ConnectionString(SystemMember member, string file, string text, string leaf, string value)
+    {
+        var database = First(Database, value).ToLowerInvariant();
+        if (database.Length is 0)
+        {
+            return;
+        }
+
+        if (!_databases.TryGetValue(database, out var places))
+        {
+            places = [];
+            _databases.Add(database, places);
+        }
+        if (!places.Any(place => place.Member == member.Id))
+        {
+            places.Add((member.Id, SettingPlace(file, text, leaf, "")));
+        }
+    }
+
+    private void ServiceAddress(SystemMember member, string file, string text, string[] keys, string value)
+    {
+        var key = string.Join('.', keys);
+        var leaf = keys[^1];
+        if (Plumbing.IsMatch(Norm(key)) || !IsAddress(leaf, value))
+        {
+            return;
+        }
+
+        var host = First(UrlHost, value);
+        if (host is "+" or "*" or "0.0.0.0")
+        {
+            return;
+        }
+
+        var (target, basis) = ServiceTarget(keys[0].Split('[')[0], host, key);
+        Link(
+            new(member.Id, target, key.Contains("grpc", StringComparison.OrdinalIgnoreCase) ? "grpc" : "http")
+            {
+                What = [key],
+                Evidence = [Place(member.Id, SettingPlace(file, text, leaf, value[..Math.Min(value.Length, 40)]))],
+                Basis = basis,
+            }
+        );
+    }
+
+    private static bool IsAddress(string key, string value) =>
+        UrlHost.IsMatch(value) && AddressWords.Any(word => key.Contains(word, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// The member the section or the host names, with which of them did; else an external service added as a node.
+    /// </summary>
+    private (string Target, string? Basis) ServiceTarget(string section, string host, string key)
+    {
+        if (MatchMember(section) is { } named)
+        {
+            return (named, "name");
+        }
+
+        if (MatchMember(host.Split('.')[0]) is { } hosted)
+        {
+            return (hosted, "host");
+        }
+
+        var token = Token(section);
+        var external = "ext:" + (token.Length is 0 ? host : token);
+        Node(new(external, Display(section), "external", Detail: key));
+        return (external, null);
     }
 
     private void Environment(SystemMember member, string file) =>

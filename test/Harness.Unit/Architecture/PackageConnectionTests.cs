@@ -99,6 +99,32 @@ public sealed class PackageConnectionTests
     }
 
     [Theory]
+    [InlineData(HttpRequestError.ConnectionError, SocketError.HostUnreachable, "no network route to packages.test:443")]
+    [InlineData(HttpRequestError.ConnectionError, SocketError.NetworkDown, "no network route to packages.test:443")]
+    [InlineData(
+        HttpRequestError.ResponseEnded,
+        SocketError.ConnectionRefused,
+        "packages.test:443 refused the connection"
+    )]
+    [InlineData(HttpRequestError.ConnectionError, SocketError.ConnectionReset, "failed (ConnectionReset)")]
+    [InlineData(HttpRequestError.ConnectionError, null, "failed (ConnectionError)")]
+    [InlineData(HttpRequestError.Unknown, null, "the connection to packages.test:443 failed")]
+    public void ADirectFailureNamesTheServerAndItsCause(HttpRequestError kind, SocketError? socket, string expected)
+    {
+        var error = new HttpRequestException(
+            kind,
+            "failed",
+            socket is { } code ? new SocketException((int)code) : null
+        );
+
+        var failure = PackageConnection.Explain(error, Source, Wait, null);
+
+        failure.Kind.Should().Be("unreachable");
+        failure.Message.Should().EndWith(expected);
+        failure.Fix.Should().NotContain("HTTPS_PROXY");
+    }
+
+    [Theory]
     [InlineData("https://user:secret@h.test/v3/index.json?token=secret#secret", "https://h.test/v3/index.json")]
     [InlineData(
         "https://h.test/F/feed/auth/secret/api/v3/index.json",

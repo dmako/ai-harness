@@ -83,7 +83,8 @@ public sealed class SharedServers(SharedServerFiles files, ProviderProcessOption
         );
     }
 
-    /// <summary>Asks the broker <paramref name="key"/> to stop, restart its server, or report (status).</summary>
+    /// <summary>Asks the broker <paramref name="key"/> to stop, to stop unless it is used (stop-unused), to restart its
+    /// server, or to report (status).</summary>
     public static async Task<JsonObject?> ControlAsync(string key, string command, CancellationToken cancellationToken)
     {
         if (!SharedServerFiles.IsKey(key))
@@ -120,6 +121,50 @@ public sealed class SharedServers(SharedServerFiles files, ProviderProcessOption
         var line = await reader.ReadLineAsync(answer.Token).ConfigureAwait(false);
         return line is null ? null : JsonNode.Parse(line) as JsonObject;
     }
+
+    /// <summary>
+    /// Stops the server <paramref name="key"/> unless a harness process is connected to it, and waits until it is gone
+    /// (TASK-0301). False when it is in use and goes on.
+    /// </summary>
+    /// <param name="files">Where its broker keeps its files.</param>
+    /// <param name="key">The server's key.</param>
+    /// <param name="patience">How long the caller's own connection, just closed, may still count as one.</param>
+    /// <param name="cancellationToken">Ends the waiting.</param>
+    public static async Task<bool> StopUnusedAsync(
+        SharedServerFiles files,
+        string key,
+        TimeSpan patience,
+        CancellationToken cancellationToken
+    )
+    {
+        ArgumentNullException.ThrowIfNull(files);
+        var since = System.Diagnostics.Stopwatch.GetTimestamp();
+        while (true)
+        {
+            var answer = await ControlAsync(key, "stop-unused", cancellationToken).ConfigureAwait(false);
+            if (answer is null || Agreed(answer))
+            {
+                break;
+            }
+
+            if (System.Diagnostics.Stopwatch.GetElapsedTime(since) >= patience)
+            {
+                return false;
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(200), cancellationToken).ConfigureAwait(false);
+        }
+
+        while (files.IsRunning(key))
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(50), cancellationToken).ConfigureAwait(false);
+        }
+
+        return true;
+    }
+
+    private static bool Agreed(JsonObject answer) =>
+        answer["ok"] is JsonValue value && value.TryGetValue<bool>(out var ok) && ok;
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage(
         "Reliability",

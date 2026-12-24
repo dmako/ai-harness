@@ -14,7 +14,9 @@ internal sealed class DetachedProcess(int id, Task<int> completion)
     public int Id { get; } = id;
     public Task<int> Completion { get; } = completion;
 
-    public static DetachedProcess Start(ProviderProcessOptions options, string log)
+    /// <param name="newSession">On Linux and macOS a session of its own, so the closing terminal reaches it not at all
+    /// (else only a process group of its own). Windows starts it without a console either way.</param>
+    public static DetachedProcess Start(ProviderProcessOptions options, string log, bool newSession = false)
     {
         var (executable, directory, environment) = ProviderProcessFactory.Prepare(options);
         using var input = File.OpenHandle(
@@ -37,7 +39,7 @@ internal sealed class DetachedProcess(int id, Task<int> completion)
         );
         return OperatingSystem.IsWindows()
             ? Windows(executable, options.Arguments, directory, environment, input, output, error)
-            : Unix(executable, options.Arguments, directory, environment, input, output, error);
+            : Unix(executable, options.Arguments, directory, environment, input, output, error, newSession);
     }
 
     public void Kill()
@@ -214,7 +216,8 @@ internal sealed class DetachedProcess(int id, Task<int> completion)
         Dictionary<string, string> environment,
         SafeFileHandle input,
         SafeFileHandle output,
-        SafeFileHandle error
+        SafeFileHandle error,
+        bool newSession
     )
     {
         if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
@@ -234,9 +237,14 @@ internal sealed class DetachedProcess(int id, Task<int> completion)
                 Check(
                     UnixProviderProcess.Native.posix_spawnattr_setflags(
                         attributes.Pointer,
-                        UnixProviderProcess.SpawnFlags
+                        newSession ? SessionFlags : UnixProviderProcess.SpawnFlags
                     )
                 );
+                if (newSession && OperatingSystem.IsLinux())
+                {
+                    KeepDescriptorsFromTheChild();
+                }
+
                 using var cwd = new NativeMemory(directory);
                 Check(UnixProviderProcess.Native.posix_spawn_file_actions_addchdir_np(actions.Pointer, cwd.Pointer));
                 foreach (var (handle, target) in new[] { (input, 0), (output, 1), (error, 2) })
@@ -277,6 +285,31 @@ internal sealed class DetachedProcess(int id, Task<int> completion)
             _ = UnixProviderProcess.Native.posix_spawnattr_destroy(attributes.Pointer);
         }
     }
+
+    /// <summary>
+    /// Marks every descriptor above the standard ones close-on-exec. One this process got from its caller (a shell's
+    /// <c>3&gt;&amp;1</c>) would else stay open in the child and keep that caller waiting for the end of its pipe. macOS
+    /// does so itself for the flags of <see cref="SessionFlags"/>.
+    /// </summary>
+    [UnsupportedOSPlatform("windows")]
+    private static void KeepDescriptorsFromTheChild()
+    {
+        foreach (var path in System.IO.Directory.GetFileSystemEntries("/proc/self/fd"))
+        {
+            if (
+                int.TryParse(Path.GetFileName(path), System.Globalization.CultureInfo.InvariantCulture, out var number)
+                && number > 2
+            )
+            {
+                // one closed meanwhile (the listing's own) is refused: nothing to keep from anyone
+                _ = UnixProviderProcess.Native.fcntl(number, 2, 1); // F_SETFD, FD_CLOEXEC
+            }
+        }
+    }
+
+    // POSIX_SPAWN_SETSID in place of SETPGROUP (a session leader cannot change its group): 0x80 on Linux, 0x400 on
+    // macOS, there with the POSIX_SPAWN_CLOEXEC_DEFAULT of SpawnFlags.
+    private static short SessionFlags => (short)(OperatingSystem.IsMacOS() ? 0x4400 : 0x0080);
 
     private static void Check(bool success)
     {

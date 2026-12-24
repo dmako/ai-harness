@@ -10,10 +10,13 @@ namespace Harness.Infrastructure.Architecture.Mutations;
 /// </summary>
 public sealed class MutationStore(string directory)
 {
-    /// <summary>What to run when answers wait for a server: it loads the workspace in one.</summary>
-    public const string Fix = Metrics.ComplexityStore.Fix;
-
     private string FilePath => Path.Combine(directory, "mutations.json");
+
+    /// <summary>Whether a sync has stored a measurement (a provider answered, or waits to, here).</summary>
+    public bool Exists => File.Exists(FilePath);
+
+    /// <summary>The file that changes with every answer stored.</summary>
+    public string Watched => FilePath;
 
     public static MutationStore For(string globalConfigurationPath, string projectId) =>
         new(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(globalConfigurationPath))!, "metrics", projectId));

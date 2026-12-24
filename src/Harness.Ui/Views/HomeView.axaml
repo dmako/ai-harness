@@ -128,7 +128,7 @@
                   <StackPanel Orientation="Horizontal" Spacing="6">
                     <Border Classes="badge" IsVisible="{Binding HasWaiting}"><TextBlock Text="{Binding Waiting}" /></Border>
                     <TextBlock Classes="muted small" Text="waiting" IsVisible="{Binding HasWaiting}" />
-                    <TextBlock Classes="good small" Text="✓ nothing waiting" IsVisible="{Binding !HasWaiting}" />
+                    <TextBlock Classes="good small" Text="✓ nothing waiting" IsVisible="{Binding NothingWaiting}" />
                   </StackPanel>
                 </StackPanel>
               </c:AppLink>

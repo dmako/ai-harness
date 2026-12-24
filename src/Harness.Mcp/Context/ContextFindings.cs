@@ -52,27 +52,7 @@ internal static class ContextFindings
 
     private static Dictionary<string, object?>? Touching(Finding f, FindingContextGroup group, HashSet<string> files)
     {
-        var see = (f.Evidence ?? []).Select(e => FileOf(e, group.Member)).FirstOrDefault(files.Contains) ?? "";
-        if (see.Length is 0 && group.Member.Length is 0)
-        {
-            var area = (f.Project ?? "").TrimEnd('/');
-            if (
-                Path.GetExtension(area).EndsWith("proj", StringComparison.Ordinal) || Path.GetExtension(area) is ".json"
-            )
-            {
-                area = Path.GetDirectoryName(area)?.Replace('\\', '/') ?? "";
-            }
-
-            if (area.Length > 0)
-            {
-                see =
-                    files
-                        .Where(file => file.StartsWith(area + "/", StringComparison.Ordinal))
-                        .Order(StringComparer.Ordinal)
-                        .FirstOrDefault()
-                    ?? "";
-            }
-        }
+        var see = SeenIn(f, group.Member, files);
         if (see.Length is 0)
         {
             return null;
@@ -102,21 +82,51 @@ internal static class ContextFindings
 
         if (f.Mark is { } mark)
         {
-            ContextWire.Add(
-                result,
-                "mark",
-                mark.State switch
-                {
-                    "by_design" => "by design: " + mark.Reason,
-                    "review" => "back for review (" + mark.ReviewReason + "); by design: " + mark.Reason,
-                    "task" => "task " + mark.TaskId,
-                    _ => "",
-                }
-            );
+            ContextWire.Add(result, "mark", MarkText(mark));
         }
 
         return result;
     }
+
+    /// <summary>
+    /// The context file the finding is about: one its evidence names, else, for the project's own findings only,
+    /// one in the finding's project folder; "" when it touches none.
+    /// </summary>
+    private static string SeenIn(Finding f, string member, HashSet<string> files)
+    {
+        var cited = (f.Evidence ?? []).Select(e => FileOf(e, member)).FirstOrDefault(files.Contains) ?? "";
+        return cited.Length > 0 || member.Length > 0 ? cited : FirstInArea(f.Project ?? "", files);
+    }
+
+    // A project file or package.json stands for the folder it is in.
+    private static string FirstInArea(string project, HashSet<string> files)
+    {
+        var area = project.TrimEnd('/');
+        if (Path.GetExtension(area).EndsWith("proj", StringComparison.Ordinal) || Path.GetExtension(area) is ".json")
+        {
+            area = Path.GetDirectoryName(area)?.Replace('\\', '/') ?? "";
+        }
+
+        if (area.Length is 0)
+        {
+            return "";
+        }
+
+        return files
+                .Where(file => file.StartsWith(area + "/", StringComparison.Ordinal))
+                .Order(StringComparer.Ordinal)
+                .FirstOrDefault()
+            ?? "";
+    }
+
+    private static string MarkText(FindingMark mark) =>
+        mark.State switch
+        {
+            "by_design" => "by design: " + mark.Reason,
+            "review" => "back for review (" + mark.ReviewReason + "); by design: " + mark.Reason,
+            "task" => "task " + mark.TaskId,
+            _ => "",
+        };
 
     private static string FileOf(string evidence, string member)
     {

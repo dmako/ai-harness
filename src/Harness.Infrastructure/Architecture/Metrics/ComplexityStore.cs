@@ -1,6 +1,7 @@
 using System.Globalization;
 using Harness.Core.Architecture;
 using Harness.Core.Serialization;
+using Harness.Infrastructure.Architecture.Measuring;
 using Harness.Infrastructure.Storage;
 
 namespace Harness.Infrastructure.Architecture.Metrics;
@@ -20,6 +21,9 @@ public sealed class ComplexityStore(string directory)
 
     /// <summary>Whether a sync has stored a measurement (a provider measured, or waits to measure, C# here).</summary>
     public bool Exists => File.Exists(FilePath);
+
+    /// <summary>The file that changes with every value stored.</summary>
+    public string Watched => FilePath;
 
     public static ComplexityStore For(string globalConfigurationPath, string projectId) =>
         new(Path.Combine(MachineDirectory(globalConfigurationPath), "metrics", projectId));
@@ -51,20 +55,29 @@ public sealed class ComplexityStore(string directory)
     }
 
     /// <summary>The exact values as doctor and provider_status show them.</summary>
-    public ComplexityMetricsStatus Status()
+    /// <param name="state">What the background measurer does about the project now.</param>
+    public ComplexityMetricsStatus Status(MeasureState state = MeasureState.None)
     {
         if (Load() is not { } measurement)
         {
-            return new(
-                "waiting",
-                "no sync has measured C# complexity yet; syncs measure while a roslyn-backed-mcp server holds the"
-                    + " workspace (an agent session, or the fix)",
-                Fix
-            );
+            return state is MeasureState.None
+                ? new("waiting", "C# complexity was not measured yet; the next sync has it measured", Fix)
+                : new("waiting", "C# complexity is about to be measured in the background", null);
         }
 
         var measured = measurement.Files.Count.ToString(CultureInfo.InvariantCulture);
         var total = measurement.Total.ToString(CultureInfo.InvariantCulture);
+        if (state is not MeasureState.None && measurement.Files.Count < measurement.Total)
+        {
+            return new(
+                "partial",
+                $"exact for {measured} of {total} C# files; the rest are counted from source while they are measured in"
+                    + " the background",
+                null,
+                measurement.Commit
+            );
+        }
+
         var commit = measurement.Commit.Length > 7 ? measurement.Commit[..7] : measurement.Commit;
         if (measurement.Failed)
         {

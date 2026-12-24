@@ -85,11 +85,12 @@ public sealed record ScopePill(string Scope)
 /// <summary>
 /// Side effects (TASK-0283): the C# members that change state, as Roslyn-Backed-MCP's find_type_mutations reported
 /// them to the last syncs, the highest level first; a chip per mutation scope shows only its members, Load more the
-/// next ones. Without answers it says why (turned off, no provider, no sync yet, a failure) and what fixes it; without
+/// next ones. While the background measurer asks, it says how many files are done and follows them (TASK-0301); what was
+/// cut short can be asked again from here. Without answers it says why (turned off, no provider, no sync yet, a failure) and what fixes it; without
 /// the provider it offers to enable it (TASK-0291).
 /// </summary>
 public sealed partial class SideEffectsSection(UiServices services, string projectId)
-    : SectionViewModel("Side effects", projectId, ["sync", "findings"])
+    : SectionViewModel("Side effects", projectId, ["sync", "findings", "measuring"])
 {
     /// <summary>The members shown at first, and added by each Load more.</summary>
     public const int PageSize = 20;
@@ -103,7 +104,31 @@ public sealed partial class SideEffectsSection(UiServices services, string proje
     public ObservableCollection<FilterChip> Chips { get; } = [];
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsMeasuring), nameof(HasProgress), nameof(AskLabel))]
     public partial string State { get; private set; } = "";
+
+    /// <summary>The C# files asked about, and how many there are.</summary>
+    [ObservableProperty]
+    public partial int Files { get; private set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasProgress))]
+    public partial int Total { get; private set; }
+
+    /// <summary>Whether what is missing can be asked for from here.</summary>
+    [ObservableProperty]
+    public partial bool Askable { get; private set; }
+
+    /// <summary>Why the last Ask now or Stop failed; null when it did not.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasAskError))]
+    public partial string? AskError { get; private set; }
+
+    /// <summary>The background measurer works on the project, or will in its turn.</summary>
+    public bool IsMeasuring => State is "measuring";
+    public bool HasProgress => IsMeasuring && Total > 0;
+    public string AskLabel => State is "failed" ? "Ask again" : "Ask now";
+    public bool HasAskError => AskError is { Length: > 0 };
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasReason))]
@@ -156,6 +181,7 @@ public sealed partial class SideEffectsSection(UiServices services, string proje
     private void Show(SideEffectsAnswer answer, IReadOnlyList<SideEffectRow> rows)
     {
         State = answer.State;
+        (Files, Total, Askable) = (answer.Files, answer.Total, answer.Askable);
         Reason = answer.Reason;
         Fix = answer.Fix;
         Offer = answer.Enable;
@@ -164,9 +190,10 @@ public sealed partial class SideEffectsSection(UiServices services, string proje
             EnableError = null;
         }
         var cut = answer.Cut > 0 ? $" · {Shell.Plural(answer.Cut, "type")} listed only in part" : "";
-        Summary = answer.State is "off" or "unavailable" or "waiting"
-            ? ""
-            : $"{Shell.Plural(answer.Types, "type")} asked in {answer.Files} of {Shell.Plural(answer.Total, "C# file")}{cut}";
+        Summary =
+            answer.State is "off" or "unavailable" or "waiting" || (IsMeasuring && answer.Total is 0)
+                ? ""
+                : $"{Shell.Plural(answer.Types, "type")} asked in {answer.Files} of {Shell.Plural(answer.Total, "C# file")}{cut}";
         More = answer.More;
         _taking = true;
         var present = answer.Scopes.Where(scope => scope.Members > 0).ToArray();
@@ -214,9 +241,31 @@ public sealed partial class SideEffectsSection(UiServices services, string proje
         _ = PageAsync(0, Math.Max(PageSize, Rows.Count), replace: true);
     }
 
+    /// <summary>Has the files that wait asked in the background; the section follows it.</summary>
+    [RelayCommand]
+    private Task AskAsync() => MeasureAsync(start: true);
+
+    /// <summary>Stops asking about this project; the answers so far stay.</summary>
+    [RelayCommand]
+    private Task StopAsync() => MeasureAsync(start: false);
+
+    private async Task MeasureAsync(bool start)
+    {
+        AskError = null;
+        try
+        {
+            await services.Api.MeasureAsync(ProjectId!, start, CancellationToken.None);
+            await RefreshAsync(force: true);
+        }
+        catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
+        {
+            AskError = (start ? "Could not start asking: " : "Could not stop asking: ") + exception.Message;
+        }
+    }
+
     /// <summary>
     /// Switches the offered provider on in the global config, once confirmed (it is for every project on the machine),
-    /// and reads the side effects again: they then wait for a sync.
+    /// and reads the side effects again: the next sync, or Ask now, has them asked.
     /// </summary>
     [RelayCommand]
     private async Task EnableAsync()

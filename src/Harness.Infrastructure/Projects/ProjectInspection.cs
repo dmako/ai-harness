@@ -108,73 +108,48 @@ public sealed record ProjectInspection(
         List<HealthCheck> checks =
         [
             new("binary", "ok", binaryVersion),
-            new(
-                "config",
-                ConfigurationError is null ? "ok" : "fail",
-                ConfigurationError ?? "configuration loaded",
-                ConfigurationError is null ? null : "correct the file and key named above"
-            ),
-            new(
-                "git",
-                GitError is null ? "ok" : "fail",
-                GitError ?? $"{Location.Root} — {Head}",
-                GitError is null ? null : "run harness inside a Git working tree"
-            ),
-            new(
-                "project",
-                Project is null ? "warn" : "ok",
-                Project is null ? "not initialized" : $"{Project.Id}, {Worktrees.Count} worktree(s)",
-                Project is null ? "run 'harness init'" : null
-            ),
-            new(
-                "database",
-                DatabaseLevel(),
-                DatabaseError
-                    ?? (
-                        Location.Initialized
-                            ? $"{Location.DatabasePath}, schema {SchemaVersion}/{HarnessDatabase.LatestSchemaVersion}"
-                            : $"{Location.DatabasePath} (will be created by 'harness init')"
-                    ),
-                DatabaseError is not null || Location.Initialized && SchemaVersion < HarnessDatabase.LatestSchemaVersion
-                    ? "run 'harness init' with a compatible binary; restore a backup if the ledger is invalid"
-                    : null
-            ),
+            ConfigurationCheck(),
+            GitCheck(),
+            ProjectCheck(),
+            DatabaseCheck(),
         ];
-        if (Metrics is not null)
-        {
-            checks.Add(Metrics);
-        }
-
-        if (Knowledge is not null)
-        {
-            checks.Add(Knowledge);
-        }
-
-        if (Search is not null)
-        {
-            checks.Add(Search);
-        }
-
-        if (Roslyn is not null)
-        {
-            checks.Add(Roslyn);
-        }
-
-        if (Runtime is not null)
-        {
-            checks.Add(Runtime);
-        }
-
-        if (AutoIndex is not null)
-        {
-            checks.Add(AutoIndex);
-        }
-
+        // only the checks that apply here, in the order they are reported
+        HealthCheck?[] optional = [Metrics, Knowledge, Search, Roslyn, Runtime, AutoIndex];
+        checks.AddRange(optional.OfType<HealthCheck>());
         checks.AddRange(Workspaces);
         checks.AddRange(Degraded);
         checks.AddRange(RemovedPackChecks());
         return checks;
     }
+
+    private HealthCheck ConfigurationCheck() =>
+        ConfigurationError is null
+            ? new("config", "ok", "configuration loaded")
+            : new("config", "fail", ConfigurationError, "correct the file and key named above");
+
+    private HealthCheck GitCheck() =>
+        GitError is null
+            ? new("git", "ok", $"{Location.Root} — {Head}")
+            : new("git", "fail", GitError, "run harness inside a Git working tree");
+
+    private HealthCheck ProjectCheck() =>
+        Project is null
+            ? new("project", "warn", "not initialized", "run 'harness init'")
+            : new("project", "ok", $"{Project.Id}, {Worktrees.Count} worktree(s)");
+
+    private HealthCheck DatabaseCheck()
+    {
+        var level = DatabaseLevel();
+        var fix = level is "ok"
+            ? null
+            : "run 'harness init' with a compatible binary; restore a backup if the ledger is invalid";
+        return new("database", level, DatabaseError ?? DatabaseSummary(), fix);
+    }
+
+    private string DatabaseSummary() =>
+        Location.Initialized
+            ? $"{Location.DatabasePath}, schema {SchemaVersion}/{HarnessDatabase.LatestSchemaVersion}"
+            : $"{Location.DatabasePath} (will be created by 'harness init')";
 
     /// <summary>Each provider still using a removed pack: it alone fails, saying what replaced it.</summary>
     private IEnumerable<HealthCheck> RemovedPackChecks() =>

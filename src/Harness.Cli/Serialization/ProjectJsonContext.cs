@@ -8,7 +8,6 @@ namespace Harness.Cli.Serialization;
 [JsonSerializable(typeof(Harness.Cli.BuildInformation))]
 [JsonSerializable(typeof(Harness.Cli.Hooks.HookOptions))]
 [JsonSerializable(typeof(Harness.Cli.Setup.EditWords))]
-[JsonSerializable(typeof(Harness.Cli.Ui.UiProjectCatalog.Snapshot))]
 [JsonSerializable(typeof(Harness.Cli.Ui.UiReadService.PackageUse))]
 [JsonSerializable(typeof(object))]
 [JsonSerializable(typeof(string))]

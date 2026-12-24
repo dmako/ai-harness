@@ -188,7 +188,7 @@
           <TextBlock Classes="h3" Text="Index freshness" />
           <TextBlock Classes="hint" Text="Per provider over the recent syncs: when it last refreshed its index and its last failure." />
           <Border Classes="card" Padding="0">
-            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+            <c:TableScroller HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
               <StackPanel MinWidth="640">
                 <Border Classes="thead">
                   <Grid ColumnDefinitions="2*,1.4*,1.4*,1*,2.4*">
@@ -215,7 +215,7 @@
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
               </StackPanel>
-            </ScrollViewer>
+            </c:TableScroller>
           </Border>
         </StackPanel>
 

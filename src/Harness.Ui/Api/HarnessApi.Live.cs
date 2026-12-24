@@ -19,7 +19,7 @@ public sealed partial class HarnessApi
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, "api/events");
         Streaming?.Invoke(request);
-        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+        using var response = await SendAsync(request, token, HttpCompletionOption.ResponseHeadersRead);
         await EnsureAsync(response, token);
         await using var stream = await response.Content.ReadAsStreamAsync(token);
         await foreach (var (name, data) in ServerSentEvents.ReadAsync(stream, token))

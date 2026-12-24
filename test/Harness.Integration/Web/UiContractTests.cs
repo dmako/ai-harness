@@ -59,7 +59,7 @@ public sealed class UiContractTests
         switched.Result.Message.Should().Contain("[providers.roslyn-backed-mcp]");
         var after = await api.SideEffectsAsync(id, 0, 20, null, Token);
         (after.State, after.Enable).Should().Be(("waiting", null));
-        after.Fix.Should().Be("harness doctor --fix workspace");
+        (after.Fix, after.Askable).Should().Be((null, true), "the page has it asked itself");
     }
 
     [Fact]
@@ -94,6 +94,9 @@ public sealed class UiContractTests
         var workspace = (await api.WorkspacesAsync(Token)).Should().ContainSingle().Subject;
         workspace.DisplayName.Should().Be("Main workspace");
         workspace.Members.Should().ContainSingle(m => m.ProjectId == id);
+        // the same without waiting for a state: what the start shows first
+        (await api.KnownProjectsAsync(Token)).Select(p => p.DisplayName).Should().Equal("Fixture project");
+        (await api.KnownWorkspacesAsync(Token)).Single().Members.Should().ContainSingle(m => m.ProjectId == id);
 
         // the Board, and a write that round-trips
         var board = await api.BoardAsync(id, Token);
@@ -310,6 +313,7 @@ public sealed class UiContractTests
         (structure.Known, structure.Architecture!.Language, structure.Architecture.Layers).Should().Be((true, "dotnet", 3));
         structure.Architecture.Projects.Select(p => p.Name).Should().BeEquivalentTo("Fixture.App", "Fixture.Core", "Fixture.Tests");
         structure.Architecture.Projects.Single(p => p.Name == "Fixture.Core").Packages.Should().ContainSingle(p => p.Name == "Newtonsoft.Json");
+        structure.HasCsharp.Should().BeTrue();
         var boundary = structure.Findings!.Should().ContainSingle(f => f.Kind == "boundary").Subject;
         boundary.Rule!.Memory.Should().StartWith("mem_");
         await api.FindingAsync(id, "mark", new FindingAction { Key = boundary.Key!, Reason = "an entry point" }, Token);

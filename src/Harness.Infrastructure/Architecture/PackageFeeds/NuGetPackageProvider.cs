@@ -213,76 +213,67 @@ public sealed class NuGetPackageProvider(string name, string root, NuGetProvider
         }
 
         text.Append(")\n");
-        if (details is not null)
-        {
-            Line(text, "Description", Shorten(details.Description, 1000));
-            Line(text, "Authors", details.Authors);
-            Line(text, "License", details.License);
-            Line(text, "Project", details.ProjectUrl);
-            Line(text, "Published", details.Published.Length > 0 ? PackageDocuments.Day(details.Published) : "");
-            if (!details.Listed)
-            {
-                text.Append("Listed: no (unlisted)\n");
-            }
-
-            if (details.Deprecation is { } deprecation)
-            {
-                text.Append("Deprecated: ")
-                    .Append(string.Join(", ", deprecation.Reasons))
-                    .Append(deprecation.Message.Length > 0 ? ": " + deprecation.Message : "")
-                    .Append(deprecation.Alternate.Length > 0 ? "; use " + deprecation.Alternate + " instead" : "")
-                    .Append('\n');
-            }
-        }
-        else
-        {
-            text.Append("(the source offers no metadata for this version)\n");
-        }
-
+        About(text, details);
         var vulnerabilities = status?.Vulnerabilities ?? [];
-        text.Append("Vulnerabilities:").Append(vulnerabilities.Count is 0 ? " none known" : "").Append('\n');
-        foreach (var vulnerability in vulnerabilities)
-        {
-            text.Append("  - ")
-                .Append(vulnerability.Severity)
-                .Append(' ')
-                .Append(vulnerability.Link)
-                .Append(" (affects ")
-                .Append(vulnerability.Versions)
-                .Append(vulnerability.Fixed is { } fixedIn ? "; fixed in " + fixedIn : "")
-                .Append(")\n");
-        }
-
+        PackageDocuments.AppendVulnerabilities(text, vulnerabilities, " none known");
         if (details is not null)
         {
-            text.Append("Dependencies:").Append(details.Dependencies.Count is 0 ? " none" : "").Append('\n');
-            foreach (var group in details.Dependencies)
-            {
-                text.Append("  ")
-                    .Append(group.Framework.Length > 0 ? group.Framework : "any framework")
-                    .Append(": ")
-                    .Append(
-                        group.Dependencies.Count is 0
-                            ? "none"
-                            : string.Join(", ", group.Dependencies.Select(d => (d.Id + " " + d.Range).Trim()))
-                    )
-                    .Append('\n');
-            }
+            Dependencies(text, details.Dependencies);
         }
 
-        var versions = found.Versions;
-        text.Append("Versions (")
-            .Append(versions.Count.ToString(CultureInfo.InvariantCulture))
-            .Append(versions.Count > 30 ? ", the newest 30" : "")
-            .Append("): ")
-            .Append(string.Join(", ", versions.Skip(Math.Max(0, versions.Count - 30))))
-            .Append('\n');
+        PackageDocuments.AppendVersions(text, found.Versions);
         return new()
         {
             Provider = Name,
             Capability = request.Capability,
             Text = text.ToString(),
         };
+    }
+
+    /// <summary>The version's registration metadata, or that the source offers none.</summary>
+    private static void About(StringBuilder text, PackageDetails? details)
+    {
+        if (details is null)
+        {
+            text.Append("(the source offers no metadata for this version)\n");
+            return;
+        }
+
+        Line(text, "Description", Shorten(details.Description, 1000));
+        Line(text, "Authors", details.Authors);
+        Line(text, "License", details.License);
+        Line(text, "Project", details.ProjectUrl);
+        Line(text, "Published", details.Published.Length > 0 ? PackageDocuments.Day(details.Published) : "");
+        if (!details.Listed)
+        {
+            text.Append("Listed: no (unlisted)\n");
+        }
+
+        if (details.Deprecation is { } deprecation)
+        {
+            text.Append("Deprecated: ")
+                .Append(string.Join(", ", deprecation.Reasons))
+                .Append(deprecation.Message.Length > 0 ? ": " + deprecation.Message : "")
+                .Append(deprecation.Alternate.Length > 0 ? "; use " + deprecation.Alternate + " instead" : "")
+                .Append('\n');
+        }
+    }
+
+    private static void Dependencies(StringBuilder text, IReadOnlyList<PackageDependencyGroup> groups)
+    {
+        text.Append("Dependencies:").Append(groups.Count is 0 ? " none" : "").Append('\n');
+        foreach (var group in groups)
+        {
+            text.Append("  ")
+                .Append(group.Framework.Length > 0 ? group.Framework : "any framework")
+                .Append(": ")
+                .Append(
+                    group.Dependencies.Count is 0
+                        ? "none"
+                        : string.Join(", ", group.Dependencies.Select(d => (d.Id + " " + d.Range).Trim()))
+                )
+                .Append('\n');
+        }
     }
 
     private async Task<ProviderResult> TypesAsync(

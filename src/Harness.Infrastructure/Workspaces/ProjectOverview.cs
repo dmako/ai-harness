@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
+using Harness.Core.Providers;
 using Harness.Core.Retrieval;
 using Harness.Core.Sync;
 using Harness.Infrastructure.Git;
@@ -13,14 +14,17 @@ namespace Harness.Infrastructure.Workspaces;
 /// <summary>Machine overview reads existing state without starting providers or migrating databases.</summary>
 public static class ProjectOverview
 {
-    public static async Task<JsonObject> InspectAsync(
-        ProjectLifecycle lifecycle,
-        JsonObject project,
-        CancellationToken token
-    )
+    /// <summary>The live state of a project nothing could be read of: its state and why, and no counts.</summary>
+    public static JsonObject Unread(string state, string detail)
     {
-        var root = project["root"]?.GetValue<string>() ?? "";
-        var live = new JsonObject
+        var live = Empty();
+        live["state"] = state;
+        live["detail"] = detail;
+        return live;
+    }
+
+    private static JsonObject Empty() =>
+        new()
         {
             ["state"] = "missing",
             ["context_answers_30d"] = 0,
@@ -33,6 +37,27 @@ public static class ProjectOverview
             ["checks_failed"] = 0,
             ["checks_warned"] = 0,
         };
+
+    /// <summary>The project's live state, everything read now.</summary>
+    public static Task<JsonObject> InspectAsync(
+        ProjectLifecycle lifecycle,
+        JsonObject project,
+        CancellationToken token
+    ) => InspectAsync(lifecycle, project, null, token);
+
+    /// <summary>
+    /// The project's live state. <paramref name="autoIndex"/> tells codebase-memory's setting in place of its
+    /// executable, as for the inspection.
+    /// </summary>
+    public static async Task<JsonObject> InspectAsync(
+        ProjectLifecycle lifecycle,
+        JsonObject project,
+        Func<ProviderConfiguration, CancellationToken, Task<AutoIndexState>>? autoIndex,
+        CancellationToken token
+    )
+    {
+        var root = project["root"]?.GetValue<string>() ?? "";
+        var live = Empty();
         if (!Directory.Exists(root))
         {
             live["detail"] =
@@ -43,7 +68,7 @@ public static class ProjectOverview
                 + "')";
             return live;
         }
-        var inspection = await lifecycle.InspectAsync(root, token).ConfigureAwait(false);
+        var inspection = await lifecycle.InspectAsync(root, autoIndex, token).ConfigureAwait(false);
         live["schema"] = inspection.SchemaVersion;
         live["schema_latest"] = HarnessDatabase.LatestSchemaVersion;
         var checks = inspection.Checks(lifecycle.Version);

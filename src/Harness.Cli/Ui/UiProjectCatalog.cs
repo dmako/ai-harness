@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
 using Harness.Core.Web;
@@ -6,113 +7,320 @@ using Harness.Infrastructure.Workspaces;
 
 namespace Harness.Cli.Ui;
 
-internal sealed class UiProjectCatalog(ProjectLifecycle lifecycle) : IDisposable
+/// <summary>
+/// The registered projects with their live state. Each is inspected on its own, side by side with the others and
+/// shared by the requests that need it, so a request that is cancelled takes nothing from the next one (TASK-0294).
+/// The list waits <see cref="Patience"/> at most: a project still being read then is answered as it was last seen
+/// (state "checking" the first time) and named by <see cref="Drain"/> once its state is there.
+/// </summary>
+internal sealed class UiProjectCatalog(ProjectLifecycle lifecycle)
 {
-    internal sealed record Snapshot(string Key, DateTimeOffset At, IReadOnlyList<JsonObject> Projects);
+    internal const string Checking = "checking";
 
-    private readonly SemaphoreSlim _gate = new(1);
-    private Snapshot? _snapshot;
+    private static readonly TimeSpan Lifetime = TimeSpan.FromSeconds(2);
 
-    public void Forget() => _snapshot = null;
-
-    private WorkspaceStore Workspaces => new(lifecycle.GlobalConfigurationPath, lifecycle.Registry);
-
-    private string Key()
+    /// <summary>One inspection of a project; guarded by the catalog's gate.</summary>
+    private sealed class Run(JsonObject project)
     {
-        var directory = Path.GetDirectoryName(Path.GetFullPath(lifecycle.GlobalConfigurationPath))!;
-        StringBuilder key = new();
-        void Stamp(string path)
-        {
-            var file = new FileInfo(path);
-            key.Append(path)
-                .Append('@')
-                .Append(file.Exists ? file.LastWriteTimeUtc.Ticks : 0)
-                .Append(':')
-                .Append(file.Exists ? file.Length : 0)
-                .Append(';');
-        }
-        Stamp(Path.Combine(directory, "projects.json"));
-        Stamp(Path.Combine(directory, "workspaces.json"));
-        foreach (var project in lifecycle.Registry.Load()["projects"]!.AsArray().OfType<JsonObject>())
-        {
-            var path =
-                project["db_path"]?.GetValue<string>()
-                ?? Path.Combine(project["root"]!.GetValue<string>(), ".harness", "harness.db");
-            Stamp(path);
-            Stamp(path + "-wal");
-        }
-        return key.ToString();
+        internal JsonObject Project { get; set; } = project;
+        internal int Generation { get; set; }
+        internal Task<JsonObject> Task { get; set; } = null!;
+        internal JsonObject? Answer { get; set; }
+
+        /// <summary>What a list that did not wait for it answered instead.</summary>
+        internal JsonObject? Instead { get; set; }
     }
 
-    public async Task<IReadOnlyList<JsonObject>> ListAsync(CancellationToken token)
+    private sealed class Entry
     {
-        await _gate.WaitAsync(token);
+        internal Run? Current { get; set; }
+        internal Run? Next { get; set; }
+        internal JsonObject? Answer { get; set; }
+        internal string Stamp { get; set; } = "";
+        internal int Generation { get; set; }
+        internal DateTimeOffset At { get; set; }
+    }
+
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _changed = new(StringComparer.Ordinal);
+    private int _generation;
+
+    /// <summary>codebase-memory's setting, shared by the projects.</summary>
+    internal UiAutoIndex AutoIndex { get; init; } = new();
+
+    /// <summary>
+    /// How long the list waits for its slowest project; one it gave up on is not waited for again until it answers.
+    /// </summary>
+    internal TimeSpan Patience { get; set; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>Reads a registered project's live state (tests replace it).</summary>
+    internal Func<JsonObject, Task<JsonObject>>? Inspect { get; init; }
+
+    /// <summary>After a change: the next request inspects again, whatever is kept or running.</summary>
+    public void Forget()
+    {
+        lock (_gate)
+        {
+            _generation++;
+        }
+    }
+
+    /// <summary>
+    /// The projects whose live state differs from what the list answered, for a reason no database or registry change
+    /// tells: a slow project's inspection ended, or a machine-wide setting was read.
+    /// </summary>
+    internal IReadOnlyList<string> Drain()
+    {
+        lock (_gate)
+        {
+            _changed.UnionWith(AutoIndex.Drain());
+            string[] changed = [.. _changed.Where(_entries.ContainsKey)];
+            _changed.Clear();
+            return changed;
+        }
+    }
+
+    /// <summary>
+    /// The registered projects with their state. With <paramref name="wait"/> false the answer comes at once, each
+    /// state as it was last seen: a page's first look, whose next list waits as any other for the inspections this one
+    /// started.
+    /// </summary>
+    public async Task<IReadOnlyList<JsonObject>> ListAsync(CancellationToken token, bool wait = true)
+    {
+        var projects = Registered();
+        var runs = projects.Select(Refresh).ToArray();
         try
         {
-            var key = Key();
-            if (
-                _snapshot is { } cached
-                && cached.Key == key
-                && DateTimeOffset.UtcNow - cached.At < TimeSpan.FromSeconds(2)
-            )
+            if (wait)
             {
-                return cached.Projects.Select(p => (JsonObject)p.DeepClone()).ToArray();
+                await Task.WhenAll(Awaited(runs)).WaitAsync(Patience, token);
             }
-            List<JsonObject> projects = [];
-            foreach (var project in lifecycle.Registry.Load()["projects"]!.AsArray().OfType<JsonObject>())
-            {
-                projects.Add(await InspectAsync(project, token));
-            }
-            _snapshot = new(key, DateTimeOffset.UtcNow, projects);
-            return projects.Select(p => (JsonObject)p.DeepClone()).ToArray();
         }
-        finally
+        catch (TimeoutException)
+        { /* The slow ones follow as changes. */
+        }
+
+        lock (_gate)
         {
-            _gate.Release();
+            var ids = projects.Select(p => Text(p, "id")).ToHashSet(StringComparer.Ordinal);
+            foreach (var id in _entries.Keys.Where(id => !ids.Contains(id)).ToArray())
+            {
+                _entries.Remove(id);
+            }
+
+            List<JsonObject> answers = [];
+            foreach (var (project, run) in projects.Zip(runs))
+            {
+                var answer = run.Answer ?? _entries.GetValueOrDefault(Text(project, "id"))?.Answer ?? Unread(project);
+                if (wait && run.Answer is null)
+                {
+                    run.Instead = answer;
+                }
+
+                answers.Add((JsonObject)answer.DeepClone());
+            }
+
+            return answers;
+        }
+    }
+
+    private Task<JsonObject>[] Awaited(IEnumerable<Run> runs)
+    {
+        lock (_gate)
+        {
+            return
+            [
+                .. runs.Where(run =>
+                        _entries.GetValueOrDefault(Text(run.Project, "id"))?.Current
+                            is not { Answer: null, Instead: not null }
+                    )
+                    .Select(run => run.Task),
+            ];
         }
     }
 
     public async Task<JsonObject> FindAsync(string id, CancellationToken token)
     {
-        if (
-            _snapshot is { } cached
-            && DateTimeOffset.UtcNow - cached.At < TimeSpan.FromSeconds(2)
-            && cached.Key == Key()
-            && cached.Projects.FirstOrDefault(p => Text(p, "id") == id) is { } found
-        )
-        {
-            return (JsonObject)found.DeepClone();
-        }
         var project =
-            lifecycle.Registry.Load()["projects"]!
-                .AsArray()
-                .OfType<JsonObject>()
-                .FirstOrDefault(p => Text(p, "id") == id)
+            Registered().FirstOrDefault(p => Text(p, "id") == id)
             ?? throw new UiRequestException(404, id + ": project not registered");
-        return await InspectAsync(project, token);
+        return (JsonObject)(await Refresh(project).Task.WaitAsync(token)).DeepClone();
     }
 
-    private async Task<JsonObject> InspectAsync(JsonObject project, CancellationToken token)
+    private JsonObject[] Registered() =>
+        lifecycle.Registry.Load()["projects"]!.AsArray().OfType<JsonObject>().ToArray();
+
+    /// <summary>
+    /// The project's inspection: the running one while nothing changed since it started, else a new one, started once
+    /// the running one ended, so a project on a hanging drive never holds more than one thread.
+    /// </summary>
+    private Run Refresh(JsonObject project)
     {
-        var copy = (JsonObject)project.DeepClone();
-        copy["live"] = await ProjectOverview.InspectAsync(lifecycle, project, token);
+        lock (_gate)
+        {
+            var id = Text(project, "id");
+            if (!_entries.TryGetValue(id, out var entry))
+            {
+                _entries[id] = entry = new();
+            }
+
+            if (entry.Next is { } next)
+            {
+                next.Project = project;
+                return next;
+            }
+
+            var run = new Run(project);
+            if (entry.Current is not { Answer: null } current)
+            {
+                Begin(entry, run);
+                run.Task = Task.Run(() => RunAsync(entry, run));
+                return run;
+            }
+
+            if (current.Generation == _generation && JsonNode.DeepEquals(current.Project, project))
+            {
+                return current;
+            }
+
+            entry.Next = run;
+            run.Task = AfterAsync(entry, current, run);
+            return run;
+        }
+    }
+
+    private void Begin(Entry entry, Run run)
+    {
+        entry.Current = run;
+        entry.Next = null;
+        run.Generation = _generation;
+    }
+
+    private async Task<JsonObject> AfterAsync(Entry entry, Run previous, Run run)
+    {
+        await previous.Task.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        lock (_gate)
+        {
+            Begin(entry, run);
+        }
+
+        return await RunAsync(entry, run);
+    }
+
+    // Never throws: a project that cannot be inspected says so itself.
+    private async Task<JsonObject> RunAsync(Entry entry, Run run)
+    {
+        JsonObject answer;
+        var stamp = "";
+        try
+        {
+            stamp = Stamp(run.Project);
+            answer = Kept(entry, run, stamp) ?? await InspectAsync(run.Project);
+        }
+        catch (Exception exception)
+        {
+            answer = Copy(run.Project, ProjectOverview.Unread("error", exception.Message));
+        }
+
+        lock (_gate)
+        {
+            if (!ReferenceEquals(entry.Answer, answer))
+            {
+                entry.Answer = answer;
+                entry.Stamp = stamp;
+                entry.Generation = run.Generation;
+                entry.At = DateTimeOffset.UtcNow;
+            }
+
+            run.Answer = answer;
+            if (run.Instead is { } instead && !JsonNode.DeepEquals(instead, answer))
+            {
+                _changed.Add(Text(run.Project, "id"));
+            }
+        }
+
+        return answer;
+    }
+
+    private JsonObject? Kept(Entry entry, Run run, string stamp)
+    {
+        lock (_gate)
+        {
+            return entry.Stamp == stamp
+                && entry.Generation == run.Generation
+                && DateTimeOffset.UtcNow - entry.At < Lifetime
+                ? entry.Answer
+                : null;
+        }
+    }
+
+    /// <summary>Changes with everything the project's live state is read from that is cheap to look at.</summary>
+    private string Stamp(JsonObject project)
+    {
+        StringBuilder stamp = new(project.ToJsonString());
+        stamp.Append(CultureInfo.InvariantCulture, $"|{AutoIndex.Version}");
+        var database =
+            Text(project, "db_path") is { Length: > 0 } path
+                ? path
+                : Path.Combine(Text(project, "root"), ".harness", "harness.db");
+        var directory = Path.GetDirectoryName(Path.GetFullPath(lifecycle.GlobalConfigurationPath))!;
+        foreach (var name in new[] { Path.Combine(directory, "workspaces.json"), database, database + "-wal" })
+        {
+            var file = new FileInfo(name);
+            stamp.Append(
+                CultureInfo.InvariantCulture,
+                $"|{(file.Exists ? file.LastWriteTimeUtc.Ticks : 0)}:{(file.Exists ? file.Length : 0)}"
+            );
+        }
+
+        return stamp.ToString();
+    }
+
+    private async Task<JsonObject> InspectAsync(JsonObject project)
+    {
+        if (Inspect is not null)
+        {
+            return Copy(project, await Inspect(project));
+        }
+
+        var id = Text(project, "id");
+        var live = await ProjectOverview.InspectAsync(
+            lifecycle,
+            project,
+            (provider, _) => Task.FromResult(AutoIndex.Known(provider, id)),
+            CancellationToken.None
+        );
         if (Directory.Exists(Text(project, "root")))
         {
-            var clientChecks = UiReadService.ClientChecks(Text(project, "root"));
-            copy["live"]!["checks_warned"] =
-                copy["live"]!["checks_warned"]!.GetValue<int>() + clientChecks.Count(c => c.Level is "warn");
-            copy["live"]!["checks_failed"] =
-                copy["live"]!["checks_failed"]!.GetValue<int>() + clientChecks.Count(c => c.Level is "fail");
+            var clientChecks = UiReadService.ClientChecks(Text(project, "root"), _ => "");
+            live["checks_warned"] =
+                live["checks_warned"]!.GetValue<int>() + clientChecks.Count(c => c.Level is "warn");
+            live["checks_failed"] =
+                live["checks_failed"]!.GetValue<int>() + clientChecks.Count(c => c.Level is "fail");
         }
-        var names = Workspaces
+
+        var copy = Copy(project, live);
+        var names = new WorkspaceStore(lifecycle.GlobalConfigurationPath, lifecycle.Registry)
             .Load()
-            .Where(w => w.Members.Contains(Text(project, "id"), StringComparer.Ordinal))
+            .Where(w => w.Members.Contains(id, StringComparer.Ordinal))
             .Select(w => w.Name)
             .ToArray();
         if (names.Length > 0)
         {
             copy["workspaces"] = UiJson.Node(names);
         }
+
+        return copy;
+    }
+
+    private static JsonObject Unread(JsonObject project) =>
+        Copy(project, ProjectOverview.Unread(Checking, "still being read; its state shows here once it is"));
+
+    private static JsonObject Copy(JsonObject project, JsonObject live)
+    {
+        var copy = (JsonObject)project.DeepClone();
+        copy["live"] = live;
         return copy;
     }
 
@@ -122,6 +330,4 @@ internal sealed class UiProjectCatalog(ProjectLifecycle lifecycle) : IDisposable
         project["title"]?.GetValue<string>() is { Length: > 0 } title
             ? title
             : WorkspaceStore.ShortName(project.AsObject());
-
-    public void Dispose() => _gate.Dispose();
 }

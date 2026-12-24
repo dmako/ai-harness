@@ -377,6 +377,21 @@ public sealed class SharedServerHost : IDisposable
                 await connection.AnswerBeforeClosingAsync(new JsonObject { ["ok"] = true }).ConfigureAwait(false);
                 await _stop.CancelAsync().ConfigureAwait(false);
                 break;
+            case "stop-unused":
+                // the caller's own connection may not have been seen closing yet: it asks again (TASK-0301)
+                bool unused;
+                lock (_gate)
+                {
+                    unused = _connections.Count is 0 && _pending.Count is 0;
+                }
+
+                await connection.AnswerBeforeClosingAsync(new JsonObject { ["ok"] = unused }).ConfigureAwait(false);
+                if (unused)
+                {
+                    await _stop.CancelAsync().ConfigureAwait(false);
+                }
+
+                break;
             case "restart":
                 // answered first: a restart closes every connection, this one too
                 await connection.AnswerBeforeClosingAsync(new JsonObject { ["ok"] = true }).ConfigureAwait(false);

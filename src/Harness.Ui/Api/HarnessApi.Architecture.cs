@@ -51,7 +51,7 @@ public sealed partial class HarnessApi
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, Project(projectId, "coupling"));
         request.Headers.Add("X-Harness-UI", "1");
-        using var response = await http.SendAsync(request, token);
+        using var response = await SendAsync(request, token);
         await EnsureAsync(response, token);
         return System.Text.Json.JsonSerializer.Deserialize(await response.Content.ReadAsStringAsync(token), UiJsonContext.Default.CouplingAnswer)
             ?? throw new HarnessApiException("coupling: empty answer");
@@ -88,6 +88,17 @@ public sealed partial class HarnessApi
             ) ?? throw new HarnessApiException("packages/task: empty answer")
             : throw new HarnessApiException("packages/task: empty answer");
     }
+
+    /// <summary>
+    /// Has the project's C# files that wait measured in the background (<paramref name="start"/>), or stops that.
+    /// </summary>
+    public Task MeasureAsync(string projectId, bool start, CancellationToken token) =>
+        PostAsync(
+            Project(projectId, "measuring"),
+            new MeasuringRequest { Action = start ? "start" : "stop" },
+            UiJsonContext.Default.MeasuringRequest,
+            token
+        );
 
     /// <summary>A finding's triage: mark (by design, with a reason), task (in a member), or unmark.</summary>
     public Task FindingAsync(string projectId, string action, FindingAction body, CancellationToken token) =>

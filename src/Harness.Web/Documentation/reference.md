@@ -54,7 +54,7 @@ uninstall` alone lets you pick what to remove.
 | `harness install` / `uninstall` | In a terminal: the setup wizard. With flags: adds or removes harness in Claude Code / Codex (`--client`, `--scope`, `--dry-run`). |
 | `harness doctor` | Checks the installation, database, clients, hooks, providers, NuGet package sources, npm registries and SCM connections, with a fix for each problem (`--all`: every project on the machine; `--fix roslyn-config` writes the roslyn-backed-mcp settings it proposes, see Providers › Roslyn-Backed-MCP settings; `--fix workspace` loads a workspace that failed to load again, see Providers › Roslyn-Backed-MCP workspace). |
 | `harness status` | The project, its Git state, database and clients. |
-| `harness sync` | Refreshes the recorded state (branch, HEAD, files, findings). The Git hooks run it for you. |
+| `harness sync` | Refreshes the recorded state (branch, HEAD, files, findings). The Git hooks run it for you. C# files that need the C# server are measured afterwards in the background (see Providers › Background measuring of C#). |
 | `harness instructions` | Adds the harness guidance for agents to AGENTS.md / CLAUDE.md (`--remove`). |
 | `harness hooks` | Optional hooks: Git sync, Claude Code and Codex tool events (`install`, `uninstall`, `status --kind git,claude-code,codex`). |
 | `harness tasks` | The task queue: list, show, next, claim, complete, block, defer, ready, release, import. |
@@ -66,7 +66,7 @@ uninstall` alone lets you pick what to remove.
 | `harness search <query>` | Code search here, or across the workspace (`--workspace`). |
 | `harness providers sessions` | The shared provider servers (roslyn-backed-mcp's): list, restart, stop. |
 | `harness report` | What you can act on so harness serves your agents better (providers, hooks, instructions, knowledge), each with a suggested action. How harness itself gathers and serves is for its developer: it reaches them only in the opt-in telemetry. |
-| `harness ui` | Opens the local GUI over every project on this machine. |
+| `harness ui` | Opens the local GUI over every project on this machine; `--detach` serves it in the background and gives the console back, `--stop` ends that one. |
 | `harness docs [section]` | This documentation. |
 | `harness completion` | Shell completion for zsh, bash, fish and PowerShell. |
 | `harness telemetry` | Opt-in export of aggregated usage reports (off by default). |
@@ -331,12 +331,12 @@ is:
   after `idle_minutes` starts again in the background, its last load replayed
   by the broker, as soon as work is likely: on **any harness MCP call** of a
   session on the repository (not only a provider question: `memory_search`,
-  `task_next` or `ping` too), and on a **sync** (the Git hooks', or
-  `harness sync`). The call answers as before, without waiting for the start
-  or the load; a later C# question waits only for the load still under way.
-  A sync's reload and its exact complexity wait for the start and the load
-  instead of being skipped, and a sync that needs neither waits only until the
-  server runs (at most 30 s), not for its load. A start already under way, or
+  `task_next` or `ping` too). The call answers as before, without waiting for
+  the start or the load; a later C# question waits only for the load still
+  under way. A **sync** starts such a server too, except one that measures
+  C# (as roslyn-backed-mcp does): that one is started by the background
+  measuring, only when files wait for it (see Background measuring of C#).
+  A start already under way, or
   a server that runs, is not started, restarted or loaded again by this. Only
   a provider that would be used is started: enabled, `type = "mcp"`,
   `shared = true`, with a load step, and for a C#-only provider only in a
@@ -411,14 +411,11 @@ roslyn-backed-mcp is enabled, C# members get exact values from it instead
 (`[architecture.complexity.metrics] enabled = false` turns this off), measured from the workspace it holds (its
 `get_complexity_metrics`), on Windows, Linux and macOS:
 
-- **When:** a sync (the Git hooks, or `harness sync`) measures the C# files
-  whose content changed since they were last measured, ten per call, for at
-  most `timeout_ms` (120 s by default); the next sync goes on with the rest.
-  Tests, generated and vendored files are left out, as they are for the count.
-- **Only with a running server:** a sync measures only while a running server
-  holds the workspace (an agent session's, or one `harness doctor --fix
-  workspace` started); it never starts one for this. Until then those files
-  keep the count from source, and later syncs measure them.
+- **When:** after a sync, in the background, the C# files whose content
+  changed since they were last measured are measured, ten per call (see
+  Background measuring of C#). Tests, generated and vendored files are left
+  out, as they are for the count. Until a file is measured it keeps the count
+  from source.
 - **Same rules:** harness counts as the server does (each `case`, switch
   arm and `catch` adds one; `?.` adds nothing), so a member keeps its level
   when exact values arrive or drop out. A finding with an exact value says
@@ -430,6 +427,44 @@ exact, and why the others wait), `waiting` (nothing measured yet) or `failed`
 (the server's error, a warning). The values are kept in
 `metrics/<project id>/complexity.json` next to the global configuration.
 
+### Background measuring of C#
+
+Exact complexity and side effects need the C# server, minutes of asking on a
+large solution, and a server that answers only so many calls a minute. So a
+sync does not wait for them: `harness sync`, a Git hook, **Sync now** in
+harness ui and `harness migrate` note the project and return, and one process
+in the background asks for every file that waits. Loading the workspace
+(**Start** or a failed workspace's **Fix** in harness ui, or `harness doctor
+--fix workspace`) does the same. No agent session has to be open.
+
+- **One at a time:** one background process serves the machine and measures
+  one project after another, so at most one C# server is started for it. Any
+  number of syncs ask for a project once. The process ends when no project
+  waits.
+- **The server:** when none runs for the project, it is started and stopped
+  again after the project is done. A server that already ran, or that an agent
+  or harness ui uses by then, is left running.
+- **Room for agents:** it takes at most half of the calls the server's rate
+  limit allows (`ROSLYNMCP_RATE_LIMIT_MAX_REQUESTS` per
+  `ROSLYNMCP_RATE_LIMIT_WINDOW_SECONDS`), spread evenly. When the server
+  refuses a call all the same, it asks nothing for a whole window and then
+  goes on. That is never shown as a failure.
+- **Answers are kept as they come.** Stopped halfway, by you, a restart of the
+  computer or a harness update, it goes on with the rest: another harness
+  version takes over at its first sync, and after a restart the next sync
+  does. The findings are taken again when a project is done.
+- **See and stop it:** Architecture › Side effects shows how many files are
+  done and follows it. **Stop** ends it for the project and keeps the answers;
+  **Ask now**, or the next sync, goes on. When you stop its server, the rest
+  waits for the next sync too.
+- **Failures:** a question that fails twice is left out; when questions keep
+  failing, or the workspace does not load, the state is `failed` with the
+  server's reason, and **Ask again** tries once more.
+
+It keeps its queue and the log of its last run (`measure.log`: the files,
+calls, time and refused calls per project) in `measuring` next to the global
+configuration.
+
 ### C# dead code
 
 Harness finds projects and packages nothing uses by itself (`unused`
@@ -438,8 +473,8 @@ Structure) come from roslyn-backed-mcp (`arch.dead_code`, its read-only
 `find_unused_symbols`; harness never calls its removal tools):
 
 - **When:** a sync asks for them only while a running server holds the
-  workspace, as for exact complexity; it never starts one for this. Until a
-  server answers, the findings of the last answer stay. On this repository
+  workspace; it never starts one for this. The background measuring of C# asks
+  too, while it has the server. Until a server answers, the findings of the last answer stay. On this repository
   (21 projects) the call took 24 to 29 s the first time after a load and
   2.5 to 3.3 s after that.
 - **What:** one `info` finding per symbol nothing in the solution references
@@ -469,21 +504,21 @@ result (`side-effect` findings), from roslyn-backed-mcp's read-only
 `find_type_mutations` (Roslyn-Backed-MCP 5.5.0 or later; the pack's
 `[mutations]` table):
 
+- **Shown:** only for projects with C# code, by the files a sync would ask about
+  (no tests, generated or vendored code), whatever the project's main language.
 - **Enable:** while no enabled provider answers it, the tab has an **Enable**
   button. After a confirmation it switches Roslyn-Backed-MCP on in the global
   configuration (for every C# project on the machine; the first start downloads
-  the package and loads the solution), and the tab then waits for a sync. There
+  the package and loads the solution), and the tab then waits for a sync or **Ask now**. There
   is no button when it would not work: `dnx` is not found, or the project's
   `.harness/config.toml` sets the provider's table and so replaces the
   machine's; the tab says which.
 
-- **When:** a sync asks about each class, record and struct declared in the
-  C# files whose content changed since they were last asked (by the position of
-  the type's name; static classes, interfaces and enums are not asked), four
-  types at a time, for at most `timeout_ms` (120 s by default); the next sync
-  goes on with the rest. As for exact complexity, only a running server that
-  holds the workspace is asked, and tests, generated and vendored files are left
-  out. On this repository one type took 9 ms to 13 s.
+- **When:** after a sync, in the background (see Background measuring of C#),
+  about each class, record and struct declared in the C# files whose content
+  changed since they were last asked (by the position of the type's name; static
+  classes, interfaces and enums are not asked). Tests, generated and vendored
+  files are left out. On this repository one type took 9 ms to 13 s.
 - **What:** each mutating member with its scopes: `FieldWrite` (its type's
   fields), `CollectionWrite` (a collection its type holds), `IO` (files),
   `Network`, `Process` and `Database`, and how many places outside its type call
@@ -497,8 +532,8 @@ result (`side-effect` findings), from roslyn-backed-mcp's read-only
 
 The answers are kept in `metrics/<project id>/mutations.json` next to the
 global configuration; `harness sync` prints how many files were asked, and the
-tab says why the rest wait (no running server, the time ran out, or a server
-without the tool).
+tab says what the rest wait for, or why asking failed (a server without the
+tool).
 
 ### Degraded providers
 
@@ -925,11 +960,11 @@ warn = 31
 
 [architecture.complexity.metrics]     # exact C# values from roslyn-backed-mcp's workspace
 enabled = true                        # false: C# is only counted from source
-timeout_ms = 120000                   # how long one sync measures; the rest waits for the next sync
+timeout_ms = 120000                   # only for a sync that cannot measure in the background: how long it measures
 
 [architecture.mutations]          # C# side effects from roslyn-backed-mcp's find_type_mutations
 enabled = true                    # false: no type is asked
-timeout_ms = 120000               # how long one sync asks; the rest waits for the next sync
+timeout_ms = 120000               # only for a sync that cannot ask in the background: how long it asks
 field = "off"                     # level of a field write: off, info, warn or problem
 collection = "off"                # ... of a write to a collection the type holds
 io = "info"                       # ... of file I/O
@@ -1287,8 +1322,9 @@ was made: imported, added with `harness tasks add`, added in harness ui, or
 proposed by an agent and approved by you. A ready or backlog task can be
 edited in harness ui (Work › Tasks, Edit…); the edit is recorded as a
 `definition_updated` event with you as its actor. An agent may edit a
-ready task (not one in the backlog) with `task_edit`, recorded the same way
-with the agent as its actor, and deletes a task with `task_delete` only
+ready or backlog task (no other) with `task_edit`, recorded the same way
+with the agent as its actor; a changed `depends_on` may move the task between
+backlog and ready, and the answer gives its status. An agent deletes a task with `task_delete` only
 when you ask, quoting your request (refused, like harness ui's delete,
 while the task is claimed or other tasks depend on it). Removing a blueprint in
 harness ui records a `moved` event on each task it moves, and a
@@ -1374,6 +1410,55 @@ The release executable embeds the browser application. Open the displayed local 
 to use it; no separate UI directory is required.
 
 The default listener is `127.0.0.1:17477`, or `HARNESS_UI_ADDR` when that is set (a loopback address, as for `--addr`). Use `--addr` to override it and `--no-open` to leave the browser closed.
+
+`harness ui` holds the console until Ctrl-C.
+
+`harness ui --detach` starts it in the background, waits until it answers,
+prints its address, its log file and how to stop it, opens the browser
+(unless `--no-open`) and returns. The server goes on when the console closes.
+It has no window.
+
+- If a harness ui already serves the address (one started earlier, in a
+  console or by the desktop app), it says so, starts nothing and exits 0.
+- If it cannot start (another program holds the port, the server exits, or
+  it does not answer within 60 seconds) it exits 1 with the reason, the
+  command and the log's last lines, and leaves no process behind.
+
+`harness ui --stop` ends the background server on the address (give the same
+`--addr`). It asks the server to stop and, if it has not after 10 seconds,
+ends its process. The agent sessions and shared provider servers it started
+go on. With no harness ui on the address it says so and exits 0. A harness ui
+started without `--detach` is left running (exit 1): stop it with Ctrl-C in
+its console, or close the desktop app that started it.
+
+One background server runs per address. Its files are in `ui-servers` beside
+the global configuration: a lock it holds while it runs, a record of its
+process and its log. `--stop` never chooses a process by the port alone: it
+acts only while the lock is held, and ends a process only when both its id
+and its start time are the recorded ones, so a record left by a crash or a
+restart of the computer harms nothing. `--detach` and `--stop` need a port
+other than 0.
+
+`GET /api/version` tells whether harness ui serves an address:
+`{"app":"harness ui","version":"0.21"}`. It reads no project and starts
+nothing, so it answers at once, even while the project list is still being
+read. Releases before 0.21 do not have it.
+
+`GET /api/projects` and `GET /api/workspaces` wait up to a second for the
+projects' states. With `?wait=0` they answer at once, each project with its
+state as last read, or `checking`: harness ui shows the names with that.
+
+The desktop app asks for the version before anything else:
+
+- **harness ui answers:** the app uses it and leaves it running when it
+  closes. It recognises a harness ui from before 0.21 too.
+- **Something listens but has not answered yet:** the app says so and waits
+  up to 60 seconds. It does not start a second harness ui.
+- **Another program answers:** the app says so and starts nothing.
+- **Nothing listens:** on a local address the app starts
+  `harness ui --no-open`, waits up to 60 seconds for its answer, and stops it
+  when it closes. If two apps are opened together, both use the harness ui
+  that got the port.
 
 `harness ui` opens a local page (loopback only, nothing leaves the machine)
 over every project on this machine: overview, knowledge (with the Inbox of

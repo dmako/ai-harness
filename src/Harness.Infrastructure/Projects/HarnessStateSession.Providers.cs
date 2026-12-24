@@ -384,12 +384,10 @@ public sealed partial class HarnessStateSession
             return new("idle", "the project is not registered yet; run 'harness init'");
         }
 
-        var store = Architecture.Metrics.ComplexityStore.For(
-            globalConfigurationPath ?? Configuration.ConfigurationPaths.GlobalPath(),
-            snapshot.ProjectId
-        );
+        var global = globalConfigurationPath ?? Configuration.ConfigurationPaths.GlobalPath();
+        var store = Architecture.Metrics.ComplexityStore.For(global, snapshot.ProjectId);
         return !Architecture.ArchitectureProviders.MeasuresComplexity(location.Configuration.Value, store)
             ? null
-            : store.Status();
+            : store.Status(Architecture.Measuring.MeasureQueue.For(global).State(snapshot.ProjectId));
     }
 }

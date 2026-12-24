@@ -25,6 +25,17 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private SidebarOrderAnswer _order = new();
     private bool _loaded;
 
+    /// <summary>The first lists that waited for the projects' states were answered (or failed): the start is over.</summary>
+    private bool _started;
+    private bool _disposed;
+
+    /// <summary>The list reload running, if any, and whether something changed since it asked for the lists.</summary>
+    private Task _reload = Task.CompletedTask;
+    private bool _reloadAgain;
+
+    /// <summary>How many times the page's own writes changed <see cref="_order"/>.</summary>
+    private int _orderWrites;
+
     public MainViewModel(UiServices services)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -63,6 +74,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial string? SidebarEmpty { get; private set; }
 
+    /// <summary>The lists have not been read yet: the sidebar shows the shape of the rows to come.</summary>
+    [ObservableProperty]
+    public partial bool SidebarLoading { get; private set; } = true;
+
+    /// <summary>The lists were read and there is no workspace.</summary>
+    [ObservableProperty]
+    public partial bool NoWorkspaces { get; private set; }
+
     /// <summary>
     /// The project's or workspace's Board, when the page shows it (the page is pinned to the window for it; tests and
     /// the browser's timing look at it).
@@ -73,14 +92,64 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>How many times live changes were applied (tests and the spike's measurements count them).</summary>
     public int LiveReloads => Services.Live.Applies;
 
-    /// <summary>Loads the lists, shows the address the history starts at, and follows live updates.</summary>
+    /// <summary>
+    /// Shows the shell and what the address names, as far as that needs no list; then the sidebar and the page with
+    /// every project's name and the states known; then the states, once the server has read them. Live updates follow.
+    /// </summary>
     public async Task StartAsync(CancellationToken token)
     {
-        await LoadListsAsync(token);
         Show(Navigation.Current);
+        await ShowKnownAsync(token);
+        await ReloadListsAsync().WaitAsync(token);
+        Services.Live.PropertyChanged += Connected;
         _ = Services.Live.FollowAsync(Services.Api, token);
         _ = WatchUpdatesAsync(token);
     }
+
+    /// <summary>The names at once; if that fails, the lists that follow say why.</summary>
+    private async Task ShowKnownAsync(CancellationToken token)
+    {
+        try
+        {
+            var projects = Services.Api.KnownProjectsAsync(token);
+            var workspaces = Services.Api.KnownWorkspacesAsync(token);
+            var order = SidebarOrderOrNoneAsync(token);
+            await Task.WhenAll(projects, workspaces, order);
+            // the shell is drawn first: laying out the rows and the page takes several times longer than this answer
+            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(
+                () => { },
+                Avalonia.Threading.DispatcherPriority.Background,
+                token
+            );
+            Take(await projects, await workspaces);
+            _order = await order;
+            Show(Navigation.Current);
+        }
+        catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
+        {
+            // asked for again right away, as after every change
+        }
+    }
+
+    /// <summary>
+    /// The change stream opened. A project the lists said is still being read may have been read before that, and no
+    /// change tells it: the lists are asked for again.
+    /// </summary>
+    private async void Connected(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (
+            e.PropertyName == nameof(LiveUpdates.State)
+            && Services.Live.IsConnected
+            && (!_loaded || _projects.Any(p => p.Live.Checking))
+        )
+        {
+            await ReloadListsAsync();
+        }
+    }
+
+    /// <summary>Asks for the lists again after they failed.</summary>
+    [RelayCommand]
+    private Task RetryListsAsync() => ReloadListsAsync();
 
     /// <summary>A newer harness release is out: the sidebar marks Machine, where Update is.</summary>
     [ObservableProperty]
@@ -216,7 +285,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        _disposed = true;
         Services.Live.Applied -= Applied;
+        Services.Live.PropertyChanged -= Connected;
         Navigation.Changed -= Navigated;
         _pages.Dispose();
     }
@@ -234,29 +305,72 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             || change.Kinds.Values.Any(kinds => kinds.Any(k => k is not "activity"))
         )
         {
-            await LoadListsAsync(CancellationToken.None);
-            Show(Route);
+            await ReloadListsAsync();
         }
         Services.Host.LiveReloaded?.Invoke();
     }
 
+    /// <summary>
+    /// Loads the lists and shows the page with them, one reload at a time (the server may need long for each): asked
+    /// while one runs, it is joined, and one more follows it for everything that changed meanwhile. So an older answer
+    /// never comes after a newer one. Completes when the lists are current, or their failure is shown.
+    /// </summary>
+    private Task ReloadListsAsync()
+    {
+        if (!_reload.IsCompleted)
+        {
+            _reloadAgain = true;
+            return _reload;
+        }
+        return _reload = RunAsync();
+
+        async Task RunAsync()
+        {
+            do
+            {
+                _reloadAgain = false;
+                await LoadListsAsync(CancellationToken.None);
+                if (_disposed)
+                {
+                    return;
+                }
+                Show(Navigation.Current);
+            } while (_reloadAgain);
+        }
+    }
+
     private async Task LoadListsAsync(CancellationToken token)
     {
+        var orderWrites = _orderWrites;
         try
         {
             var projects = Services.Api.ProjectsAsync(token);
             var workspaces = Services.Api.WorkspacesAsync(token);
             var order = SidebarOrderOrNoneAsync(token);
-            _projects = [.. (await projects).OrderBy(p => p.DisplayName, StringComparer.OrdinalIgnoreCase)];
-            _workspaces = [.. (await workspaces).OrderBy(w => w.DisplayName, StringComparer.OrdinalIgnoreCase)];
-            _order = await order;
-            _loaded = true;
+            // all three answered, or failed, before anything is taken: the next reload never overlaps this one
+            await Task.WhenAll(projects, workspaces, order);
+            Take(await projects, await workspaces);
+            // an order saved since this was asked for is newer than the answer
+            if (orderWrites == _orderWrites)
+            {
+                _order = await order;
+            }
             Error = null;
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
             Error = exception.Message;
         }
+        SidebarLoading = !_loaded && Error is null;
+        _started = true;
+    }
+
+    private void Take(IReadOnlyList<ProjectInfo> projects, IReadOnlyList<WorkspaceInfo> workspaces)
+    {
+        _projects = [.. projects.OrderBy(p => p.DisplayName, StringComparer.OrdinalIgnoreCase)];
+        _workspaces = [.. workspaces.OrderBy(w => w.DisplayName, StringComparer.OrdinalIgnoreCase)];
+        _loaded = true;
+        SidebarLoading = false;
     }
 
     private void UpdateBreadcrumbs(Route route)
@@ -295,8 +409,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Route = route;
         UpdateBreadcrumbs(route);
         Sidebar(route);
-        if (!_loaded)
+        if (!_loaded && route.Page is "project" or "workspace" or "home")
         {
+            Page = Error is null ? new LoadingPage() : null;
             return;
         }
         switch (route.Page)
@@ -369,7 +484,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 break;
         }
         OnPropertyChanged(nameof(Board));
-        if (Services.Host.PageSettled is { } settled)
+        if (_started && Services.Host.PageSettled is { } settled)
         {
             _ = ReportSettledAsync(route.Href, settled);
         }
@@ -407,28 +522,24 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>The sidebar's first projects of a workspace (app.js NAV_CAP).</summary>
     public const int NavCap = 8;
 
-    private readonly Dictionary<string, WorkspaceFold> _folds = new(StringComparer.Ordinal);
-
     /// <summary>The preference keeping whether a workspace's projects show (app.js store "ws-open." + name: "1" or "0").</summary>
     public static string FoldKey(string workspace) => "ws-open." + workspace;
 
     /// <summary>
     /// A workspace's card with its fold: open as last chosen, else (app.js) open when it is small or the page is in it.
     /// </summary>
-    private NavWorkspace Folded(NavWorkspace card, WorkspaceInfo w, Route route)
+    private void ShowCard(NavWorkspace card, WorkspaceInfo w, Route route)
     {
-        if (!_folds.TryGetValue(w.Name, out var fold))
-        {
-            _folds[w.Name] = fold = new WorkspaceFold();
-        }
+        card.Show(w, _projects, route, NavCap, MemberOrder(w.Id));
         var stored = Services.Host.Preferences.Get(FoldKey(w.Name));
-        fold.IsOpen = stored is "1" or "0"
+        card.Fold.IsOpen = stored is "1" or "0"
             ? stored is "1"
             : card.Count <= NavCap
               || (route.Page is "workspace" && route.Workspace == w.Name)
               || (route.Page is "project" && w.Members.Any(m => m.ProjectId == route.Id));
-        return card with { Fold = fold };
     }
+
+    private NavProject Row(string id) => new(id, Services.Syncs.For(id));
 
     /// <summary>Shows or hides a workspace's projects in the sidebar and remembers it.</summary>
     [RelayCommand]
@@ -442,21 +553,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void Sidebar(Route route)
     {
         var view = route.Page is "project" ? route.View : "";
-        // each project's sync state goes to its one shared object: the rows keep it and are not rebuilt for it
         Services.Syncs.Show(_projects);
-        Lists.Sync(
-            Workspaces,
-            ArrangedWorkspaces()
-                .Select(w =>
-                    Folded(Shell.Card(w, _projects, route, NavCap, MemberOrder(w.Id), Services.Syncs.For), w, route)
-                )
-        );
-        Lists.Sync(Outside, ArrangedOutside().Select(p => NavProject.Of(p, route, view, Services.Syncs.For)));
+        NavWorkspace.Follow(Workspaces, ArrangedWorkspaces(), Row, (card, w) => ShowCard(card, w, route));
+        NavProject.Follow(Outside, ArrangedOutside(), route, view, Row);
         HasOutside = Outside.Count > 0;
         HasOrder =
             _order.Workspaces.Count > 0 || _order.Projects.Count > 0 || _order.Members.Values.Any(ids => ids.Count > 0);
+        NoWorkspaces = _loaded && _workspaces.Count is 0;
         SidebarEmpty =
-            _projects.Count is 0 ? "No projects registered yet. 'harness init' in a repository registers it." : null;
+            _loaded && _projects.Count is 0 ? "No projects registered yet. 'harness init' in a repository registers it." : null;
     }
 }
 

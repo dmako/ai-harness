@@ -254,7 +254,18 @@ internal sealed partial class UiReadService
 
     internal sealed record PackageUse(string Package, string Version, string Project, string Path, int Line, bool Test);
 
-    private static async Task<List<JsonObject>> VersionDriftAsync(
+    internal static async Task<List<JsonObject>> VersionDriftAsync(
+        IReadOnlyList<WorkspaceMember> members,
+        WorkspaceEvidenceReader reader,
+        CancellationToken token
+    )
+    {
+        var uses = await PackageUsesAsync(members, reader, token);
+        var issues = uses.GroupBy(u => u.Package, StringComparer.Ordinal).Select(DriftIssue).OfType<JsonObject>();
+        return [.. issues.OrderBy(i => i["title"]!.GetValue<string>(), StringComparer.Ordinal)];
+    }
+
+    private static async Task<HashSet<PackageUse>> PackageUsesAsync(
         IReadOnlyList<WorkspaceMember> members,
         WorkspaceEvidenceReader reader,
         CancellationToken token
@@ -266,95 +277,104 @@ internal sealed partial class UiReadService
             try
             {
                 var (repo, ecosystem) = await reader.RepositoryAsync(member, token);
-                foreach (
-                    var file in repo.Files.Where(p => EcosystemReader.Of(p).Length > 0 && !EcosystemReader.Vendored(p))
-                )
-                {
-                    foreach (
-                        var dependency in ecosystem
-                            .Dependencies(file)
-                            .Where(d =>
-                                !d.Unresolved
-                                && d.Version.Length > 0
-                                && !d.Version.StartsWith("$(", StringComparison.Ordinal)
-                            )
-                    )
-                    {
-                        uses.Add(
-                            new(
-                                dependency.Name,
-                                dependency.Version,
-                                member.Name,
-                                dependency.Path,
-                                dependency.Line,
-                                TaskParsing.IsTestFile(file)
-                                    || file.EndsWith(".csproj", StringComparison.Ordinal) && ecosystem.DotnetTest(file)
-                            )
-                        );
-                    }
-                }
+                AddPackageUses(uses, member.Name, repo, ecosystem);
             }
             catch (Exception exception) when (ReadError(exception))
             { /* Other members can still provide evidence. */
             }
         }
-        List<JsonObject> result = [];
-        foreach (var package in uses.GroupBy(u => u.Package, StringComparer.Ordinal))
-        {
-            var versions = package
-                .GroupBy(u => u.Version, StringComparer.Ordinal)
-                .OrderBy(g => g.Key, StringComparer.Ordinal)
-                .ToArray();
-            var projects = package
-                .Select(u => u.Project)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)
-                .ToArray();
-            if (versions.Length < 2 || projects.Length < 2)
-            {
-                continue;
-            }
-            var majors = versions
-                .Select(g => g.Key.Split('.')[0].TrimStart('~', '^', 'v'))
-                .Distinct(StringComparer.Ordinal)
-                .Count();
-            var tooling =
-                package.All(u => u.Test) || ToolingPackagenames.Contains(package.Key, StringComparer.OrdinalIgnoreCase);
-            var why = (tooling, majors > 1) switch
-            {
-                (true, _) =>
-                    "Build and test tooling: the projects' builds and tests run on different versions, so they behave differently from one project to the next. Worth aligning, not urgent.",
-                (_, true) =>
-                    "The projects use different major versions of the same package: they may behave differently and data or contracts passed between them can break.",
-                _ =>
-                    "The projects build against different versions of the same package; behaviour can differ between them.",
-            };
-            result.Add(
-                Issue(
-                    "version-drift",
-                    !tooling && majors > 1 ? "warn" : "info",
-                    package.Key,
-                    $"{versions.Length} versions across {projects.Length} projects"
-                        + (majors > 1 ? " · different majors" : ""),
-                    $"{package.Key} at {versions.Length} versions: "
-                        + string.Join(
-                            ", ",
-                            versions.Select(g =>
-                                g.Key + " (" + g.Select(u => u.Project).Distinct(StringComparer.Ordinal).Count() + ")"
-                            )
-                        ),
-                    why,
-                    projects,
-                    versions.SelectMany(g =>
-                        g.DistinctBy(u => u.Project, StringComparer.Ordinal)
-                            .OrderBy(u => u.Project, StringComparer.Ordinal)
-                            .Select(u => Evidence(u.Project, u.Path, u.Line, g.Key))
-                    )
-                )
-            );
-        }
-        return [.. result.OrderBy(i => i["title"]!.GetValue<string>(), StringComparer.Ordinal)];
+        return uses;
     }
+
+    // Only a version a manifest states can be compared: unresolved ones and MSBuild properties are left out.
+    private static void AddPackageUses(
+        HashSet<PackageUse> uses,
+        string project,
+        AnalysisRepository repository,
+        EcosystemReader ecosystem
+    )
+    {
+        foreach (
+            var file in repository.Files.Where(p => EcosystemReader.Of(p).Length > 0 && !EcosystemReader.Vendored(p))
+        )
+        {
+            foreach (
+                var dependency in ecosystem
+                    .Dependencies(file)
+                    .Where(d =>
+                        !d.Unresolved && d.Version.Length > 0 && !d.Version.StartsWith("$(", StringComparison.Ordinal)
+                    )
+            )
+            {
+                uses.Add(
+                    new(
+                        dependency.Name,
+                        dependency.Version,
+                        project,
+                        dependency.Path,
+                        dependency.Line,
+                        TaskParsing.IsTestFile(file)
+                            || file.EndsWith(".csproj", StringComparison.Ordinal) && ecosystem.DotnetTest(file)
+                    )
+                );
+            }
+        }
+    }
+
+    // Null unless the package is used at two or more versions by two or more projects.
+    private static JsonObject? DriftIssue(IGrouping<string, PackageUse> package)
+    {
+        var versions = package
+            .GroupBy(u => u.Version, StringComparer.Ordinal)
+            .OrderBy(g => g.Key, StringComparer.Ordinal)
+            .ToArray();
+        var projects = package
+            .Select(u => u.Project)
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        if (versions.Length < 2 || projects.Length < 2)
+        {
+            return null;
+        }
+        var majors = versions
+            .Select(g => g.Key.Split('.')[0].TrimStart('~', '^', 'v'))
+            .Distinct(StringComparer.Ordinal)
+            .Count();
+        var tooling =
+            package.All(u => u.Test) || ToolingPackagenames.Contains(package.Key, StringComparer.OrdinalIgnoreCase);
+        return Issue(
+            "version-drift",
+            !tooling && majors > 1 ? "warn" : "info",
+            package.Key,
+            $"{versions.Length} versions across {projects.Length} projects" + (majors > 1 ? " · different majors" : ""),
+            $"{package.Key} at {versions.Length} versions: "
+                + string.Join(
+                    ", ",
+                    versions.Select(g =>
+                        g.Key + " (" + g.Select(u => u.Project).Distinct(StringComparer.Ordinal).Count() + ")"
+                    )
+                ),
+            DriftReason(tooling, majors > 1),
+            projects,
+            versions.SelectMany(g =>
+                g.DistinctBy(u => u.Project, StringComparer.Ordinal)
+                    .OrderBy(u => u.Project, StringComparer.Ordinal)
+                    .Select(u => Evidence(u.Project, u.Path, u.Line, g.Key))
+            )
+        );
+    }
+
+    private static string DriftReason(bool tooling, bool differentMajors) =>
+        (tooling, differentMajors) switch
+        {
+            (true, _) =>
+                "Build and test tooling: the projects' builds and tests run on different versions, so they behave differently from one project to the next. Worth aligning, not urgent.",
+            (_, true) =>
+                "The projects use different major versions of the same package: they may behave differently and data or contracts passed between them can break.",
+            _ =>
+                "The projects build against different versions of the same package; behaviour can differ between them.",
+        };
 
     private static List<List<string>> Cycles(WorkspaceDependencyGraph graph)
     {

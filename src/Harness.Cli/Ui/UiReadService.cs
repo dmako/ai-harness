@@ -102,8 +102,10 @@ internal sealed partial class UiReadService(
     private async Task<JsonNode?> ReadGlobalAsync(UiReadRequest request, CancellationToken token) =>
         request.Endpoint switch
         {
-            "/api/projects" => UiJson.Node(new JsonObjectMap { ["projects"] = await catalog.ListAsync(token) }),
-            "/api/workspaces" => await WorkspacesAsync(token),
+            "/api/projects" => UiJson.Node(
+                new JsonObjectMap { ["projects"] = await catalog.ListAsync(token, Waits(request)) }
+            ),
+            "/api/workspaces" => await WorkspacesAsync(Waits(request), token),
             "/api/workspaces/discover" => Discover(request),
             "/api/machine" => Machine(),
             "/api/update" => await UpdateAsync(request, token),
@@ -119,6 +121,9 @@ internal sealed partial class UiReadService(
             "/api/knowledge" or "/api/knowledge/memories/{mid}" => Knowledge(request, token),
             _ => throw new UiRequestException(404, "unknown endpoint"),
         };
+
+    // ?wait=0: at once, each project's state as last read, or "checking"
+    private static bool Waits(UiReadRequest request) => request.Parameter("wait") is not "0";
 
     private static int Days(UiReadRequest request)
     {

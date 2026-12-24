@@ -53,29 +53,39 @@ public static class HookPayload
         var cwd = NativePath(RequiredString(root, "cwd"));
         var tool = RequiredString(root, "tool_name");
         var input = root.TryGetProperty("tool_input", out var value) ? value : default;
-        if (
-            tool.StartsWith("mcp__", StringComparison.Ordinal)
-            && tool.IndexOf("__", 5, StringComparison.Ordinal) is var separator
-            && separator > 5
-            && separator + 2 < tool.Length
-        )
-        {
-            var server = tool[5..separator];
-            var name = tool[(separator + 2)..];
-            var (taskId, action) = server is "harness" ? TaskLink(name, input, root) : ("", "");
-            return new(
-                session,
-                cwd,
-                tool,
-                "mcp",
-                server,
-                name,
-                [],
-                server is "harness" && name is "get_context" ? String(input, "task") : "",
-                taskId,
-                action
-            );
-        }
+        return McpName(tool) is var (server, name)
+            ? McpCall(session, cwd, tool, server, name, input, root)
+            : ClientCall(session, cwd, tool, input);
+    }
+
+    // mcp__<server>__<tool>, both parts non-empty; null for any other tool.
+    private static (string Server, string Tool)? McpName(string tool) =>
+        tool.StartsWith("mcp__", StringComparison.Ordinal)
+        && tool.IndexOf("__", 5, StringComparison.Ordinal) is var separator
+        && separator > 5
+        && separator + 2 < tool.Length
+            ? (tool[5..separator], tool[(separator + 2)..])
+            : null;
+
+    // Only harness's own calls keep more than their names: get_context's task and the task a task tool worked on.
+    private static HookCall McpCall(
+        string session,
+        string cwd,
+        string tool,
+        string server,
+        string name,
+        JsonElement input,
+        JsonElement root
+    )
+    {
+        var (taskId, action) = server is "harness" ? TaskLink(name, input, root) : ("", "");
+        var task = server is "harness" && name is "get_context" ? String(input, "task") : "";
+        return new(session, cwd, tool, "mcp", server, name, [], task, taskId, action);
+    }
+
+    // A client's own tool: what it does, and the files it names.
+    private static HookCall ClientCall(string session, string cwd, string tool, JsonElement input)
+    {
         var kind = tool switch
         {
             "Read" or "NotebookRead" => "read",
@@ -88,18 +98,23 @@ public static class HookPayload
         {
             PatchPaths(input, paths, new HashSet<string>(StringComparer.Ordinal));
         }
-        else if (kind is not "other")
+        else if (kind is not "other" && NamedPath(input) is { } path)
         {
-            foreach (var key in new[] { "file_path", "notebook_path", "path" })
-            {
-                if (String(input, key) is { Length: > 0 } path)
-                {
-                    paths.Add(NativePath(path));
-                    break;
-                }
-            }
+            paths.Add(NativePath(path));
         }
         return new(session, cwd, tool, kind, "", "", paths, "");
+    }
+
+    private static string? NamedPath(JsonElement input)
+    {
+        foreach (var key in new[] { "file_path", "notebook_path", "path" })
+        {
+            if (String(input, key) is { Length: > 0 } path)
+            {
+                return path;
+            }
+        }
+        return null;
     }
 
     // The task a harness task call worked on: the id in its answer (a claiming task_next names it only there), else

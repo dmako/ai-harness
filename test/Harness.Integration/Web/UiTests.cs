@@ -29,7 +29,11 @@ public sealed class UiTests
         help.Output.Should().Contain("127.0.0.1:17477").And.Contain("--no-open");
         var bundle = Path.Combine(fixture.DirectoryRoot, "ui-bundle");
         Directory.CreateDirectory(bundle);
-        await File.WriteAllTextAsync(Path.Combine(bundle, "index.html"), "<html><script src=\"main.js\"></script></html>", Token);
+        await File.WriteAllTextAsync(
+            Path.Combine(bundle, "index.html"),
+            "<html><script src=\"main.js\"></script></html>",
+            Token
+        );
         await File.WriteAllTextAsync(Path.Combine(bundle, "main.js"), new string('a', 120), Token);
         await using var server = await UiFixture.StartAsync(fixture, address: "127.0.0.1:0", uiBundle: bundle);
         server.Client.BaseAddress!.Port.Should().BeGreaterThan(0);
@@ -43,9 +47,7 @@ public sealed class UiTests
             .Which.Should()
             .Be(UiBundleAssets.ContentSecurityPolicy);
         response.Headers.GetValues("X-Content-Type-Options").Should().ContainSingle().Which.Should().Be("nosniff");
-        foreach (
-            var asset in new[] { "main.js", "logo.svg", "favicon.png", "apple-touch-icon.png" }
-        )
+        foreach (var asset in new[] { "main.js", "logo.svg", "favicon.png", "apple-touch-icon.png" })
         {
             using var content = await server.Client.GetAsync(asset, Token);
             content.StatusCode.Should().Be(HttpStatusCode.OK, asset);
@@ -264,8 +266,51 @@ public sealed class UiTests
                 $"/api/projects/{id}/snippet?at={Uri.EscapeDataString(at)}",
                 Token
             );
-            response.StatusCode.Should().Be(HttpStatusCode.OK, at + ": " + await response.Content.ReadAsStringAsync(Token));
+            response
+                .StatusCode.Should()
+                .Be(HttpStatusCode.OK, at + ": " + await response.Content.ReadAsStringAsync(Token));
         }
+    }
+
+    /// <summary>
+    /// The structure answer says whether there is C# code the side effects measuring would read (TASK-0302), whatever
+    /// the main language and with no readable project too.
+    /// </summary>
+    [Fact]
+    public async Task TheStructureSaysWhetherThereIsCsharpCodeToMeasure()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        File.Delete(Path.Combine(fixture.Root, "a.cs"));
+        File.Delete(Path.Combine(fixture.Root, "b.cs"));
+        // test and vendored C# is not measured
+        fixture.Write("tests/StoreTests.cs", "class StoreTests;");
+        fixture.Write("vendor/Vendored.cs", "class Vendored;");
+        await fixture.CommitAsync("no C# of its own");
+        await using var server = await UiFixture.StartAsync(fixture);
+        var projects = await ReadAsync(server.Client, "/api/projects");
+        var path = $"/api/projects/{projects["projects"]![0]!["id"]!.GetValue<string>()}/structure";
+        async Task<(bool, string)> AnswerAsync()
+        {
+            var answer = await ReadAsync(server.Client, path);
+            return (answer["has_csharp"]!.GetValue<bool>(), answer["language"]!.GetValue<string>());
+        }
+
+        (await AnswerAsync()).Should().Be((false, ""));
+
+        // a C# file with no project to read it by
+        fixture.Write("tools/Loose.cs", "class Loose;");
+        await fixture.CommitAsync("a loose C# file");
+        (await AnswerAsync()).Should().Be((true, ""));
+
+        File.Delete(Path.Combine(fixture.Root, "tools/Loose.cs"));
+        fixture.Write("package.json", """{"name":"web","private":true}""");
+        fixture.Write("src/one/a.ts", "export const a = 1;\n");
+        await fixture.CommitAsync("TypeScript only");
+        (await AnswerAsync()).Should().Be((false, "typescript"));
+
+        fixture.Write("backend/Store.cs", "class Store;");
+        await fixture.CommitAsync("a C# backend");
+        (await AnswerAsync()).Should().Be((true, "typescript"));
     }
 
     internal static async Task<JsonNode> ReadAsync(HttpClient client, string path)
@@ -299,7 +344,10 @@ public sealed class UiTests
         var stats = await ReadAsync(server.Client, $"/api/projects/{id}/provider-stats?provider=lazy&days=7");
         stats["days"]!.GetValue<int>().Should().Be(7);
         var kinds = stats["kinds"]!.AsArray();
-        kinds.Select(k => k!["kind"]!.GetValue<string>()).Should().Equal(new List<string> { "code.callers", "harness:workspace.load" });
+        kinds
+            .Select(k => k!["kind"]!.GetValue<string>())
+            .Should()
+            .Equal(new List<string> { "code.callers", "harness:workspace.load" });
         kinds[0]!["results"]!["items"]!.GetValue<int>().Should().Be(1);
         kinds[0]!["results"]!["not_found"]!.GetValue<int>().Should().Be(1);
         kinds[1]!["internal"]!.GetValue<bool>().Should().BeTrue();
@@ -309,8 +357,7 @@ public sealed class UiTests
         stats["recent"]![0]!["kind"]!.GetValue<string>().Should().Be("harness:workspace.load");
         var capabilities = (await ReadAsync(server.Client, $"/api/projects/{id}/providers"))["providers"]!
             .AsArray()
-            .First(p => p!["name"]!.GetValue<string>() == "lazy")!["capabilities"]!
-            .AsArray();
+            .First(p => p!["name"]!.GetValue<string>() == "lazy")!["capabilities"]!.AsArray();
         capabilities.Should().NotContain(c => c!["capability"]!.GetValue<string>().StartsWith("harness:"));
         using var disabled = await server.Client.GetAsync($"/api/projects/{id}/provider-stats?provider=off", Token);
         disabled.StatusCode.Should().Be(HttpStatusCode.NotFound);

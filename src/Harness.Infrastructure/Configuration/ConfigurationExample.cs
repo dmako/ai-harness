@@ -71,7 +71,7 @@ public static partial class ConfigurationExample
             "exact C# values from roslyn-backed-mcp's workspace",
             [
                 new("enabled", "true", "false: C# is only counted from source"),
-                new("timeout_ms", "120000", "how long one sync measures; the rest waits for the next sync"),
+                new("timeout_ms", "120000", "only for a sync that cannot measure in the background"),
             ]
         ),
         new(
@@ -79,7 +79,7 @@ public static partial class ConfigurationExample
             "potential side effects: C# members that change state, from roslyn-backed-mcp's workspace",
             [
                 new("enabled", "true", "false: no type is asked"),
-                new("timeout_ms", "120000", "how long one sync asks; the rest waits for the next sync"),
+                new("timeout_ms", "120000", "only for a sync that cannot ask in the background"),
                 new("field", "\"off\"", "a member writing its type's fields: off | info | warn | problem"),
                 new("collection", "\"off\"", "... a collection its type holds"),
                 new("io", "\"info\"", "... files"),

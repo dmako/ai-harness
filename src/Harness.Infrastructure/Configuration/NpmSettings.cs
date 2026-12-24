@@ -814,41 +814,63 @@ public sealed partial class NpmSettings
     {
         NpmCredential credential = new(scope, origin);
         List<string> problems = [];
-        string Value(string key)
-        {
-            var value = settings.GetValueOrDefault(key) ?? "";
-            if (value.IndexOf(Unset, StringComparison.Ordinal) is >= 0 and var at)
-            {
-                var name = value[(at + 3)..];
-                problems.Add(
-                    $"{name[..Math.Max(0, name.IndexOf('}', StringComparison.Ordinal))]} in {scope}:{key} is not set"
-                );
-                return "";
-            }
-
-            return value.Trim();
-        }
-
-        var token = Value("_authToken");
-        var auth = Value("_auth");
-        var user = Value("username");
-        var password = Value("_password");
-        var certificate = Value("certfile");
-        var key = Value("keyfile");
+        // every key is read before any is judged, so the problems of unset variables come first
+        var token = CredentialValue(scope, settings, "_authToken", problems);
+        var auth = CredentialValue(scope, settings, "_auth", problems);
+        var user = CredentialValue(scope, settings, "username", problems);
+        var password = CredentialValue(scope, settings, "_password", problems);
+        var certificate = CredentialValue(scope, settings, "certfile", problems);
+        var key = CredentialValue(scope, settings, "keyfile", problems);
         if (token.Length > 0)
         {
             credential.Token = token;
         }
-        else if (auth.Length > 0)
+        else
         {
-            credential.Basic = auth;
+            credential.Basic = auth.Length > 0 ? auth : Basic(scope, user, password, problems);
         }
-        else if (user.Length > 0 && password.Length > 0)
+
+        UseCertificate(credential, certificate, key, projectFolder, problems);
+        credential.Problem = string.Join("; ", problems);
+        return
+            credential.Token.Length > 0
+            || credential.Basic.Length > 0
+            || credential.HasCertificate
+            || credential.Problem.Length > 0
+            ? credential
+            : null;
+    }
+
+    /// <summary>A key's value trimmed; empty, with a problem, when it still names an unset ${VAR}.</summary>
+    private static string CredentialValue(
+        string scope,
+        IReadOnlyDictionary<string, string> settings,
+        string key,
+        List<string> problems
+    )
+    {
+        var value = settings.GetValueOrDefault(key) ?? "";
+        if (value.IndexOf(Unset, StringComparison.Ordinal) is >= 0 and var at)
+        {
+            var name = value[(at + 3)..];
+            problems.Add(
+                $"{name[..Math.Max(0, name.IndexOf('}', StringComparison.Ordinal))]} in {scope}:{key} is not set"
+            );
+            return "";
+        }
+
+        return value.Trim();
+    }
+
+    /// <summary>The Basic value of username and _password (base64, as npm writes it); empty without both.</summary>
+    private static string Basic(string scope, string user, string password, List<string> problems)
+    {
+        if (user.Length > 0 && password.Length > 0)
         {
             try
             {
                 var decoded = Encoding.UTF8.GetString(Convert.FromBase64String(password));
-                credential.Basic = Convert.ToBase64String(Encoding.UTF8.GetBytes(user + ":" + decoded));
+                return Convert.ToBase64String(Encoding.UTF8.GetBytes(user + ":" + decoded));
             }
             catch (FormatException)
             {
@@ -862,33 +884,37 @@ public sealed partial class NpmSettings
             );
         }
 
-        if (certificate.Length > 0 || key.Length > 0)
+        return "";
+    }
+
+    /// <summary>A client certificate needs both its files, named relative to the project's folder.</summary>
+    private static void UseCertificate(
+        NpmCredential credential,
+        string certificate,
+        string key,
+        string projectFolder,
+        List<string> problems
+    )
+    {
+        if (certificate.Length is 0 && key.Length is 0)
         {
-            if (certificate.Length is 0 || key.Length is 0)
-            {
-                problems.Add(
-                    $"{scope} has {(certificate.Length > 0 ? "certfile without keyfile" : "keyfile without certfile")}"
-                );
-            }
-            else
-            {
-                credential.CertificateFile = Path.GetFullPath(certificate, projectFolder);
-                credential.KeyFile = Path.GetFullPath(key, projectFolder);
-                if (!File.Exists(credential.CertificateFile) || !File.Exists(credential.KeyFile))
-                {
-                    problems.Add($"{scope}:certfile or keyfile names a file that does not exist");
-                }
-            }
+            return;
         }
 
-        credential.Problem = string.Join("; ", problems);
-        return
-            credential.Token.Length > 0
-            || credential.Basic.Length > 0
-            || credential.HasCertificate
-            || credential.Problem.Length > 0
-            ? credential
-            : null;
+        if (certificate.Length is 0 || key.Length is 0)
+        {
+            problems.Add(
+                $"{credential.Scope} has {(certificate.Length > 0 ? "certfile without keyfile" : "keyfile without certfile")}"
+            );
+            return;
+        }
+
+        credential.CertificateFile = Path.GetFullPath(certificate, projectFolder);
+        credential.KeyFile = Path.GetFullPath(key, projectFolder);
+        if (!File.Exists(credential.CertificateFile) || !File.Exists(credential.KeyFile))
+        {
+            problems.Add($"{credential.Scope}:certfile or keyfile names a file that does not exist");
+        }
     }
 
     private static bool Same(string left, string right) =>

@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Harness.Core.Providers;
 using Harness.Core.Serialization;
+using Harness.Infrastructure.Architecture.Measuring;
 using Harness.Infrastructure.Configuration;
 using Harness.Infrastructure.Processes;
 using Harness.Infrastructure.Projects;
@@ -540,7 +541,24 @@ internal sealed class DoctorCommand(
             await output.WriteLineAsync($"{view.Provider}: {view.State}: {view.Detail}", CancellationToken.None);
         }
 
-        return after.Any(view => view.State is "failed") ? 1 : 0;
+        if (after.Any(view => view.State is "failed"))
+        {
+            return 1;
+        }
+
+        // the C# files that waited for this workspace are measured now, without another sync (TASK-0301)
+        if (
+            BackgroundMeasuring.Machine is { } background
+            && await background.RequestAsync(location, cancellationToken) is { } problem
+        )
+        {
+            await output.WriteLineAsync(
+                "The background measuring could not be started, the next sync tries again: " + problem,
+                CancellationToken.None
+            );
+        }
+
+        return 0;
     }
 
     private async Task WriteChecksAsync(IReadOnlyList<HealthCheck> checks)

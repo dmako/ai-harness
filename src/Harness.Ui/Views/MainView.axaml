@@ -132,8 +132,12 @@
           <views:Sidebar />
         </Border>
         <DockPanel Grid.Column="1">
-          <TextBlock Classes="error" DockPanel.Dock="Top" Margin="16,8,16,0" Text="{Binding Error}"
-                     IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+          <DockPanel DockPanel.Dock="Top" Margin="16,8,16,0"
+                     IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <Button Name="RetryLists" DockPanel.Dock="Right" Classes="ghost" Content="Retry" Margin="12,0,0,0"
+                    AutomationProperties.Name="Load the projects again" Command="{Binding RetryListsCommand}" />
+            <TextBlock Classes="error" Text="{Binding Error}" TextWrapping="Wrap" VerticalAlignment="Center" />
+          </DockPanel>
           <!-- the page scrolls up and down only when the window is shorter than PageMinHeight; otherwise the page is
                exactly the window's height and a view that scrolls (the Board's columns) scrolls inside itself -->
           <ScrollViewer Name="PageScroller" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
@@ -510,6 +514,11 @@
           </ScrollViewer>
         </Border>
         <TextBlock Classes="hint" Text="{x:Static vm:FixPreviewDialog.Note}" />
+      </StackPanel>
+    </DataTemplate>
+    <DataTemplate DataType="vm:LoadingPage">
+      <StackPanel Classes="skel" AutomationProperties.Name="Loading">
+        <Border Classes="bar" /><Border Classes="bar" /><Border Classes="bar" />
       </StackPanel>
     </DataTemplate>
     <DataTemplate DataType="vm:MessagePage">
