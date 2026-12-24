@@ -1,7 +1,9 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using System.Xml;
 using System.Xml.Linq;
+using Harness.Core.Architecture;
 
 namespace Harness.Infrastructure.Architecture.PackageFeeds;
 
@@ -280,6 +282,36 @@ public static class PackageDocuments
                 _ => "",
             }
             : "";
+
+    /// <summary>The advisories of a version as package_api's info lists them; <paramref name="none"/> without any.</summary>
+    internal static void AppendVulnerabilities(
+        StringBuilder text,
+        IReadOnlyList<PackageVulnerability> vulnerabilities,
+        string none
+    )
+    {
+        text.Append("Vulnerabilities:").Append(vulnerabilities.Count is 0 ? none : "").Append('\n');
+        foreach (var vulnerability in vulnerabilities)
+        {
+            text.Append("  - ")
+                .Append(vulnerability.Severity)
+                .Append(' ')
+                .Append(vulnerability.Link)
+                .Append(" (affects ")
+                .Append(vulnerability.Versions)
+                .Append(vulnerability.Fixed is { } fixedIn ? "; fixed in " + fixedIn : "")
+                .Append(")\n");
+        }
+    }
+
+    /// <summary>The line naming a package's versions, oldest first: the newest 30 when there are more.</summary>
+    internal static void AppendVersions(StringBuilder text, IReadOnlyList<string> versions) =>
+        text.Append("Versions (")
+            .Append(versions.Count.ToString(CultureInfo.InvariantCulture))
+            .Append(versions.Count > 30 ? ", the newest 30" : "")
+            .Append("): ")
+            .Append(string.Join(", ", versions.Skip(Math.Max(0, versions.Count - 30))))
+            .Append('\n');
 
     /// <summary>A date as the documents write it, shortened to the day.</summary>
     internal static string Day(string published) =>

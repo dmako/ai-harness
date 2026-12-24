@@ -133,61 +133,84 @@ internal abstract class NpmLockFile
                 return;
             }
 
-            var version = root.TryGetProperty("lockfileVersion", out var value) ? value : default;
-            var number = version.ValueKind is JsonValueKind.Number && version.TryGetInt32(out var parsed) ? parsed : 0;
-            if (number is < 1 or > 3)
+            var number = LockfileVersion(root);
+            if (number is 0)
             {
-                Problem =
-                    version.ValueKind is JsonValueKind.Undefined
-                        ? "has no lockfileVersion"
-                        : "lockfileVersion " + version.GetRawText() + " is not supported (1 to 3 are)";
                 return;
             }
 
+            // versions 2 and 3 list what is installed by folder; version 2 also keeps version 1's dependencies
             if (
                 number >= 2
                 && root.TryGetProperty("packages", out var packages)
                 && packages.ValueKind is JsonValueKind.Object
             )
             {
-                foreach (var entry in packages.EnumerateObject())
-                {
-                    if (entry.Value.ValueKind is not JsonValueKind.Object || entry.Name.Length is 0)
-                    {
-                        continue;
-                    }
-
-                    var installed = Installed(entry.Name);
-                    _packages[entry.Name] = new(
-                        Text(entry.Value, "name") is { Length: > 0 } name ? name : installed,
-                        Text(entry.Value, "version"),
-                        entry.Value.TryGetProperty("link", out var link) && link.ValueKind is JsonValueKind.True,
-                        Text(entry.Value, "resolved")
-                    );
-                }
+                LoadPackages(packages);
                 return;
             }
 
             if (root.TryGetProperty("dependencies", out var dependencies))
             {
-                if (dependencies.ValueKind is not JsonValueKind.Object)
+                LoadDependencies(dependencies);
+            }
+        }
+
+        /// <summary>The lockfileVersion when it is read (1 to 3); else 0, with the problem said.</summary>
+        private int LockfileVersion(JsonElement root)
+        {
+            var version = root.TryGetProperty("lockfileVersion", out var value) ? value : default;
+            var number = version.ValueKind is JsonValueKind.Number && version.TryGetInt32(out var parsed) ? parsed : 0;
+            if (number is >= 1 and <= 3)
+            {
+                return number;
+            }
+
+            Problem =
+                version.ValueKind is JsonValueKind.Undefined
+                    ? "has no lockfileVersion"
+                    : "lockfileVersion " + version.GetRawText() + " is not supported (1 to 3 are)";
+            return 0;
+        }
+
+        private void LoadPackages(JsonElement packages)
+        {
+            foreach (var entry in packages.EnumerateObject())
+            {
+                if (entry.Value.ValueKind is not JsonValueKind.Object || entry.Name.Length is 0)
                 {
-                    Problem = "dependencies is not an object";
-                    return;
+                    continue;
                 }
 
-                foreach (var entry in dependencies.EnumerateObject())
-                {
-                    if (entry.Value.ValueKind is not JsonValueKind.Object)
-                    {
-                        continue;
-                    }
+                var installed = Installed(entry.Name);
+                _packages[entry.Name] = new(
+                    Text(entry.Value, "name") is { Length: > 0 } name ? name : installed,
+                    Text(entry.Value, "version"),
+                    entry.Value.TryGetProperty("link", out var link) && link.ValueKind is JsonValueKind.True,
+                    Text(entry.Value, "resolved")
+                );
+            }
+        }
 
-                    var text = Text(entry.Value, "version");
-                    _dependencies[entry.Name] = Alias(text) is var (name, range)
-                        ? new(name, range)
-                        : new(entry.Name, text, text.StartsWith("file:", StringComparison.Ordinal));
+        private void LoadDependencies(JsonElement dependencies)
+        {
+            if (dependencies.ValueKind is not JsonValueKind.Object)
+            {
+                Problem = "dependencies is not an object";
+                return;
+            }
+
+            foreach (var entry in dependencies.EnumerateObject())
+            {
+                if (entry.Value.ValueKind is not JsonValueKind.Object)
+                {
+                    continue;
                 }
+
+                var text = Text(entry.Value, "version");
+                _dependencies[entry.Name] = Alias(text) is var (name, range)
+                    ? new(name, range)
+                    : new(entry.Name, text, text.StartsWith("file:", StringComparison.Ordinal));
             }
         }
 

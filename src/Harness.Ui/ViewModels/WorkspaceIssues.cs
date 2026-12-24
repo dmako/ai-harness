@@ -489,9 +489,17 @@ public sealed partial class VersionsSection : SectionViewModel
             .OrderBy(_context.Label, StringComparer.OrdinalIgnoreCase)
             .ToArray();
         Lists.Sync(Columns, ids.Select(_context.Label));
-        // one owner's packages used at the same versions are one row
+        var marks = new List<(string Id, VersionCell Cell, IReadOnlyList<string> Names, IReadOnlyList<string> Versions)>();
+        Lists.Sync(Rows, Table(Merged(d.Rows), ids, marks));
+        OnPropertyChanged(nameof(IsEmpty));
+        _ = MarksAsync(marks);
+    }
+
+    /// <summary>One owner's packages used at the same versions are one row, under the first one's name.</summary>
+    private static List<(StackVersionRow Row, List<string> Names, string? Key)> Merged(IReadOnlyList<StackVersionRow> rows)
+    {
         var merged = new List<(StackVersionRow Row, List<string> Names, string? Key)>();
-        foreach (var r in d.Rows)
+        foreach (var r in rows)
         {
             var key = r.Kind is "core"
                 ? r.Owner + "\0" + string.Join(";", r.Versions.OrderBy(v => v.Key, StringComparer.Ordinal).Select(v => v.Key + "=" + string.Join(",", v.Value))) + "\0" + r.Published
@@ -504,60 +512,85 @@ public sealed partial class VersionsSection : SectionViewModel
             }
             merged.Add((r, [r.Name], key));
         }
+        return merged;
+    }
+
+    /// <summary>The rows with a heading before each kind; <paramref name="marks"/> gets the cells to look marks up for.</summary>
+    private List<VersionRow> Table(
+        List<(StackVersionRow Row, List<string> Names, string? Key)> merged,
+        string[] ids,
+        List<(string Id, VersionCell Cell, IReadOnlyList<string> Names, IReadOnlyList<string> Versions)> marks)
+    {
         var rows = new List<VersionRow>();
         var last = "";
-        var marks = new List<(string Id, VersionCell Cell, IReadOnlyList<string> Names, IReadOnlyList<string> Versions)>();
         foreach (var (r, names, _) in merged)
         {
             if (r.Kind != last)
             {
                 last = r.Kind;
-                var group = r.Kind switch
-                {
-                    "runtime" => "Runtime",
-                    "framework" => "Frameworks",
-                    _ => "The members' own packages",
-                };
-                rows.Add(new VersionRow(group, "", null, null, [], "", false, false));
+                rows.Add(new VersionRow(GroupName(r.Kind), "", null, null, [], "", false, false));
             }
-            var all = r.Versions.Values.SelectMany(v => v).ToArray();
-            var top = all.Order(Comparer<string>.Create(Versions.Compare)).LastOrDefault();
-            var cells = new List<VersionCell>();
-            foreach (var id in ids)
-            {
-                if (!r.Versions.TryGetValue(id, out var vs))
-                {
-                    cells.Add(new VersionCell("—", false));
-                    continue;
-                }
-                var against = r.Published ?? top;
-                var cell = new VersionCell(string.Join(", ", vs), against is not null && vs.Any(v => Versions.Compare(v, against) < 0));
-                cells.Add(cell);
-                if (r.Kind is "core")
-                {
-                    marks.Add((id, cell, names, vs));
-                }
-            }
-            var stale = r.Published is { } pub && all.Any(v => Versions.Compare(v, pub) > 0);
-            rows.Add(
-                new VersionRow(
-                    null,
-                    names[0],
-                    names.Count > 1 ? $"and {Shell.Plural(names.Count - 1, "more package")}" : null,
-                    r.Owner is { } o ? "from " + _context.Label(o) : null,
-                    cells,
-                    r.Published ?? (r.Kind is "core" ? "—" : ""),
-                    stale,
-                    r.Differ
-                )
-                {
-                    Names = names,
-                }
-            );
+            rows.Add(RowOf(r, names, ids, marks));
         }
-        Lists.Sync(Rows, rows);
-        OnPropertyChanged(nameof(IsEmpty));
-        _ = MarksAsync(marks);
+        return rows;
+    }
+
+    private static string GroupName(string kind) =>
+        kind switch
+        {
+            "runtime" => "Runtime",
+            "framework" => "Frameworks",
+            _ => "The members' own packages",
+        };
+
+    private VersionRow RowOf(
+        StackVersionRow r,
+        List<string> names,
+        string[] ids,
+        List<(string Id, VersionCell Cell, IReadOnlyList<string> Names, IReadOnlyList<string> Versions)> marks)
+    {
+        var cells = CellsOf(r, names, ids, marks);
+        var stale = r.Published is { } pub && r.Versions.Values.SelectMany(v => v).Any(v => Versions.Compare(v, pub) > 0);
+        return new VersionRow(
+            null,
+            names[0],
+            names.Count > 1 ? $"and {Shell.Plural(names.Count - 1, "more package")}" : null,
+            r.Owner is { } o ? "from " + _context.Label(o) : null,
+            cells,
+            r.Published ?? (r.Kind is "core" ? "—" : ""),
+            stale,
+            r.Differ
+        )
+        {
+            Names = names,
+        };
+    }
+
+    /// <summary>Each member's cell, behind when below what the owner declares, else below the newest any member uses.</summary>
+    private static List<VersionCell> CellsOf(
+        StackVersionRow r,
+        List<string> names,
+        string[] ids,
+        List<(string Id, VersionCell Cell, IReadOnlyList<string> Names, IReadOnlyList<string> Versions)> marks)
+    {
+        var top = r.Versions.Values.SelectMany(v => v).Order(Comparer<string>.Create(Versions.Compare)).LastOrDefault();
+        var against = r.Published ?? top;
+        var cells = new List<VersionCell>();
+        foreach (var id in ids)
+        {
+            if (!r.Versions.TryGetValue(id, out var vs))
+            {
+                cells.Add(new VersionCell("—", false));
+                continue;
+            }
+            var cell = new VersionCell(string.Join(", ", vs), against is not null && vs.Any(v => Versions.Compare(v, against) < 0));
+            cells.Add(cell);
+            if (r.Kind is "core")
+            {
+                marks.Add((id, cell, names, vs));
+            }
+        }
+        return cells;
     }
 
     /// <summary>Each member's marks from its own package sources, asked once the table is drawn.</summary>

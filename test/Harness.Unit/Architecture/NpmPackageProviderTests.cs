@@ -218,6 +218,20 @@ public sealed class NpmPackageProviderTests : IDisposable
         _registry.Requests.Should().NotContain(request => request.Url.Contains("search", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task InfoSaysWhatTheRegistryDoesNotOffer()
+    {
+        _registry.Answer(Registry + "bare", Packument("bare", "1.0.0", ("1.0.0", "old")));
+
+        var result = await Info("bare");
+
+        result
+            .Text.Should()
+            .Contain("Version: dist-tags.latest\nDeprecated: old\nVulnerabilities: unknown (")
+            .And.Contain("\n(the registry offers no manifest for this version)\nDist-tags: ")
+            .And.EndWith("Versions (1): 1.0.0\n");
+    }
+
     [Theory]
     [InlineData("next", "2.0.0-rc.1", "Version: dist-tag next")]
     [InlineData("^1.0.0", "1.3.0", "Version: the newest matching ^1.0.0")]

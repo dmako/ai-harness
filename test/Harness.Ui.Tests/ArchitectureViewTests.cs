@@ -1467,6 +1467,39 @@ public sealed class ArchitectureViewTests
     }
 
     [Fact]
+    public Task PackagesMergeTheSpellingsAndVersionsOfOnePackageAndAreUnknownUntilEveryVersionIsMarked() => Ui.RunAsync(async () =>
+    {
+        var data = JsonNode.Parse(Structure)!;
+        data["inventory"] = JsonNode.Parse("""
+            {"manifests":[
+              {"path":"a.csproj","name":"A","ecosystem":"nuget","packages":[
+                {"name":"Serilog","declared":"4.*","source":"registry"},
+                {"name":"Dapper","declared":"2.0.0","version":"2.0.0","source":"registry"}]},
+              {"path":"b.csproj","name":"B","ecosystem":"nuget","packages":[
+                {"name":"serilog","declared":"10.0.0","version":"10.0.0","source":"registry"},
+                {"name":"Dapper","declared":"2.1.0","version":"2.1.0","source":"registry"}]},
+              {"path":"c.csproj","name":"C","ecosystem":"nuget","packages":[
+                {"name":"Serilog","declared":"9.0.0","version":"9.0.0","source":"registry"}]}]}
+            """);
+        data["package_tasks"] = JsonNode.Parse("""{"DAPPER":{"state":"task","task_id":"ARCH-0011","task_project":"prj_fixture"}}""");
+        var api = Api();
+        api.Answers[Root + "/structure"] = data.ToJsonString();
+        api.Answers[Root + "/packages"] = """
+            {"packages":{"dapper@2.0.0":{"version":"2.0.0","vulnerabilities":[{"severity":"low","url":"https://github.com/advisories/GHSA-a","versions":"< 3"}]},
+              "serilog@9.0.0":{"version":"9.0.0","vulnerabilities":[{"severity":"low","url":"https://github.com/advisories/GHSA-b","versions":"< 11"}]},
+              "serilog@10.0.0":{"version":"10.0.0","vulnerabilities":[{"severity":"low","url":"https://github.com/advisories/GHSA-B","versions":"< 11"}]}},"notes":[]}
+            """;
+        var (window, _, model) = await OpenAsync("architecture/packages", api);
+        var table = Architecture(model).Structure.Dependencies;
+        await Ui.UntilAsync(() => table.Rows.Any(r => r.HasAdvisories));
+
+        table.Rows.Select(r => (r.Name, r.Version, r.Units, r.State, r.Advisories.Count, r.TaskId)).Should().Equal(
+            ("Dapper", "2.0.0, 2.1.0", "A, B", "unknown", 1, "ARCH-0011"),
+            ("Serilog", "9.0.0, 10.0.0, 4.*", "A, B, C", "current", 1, null));
+        window.Close();
+    });
+
+    [Fact]
     public Task PackagesOfAMixedRepositoryNameTheirEcosystemAndMarkDeprecatedNpmVersions() => Ui.RunAsync(async () =>
     {
         var api = MixedApi();

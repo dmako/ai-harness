@@ -381,6 +381,13 @@ public sealed class PackageInventoryTests
         "lockfileVersion 4 is not supported"
     )]
     [InlineData("package-lock.json", "[1, 2]", "not a package-lock object")]
+    [InlineData("package-lock.json", "{}", "has no lockfileVersion")]
+    [InlineData("package-lock.json", "{ \"lockfileVersion\": \"2\" }", "lockfileVersion \"2\" is not supported")]
+    [InlineData(
+        "package-lock.json",
+        "{ \"lockfileVersion\": 1, \"dependencies\": [] }",
+        "dependencies is not an object"
+    )]
     [InlineData("yarn.lock", "__metadata:\n  version: 8\n\n\"react@npm:^18\":\n  version: 18.2.0\n", "Yarn 2+")]
     [InlineData("yarn.lock", "# yarn lockfile v1\n\nreact@^18.2.0\n  version \"18.2.0\"\n", "damaged at line 3")]
     [InlineData("pnpm-lock.yaml", "lockfileVersion: '9.0'\n", "is not read")]
@@ -403,6 +410,33 @@ public sealed class PackageInventoryTests
         Package(manifest, "react").Should().Match<InventoryPackage>(p => p.Declared == "^18.2.0" && p.Version == null);
         inventory.Notes().Should().Equal(manifest.Notes);
         Package(Manifest(inventory, "other/package.json"), "vue").Declared.Should().Be("^3.0.0");
+    }
+
+    [Fact]
+    public void PackageLockSkipsWhatIsNoEntryAndAVersionTwoWithoutPackagesIsReadFromItsDependencies()
+    {
+        using var tree = new ReaderTree(
+            new()
+            {
+                ["a/package.json"] = """{ "name": "a", "dependencies": { "react": "^18.0.0", "vue": "^3.0.0" } }""",
+                ["a/package-lock.json"] = """
+                { "lockfileVersion": 2, "dependencies": { "react": { "version": "18.2.0" }, "vue": "3.0.0" } }
+                """,
+                ["b/package.json"] = """{ "name": "b", "dependencies": { "react": "^18.0.0", "vue": "^3.0.0" } }""",
+                ["b/package-lock.json"] = """
+                { "lockfileVersion": 3, "packages": { "node_modules/react": { "version": "18.3.0" }, "node_modules/vue": 1 } }
+                """,
+            }
+        );
+
+        var inventory = Read(tree);
+
+        foreach (var (path, react) in new[] { ("a/package.json", "18.2.0"), ("b/package.json", "18.3.0") })
+        {
+            var manifest = Manifest(inventory, path);
+            Package(manifest, "react").Version.Should().Be(react);
+            Package(manifest, "vue").Version.Should().BeNull();
+        }
     }
 
     [Fact]

@@ -202,12 +202,7 @@ public sealed class NpmPackageProvider(string name, string root, NpmProviderOpti
         var package = request.Package.Trim();
         var inventory = await RepositoryPackages.InventoryAsync(root, token).ConfigureAwait(false);
         var uses = RepositoryPackages.Uses(inventory, PackageEcosystem.Npm, package);
-        // the npm configuration of the package folder that uses it decides the registry, as npm would
-        var settings = Settings(
-            uses.Count > 0
-                ? Path.GetFullPath(Path.Combine(root, Path.GetDirectoryName(uses[0].Manifest.Path) ?? ""))
-                : root
-        );
+        var settings = SettingsFor(uses);
         var registry = settings.RegistryFor(package);
         var packument = await metadata.PackumentAsync(settings, package, mode, token).ConfigureAwait(false);
         if (packument is null)
@@ -239,19 +234,53 @@ public sealed class NpmPackageProvider(string name, string root, NpmProviderOpti
                 ? await PublishedAsync(metadata, settings, package, version, mode, token).ConfigureAwait(false)
                 : "";
 
-        var text = new StringBuilder()
-            .Append(package)
-            .Append(' ')
-            .Append(version)
-            .Append(" (registry: ")
-            .Append(Where(registry));
+        var text = new StringBuilder();
+        Heading(text, package, version, registry, status);
+        Line(text, "Version", why);
+        About(text, manifest, published);
+        Line(text, "Deprecated", Deprecation(version, packument, manifest, status));
+        var vulnerabilities = status?.Vulnerabilities ?? [];
+        // a registry without npm's advisories endpoint cannot say there are none
+        var none = lookup.Notes.Count > 0 ? " unknown (" + lookup.Notes[0] + ")" : " none known";
+        PackageDocuments.AppendVulnerabilities(text, vulnerabilities, none);
+        Dependencies(text, manifest);
+        DistTags(text, packument);
+        PackageDocuments.AppendVersions(text, [.. versions.Select(v => v.Text)]);
+        return new()
+        {
+            Provider = Name,
+            Capability = request.Capability,
+            Text = text.ToString(),
+        };
+    }
+
+    /// <summary>The npm configuration of the package folder that uses it decides the registry, as npm would.</summary>
+    private NpmSettings SettingsFor(IReadOnlyList<PackageUse> uses) =>
+        Settings(
+            uses.Count > 0
+                ? Path.GetFullPath(Path.Combine(root, Path.GetDirectoryName(uses[0].Manifest.Path) ?? ""))
+                : root
+        );
+
+    private static void Heading(
+        StringBuilder text,
+        string package,
+        string version,
+        NpmRegistryEntry registry,
+        PackageStatus? status
+    )
+    {
+        text.Append(package).Append(' ').Append(version).Append(" (registry: ").Append(Where(registry));
         if (status?.Latest is { } latest)
         {
             text.Append("; newer: ").Append(latest);
         }
 
         text.Append(")\n");
-        Line(text, "Version", why);
+    }
+
+    private static void About(StringBuilder text, NpmManifest? manifest, string published)
+    {
         if (manifest is not null)
         {
             Line(text, "Description", Shorten(manifest.Description, 1000));
@@ -259,47 +288,44 @@ public sealed class NpmPackageProvider(string name, string root, NpmProviderOpti
         }
 
         Line(text, "Published", published.Length > 0 ? PackageDocuments.Day(published) : "");
-        var deprecation = manifest?.Deprecated is { Length: > 0 } deprecated
+    }
+
+    /// <summary>The version's deprecation message: its manifest's, else what the lookup or packument says.</summary>
+    private static string Deprecation(
+        string version,
+        NpmPackument packument,
+        NpmManifest? manifest,
+        PackageStatus? status
+    ) =>
+        manifest?.Deprecated is { Length: > 0 } deprecated
             ? deprecated
             : status?.Deprecation ?? packument.Deprecations.GetValueOrDefault(version) ?? "";
-        Line(text, "Deprecated", deprecation);
-        var vulnerabilities = status?.Vulnerabilities ?? [];
-        // a registry without npm's advisories endpoint cannot say there are none
-        var none = lookup.Notes.Count > 0 ? " unknown (" + lookup.Notes[0] + ")" : " none known";
-        text.Append("Vulnerabilities:").Append(vulnerabilities.Count is 0 ? none : "").Append('\n');
-        foreach (var vulnerability in vulnerabilities)
-        {
-            text.Append("  - ")
-                .Append(vulnerability.Severity)
-                .Append(' ')
-                .Append(vulnerability.Link)
-                .Append(" (affects ")
-                .Append(vulnerability.Versions)
-                .Append(vulnerability.Fixed is { } fixedIn ? "; fixed in " + fixedIn : "")
-                .Append(")\n");
-        }
 
-        if (manifest is not null)
-        {
-            text.Append("Dependencies:")
-                .Append(
-                    manifest.Dependencies.Count is 0
-                        ? " none"
-                        : " "
-                            + string.Join(
-                                ", ",
-                                manifest
-                                    .Dependencies.OrderBy(pair => pair.Key, StringComparer.Ordinal)
-                                    .Select(pair => (pair.Key + " " + pair.Value).Trim())
-                            )
-                )
-                .Append('\n');
-        }
-        else
+    private static void Dependencies(StringBuilder text, NpmManifest? manifest)
+    {
+        if (manifest is null)
         {
             text.Append("(the registry offers no manifest for this version)\n");
+            return;
         }
 
+        text.Append("Dependencies:")
+            .Append(
+                manifest.Dependencies.Count is 0
+                    ? " none"
+                    : " "
+                        + string.Join(
+                            ", ",
+                            manifest
+                                .Dependencies.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                                .Select(pair => (pair.Key + " " + pair.Value).Trim())
+                        )
+            )
+            .Append('\n');
+    }
+
+    private static void DistTags(StringBuilder text, NpmPackument packument)
+    {
         if (packument.Tags.Count > 0)
         {
             Line(
@@ -313,19 +339,6 @@ public sealed class NpmPackageProvider(string name, string root, NpmProviderOpti
                 )
             );
         }
-
-        text.Append("Versions (")
-            .Append(versions.Length.ToString(CultureInfo.InvariantCulture))
-            .Append(versions.Length > 30 ? ", the newest 30" : "")
-            .Append("): ")
-            .Append(string.Join(", ", versions.Skip(Math.Max(0, versions.Length - 30)).Select(v => v.Text)))
-            .Append('\n');
-        return new()
-        {
-            Provider = Name,
-            Capability = request.Capability,
-            Text = text.ToString(),
-        };
     }
 
     /// <summary>
