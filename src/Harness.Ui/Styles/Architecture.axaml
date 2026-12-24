@@ -137,6 +137,7 @@
   <!-- Architecture › Packages: the Latest column's tick or exclamation (lv-ok/lv-warn colour the icon), a deprecated
        npm version's pill like a low advisory's, and the advisories as pills, high and critical ones edged in the danger colour with their words in bold Ink -->
   <Style Selector="Border.pkg-mark">
+    <Setter Property="Margin" Value="0,0,4,0" />
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
   <Style Selector="Border.pill.advisory, Border.pill.deprecated">

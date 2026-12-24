@@ -193,7 +193,7 @@
             </ItemsControl>
             <TextBlock Name="PackagesNotes" Classes="muted small" Text="{Binding Notes}" TextWrapping="Wrap"
                        IsVisible="{Binding Notes, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" IsVisible="{Binding !IsEmpty}">
+            <c:TableScroller HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" IsVisible="{Binding !IsEmpty}">
               <Border Classes="card" MinWidth="720">
                 <StackPanel>
                   <Border Classes="thead">
@@ -216,13 +216,13 @@
                               <TextBlock Name="PkgReason" Classes="muted small" Text="{Binding Reason}" TextWrapping="Wrap" IsVisible="{Binding HasReason}" />
                             </StackPanel>
                             <TextBlock Grid.Column="1" Classes="mono small" Text="{Binding Version}" TextWrapping="Wrap" Margin="0,0,8,0" />
-                            <StackPanel Grid.Column="2" Name="PkgLatest" Orientation="Horizontal" Spacing="4" Margin="0,0,8,0" VerticalAlignment="Top"
-                                        Background="Transparent" Focusable="True" ToolTip.Tip="{Binding LatestName}" AutomationProperties.Name="{Binding LatestName}">
+                            <Grid Grid.Column="2" Name="PkgLatest" ColumnDefinitions="Auto,*" Margin="0,0,8,0" VerticalAlignment="Top"
+                                  Background="Transparent" Focusable="True" ToolTip.Tip="{Binding LatestName}" AutomationProperties.Name="{Binding LatestName}">
                               <Border Classes="pkg-mark lv-ok" IsVisible="{Binding IsCurrent}"><c:Icon Kind="st-ok" /></Border>
                               <Border Classes="pkg-mark lv-warn" IsVisible="{Binding IsNewer}"><c:Icon Kind="st-warn" /></Border>
-                              <TextBlock Classes="mono small" Text="{Binding Latest}" IsVisible="{Binding IsNewer}" VerticalAlignment="Center" />
-                              <TextBlock Classes="muted small" Text="{Binding LatestText}" IsVisible="{Binding !IsKnown}" VerticalAlignment="Center" />
-                            </StackPanel>
+                              <TextBlock Grid.Column="1" Classes="mono small" Text="{Binding Latest}" TextWrapping="Wrap" IsVisible="{Binding IsNewer}" VerticalAlignment="Center" />
+                              <TextBlock Grid.Column="1" Classes="muted small" Text="{Binding LatestText}" IsVisible="{Binding !IsKnown}" VerticalAlignment="Center" />
+                            </Grid>
                             <StackPanel Grid.Column="3" Spacing="4" Margin="0,0,8,0">
                               <Border Name="PkgDeprecated" Classes="pill deprecated lv-warn" IsVisible="{Binding IsDeprecated}" HorizontalAlignment="Left"
                                       ToolTip.Tip="{Binding DeprecationName}" AutomationProperties.Name="{Binding DeprecationName}">
@@ -240,10 +240,11 @@
                                   <DataTemplate x:DataType="vm:AdvisoryChip">
                                     <Border Classes="pill advisory" Classes.lv-problem="{Binding Severe}" Classes.lv-warn="{Binding !Severe}" Classes.severe="{Binding Severe}"
                                             ToolTip.Tip="{Binding Detail}" AutomationProperties.Name="{Binding Detail}">
-                                      <StackPanel Orientation="Horizontal">
+                                      <!-- docked, so a label wider than the column wraps beside the icon -->
+                                      <DockPanel>
                                         <c:Icon Kind="st-warn" />
                                         <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
-                                      </StackPanel>
+                                      </DockPanel>
                                     </Border>
                                   </DataTemplate>
                                 </ItemsControl.ItemTemplate>
@@ -264,7 +265,7 @@
                   </ItemsControl>
                 </StackPanel>
               </Border>
-            </ScrollViewer>
+            </c:TableScroller>
           </StackPanel>
         </StackPanel>
       </views:SectionView.Body>
@@ -380,7 +381,7 @@
                             Problem="{Binding Thresholds.Problem}" AutomationProperties.Name="{Binding ChartName}" />
           </Border>
           <TextBlock Classes="empty" Text="No code file changed in the last 180 days." IsVisible="{Binding IsEmpty}" />
-          <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" IsVisible="{Binding !IsEmpty}">
+          <c:TableScroller HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" IsVisible="{Binding !IsEmpty}">
           <Border Classes="card" MinWidth="680">
             <StackPanel>
               <Border Classes="thead">
@@ -429,7 +430,7 @@
               </ItemsControl>
             </StackPanel>
           </Border>
-          </ScrollViewer>
+          </c:TableScroller>
         </StackPanel>
       </views:SectionView.Body>
     </views:SectionView>
