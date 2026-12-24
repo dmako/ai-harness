@@ -342,7 +342,7 @@ internal static class TaskTools
         };
     }
 
-    /// <summary>A ready task restated: the fields given replace its own, the others keep their value.</summary>
+    /// <summary>A ready or backlog task restated: the fields given replace its own, the others keep their value.</summary>
     private static async Task<JsonObjectMap> EditAsync(
         JsonElement values,
         string id,
@@ -372,7 +372,13 @@ internal static class TaskTools
         return new JsonObjectMap
         {
             ["task"] = TaskViews.Task(task),
-            ["hint"] = "Edited; tell the user what you changed. Claim it with task_claim when you start the work.",
+            ["hint"] =
+                "Edited; tell the user what you changed. "
+                + (
+                    task.Status is "backlog"
+                        ? "It is in the backlog: it can be claimed once it is ready."
+                        : "Claim it with task_claim when you start the work."
+                ),
         };
     }
 

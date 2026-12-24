@@ -121,33 +121,14 @@ public sealed partial class TaskStore
         );
 
     /// <summary>
-    /// Restates an unclaimed (ready or backlog) task's definition. Its id, validation and notes stay; once claimed,
-    /// the definition is what the claimant works to.
+    /// Restates an unclaimed (ready or backlog) task's definition, in harness ui and for agents (task_edit). Its id,
+    /// validation and notes stay; once claimed, the definition is what the claimant works to.
     /// </summary>
     public TaskRecord Edit(
         string id,
         TaskDefinition definition,
         string by,
         CancellationToken cancellationToken = default
-    ) => Edit(id, definition, by, readyOnly: false, cancellationToken);
-
-    /// <summary>
-    /// Restates a ready task's definition, as an agent may (task_edit): a task in any other status, backlog
-    /// included, is refused and stays as it is.
-    /// </summary>
-    public TaskRecord EditReady(
-        string id,
-        TaskDefinition definition,
-        string by,
-        CancellationToken cancellationToken = default
-    ) => Edit(id, definition, by, readyOnly: true, cancellationToken);
-
-    private TaskRecord Edit(
-        string id,
-        TaskDefinition definition,
-        string by,
-        bool readyOnly,
-        CancellationToken cancellationToken
     )
     {
         ArgumentNullException.ThrowIfNull(definition);
@@ -156,17 +137,10 @@ public sealed partial class TaskStore
             {
                 Refresh(c, t);
                 var current = Get(c, t, id);
-                if (readyOnly && current.Status is not "ready")
-                {
-                    throw new InvalidOperationException(
-                        $"{current.Id}: only a ready task can be edited (status {current.Status.Replace('_', ' ')})"
-                    );
-                }
-
                 if (current.Status is not ("ready" or "backlog"))
                 {
                     throw new InvalidOperationException(
-                        $"{current.Id}: only a ready or backlog task can be edited (status {current.Status})"
+                        $"{current.Id}: only a ready or backlog task can be edited (status {current.Status.Replace('_', ' ')})"
                     );
                 }
 

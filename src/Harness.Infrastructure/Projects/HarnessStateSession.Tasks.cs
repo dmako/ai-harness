@@ -96,7 +96,7 @@ public sealed partial class HarnessStateSession
         TaskDefinition definition,
         string by,
         CancellationToken cancellationToken
-    ) => TaskOperationAsync(s => s.EditReady(id, definition, by, cancellationToken), cancellationToken);
+    ) => TaskOperationAsync(s => s.Edit(id, definition, by, cancellationToken), cancellationToken);
 
     public Task DeleteTaskAsync(string id, CancellationToken cancellationToken) =>
         TaskOperationAsync(

@@ -97,8 +97,14 @@ public interface ITaskSession
         string approvedBy,
         CancellationToken cancellationToken
     );
-    /// <summary>Restates a ready task's definition (its id, validation and notes stay); any other status is refused.</summary>
-    Task<TaskRecord> EditTaskAsync(string id, TaskDefinition definition, string by, CancellationToken cancellationToken);
+
+    /// <summary>Restates a ready or backlog task's definition (its id, validation and notes stay); any other status is refused.</summary>
+    Task<TaskRecord> EditTaskAsync(
+        string id,
+        TaskDefinition definition,
+        string by,
+        CancellationToken cancellationToken
+    );
 
     /// <summary>Deletes a task the user asked to delete; refused while it is claimed or other tasks depend on it.</summary>
     Task DeleteTaskAsync(string id, CancellationToken cancellationToken);

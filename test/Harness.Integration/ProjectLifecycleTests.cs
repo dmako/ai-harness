@@ -924,7 +924,8 @@ public sealed class ProjectLifecycleTests
             .Should()
             .StartWith("# Notes")
             .And.NotContain("old guidance")
-            .And.Contain("## Harness");
+            .And.Contain("## Harness")
+            .And.Contain("still `ready` or in the `backlog` with `task_edit`");
         (await File.ReadAllTextAsync(hook, token)).Should().Contain(" sync >/dev/null");
         File.Exists(Path.Combine(bare, "AGENTS.md")).Should().BeFalse();
         File.Exists(Path.Combine(bare, ".git", "hooks", "post-commit")).Should().BeFalse();

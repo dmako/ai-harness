@@ -163,11 +163,12 @@ Work can also start without the backlog file:
 Until an agent claims a task, you can restate it in harness ui: Work ›
 Tasks, the pencil in the task's row (disabled once an agent claims it)
 opens the same form as New task; the id, validation and notes stay. An
-agent may correct a task too, while it is ready (`task_edit`: the fields
-it gives replace the task's, the others stay), and tells you what it
-changed; the change is in the task's audit trail under the agent's name.
-A claimed, started, blocked or done task, or one still waiting in the
-backlog, it cannot change. A task
+agent may correct a task too, while it is ready or backlog (`task_edit`:
+the fields it gives replace the task's, the others stay), and tells you
+what it changed; the change is in the task's audit trail under the agent's
+name. A new `depends_on` may move the task between backlog and ready. A
+claimed, started, in review, blocked, deferred or done task it cannot
+change. A task
 that is also in the backlog file is restated from the file again at its
 next import. Drag a task onto another blueprint's group to move it there;
 the move is in its audit trail.
