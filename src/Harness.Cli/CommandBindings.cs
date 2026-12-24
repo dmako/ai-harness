@@ -144,10 +144,33 @@ internal static class CommandBindings
             Description = "Do not open the browser",
         };
         command.Options.Add(noOpenOption);
+        var detachOption = new Option<bool>("--detach")
+        {
+            DefaultValueFactory = _ => false,
+            Description =
+                "Serve in the background and return once it answers; a harness ui already there is used instead",
+        };
+        command.Options.Add(detachOption);
+        var stopOption = new Option<bool>("--stop")
+        {
+            DefaultValueFactory = _ => false,
+            Description = "Stop the server --detach started on the address",
+        };
+        command.Options.Add(stopOption);
+        var backgroundOption = new Option<string>("--background")
+        {
+            DefaultValueFactory = _ => "",
+            Description = "Used by --detach to start its server",
+            Hidden = true,
+        };
+        command.Options.Add(backgroundOption);
         return result => new Harness.Cli.Ui.UiSettings
         {
             Address = result.GetValue(addressOption) ?? "",
             NoOpen = result.GetValue(noOpenOption),
+            Detach = result.GetValue(detachOption),
+            Stop = result.GetValue(stopOption),
+            Background = result.GetValue(backgroundOption) ?? "",
         };
     }
 

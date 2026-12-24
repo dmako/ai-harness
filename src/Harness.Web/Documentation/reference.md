@@ -66,7 +66,7 @@ uninstall` alone lets you pick what to remove.
 | `harness search <query>` | Code search here, or across the workspace (`--workspace`). |
 | `harness providers sessions` | The shared provider servers (roslyn-backed-mcp's): list, restart, stop. |
 | `harness report` | What you can act on so harness serves your agents better (providers, hooks, instructions, knowledge), each with a suggested action. How harness itself gathers and serves is for its developer: it reaches them only in the opt-in telemetry. |
-| `harness ui` | Opens the local GUI over every project on this machine. |
+| `harness ui` | Opens the local GUI over every project on this machine; `--detach` serves it in the background and gives the console back, `--stop` ends that one. |
 | `harness docs [section]` | This documentation. |
 | `harness completion` | Shell completion for zsh, bash, fish and PowerShell. |
 | `harness telemetry` | Opt-in export of aggregated usage reports (off by default). |
@@ -1374,6 +1374,34 @@ The release executable embeds the browser application. Open the displayed local 
 to use it; no separate UI directory is required.
 
 The default listener is `127.0.0.1:17477`, or `HARNESS_UI_ADDR` when that is set (a loopback address, as for `--addr`). Use `--addr` to override it and `--no-open` to leave the browser closed.
+
+`harness ui` holds the console until Ctrl-C.
+
+`harness ui --detach` starts it in the background, waits until it answers,
+prints its address, its log file and how to stop it, opens the browser
+(unless `--no-open`) and returns. The server goes on when the console closes.
+It has no window.
+
+- If a harness ui already serves the address (one started earlier, in a
+  console or by the desktop app), it says so, starts nothing and exits 0.
+- If it cannot start (another program holds the port, the server exits, or
+  it does not answer within 60 seconds) it exits 1 with the reason, the
+  command and the log's last lines, and leaves no process behind.
+
+`harness ui --stop` ends the background server on the address (give the same
+`--addr`). It asks the server to stop and, if it has not after 10 seconds,
+ends its process. The agent sessions and shared provider servers it started
+go on. With no harness ui on the address it says so and exits 0. A harness ui
+started without `--detach` is left running (exit 1): stop it with Ctrl-C in
+its console, or close the desktop app that started it.
+
+One background server runs per address. Its files are in `ui-servers` beside
+the global configuration: a lock it holds while it runs, a record of its
+process and its log. `--stop` never chooses a process by the port alone: it
+acts only while the lock is held, and ends a process only when both its id
+and its start time are the recorded ones, so a record left by a crash or a
+restart of the computer harms nothing. `--detach` and `--stop` need a port
+other than 0.
 
 `GET /api/version` tells whether harness ui serves an address:
 `{"app":"harness ui","version":"0.21"}`. It reads no project and starts

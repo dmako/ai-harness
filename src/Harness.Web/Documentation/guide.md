@@ -24,7 +24,9 @@ forgotten and answers agents' questions about the code in one place:
   agents take one at a time and complete with evidence.
 
 Everything lives in the repository's `.harness/` folder; harness ui
-(`harness ui`) shows it all.
+(`harness ui`) shows it all. `harness ui` holds its console until Ctrl-C;
+`harness ui --detach` runs it in the background instead, and
+`harness ui --stop` ends that one.
 
 ## How knowledge gets into memory
 
@@ -223,6 +225,10 @@ the proposal waits in Work › Inbox, or `harness tasks proposals`, beside the
 proposed tasks.
 
 ## What harness ui shows
+
+Start it with `harness ui`, which serves it until you press Ctrl-C. With
+`harness ui --detach` it runs in the background: the command returns once the
+page answers, and you can close the console. `harness ui --stop` ends it.
 
 The Avalonia application is embedded in the release executable and opens in your browser. The header's theme
 menu lets you choose light, dark or the system setting. Use Ctrl+F (Command+F
