@@ -364,6 +364,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T17:05:30.580317500Z"
 
 [[memory]]
+id = "mem_24f030a439f9c141"
+type = "decision"
+scope = "path:src/Harness.Infrastructure/Architecture/PackageFeeds"
+content = "`ca` and `cafile` of `.npmrc` are trusted **in addition to** the system's trust store and only for npm registry requests, never for NuGet, updates, SCM or telemetry (npm itself replaces the public CAs). Harness never switches certificate validation off: `strict-ssl = false` has no effect. Package HTTP handlers are set up in one place, `PackageConnection.Configure`."
+source_ref = "TASK-0293, approved by the user 2026-12-23"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-24T23:01:52.094925500Z"
+
+[[memory]]
 id = "mem_2534bcff96ffe7e1"
 type = "decision"
 scope = "path:src/Harness.Core/Telemetry"
@@ -1345,6 +1354,24 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-19T23:58:52.459343600Z"
 
 [[memory]]
+id = "mem_8b248c9205e6fb9c"
+type = "convention"
+scope = "path:src/Harness.Ui/Controls/AppLink.cs"
+content = "An `AppLink` gets one extra context-menu item through `MenuCommand`, `MenuCommandParameter` and `MenuCommandHeader`. The item comes after Open in new tab, Copy link and Copy text, and goes away when the command is null."
+source_ref = "TASK-0290, commit df22c6b"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-24T23:08:00.306416700Z"
+
+[[memory]]
+id = "mem_8bb2d299e98d2cf2"
+type = "decision"
+scope = "path:src/Harness.Infrastructure/Architecture"
+content = "C# complexity and side effects are measured after a sync by one background process per machine (`harness providers measure`): it takes at most half of the server's rate limit, holds one server of its own at a time and stops it; a sync no longer starts a provider that measures, it only queues the project."
+source_ref = "TASK-0301"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-24T22:59:34.355524600Z"
+
+[[memory]]
 id = "mem_8c090f72b95da4e2"
 type = "warning"
 scope = "path:src/Harness.Mcp"
@@ -1406,6 +1433,15 @@ content = "Use C# raw string literals for JSON text in test data so JSON is read
 source_ref = "User request 2026-10-21: raw JSON test literals"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-13T16:34:01.455673200Z"
+
+[[memory]]
+id = "mem_9719cfdbfa0227cd"
+type = "decision"
+scope = "project"
+content = "A project's `live.stale` (projects list, Health's sync.stale) also names a failed last sync run and a provider refresh that failed in the last sync (`providers_stale`), via `SyncFreshness.Failure`, after never-synced, branch-changed and HEAD-moved (`SyncFreshness.Staleness`). The MCP tools' staleness (`HarnessStateSession`) is unchanged."
+source_ref = "TASK-0290, commit df22c6b"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-24T23:02:00.758847900Z"
 
 [[memory]]
 id = "mem_978e526a5e1e18c7"
@@ -1651,6 +1687,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-13T17:21:25.241916200Z"
 
 [[memory]]
+id = "mem_aebdc2dfa361a460"
+type = "convention"
+scope = "path:src/Harness.Ui/Views"
+content = "A table with a minimum width that scrolls sideways uses `TableScroller`, not a plain `ScrollViewer`, which measures with unlimited width so that star columns drift and nothing wraps."
+source_ref = "TASK-0300"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-24T23:04:34.566287700Z"
+
+[[memory]]
 id = "mem_af446ec55e8d57f7"
 type = "warning"
 scope = "path:src/Harness.Infrastructure/Storage"
@@ -1759,6 +1804,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-13T16:33:20.301055200Z"
 
 [[memory]]
+id = "mem_b94a4fb5258a69cf"
+type = "constraint"
+scope = "path:src/Harness.Web"
+content = "`GET /api/version` of harness ui answers `app: \"harness ui\"` without any project, database or provider work; released desktop apps recognise the server by it, so the value must not change."
+source_ref = "TASK-0295, commit 8d12578"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-24T22:57:54.212805400Z"
+
+[[memory]]
 id = "mem_b957eef78c136dd0"
 type = "convention"
 scope = "path:src/Harness.Ui"
@@ -1811,6 +1865,15 @@ content = "`RepeatedCodeReader` checks provider duplicate pairs against supporte
 source_ref = "TASK-0022"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T17:16:35.057547900Z"
+
+[[memory]]
+id = "mem_befce75cdcccc304"
+type = "convention"
+scope = "path:src/Harness.Ui/Views"
+content = "The desktop app's start screen (`SplashMark`, `SplashTimeline`) repeats the web splash's drawing and timings (`index.html`, `main.css`, `main.js` in `src/Harness.Ui.Browser/wwwroot`): change both together. It waits for the first view as the browser does (`UiStartup.ReadyCap`), without the host setting `Ready`."
+source_ref = "TASK-0296, commit 76b7060"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-24T23:05:50.762340100Z"
 
 [[memory]]
 id = "mem_bf3a76ae7373ffcc"
@@ -1874,6 +1937,15 @@ content = "Every configuration option has a commented example in `ConfigurationE
 source_ref = "TASK-0068"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-19T23:38:09.667805500Z"
+
+[[memory]]
+id = "mem_c911816b2c9e6706"
+type = "decision"
+scope = "path:src/Harness.Ui"
+content = "harness ui syncs a project only through `ProjectSyncs` (`UiServices.Syncs`): the project page's Sync now, the sidebar row's Sync and Health's Sync now all POST fix {sync:true}. A sync already running for the project is joined. Each project has one shared `ProjectSync` observable (reason, running, error) that rows bind through `NavProject.Sync`."
+source_ref = "TASK-0290, commit df22c6b"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-24T23:02:13.599191100Z"
 
 [[memory]]
 id = "mem_c96224e2719849c9"
@@ -2225,6 +2297,15 @@ content = "Live SQLite watches cover registered project databases only; wider us
 source_ref = "TASK-0035"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T17:03:10.541918800Z"
+
+[[memory]]
+id = "mem_f1ffd6a552979837"
+type = "convention"
+scope = "path:src/Harness.Ui"
+content = "harness ui shows a problem's reason and fix where the problem appears, in the same words as `harness doctor`; it does not send the user to the command line for what it can show in context."
+source_ref = "User feedback in conversation while testing V-20 npm packages"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-24T23:06:18.813775700Z"
 
 [[memory]]
 id = "mem_f23978f14fe66911"
