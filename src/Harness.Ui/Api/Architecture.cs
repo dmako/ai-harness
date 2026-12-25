@@ -21,6 +21,15 @@ public sealed class StructureAnswer
     /// </summary>
     public bool? HasCsharp { get; init; }
 
+    /// <summary>
+    /// What the repository deploys that can be drawn: helm (it has a chart), or empty for nothing; null from a server
+    /// that does not say.
+    /// </summary>
+    public string? Deployment { get; init; }
+
+    /// <summary>Whether there is code beside what is deployed; null from a server that does not say.</summary>
+    public bool? HasCode { get; init; }
+
     /// <summary>What a C# tool loads (.NET).</summary>
     public string? Input { get; init; }
 

@@ -95,6 +95,28 @@ quotes it.
 To support another kind, add it to `KubernetesKinds` with its group; for its
 references add a case to `KubernetesLinker` and one to `KubernetesReaderTests.References`.
 
+## The page
+
+Architecture › Helm Chart (`DeploymentSection` and `DeploymentView` in `Harness.Ui`)
+draws those answers; the client reads no YAML.
+
+- `ArchitectureSections` decides on the server whether something is deployed
+  (`deployment` of the structure answer, today `helm` or empty) and whether there is
+  code. `ArchitectureViewModel.Arrange` lists the sections from it and `TitleOf` names
+  this one, so another kind of deployment needs a value and a title there, not
+  another page. Until the structure answer is there an address of the section waits.
+- A choice goes into the address (`Route.Options`) and the preference
+  `deployment.<project>`. Every new choice, and leaving the section, cancels the
+  request before it, so that an old answer cannot replace a newer one. Leaving also
+  cancels a running download.
+- `LayerGraph.NodeWidth` turns on the graph's uniform mode: all resources have the
+  same size, so their places are known without building them, and only those in view are
+  built, a few in each pass. The graph is then one Tab stop with arrow keys, since
+  Tab cannot reach what is not built. [ui-performance.md](ui-performance.md) has the
+  measurements.
+- A download first reads `helm/dependencies` for the hosts and asks. When the server
+  answers 409 (another host by now), the page asks again and marks the new ones.
+
 ## Differences from helm
 
 - **The same every time.** Random functions, certificates and the clock give marked

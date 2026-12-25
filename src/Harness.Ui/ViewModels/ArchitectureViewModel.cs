@@ -78,8 +78,8 @@ public sealed record UserRow(string Member, string Projects);
 /// <summary>
 /// A project's Architecture (app.js "architecture"): Structure, Layers, Packages, Complexity, Change coupling or Side
 /// effects by the address. Structure, Layers and Packages share what they read; Complexity loads on its own; Change
-/// coupling (which may start providers) and Side effects only once they are shown. Side effects are listed only for a
-/// project with C# code.
+/// coupling (which may start providers), Side effects and the deployment only once they are shown. Side effects are
+/// listed only for a project with C# code, the deployment (titled by what is deployed: Helm Chart) for one with a chart.
 /// </summary>
 public sealed partial class ArchitectureViewModel : ObservableObject, IDisposable
 {
@@ -87,15 +87,20 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
     private readonly string _id;
     private bool _couplingStarted;
     private bool _sideEffectsStarted;
+    private bool _deploymentStarted;
+    private Route _route;
 
     public ArchitectureViewModel(UiServices services, string projectId, Route route)
     {
         _services = services;
         _id = projectId;
+        _route = route;
         Structure = new StructureSection(services, projectId);
         Complexity = new ComplexitySection(services, projectId);
         Coupling = new CouplingSection(services, projectId);
         SideEffects = new SideEffectsSection(services, projectId);
+        Deployment = new DeploymentSection(services, projectId);
+        Deployment.Hold(); // until it is shown
         Structure.PropertyChanged += StructureChanged;
         Show(route);
     }
@@ -104,9 +109,10 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
     public ComplexitySection Complexity { get; }
     public CouplingSection Coupling { get; }
     public SideEffectsSection SideEffects { get; }
+    public DeploymentSection Deployment { get; }
     public ObservableCollection<TabItem> Sections { get; } = [];
 
-    /// <summary>structure, layers, packages, complexity, coupling or side-effects.</summary>
+    /// <summary>structure, layers, packages, complexity, coupling, side-effects or deployment.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(
         nameof(ShowsStructure),
@@ -115,7 +121,8 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
         nameof(ShowsPackages),
         nameof(ShowsComplexity),
         nameof(ShowsCoupling),
-        nameof(ShowsSideEffects)
+        nameof(ShowsSideEffects),
+        nameof(ShowsDeployment)
     )]
     public partial string Section { get; private set; } = "structure";
 
@@ -129,6 +136,7 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
     public bool ShowsComplexity => Section is "complexity";
     public bool ShowsCoupling => Section is "coupling";
     public bool ShowsSideEffects => Section is "side-effects";
+    public bool ShowsDeployment => Section is "deployment";
 
     public void Start()
     {
@@ -142,10 +150,12 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
 
     public void Show(Route route)
     {
-        Section = route.Item is "layers" or "packages" or "complexity" or "coupling" or "side-effects"
-            ? route.Item
-            : "structure";
+        _route = route;
         Arrange();
+        if (ShowsDeployment)
+        {
+            Deployment.Show(route);
+        }
     }
 
     /// <summary>
@@ -154,55 +164,91 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
     /// </summary>
     private bool CsharpAnswered => Structure.HasCsharp is not null || Structure.HasContent || Structure.HasError;
 
+    /// <summary>What is deployed is all there is: no code, so the sections about code have nothing to show.</summary>
+    private bool OnlyDeploys => Structure is { Deployment.Length: > 0, HasCode: false };
+
     /// <summary>
-    /// Which sections are listed, given the one shown. Side effects are about C# code (TASK-0302): without any, not
-    /// listed, and Structure is shown in their place. Until that is known they are listed only when shown, so their tab
-    /// does not come and go; where it cannot be known (a failed read, an older server) they are listed.
+    /// Which sections are listed, and which is shown for the address. Side effects are about C# code (TASK-0302) and
+    /// the deployment about charts (TASK-0306): without any, not listed, and an address of theirs leads to the first
+    /// section. Until that is known they are listed only when addressed, so their tab does not come and go; where it
+    /// cannot be known (a failed read, an older server) Side effects are listed. A repository that only deploys has its
+    /// deployment first and Structure for its smells.
     /// </summary>
     private void Arrange()
     {
-        if (Structure.HasCsharp is false && ShowsSideEffects)
+        var asked = Asked(_route.Item);
+        if (asked.Length > 0 && !Exists(asked))
         {
-            Section = "structure";
+            asked = "";
             // after this turn: the shell may be in the middle of showing the address
-            Dispatcher.UIThread.Post(LeaveSideEffectsAddress);
+            Dispatcher.UIThread.Post(LeaveMissingSection);
         }
+        var first = OnlyDeploys ? "deployment" : "structure";
+        Section = asked.Length > 0 ? asked : first;
         var sideEffects = Structure.HasCsharp ?? (ShowsSideEffects || CsharpAnswered);
+        var deploys = Structure.Deployment is { } what ? what.Length > 0 : ShowsDeployment;
+        (string Key, string Label)[] all =
+        [
+            ("structure", "Structure"),
+            ("layers", "Layers"),
+            ("packages", "Packages"),
+            ("complexity", "Complexity"),
+            ("coupling", "Change coupling"),
+            ("side-effects", "Side effects"),
+            ("deployment", TitleOf(Structure.Deployment)),
+        ];
+        var sections = OnlyDeploys
+            ? [all[^1], all[0]]
+            : all.Where(s => (sideEffects || s.Key is not "side-effects") && (deploys || s.Key is not "deployment"));
         Lists.Sync(
             Sections,
-            new[]
-            {
-                ("structure", "Structure"),
-                ("layers", "Layers"),
-                ("packages", "Packages"),
-                ("complexity", "Complexity"),
-                ("coupling", "Change coupling"),
-                ("side-effects", "Side effects"),
-            }
-                .Where(s => sideEffects || s.Item1 is not "side-effects")
-                .Select(s => new TabItem(
-                    s.Item1,
-                    s.Item2,
-                    Route.ProjectHref(_id, "architecture", s.Item1 is "structure" ? null : s.Item1),
-                    0,
-                    s.Item1 == Section
-                ))
+            sections.Select(s => new TabItem(
+                s.Key,
+                s.Label,
+                // the plain address opens the first section, which is not Structure where only something is deployed
+                Route.ProjectHref(_id, "architecture", s.Key is "structure" && !OnlyDeploys ? null : s.Key),
+                0,
+                s.Key == Section
+            ))
         );
         StartCoupling();
         StartSideEffects();
+        StartDeployment();
     }
 
+    private static string Asked(string item) =>
+        item is "structure" or "layers" or "packages" or "complexity" or "coupling" or "side-effects" or "deployment"
+            ? item
+            : "";
+
+    /// <summary>The section can be shown, or it is not known yet that it cannot.</summary>
+    private bool Exists(string section) =>
+        section switch
+        {
+            "structure" => true,
+            "deployment" => Structure.Deployment is not "",
+            "side-effects" => Structure.HasCsharp is not false,
+            _ => !OnlyDeploys,
+        };
+
     /// <summary>
-    /// The address follows what is shown, so that applying it again (a reload of the shell's lists) does not bring Side
-    /// effects up once there is C# code, while its tab still leads there.
+    /// What the deployment's section is called, by what the server says is deployed; charts are the only thing so far,
+    /// so they are what an address leads to before it has said so.
     /// </summary>
-    private void LeaveSideEffectsAddress()
+    private static string TitleOf(string? deployment) => deployment is null or "helm" ? "Helm Chart" : "Deployment";
+
+    /// <summary>
+    /// The address follows what is shown, so that applying it again (a reload of the shell's lists) does not bring a
+    /// missing section up once there is something for it, while its tab still leads there.
+    /// </summary>
+    private void LeaveMissingSection()
     {
         var navigation = _services.Host.Navigation;
         if (
-            navigation.Current
-                is { Page: "project", View: "architecture", Item: "side-effects" } route
+            navigation.Current is { Page: "project", View: "architecture" } route
             && route.Id == _id
+            && Asked(route.Item) is { Length: > 0 } section
+            && !Exists(section)
         )
         {
             navigation.Replace(Route.ProjectHref(_id, "architecture"));
@@ -214,6 +260,7 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
         if (
             e.PropertyName
             is nameof(StructureSection.HasCsharp)
+                or nameof(StructureSection.Deployment)
                 or nameof(StructureSection.HasContent)
                 or nameof(StructureSection.Error)
         )
@@ -229,6 +276,7 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
         Complexity.Dispose();
         Coupling.Dispose();
         SideEffects.Dispose();
+        Deployment.Dispose();
     }
 
     /// <summary>Change coupling reads the history and may start providers: only once it is shown.</summary>
@@ -265,6 +313,45 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
         _sideEffectsStarted = true;
         SideEffects.Follow(_services.Live);
         _ = SideEffects.LoadAsync();
+    }
+
+    private bool _deploymentShown;
+
+    /// <summary>
+    /// The deployment: rendering a chart takes a while, so only once it is shown and the server has said that there is
+    /// one; left for another section, it ends its requests and waits.
+    /// </summary>
+    private void StartDeployment()
+    {
+        if (Structure.Deployment is "" && _deploymentStarted)
+        {
+            _deploymentStarted = false;
+            Deployment.Dispose();
+        }
+        if (_deploymentShown != ShowsDeployment)
+        {
+            _deploymentShown = ShowsDeployment;
+            if (_deploymentShown)
+            {
+                Deployment.Release();
+            }
+            else
+            {
+                Deployment.Hold();
+            }
+        }
+        if (!ShowsDeployment || _deploymentStarted || Structure.ProjectId is null)
+        {
+            return;
+        }
+        if (Structure.Deployment is null && !Structure.HasContent && !Structure.HasError)
+        {
+            Deployment.Expect();
+            return;
+        }
+        _deploymentStarted = true;
+        Deployment.Follow(_services.Live);
+        _ = Deployment.LoadAsync();
     }
 }
 
@@ -320,6 +407,14 @@ public sealed partial class StructureSection : SectionViewModel
     /// <summary>Whether there is C# code whose side effects are measured; null while the server has not said.</summary>
     [ObservableProperty]
     public partial bool? HasCsharp { get; private set; }
+
+    /// <summary>What the repository deploys ("helm": it has a chart), empty for nothing; null while not said.</summary>
+    [ObservableProperty]
+    public partial string? Deployment { get; private set; }
+
+    /// <summary>Whether there is code beside what is deployed; null while the server has not said.</summary>
+    [ObservableProperty]
+    public partial bool? HasCode { get; private set; }
 
     [ObservableProperty]
     public partial string Summary { get; private set; } = "";
@@ -423,6 +518,8 @@ public sealed partial class StructureSection : SectionViewModel
     private void Draw(StackAnswer? stack)
     {
         var s = _structure!;
+        HasCode = s.HasCode; // before what is deployed: the two together decide the sections
+        Deployment = s.Deployment;
         HasCsharp = s.HasCsharp;
         Language = stack?.Stack?.Language;
         var st = stack?.Stack;

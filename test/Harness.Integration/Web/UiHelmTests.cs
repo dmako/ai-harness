@@ -7,6 +7,7 @@ using Harness.Infrastructure.Architecture.Helm;
 using Harness.Infrastructure.Architecture.Helm.Download;
 using Harness.Integration.Registries;
 using Harness.Integration.Sync;
+using Harness.Ui.Api;
 using Xunit;
 
 namespace Harness.Integration.Web;
@@ -219,6 +220,84 @@ public sealed class UiHelmTests
             Leaks(Encoding.UTF8.GetString(bytes.ToArray())).Should().BeFalse(file);
             Leaks(Encoding.Unicode.GetString(bytes.ToArray())).Should().BeFalse(file);
         }
+    }
+
+    /// <summary>The UI's own contracts (strict about what must be there) against what harness ui answers (TASK-0306).</summary>
+    [Fact]
+    public async Task TheUisContractsReadADeploymentAndDownloadAChart()
+    {
+        await using var charts = new ChartServer();
+        ChartFiles.Repository(charts, "/charts", "library", "1.4.0");
+        using var fixture = await SyncFixture.CreateAsync();
+        WriteShop(fixture, charts.Url, "planted");
+        await fixture.CommitAsync("chart");
+        await using var server = await UiFixture.StartAsync(fixture);
+        var id = (await GetAsync(server, "/api/projects"))!["projects"]![0]!["id"]!.GetValue<string>();
+        var api = new HarnessApi(server.Client) { Origin = "http://" + server.Client.BaseAddress!.Authority };
+
+        var structure = await api.StructureAsync(id, Token);
+        (structure.Deployment, structure.HasCode).Should().Be(("helm", true));
+        var entry = (await api.HelmChartsAsync(id, Token)).Charts.Should().ContainSingle().Subject;
+        entry.Chart.Path.Should().Be("chart");
+        entry.Environments.Should().Contain(one => one.Id == "values-dev.yaml");
+
+        var dev = await api.DeploymentAsync(id, "chart", "values-dev.yaml", Token);
+        dev.Resources.Should().HaveCount(3);
+        dev.Links.Should().HaveCount(2);
+        dev.Failures.Should().HaveCount(3);
+        dev.Dependencies.Should().ContainSingle(one => one.State == "missing");
+        var secret = await api.DeployedResourceAsync(id, "chart", "values-dev.yaml", "Secret/login", Token);
+        secret.Yaml.Should().Contain("password: (hidden)");
+        var compared = await api.CompareDeploymentsAsync(id, "chart", "values-dev.yaml", "values-prod.yaml", Token);
+        compared.Changes.Should().ContainSingle();
+        compared.Incomplete.Should().BeTrue();
+        compared.Secrets.Should().Equal("Secret/login");
+
+        IReadOnlyList<string> values = dev.Environment.ValueFiles;
+        var before = await api.HelmDependenciesAsync(id, "chart", values, Token);
+        var host = before.Downloads.Should().ContainSingle().Subject.Host;
+        var refused = async () =>
+            await api.DownloadChartsAsync(id, new() { Chart = "chart", Values = values, Hosts = [] }, Token);
+        (await refused.Should().ThrowAsync<HarnessApiException>()).Which.Status.Should().Be((int)HttpStatusCode.Conflict);
+        charts.Requests.Should().BeEmpty();
+        var answer = await api.DownloadChartsAsync(
+            id,
+            new() { Chart = "chart", Values = values, Hosts = [host] },
+            Token
+        );
+        answer.Downloaded.Should().Equal("library 1.4.0");
+        answer.Report.Dependencies.Should().ContainSingle(one => one.State == "cached");
+    }
+
+    /// <summary>
+    /// The structure answer says whether a chart is there to show and whether there is code besides (TASK-0306): a
+    /// chart's own scripts, tests and vendored files are no code.
+    /// </summary>
+    [Fact]
+    public async Task TheStructureSaysWhetherThereIsAChartAndCode()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        await using var server = await UiFixture.StartAsync(fixture);
+        var id = (await GetAsync(server, "/api/projects"))!["projects"]![0]!["id"]!.GetValue<string>();
+        async Task<(string, bool)> AnswerAsync()
+        {
+            var answer = (await GetAsync(server, $"/api/projects/{id}/structure"))!;
+            return (answer["deployment"]!.GetValue<string>(), answer["has_code"]!.GetValue<bool>());
+        }
+
+        (await AnswerAsync()).Should().Be(("", true));
+        File.Delete(Path.Combine(fixture.Root, "a.cs"));
+        File.Delete(Path.Combine(fixture.Root, "b.cs"));
+        fixture.Write("tests/StoreTests.cs", "class StoreTests;");
+        await fixture.CommitAsync("no code");
+        (await AnswerAsync()).Should().Be(("", false));
+        fixture.Write("deploy/shop/Chart.yaml", "name: shop\nversion: 1.0.0\n");
+        fixture.Write("deploy/shop/files/start.py", "print(1)\n");
+        await fixture.CommitAsync("a chart with a script of its own");
+        (await AnswerAsync()).Should().Be(("helm", false));
+        fixture.Write("src/one.ts", "export const a = 1;\n");
+        await fixture.CommitAsync("code beside it");
+        (await AnswerAsync()).Should().Be(("helm", true));
     }
 
     private static string[] Texts(JsonNode list, Func<JsonNode, string> text) =>

@@ -142,6 +142,12 @@ $env:HARNESS_UI_PAGE_TIMING_URL = 'http://127.0.0.1:17477/'
 dotnet test --project test/Harness.Integration -- --filter-class Harness.Integration.Web.UiPageTimingTests
 ```
 
+`AChartOfHundredsOfResourcesOpensAndScrolls` in the same class needs the same two
+variables and always uses a fixture of its own, a chart of 400 resources. It opens
+Architecture › Helm Chart, scrolls the graph with the wheel, selects a resource and
+goes to the last one, and writes `<name>-deployment.md` with the longest gap between
+two frames, and pictures of the page, beside the pages' file.
+
 The desktop app times its own start: `harness-ui-app <address> --timing` prints each step's milliseconds and closes
 once the first page has loaded.
 

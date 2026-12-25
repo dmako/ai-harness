@@ -125,6 +125,9 @@ internal sealed partial class UiReadService
             ["language"] = read.Architecture?.Language ?? "",
             // whatever the main language, and without a readable project too (TASK-0302)
             ["has_csharp"] = repository.Files.Any(MutationTargets.Reads),
+            // what else decides the sections: what is deployed, and whether there is code beside it (TASK-0306)
+            ["deployment"] = ArchitectureSections.Deployment(repository),
+            ["has_code"] = read.Architecture is not null || ArchitectureSections.HasCode(repository),
         };
         if (read.Architecture is not { } architecture)
         {

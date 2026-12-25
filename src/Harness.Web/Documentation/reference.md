@@ -1078,6 +1078,13 @@ changes nothing in the repository.
   - `GET helm/compare?chart=…&from=<id>&to=<id>` compares two environments.
 
   An environment is chosen by the `id` that `GET helm` lists; a path is refused.
+- **The page** is Architecture › Helm Chart, at
+  `#/p/{id}/architecture/deployment?chart=<folder>&environment=<id>&compare=<id>`
+  (`chart` only when there are several). A choice that no longer exists gives way
+  to the first one, and the page says so. `GET structure` says when it is listed:
+  `deployment` is `helm` when the repository has a `Chart.yaml`, else empty;
+  `has_code` is whether there is source code besides tests, generated and vendored
+  files and a chart's own `templates`, `files` and `charts`.
 
 ### Helm chart dependencies
 

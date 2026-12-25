@@ -217,6 +217,30 @@
     <Setter Property="Opacity" Value="0.4" />
   </Style>
 
+  <!-- how a node differs from the environment it is compared with: in words, the hue only repeats them -->
+  <Style Selector="Button.anode.is-added TextBlock.node-badge">
+    <Setter Property="Foreground" Value="{DynamicResource GoodInk}" />
+  </Style>
+  <Style Selector="Button.anode.is-removed TextBlock.node-badge">
+    <Setter Property="Foreground" Value="{DynamicResource DangerInk}" />
+  </Style>
+  <Style Selector="Button.anode.is-changed TextBlock.node-badge">
+    <Setter Property="Foreground" Value="{DynamicResource GoldInk}" />
+  </Style>
+  <!-- the deployment's choices, and its graph while it still shows the earlier one -->
+  <Style Selector="StackPanel.choice">
+    <Setter Property="Width" Value="260" />
+    <Setter Property="Spacing" Value="4" />
+  </Style>
+  <Style Selector="StackPanel.deployed.stale">
+    <Setter Property="Opacity" Value="0.4" />
+    <Setter Property="IsHitTestVisible" Value="False" />
+  </Style>
+  <Style Selector="SelectableTextBlock.resource-name">
+    <Setter Property="FontSize" Value="{StaticResource TextMd}" />
+    <Setter Property="FontWeight" Value="Bold" />
+  </Style>
+
   <Style Selector="Border.smell">
     <Setter Property="Background" Value="{DynamicResource Surface}" />
     <Setter Property="BorderBrush" Value="{DynamicResource Border}" />

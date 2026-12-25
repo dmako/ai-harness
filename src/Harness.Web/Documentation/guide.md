@@ -252,7 +252,9 @@ flight or next; and what needs a person, most urgent first. Then:
   packages in one table, see Package upgrades and vulnerabilities),
   Complexity (every function by cyclomatic complexity, the most
   complex named; exact C# values from roslyn-backed-mcp where a sync measured
-  them, see Exact C# complexity) and Change coupling.
+  them, see Exact C# complexity) and Change coupling. A repository with a
+  Helm chart also gets Helm Chart (see Helm charts); without code of its own it
+  shows only that and Structure.
 - **Knowledge:** the memories by type (the team's marked PROJECT, with
   Share with project or Withdraw from project on each card), what applies
   to a path, and the Inbox: proposals to approve and memories a Git change
@@ -863,6 +865,44 @@ design, review); a sync builds these findings from the package cache alone
 and never waits for a source or registry. Turn on `outdated = true` under
 `[architecture.packages]` to get an info finding per outdated package too,
 or `enabled = false` to read no package source at all.
+
+## Helm charts
+
+Architecture › Helm Chart draws what a chart of the repository deploys. harness
+renders the chart itself, without `helm`, a cluster or the network, and never
+changes it. The section is listed when the repository has a `Chart.yaml`: last,
+or first and opened by default when there is no code beside the chart.
+
+- **Environment:** the combo above the graph lists the environments harness
+  finds from the chart's value files, `default` being the chart's own values. A
+  *layer over* another one is a folder of values that is only a part and is
+  read together with it. With several charts, another combo chooses the chart. Both
+  choices are in the address, so a link opens the same graph, and the last ones are
+  remembered for the project.
+- **Graph:** a row each for entry, services, workloads, configuration and
+  storage. The buttons above it show or hide a kind and give its count; access
+  (accounts and roles) and other kinds are off until you turn them on. Tab
+  reaches the graph, the arrow keys, Home and End move in it, and Enter selects. In
+  a large graph the lines show for the resource in focus only, and *Show only
+  what is linked with it* reduces the graph to one application.
+- **A resource:** select one to see its images, replicas, ports and hosts, what it
+  uses and what uses it, its template and its YAML. A Secret shows its keys and
+  never its values. The release's name and the namespace `default` are
+  assumed: the real ones are not in the repository.
+- **Compare with** marks the resources that are added, removed or changed against
+  another environment; select one for the changed fields. The page says when a
+  failed template or a missing chart may be the reason for a difference, and
+  names the Secrets of which only the keys were compared.
+- **Missing charts:** a chart may need others that are not in the repository.
+  They are listed, and **Download** fetches them after it has shown you the charts
+  and the hosts it would ask. They go into harness's own cache, not into the
+  repository. Opening the page asks no chart repository.
+- **Files that could not be rendered** are listed with the reason beside what did
+  render: the chart itself stops there, it needs a chart that is not here, or
+  harness's renderer cannot do it yet, which is no fault of the chart.
+
+The reference's *Helm charts: environments, resources and links* and *Helm chart
+dependencies* have the rules and limits.
 
 ## When something seems off
 

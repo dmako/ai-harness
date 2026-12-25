@@ -86,18 +86,38 @@ public abstract partial class SectionViewModel : ObservableObject, ILiveSection,
     public bool Held => _holds > 0;
 
     /// <summary>The section is hidden: reloads wait (holds nest, a page and the view inside it).</summary>
-    public void Hold() => _holds++;
+    public void Hold()
+    {
+        if (_holds++ is 0)
+        {
+            Paused();
+        }
+    }
 
     /// <summary>The section is shown again: the reload it missed while hidden, if any, runs once now.</summary>
     public void Release()
     {
-        if (_holds is 0 || --_holds > 0 || _missed is not { } force)
+        if (_holds is 0 || --_holds > 0)
+        {
+            return;
+        }
+        Resumed();
+        if (_missed is not { } force)
         {
             return;
         }
         _missed = null;
         _ = RefreshAsync(force);
     }
+
+    /// <summary>Hidden from now on: a section whose requests are costly ends them here.</summary>
+    protected virtual void Paused() { }
+
+    /// <summary>Shown again: a section that ended something in <see cref="Paused"/> takes it up again.</summary>
+    protected virtual void Resumed() { }
+
+    /// <summary>What ends the load of a section that stops loading while hidden; a load it ended changes nothing.</summary>
+    protected virtual CancellationToken LoadToken() => CancellationToken.None;
 
     /// <summary>Shown before its load may start: the loading line stands in until then.</summary>
     public void Expect() => Loading = !HasContent;
@@ -117,9 +137,10 @@ public abstract partial class SectionViewModel : ObservableObject, ILiveSection,
         {
             _ = DimLaterAsync(sequence);
         }
+        var token = LoadToken();
         try
         {
-            await LoadCoreAsync(CancellationToken.None);
+            await LoadCoreAsync(token);
             if (sequence == _sequence)
             {
                 Error = null;
@@ -132,6 +153,9 @@ public abstract partial class SectionViewModel : ObservableObject, ILiveSection,
             {
                 Error = exception.Message;
             }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        { /* Left before it was read: read when shown again. */
         }
         finally
         {

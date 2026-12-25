@@ -9,7 +9,7 @@
              x:Class="Harness.Ui.Views.ArchitectureView"
              x:DataType="vm:ArchitectureViewModel"
              d:DataContext="{x:Static preview:PreviewData.Architecture}">
-  <!-- a project's Architecture (app.js "architecture"): Structure, Layers, Complexity, Change coupling or Side effects by the address -->
+  <!-- a project's Architecture (app.js "architecture"): Structure, Layers, Complexity, Change coupling, Side effects or what is deployed, by the address -->
   <StackPanel>
     <Border Classes="subnav">
       <ItemsControl ItemsSource="{Binding Sections}">
@@ -535,6 +535,17 @@
           <Button Name="SideEffectsMore" Classes="ghost small" HorizontalAlignment="Left" Content="Load more" AutomationProperties.Name="Load more members that change state"
                   IsVisible="{Binding More}" Command="{Binding LoadMoreCommand}" />
         </StackPanel>
+      </views:SectionView.Body>
+    </views:SectionView>
+
+    <!-- what the repository deploys: built once it is shown -->
+    <views:SectionView Name="DeploymentSection" DataContext="{Binding Deployment}" IsVisible="{Binding $parent[views:ArchitectureView].((vm:ArchitectureViewModel)DataContext).ShowsDeployment}">
+      <views:SectionView.Body>
+        <ContentControl x:DataType="vm:DeploymentSection" HorizontalContentAlignment="Stretch" c:OnDemand.Shown="{Binding HasContent}" c:OnDemand.Content="{Binding}">
+          <c:OnDemand.Template>
+            <DataTemplate x:DataType="vm:DeploymentSection"><views:DeploymentView /></DataTemplate>
+          </c:OnDemand.Template>
+        </ContentControl>
       </views:SectionView.Body>
     </views:SectionView>
   </StackPanel>

@@ -2,6 +2,8 @@
   "known": true,
   "language": "dotnet",
   "has_csharp": true,
+  "deployment": "",
+  "has_code": true,
   "input": "solution at the repository root",
   "workspaces": 1,
   "architecture": {
