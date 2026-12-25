@@ -95,6 +95,8 @@ internal sealed class UiFixture : IAsyncDisposable
         start.Environment["HARNESS_NUGET_OFFLINE"] = "1";
         // npm marks likewise come from the cache alone: tests never read an npm registry (TASK-0287)
         start.Environment["HARNESS_NPM_OFFLINE"] = "1";
+        // and pub's: tests never read pub.dev (TASK-0314)
+        start.Environment["HARNESS_PUB_OFFLINE"] = "1";
         // the agents' model catalog is only read: tests never probe a real claude or codex (TASK-0142)
         start.Environment["HARNESS_AGENT_MODELS_OFFLINE"] = "1";
         // GitHub's releases are never asked: GET /api/update answers the newest version unknown (TASK-0004)
@@ -139,8 +141,13 @@ internal sealed class UiFixture : IAsyncDisposable
             {
                 continue;
             }
-            if (bundle && (file.EndsWith(".gz", StringComparison.OrdinalIgnoreCase)
-                || (!file.EndsWith(".br", StringComparison.OrdinalIgnoreCase) && File.Exists(file + ".br"))))
+            if (
+                bundle
+                && (
+                    file.EndsWith(".gz", StringComparison.OrdinalIgnoreCase)
+                    || (!file.EndsWith(".br", StringComparison.OrdinalIgnoreCase) && File.Exists(file + ".br"))
+                )
+            )
             {
                 continue;
             }

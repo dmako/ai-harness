@@ -507,7 +507,8 @@ internal sealed partial class UiReadService
 
     /// <summary>
     /// The configured providers by name, with the built-in package providers among them where they serve (nuget in a
-    /// C# repository, npm in a TypeScript/JavaScript one, or either by its own table): their capabilities declared,
+    /// C# repository, npm in a TypeScript/JavaScript one, pub in a Dart one, or any by its own table): their
+    /// capabilities declared,
     /// as each offers them all.
     /// </summary>
     private static IEnumerable<KeyValuePair<string, ProviderConfiguration>> Listed(

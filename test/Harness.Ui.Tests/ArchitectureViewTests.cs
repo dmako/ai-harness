@@ -1703,7 +1703,7 @@ public sealed class ArchitectureViewTests
     });
 
     [Fact]
-    public Task PubPackagesAreListedWithTheirSourceAndNotLookedUp() => Ui.RunAsync(async () =>
+    public Task PubPackagesShowTheirMarksAndOnlyPubDevsAreAskedAbout() => Ui.RunAsync(async () =>
     {
         var data = JsonNode.Parse(Structure)!;
         data["inventory"] = JsonNode.Parse("""
@@ -1711,25 +1711,52 @@ public sealed class ArchitectureViewTests
               {"name":"flutter","declared":"","source":"sdk"},
               {"name":"git_kit","declared":"","version":"0.3.0","source":"git"},
               {"name":"http","declared":"^1.2.0","version":"1.2.2+1","source":"registry"},
+              {"name":"intl","declared":"any","version":"0.20.2","source":"registry"},
               {"name":"local_kit","declared":"","source":"path"},
               {"name":"private_kit","declared":"^2.0.0","source":"hosted","registry":"https://pub.example.test/"}]}]}
             """);
         var api = Api();
         api.Answers[Root + "/structure"] = data.ToJsonString();
+        api.Answers[Root + "/packages"] = """
+            {"packages":{
+              "pub:http@1.2.2+1":{"version":"1.2.2+1","latest":"1.4.0","retracted":true,"vulnerabilities":[
+                {"severity":"high","url":"https://github.com/advisories/GHSA-test-http","versions":"<1.3.0","fixed":"1.3.0"}]},
+              "pub:intl@0.20.2":{"version":"0.20.2","retracted":true,"deprecated":"discontinued, replaced by intl4x","vulnerabilities":[]}},
+             "sources":[],"notes":[],"problems":[]}
+            """;
         var (window, _, model) = await OpenAsync("architecture/packages", api);
         var table = Architecture(model).Structure.Dependencies;
-        await Ui.UntilAsync(() => table.Rows.Count is 5);
+        await Ui.UntilAsync(() => table.Rows.Any(r => r.IsNewer));
         Ui.Settle();
 
         table.Rows.Select(r => (r.Id, r.Version, r.State, r.Reason)).Should().Equal(
             ("pub:flutter", "sdk", "none", "an SDK dependency, part of the Dart or Flutter SDK"),
             ("pub:git_kit", "0.3.0", "none", "a git dependency, not from the registry"),
-            ("pub:http", "1.2.2+1", "none", null),
+            ("pub:http", "1.2.2+1", "newer", null),
+            ("pub:intl", "0.20.2", "unknown", null),
             ("pub:local_kit", "path", "none", "a path dependency, not from the registry"),
             ("pub:private_kit", "^2.0.0", "none", "from https://pub.example.test/, not pub.dev"));
-        table.Summary.Should().Be("5 direct packages");
-        table.Notes.Should().Be("Newer versions and vulnerabilities of pub packages are not looked up.");
-        api.GetsWithQuery.Should().NotContain(g => g.StartsWith(Root + "/packages", StringComparison.Ordinal));
+        table.Summary.Should().Be(
+            "6 direct packages · 1 with a newer stable version · 1 with known vulnerabilities · 1 deprecated · 2 retracted");
+        var asked = api.GetsWithQuery.Single(g => g.StartsWith(Root + "/packages", StringComparison.Ordinal));
+        Uri.UnescapeDataString(asked).Should().EndWith("packages=pub:http@1.2.2+1,pub:intl@0.20.2");
+
+        var http = table.Rows.Single(r => r.Id is "pub:http");
+        (http.Latest, http.CanTask, http.RetractedName).Should().Be(
+            ("1.4.0", true, "http: 1.2.2+1 was retracted by its publisher, use another version"));
+        var intl = table.Rows.Single(r => r.Id is "pub:intl");
+        intl.LatestName.Should().Be("intl: no stable version newer than the retracted 0.20.2");
+        intl.Deprecation.Should().Be("0.20.2: discontinued, replaced by intl4x");
+        var view = window.GetVisualDescendants().OfType<ArchitectureView>().Single();
+        view.GetVisualDescendants().OfType<Border>().Count(b => b.Name is "PkgRetracted" && b.IsEffectivelyVisible)
+            .Should().Be(2);
+        foreach (var theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+        {
+            Application.Current!.RequestedThemeVariant = theme;
+            Ui.Settle();
+            UiChecks.Check(window).Should().BeEmpty($"the pub packages should fit and remain readable in {theme}");
+        }
+        Application.Current!.RequestedThemeVariant = ThemeVariant.Default;
         window.Close();
     });
 

@@ -454,8 +454,8 @@ public sealed class MissingPartner
 }
 
 /// <summary>
-/// GET …/packages?packages=name@version,…,npm:name@version: newer stable versions, deprecations and known
-/// vulnerabilities, keyed by lower-case name@version (NuGet) and npm:name@version (npm).
+/// GET …/packages?packages=name@version,…,npm:name@version,pub:name@version: newer stable versions, deprecations and known
+/// vulnerabilities, keyed by lower-case name@version (NuGet) and npm:name@version, pub:name@version.
 /// </summary>
 public sealed class PackageMarks
 {
@@ -487,8 +487,14 @@ public sealed class PackageMark
     /// <summary>A newer stable version, when there is one.</summary>
     public string? Latest { get; init; }
 
-    /// <summary>Why the version in use is deprecated, when its registry says so (npm).</summary>
+    /// <summary>
+    /// Why the version in use is deprecated, when its registry says so (npm), or that the package is discontinued and
+    /// what replaces it (pub).
+    /// </summary>
     public string? Deprecated { get; init; }
+
+    /// <summary>The version in use was retracted by its publisher (pub).</summary>
+    public bool Retracted { get; init; }
 
     public IReadOnlyList<Vulnerability> Vulnerabilities { get; init; } = [];
 }

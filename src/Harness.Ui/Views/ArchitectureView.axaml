@@ -173,7 +173,7 @@
           <StackPanel Name="PackagesPanel" Spacing="8" DataContext="{Binding Dependencies}" x:DataType="vm:PackagesTable"
                       IsVisible="{Binding $parent[views:ArchitectureView].((vm:ArchitectureViewModel)DataContext).ShowsPackages}">
             <TextBlock Classes="hint" TextWrapping="Wrap"
-                       Text="The packages the project references directly (NuGet in .csproj files, npm in package.json, pub in pubspec.yaml), once each with the versions its manifests use: whether a newer stable version is published, whether the version in use is deprecated, and its known vulnerabilities." />
+                       Text="The packages the project references directly (NuGet in .csproj files, npm in package.json, pub in pubspec.yaml), once each with the versions its manifests use: whether a newer stable version is published, whether the version in use is deprecated or retracted, and its known vulnerabilities." />
             <TextBlock Name="PackagesEmpty" Classes="empty" Text="{Binding EmptyText}" IsVisible="{Binding IsEmpty}" TextWrapping="Wrap" />
             <WrapPanel ItemSpacing="8" LineSpacing="6" IsVisible="{Binding !IsEmpty}">
               <TextBlock Name="PackagesSummary" Classes="small" Text="{Binding Summary}" TextWrapping="Wrap" VerticalAlignment="Center" />
@@ -229,6 +229,13 @@
                                 <StackPanel Orientation="Horizontal">
                                   <c:Icon Kind="st-warn" />
                                   <TextBlock Text="deprecated" />
+                                </StackPanel>
+                              </Border>
+                              <Border Name="PkgRetracted" Classes="pill deprecated lv-warn" IsVisible="{Binding IsRetracted}" HorizontalAlignment="Left"
+                                      ToolTip.Tip="{Binding RetractedName}" AutomationProperties.Name="{Binding RetractedName}">
+                                <StackPanel Orientation="Horizontal">
+                                  <c:Icon Kind="st-warn" />
+                                  <TextBlock Text="retracted" />
                                 </StackPanel>
                               </Border>
                               <ItemsControl Name="PkgAdvisories" ItemsSource="{Binding Advisories}"

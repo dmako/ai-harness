@@ -196,7 +196,7 @@ internal static class ConfigurationValidation
 
     /// <summary>
     /// The built-in search ([providers.search]): enabled, rg, fd and the routing keys; the built-in package
-    /// providers ([providers.nuget], [providers.npm]): enabled and the routing keys. Nothing to start.
+    /// providers ([providers.nuget], [providers.npm], [providers.pub]): enabled and the routing keys. Nothing to start.
     /// </summary>
     private static void ValidateBuiltIn(string key, ProviderConfiguration provider)
     {
@@ -219,7 +219,7 @@ internal static class ConfigurationValidation
 
         Require(
             key == "providers." + SearchTools.ProviderName,
-            $"{key}: type = \"{SearchTools.ProviderType}\" is the built-in search, [providers.{SearchTools.ProviderName}], or a built-in package provider, [providers.{PackageTools.ProviderName}] or [providers.{PackageTools.NpmProviderName}]"
+            $"{key}: type = \"{SearchTools.ProviderType}\" is the built-in search, [providers.{SearchTools.ProviderName}], or a built-in package provider, [providers.{PackageTools.ProviderName}], [providers.{PackageTools.NpmProviderName}] or [providers.{PackageTools.PubProviderName}]"
         );
         Require(
             provider.Command.Length == 0

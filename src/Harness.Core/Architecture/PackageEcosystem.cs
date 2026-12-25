@@ -94,8 +94,8 @@ public abstract class PackageEcosystem
     public static PackageEcosystem Npm { get; } = new NpmEcosystem();
 
     /// <summary>
-    /// Dart's pub: <see cref="PubVersion"/> and pub_semver constraints (<see cref="PubConstraint"/>); names are
-    /// case-sensitive.
+    /// Dart's pub: <see cref="PubVersion"/> and pub_semver constraints (<see cref="PubConstraint"/>), with
+    /// advisories naming versions in plain order (<see cref="PubAffected"/>); names are case-sensitive.
     /// </summary>
     public static PackageEcosystem Pub { get; } = new PubEcosystem();
 
@@ -182,8 +182,7 @@ public abstract class PackageEcosystem
         public override PackageVersion? InUse(string? declared, bool unresolved = false) =>
             unresolved ? null : PubVersion.Parse(declared);
 
-        public override IPackageVersionRange? AdvisoryRange(string? text) =>
-            string.IsNullOrWhiteSpace(text) ? null : PubConstraint.Parse(text);
+        public override IPackageVersionRange? AdvisoryRange(string? text) => PubAffected.Parse(text);
 
         public override string Key(string name, string version) => "pub:" + name + "@" + version;
     }

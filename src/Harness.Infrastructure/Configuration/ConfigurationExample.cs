@@ -90,9 +90,9 @@ public static partial class ConfigurationExample
         ),
         new(
             "architecture.packages",
-            "newer stable versions and known vulnerabilities of NuGet and npm packages",
+            "newer stable versions and known vulnerabilities of NuGet, npm and pub packages",
             [
-                new("enabled", "true", "false: no package source or npm registry is read"),
+                new("enabled", "true", "false: no package source, npm registry or pub.dev is read"),
                 new("outdated", "false", "true: a package with a newer stable version is an info finding"),
             ]
         ),
@@ -138,6 +138,11 @@ public static partial class ConfigurationExample
             "providers.npm",
             "built-in package_api search and info for npm packages, from the registries .npmrc names",
             [new("enabled", "true", "false turns it off"), new("languages", "[\"typescript\"]", "where it serves")]
+        ),
+        new(
+            "providers.pub",
+            "built-in package_api search and info for Dart's pub packages, from pub.dev",
+            [new("enabled", "true", "false turns it off"), new("languages", "[\"dart\"]", "where it serves")]
         ),
         new(
             "providers.<name>",

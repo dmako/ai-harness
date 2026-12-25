@@ -252,9 +252,10 @@ public sealed partial class FindingSets(
     }
 
     /// <summary>
-    /// Vulnerable NuGet and npm packages (and, when [architecture.packages] outdated is on, outdated ones) of every
+    /// Vulnerable NuGet, npm and pub packages (and, when [architecture.packages] outdated is on, outdated ones) of every
     /// manifest of the package inventory, from the package cache alone: a sync never waits for a package source or
-    /// registry (TASK-0141, npm in TASK-0288). A .csproj manifest's findings keep the keys of its Structure unit.
+    /// registry (TASK-0141, npm in TASK-0288, pub in TASK-0314). A .csproj manifest's findings keep the keys of
+    /// its Structure unit.
     /// </summary>
     private async Task<IReadOnlyList<ArchitectureFinding>> PackageFindingsAsync(
         ArchitectureReader reader,
@@ -275,6 +276,7 @@ public sealed partial class FindingSets(
                 null,
                 globalConfigurationPath,
                 null,
+                PackageLookupMode.CacheOnly,
                 PackageLookupMode.CacheOnly,
                 PackageLookupMode.CacheOnly,
                 token

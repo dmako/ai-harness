@@ -286,6 +286,7 @@ public sealed class UiDetachTests
             start.Environment["CODEX_HOME"] = Path.Combine(Fixture.DirectoryRoot, "codex");
             start.Environment["HARNESS_NUGET_OFFLINE"] = "1";
             start.Environment["HARNESS_NPM_OFFLINE"] = "1";
+            start.Environment["HARNESS_PUB_OFFLINE"] = "1";
             start.Environment["HARNESS_AGENT_MODELS_OFFLINE"] = "1";
             start.Environment["HARNESS_UPDATE_OFFLINE"] = "1";
             using var process = Process.Start(start)!;

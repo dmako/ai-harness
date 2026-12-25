@@ -271,7 +271,7 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
 /// <summary>
 /// Structure, Layers and Packages (app.js viewArchitecture): what the project is built on, its units in layers and its
 /// findings with their triage; the layer graph with selection and the selected unit beside it; the direct packages in
-/// one table with their update task. The packages' marks (NuGet, npm) come after the rest is drawn.
+/// one table with their update task. The packages' marks (NuGet, npm, pub) come after the rest is drawn.
 /// </summary>
 public sealed partial class StructureSection : SectionViewModel
 {
@@ -626,7 +626,7 @@ public sealed partial class StructureSection : SectionViewModel
     }
 
     /// <summary>
-    /// The packages' marks (NuGet and npm), asked once the view is drawn: the view never waits for the package sources.
+    /// The packages' marks (NuGet, npm and pub), asked once the view is drawn: the view never waits for the package sources.
     /// </summary>
     private async Task MarksAsync()
     {

@@ -22,6 +22,9 @@ internal sealed class PubLockFile
     /// <summary>Why nothing is read from it, or null.</summary>
     public string? Problem { get; private set; }
 
+    /// <summary>Every package it records, transitive ones too, by the name pubspecs use.</summary>
+    public IReadOnlyDictionary<string, PubLocked> Packages => _packages;
+
     public PubLocked? Find(string name) => _packages.GetValueOrDefault(name);
 
     /// <summary>

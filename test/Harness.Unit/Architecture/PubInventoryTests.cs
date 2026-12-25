@@ -181,7 +181,7 @@ public sealed class PubInventoryTests
     }
 
     [Fact]
-    public async Task PubPackagesAreAskedAboutNoWhere()
+    public async Task PubPackagesAreLookedUpAndFoundByTheirOwnKeys()
     {
         using var tree = new ReaderTree(new() { ["pubspec.yaml"] = Pubspec, ["pubspec.lock"] = Lock });
         var inventory = Read(tree);
@@ -194,12 +194,21 @@ public sealed class PubInventoryTests
             "",
             PackageLookupMode.Network,
             PackageLookupMode.Network,
+            PackageLookupMode.CacheOnly,
             TestContext.Current.CancellationToken
         );
 
         (lookup.Packages.Count, lookup.Problems.Count, lookup.Notes.Count).Should().Be((0, 0, 0));
         Directory.Exists(Path.Combine(tree.Root, "cache")).Should().BeFalse();
-        RepositoryPackages.Ecosystems(inventory, "http").Should().BeEmpty("package_api serves no pub packages");
+        RepositoryPackages.Ecosystems(inventory, "http").Should().Equal("pub");
+        RepositoryPackages.Ecosystems(inventory, "private_kit").Should().BeEmpty("it is not pub.dev's");
+        RepositoryPackages.Withheld(inventory, "http", "", false).Should().BeEmpty();
+        RepositoryPackages.Withheld(inventory, "private_kit", "", false).Should().Contain("another package server");
+        RepositoryPackages.Withheld(inventory, "git_kit", "nuget", true).Should().Contain("a git dependency");
+        RepositoryPackages.Withheld(inventory, "swapped", "pub", false).Should().Contain("a path dependency");
+        RepositoryPackages.Withheld(inventory, "Shop", "", false).Should().Contain("a package of this repository");
+        RepositoryPackages.Withheld(inventory, "flutter", "", false).Should().Contain("SDK");
+        RepositoryPackages.Withheld(inventory, "flutter", "", true).Should().BeEmpty();
         PackageUpdates.Id(PackageEcosystem.Pub, "http").Should().Be("pub:http");
         PackageUpdates.Parse("pub:http").Should().Be((PackageEcosystem.Pub, "http"));
         PackageUpdates

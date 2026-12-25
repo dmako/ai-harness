@@ -113,7 +113,7 @@ internal sealed partial class UiReadService
                 var users = read.Architecture is { } known
                     ? await PackageUsersAsync(reader, members, id, known, token)
                     : null;
-                // Architecture › Packages lists every manifest's packages, NuGet and npm alike (TASK-0288)
+                // Architecture › Packages lists every manifest's packages, NuGet, npm and pub alike (TASK-0288)
                 var inventory = await reader.InventoryAsync(current, token);
                 return (read, repository, users, inventory);
             },

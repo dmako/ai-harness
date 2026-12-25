@@ -24,7 +24,7 @@ public static class RemovedPacks
 
     /// <summary>
     /// The providers a project's reports speak of (TASK-0246): its enabled providers whose pack still ships, the
-    /// built-in search and the built-in package providers (nuget, npm) unless a table turns one off. Calls recorded
+    /// built-in search and the built-in package providers (nuget, npm, pub) unless a table turns one off. Calls recorded
     /// for any other name (a removed pack, a deleted or disabled table) are history.
     /// </summary>
     public static IReadOnlySet<string> Serving(IReadOnlyDictionary<string, ProviderConfiguration> providers)

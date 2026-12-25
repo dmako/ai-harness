@@ -64,10 +64,29 @@ public sealed partial class PackageInventoryReader
                 {
                     Lock = usable?.Path,
                     Notes = notes.Count is 0 ? null : notes,
+                    Elsewhere = Elsewhere(usable, overridden.Values),
                 }
             );
         }
         return result;
+    }
+
+    /// <summary>
+    /// The packages the lock file, or an override without one, takes from elsewhere than pub.dev, transitive ones too.
+    /// </summary>
+    private static Dictionary<string, string> Elsewhere(PubLockFile? lockFile, IEnumerable<PubDependency> overrides)
+    {
+        var named =
+            lockFile?.Packages.SelectMany(package =>
+                new[] { package.Key, package.Value.Name }.Select(name =>
+                    (Name: name, PubSource(package.Value.Source, package.Value.Url).Source)
+                )
+            )
+            ?? overrides.Select(package => (package.Name, PubSource(package.Source, package.Url).Source));
+        return named
+            .Where(package => package.Source is not PackageSources.Registry)
+            .DistinctBy(package => package.Name, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(package => package.Name, package => package.Source, StringComparer.OrdinalIgnoreCase);
     }
 
     private static InventoryPackage PubPackage(

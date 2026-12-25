@@ -52,7 +52,7 @@ uninstall` alone lets you pick what to remove.
 | `harness update` | Installs the newest release from GitHub over the running harness: the archive for this platform, verified against `SHA256SUMS` before anything changes; each replaced file is moved aside (`NAME.old`, deleted once it no longer runs) and put back if the update fails. Only harness's own files are touched. `--check` only prints this version and the newest one (GitHub is asked every time; offline the newest is unknown). `--prerelease` counts prereleases. After installing, the new harness runs `harness migrate --providers` and the update says which provider versions moved and which were kept. Restart `harness ui` afterwards and run `harness migrate`. |
 | `harness migrate` | After an upgrade: brings the machine (global config, knowledge databases, user-scope MCP entries and hooks) and then every registered project (what `init` does, plus the guidance, hooks and MCP entries it already has) up to date, and syncs every worktree that exists. Projects run in parallel (`--jobs N`, default the processor count up to 4). `--full` makes the syncs full ones, `--dry-run` changes nothing, and `--json` gives a per-project result. It also moves provider versions (Providers › Provider versions); `--providers` does only that. A project's recorded calls of provider packs harness no longer ships (such as `graphify-csharp`) are dropped unless a table still names one; reports only ever count the providers a project serves with. Exits 1 when a project failed or was skipped (its folder is missing; it stays registered). |
 | `harness install` / `uninstall` | In a terminal: the setup wizard. With flags: adds or removes harness in Claude Code / Codex (`--client`, `--scope`, `--dry-run`). |
-| `harness doctor` | Checks the installation, database, clients, hooks, providers, NuGet package sources, npm registries and SCM connections, with a fix for each problem (`--all`: every project on the machine; `--fix roslyn-config` writes the roslyn-backed-mcp settings it proposes, see Providers › Roslyn-Backed-MCP settings; `--fix workspace` loads a workspace that failed to load again, see Providers › Roslyn-Backed-MCP workspace). |
+| `harness doctor` | Checks the installation, database, clients, hooks, providers, NuGet package sources, npm registries, pub.dev and SCM connections, with a fix for each problem (`--all`: every project on the machine; `--fix roslyn-config` writes the roslyn-backed-mcp settings it proposes, see Providers › Roslyn-Backed-MCP settings; `--fix workspace` loads a workspace that failed to load again, see Providers › Roslyn-Backed-MCP workspace). |
 | `harness status` | The project, its Git state, database and clients. |
 | `harness sync` | Refreshes the recorded state (branch, HEAD, files, findings). The Git hooks run it for you. C# files that need the C# server are measured afterwards in the background (see Providers › Background measuring of C#). |
 | `harness instructions` | Adds the harness guidance for agents to AGENTS.md / CLAUDE.md (`--remove`). |
@@ -167,6 +167,9 @@ enabled = true
 
 [providers.npm]                    # built-in package_api search and info for npm packages
 enabled = true
+
+[providers.pub]                    # built-in package_api search and info for Dart's pub packages
+enabled = true
 ```
 
 harness ui's Machine › Tools switches them on and off in the global
@@ -258,15 +261,24 @@ and generated Dart files (`*.g.dart`, `*.freezed.dart`, `*.config.dart`,
   `enabled = false` turns it off. A `[providers.npm]` of another type
   (`type = "mcp"` with a `command`) is a provider of your own and takes the
   name instead.
-- **package_api's `ecosystem`** (`nuget` or `npm`) asks only that
-  ecosystem's provider, as a name such as `react` can exist in both; a
-  package id `npm:react` or `nuget:Newtonsoft.Json` does the same. Another
+- **pub** is built in the same way for Dart: harness answers `search` and
+  `info` for pub packages from pub.dev in a repository with a `pubspec.yaml`
+  in its root or a direct subfolder (see *pub.dev* below). Its table takes
+  the same keys, `languages` defaulting to `["dart"]`; a `[providers.pub]`
+  with a `command` is a provider of your own.
+- **package_api's `ecosystem`** (`nuget`, `npm` or `pub`) asks only that
+  ecosystem's provider, as a name such as `react` can exist in several; a
+  package id `npm:react`, `pub:http` or `nuget:Newtonsoft.Json` does the same. Another
   value is refused with the allowed ones, and `types`, `definition` or
-  `skills` with `ecosystem = "npm"` answer that npm does not offer them.
+  `skills` with `ecosystem = "npm"` or `"pub"` answer that it does not offer them.
   Without it, `info` asks the provider of the one ecosystem whose manifests
   reference the package (the package inventory of Architecture › Packages),
   else every package provider; `search` asks every one, each result naming
-  its provider.
+  its provider. Two rules keep private names in: a package the repository
+  has only as a pub package from elsewhere than pub.dev is asked about
+  nowhere, whatever the ecosystem (see *pub.dev*), and `info` without an
+  ecosystem does not ask pub.dev about a package that only NuGet or npm
+  manifests reference.
 
 ### Roslyn-Backed-MCP settings
 
@@ -773,9 +785,9 @@ without a Dart SDK.
 
 Architecture › Packages lists the direct packages of every `pubspec.yaml`
 (`dependencies` and `dev_dependencies`; folders that are hidden, `build`,
-`ephemeral` or example apps are left out), identified as `pub:name`. They
-are read offline: harness does not ask pub.dev, so they have no newer
-version, advisory or finding.
+`ephemeral` or example apps are left out), identified as `pub:name`.
+Newer versions, retractions and advisories come from pub.dev (*pub.dev*
+below).
 
 - **Version in use:** what `pubspec.lock` records, read from disk up to
   64 MiB: the package's own lock file, or for a member of a pub workspace
@@ -937,12 +949,67 @@ system; npm's `proxy`, `https-proxy` and `strict-ssl` settings are not
 read, and a registry URL with a user in it is not used. An answer has 20 s to
 start (60 s for `package_api`).
 
+### pub.dev
+
+Harness reads the versions and advisories of Dart's pub packages itself from
+`https://pub.dev/`, the one server it asks: `PUB_HOSTED_URL` and other
+package servers are not read, and pub's own cache and its stored tokens never
+are.
+
+- **What is sent:** package names and `package_api`'s search text, with no
+  login, token or cookie. Architecture › Packages, a sync and an update task
+  look up a package only when the inventory has it from pub.dev at a locked
+  version. A redirect to another host is not followed.
+- **What is never sent:** the name of a package from an SDK, Git, a path,
+  another package server or the pub workspace, or the repository's own
+  packages, transitive ones of `pubspec.lock` included. `package_api` checks
+  the name first, for `search` (when the whole text is such a name; SDK
+  names such as `flutter` are allowed there) and every other action,
+  with any `ecosystem` or none, and answers with a note without asking
+  pub.dev, NuGet, npm or a provider of your own. A name that a lock file also
+  records from pub.dev is a public one, and a name that a NuGet or npm
+  manifest also takes from its registry may still be asked about there. When
+  the repository has a `pubspec.yaml` but its packages cannot be read,
+  nothing is asked.
+- **Protocol:** version 2 of pub's repository specification: `GET
+  /api/packages/{name}`; `GET /api/packages/{name}/advisories` only when that
+  answer says the package has advisories; `GET /api/search?q=…`. An answer is
+  read up to 32 MiB and has 20 s to start (60 s for `package_api`).
+- **Newer version:** the highest version above the one in use that is neither
+  a pre-release nor retracted. A retracted version in use is marked
+  *retracted*; a discontinued package is marked *deprecated*, with its
+  replacement when pub.dev names one.
+- **Advisories** are OSV entries; withdrawn ones are ignored. A version is
+  affected when it is in a range (from `introduced`, up to but without
+  `fixed`, or up to and with `last_affected`) or in the listed `versions`,
+  compared in pub's order: a pre-release of the fixed version comes before
+  the fix, so it is affected. The fixed version shown is the first
+  one above the version in use that this advisory does not affect and that is
+  not retracted.
+- **Cache:** `cache/pub/` beside the global configuration (`packages/`,
+  `manifests/`, `search/`), kept as npm's: 24 h, and up to a week for a
+  sync, which reads nothing else. `HARNESS_PUB_OFFLINE=1` keeps every pub
+  lookup to the cache; `[architecture.packages] enabled = false` reads
+  nothing.
+- **Packages view and findings:** marks are asked for and keyed as
+  `pub:name@version`, with `retracted` beside `deprecated`; findings are
+  keyed `kind:<pubspec.yaml path>|<name>` and tasks are linked by
+  `pub:name`, all as for npm.
+- **package_api:** `search` gives names only, as pub.dev does. `info` gives
+  the version, description, repository, publish date, Dart SDK constraint,
+  retraction, discontinuation, the newer version, advisories, dependencies
+  and versions. Without `version` it describes the version the lock file
+  records, else the newest one the declared constraint allows, else the
+  newest stable one; `version` also takes a constraint such as `^1.2.0`.
+- **Doctor:** `pub-registry` checks, for a project with a `pubspec.yaml`,
+  that pub.dev answers an empty search, which names no package.
+
 ### When a package source cannot be read
 
 Architecture › Packages, Machine › Agents and providers, `harness doctor`
-(`package-sources`, `npm-registries`) and `package_api` name the source with
-its URL and give the same reason and fix, for NuGet sources and npm
-registries:
+(`package-sources`, `npm-registries`, `pub-registry`) and `package_api` name
+the source with its URL and give the same reason and fix, for NuGet sources,
+npm registries and pub.dev:
 
 | Reason | What happened | Fix |
 |---|---|---|
@@ -1087,8 +1154,8 @@ network = "info"
 process = "info"
 database = "info"
 
-[architecture.packages]           # NuGet and npm upgrades and vulnerabilities (see Providers)
-enabled = true                    # false: no package source or npm registry is read
+[architecture.packages]           # NuGet, npm and pub upgrades and vulnerabilities (see Providers)
+enabled = true                    # false: no package source, npm registry or pub.dev is read
 outdated = false                  # true: an outdated package is an info finding
 
 [providers.<name>]                # see Providers

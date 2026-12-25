@@ -120,8 +120,9 @@ public sealed record MutationsConfiguration
 }
 
 /// <summary>
-/// NuGet and npm package lookups (TASK-0141, TASK-0287): newer stable versions and known vulnerabilities from the
-/// project's package sources and npm registries, shown in Architecture; vulnerable packages are findings, outdated ones only with Outdated.
+/// NuGet, npm and pub package lookups (TASK-0141, TASK-0287, TASK-0314): newer stable versions and known
+/// vulnerabilities from the project's package sources, npm registries and pub.dev, shown in Architecture; vulnerable
+/// packages are findings, outdated ones only with Outdated.
 /// </summary>
 public sealed record PackagesConfiguration
 {

@@ -94,20 +94,21 @@ public sealed class ProviderReportTests
                 "roslyn-backed-mcp",
                 SearchTools.ProviderName,
                 PackageTools.ProviderName,
-                PackageTools.NpmProviderName
+                PackageTools.NpmProviderName,
+                PackageTools.PubProviderName
             );
         RemovedPacks
             .Serving(new Dictionary<string, ProviderConfiguration> { ["nuget"] = new() { Enabled = false } })
             .Should()
             .BeEquivalentTo(
-                [SearchTools.ProviderName, PackageTools.NpmProviderName],
+                [SearchTools.ProviderName, PackageTools.NpmProviderName, PackageTools.PubProviderName],
                 "a table turning the built-in NuGet provider off is respected"
             );
         RemovedPacks
             .Serving(new Dictionary<string, ProviderConfiguration> { ["npm"] = new() { Enabled = false } })
             .Should()
             .BeEquivalentTo(
-                [SearchTools.ProviderName, PackageTools.ProviderName],
+                [SearchTools.ProviderName, PackageTools.ProviderName, PackageTools.PubProviderName],
                 "a table turning the built-in npm provider off is respected"
             );
         RemovedPacks.Names.Should().Contain("graphify-csharp");

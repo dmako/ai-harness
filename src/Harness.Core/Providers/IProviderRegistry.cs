@@ -64,11 +64,24 @@ public interface IProviderProjectSession
     ) => Task.FromResult<JsonElement?>(null);
 
     /// <summary>
-    /// The package ecosystems (nuget, npm) whose manifests in the repository reference the package directly
+    /// The package ecosystems (nuget, npm, pub) whose manifests in the repository reference the package directly
     /// (TASK-0289): package_api's info asks that ecosystem's provider when only one does.
     /// </summary>
     Task<IReadOnlyList<string>> ReadPackageEcosystemsAsync(string package, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<string>>([]);
+
+    /// <summary>
+    /// Why package_api must not ask any registry about a package name (or a search for just that name): the repository
+    /// uses it only as a pub package from elsewhere than pub.dev, whose name would tell a public server of private
+    /// code (TASK-0314). Empty when it may be asked.
+    /// </summary>
+    /// <param name="ecosystem">The ecosystem asked for; empty for none.</param>
+    Task<string> ReadWithheldPackageAsync(
+        string name,
+        string ecosystem,
+        bool search,
+        CancellationToken cancellationToken
+    ) => Task.FromResult("");
 
     /// <summary>The exact-complexity worker's state for HEAD, or null when it is not enabled.</summary>
     Task<Architecture.ComplexityMetricsStatus?> ReadComplexityMetricsAsync(CancellationToken cancellationToken) =>

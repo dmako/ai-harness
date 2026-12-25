@@ -93,6 +93,13 @@ public sealed record PackageManifest(
     [JsonPropertyName("notes"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? Notes { get; init; }
 
+    /// <summary>
+    /// Packages, direct or not, that pub takes from elsewhere than pub.dev, with their <see cref="PackageSources"/>
+    /// value: what package_api must not ask a registry about.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyDictionary<string, string> Elsewhere { get; init; } = new Dictionary<string, string>();
+
     /// <summary>The ecosystem's rules (NuGet when the name is unknown).</summary>
     [JsonIgnore]
     public PackageEcosystem Rules => PackageEcosystem.Find(Ecosystem) ?? PackageEcosystem.NuGet;
