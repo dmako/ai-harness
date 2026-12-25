@@ -92,6 +92,11 @@ internal static class CloneLexer
 
     internal static List<CodeToken> Tokenize(string source, string language)
     {
+        if (language is "dart")
+        {
+            return DartLexer.Tokenize(source);
+        }
+
         var scanner = new Scanner(source, language);
         while (!scanner.Done)
         {

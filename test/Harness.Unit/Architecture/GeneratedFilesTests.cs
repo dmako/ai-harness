@@ -19,6 +19,8 @@ public sealed class GeneratedFilesTests
     [InlineData("lib/data/order.dart", false)]
     [InlineData("lib/di/config.dart", false)]
     [InlineData("lib/blog.dart", false)]
+    [InlineData("bin/server.dart", false)]
+    [InlineData("bin/server.g.dart", true)]
     public void RecognizesGeneratedDartFiles(string path, bool expected)
     {
         ChangeCoupling.Generated(path).Should().Be(expected);

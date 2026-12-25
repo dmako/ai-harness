@@ -93,6 +93,17 @@ Change coupling combines history and provider evidence to suggest missing usual
 partners. Layering, service and database guesses remain labeled heuristics.
 Coverage gaps do not become negative findings.
 
+Dart is read by its own parts (TASK-0312): `DartLexer` (strings with nested
+`${}`, nested comments, symbols, annotations as one token), `DartTokens`
+(paired brackets, type arguments, parameters) and `DartDeclarations`, which
+walks the file's and each type's declarations in order, so that no constructor
+call or closure in a widget tree is taken for one. The clone extractor and the
+complexity counter share them. A `=>` body is compared as a block returning its
+value and trailing commas are dropped; members are named with their type
+(`InfoRow.build`), as widgets of one file each have a `build`. A `?` is a
+conditional only when a `:` in the same brackets answers it, which tells it from
+nullable types without a parser.
+
 A sync extracts functions only from files that changed (TASK-0105). `CloneCache`
 keeps, per repository, one compressed file beside the global configuration
 (`cache/clones/<root hash>.bin`) holding each file's extracted functions,
@@ -140,11 +151,12 @@ the one around it. Each language follows its usual tool:
 | C# methods and constructors | Roslyn-Backed-MCP (`get_complexity_metrics`) | `if`, `case` label, switch-expression arm, `catch`, `for`/`foreach`/`while` (do-while once), `?:`, `??`, `&&`, `\|\|`; not `?.`/`?[`, `when`, patterns or `??=` |
 | Go functions and methods | gocyclo | `if`, `for`, `case` clause of a `switch` or `select` (not `default`), `&&`, `\|\|` |
 | TypeScript/JavaScript functions, methods and named arrows | ESLint `complexity` | `if`, `for`/`for-in`/`for-of`, `while` (do-while once), `case`, `catch`, `?:`, `&&`, `\|\|`, `??`, `?.`, `&&=`/`\|\|=`/`??=` |
+| Dart members with a body and variables that are closures | ESLint `complexity` | as TypeScript, with collection `if`/`for`, switch-expression arm (not a bare `_`), `on` without `catch`, `?[`, `?..`, `...?` and `?x` elements; not cascades, `when` or an if-case's `case` |
 
-Branches inside C# interpolated strings and JavaScript template literals count
+Branches inside C# and Dart interpolated strings and JavaScript template literals count
 too. `[architecture.complexity]` turns each value into a level for the languages
-it lists (`languages`, by default C#, Go and TypeScript/JavaScript; list only
-`csharp` and `go` to leave TypeScript and JavaScript out). By default, 11–20 is a note, 21–50 a warning and 51
+it lists (`languages`, by default C#, Go, TypeScript/JavaScript and Dart; list only
+some to leave the others out). By default, 11–20 is a note, 21–50 a warning and 51
 or more a problem; below the note threshold nothing is reported. A language's
 own table, such as `[architecture.complexity.typescript]`, overrides any of the
 three thresholds. A finding names its language. Its key names the member and

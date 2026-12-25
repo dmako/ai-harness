@@ -135,15 +135,16 @@ public sealed record PackagesConfiguration
 /// </summary>
 public sealed record ComplexityConfiguration
 {
-    public static IReadOnlyList<string> Known { get; } = ["csharp", "go", "typescript"];
+    public static IReadOnlyList<string> Known { get; } = ["csharp", "go", "typescript", "dart"];
 
-    public string[] Languages { get; set; } = ["csharp", "go", "typescript"];
+    public string[] Languages { get; set; } = ["csharp", "go", "typescript", "dart"];
     public int Note { get; set; } = 11;
     public int Warn { get; set; } = 21;
     public int Problem { get; set; } = 51;
     public ComplexityLevels? Csharp { get; set; }
     public ComplexityLevels? Go { get; set; }
     public ComplexityLevels? Typescript { get; set; }
+    public ComplexityLevels? Dart { get; set; }
     public MetricsConfiguration Metrics { get; set; } = new();
 
     public IReadOnlyDictionary<string, ComplexityThresholds> Thresholds() =>
@@ -156,6 +157,7 @@ public sealed record ComplexityConfiguration
             "csharp" => Csharp,
             "go" => Go,
             "typescript" => Typescript,
+            "dart" => Dart,
             _ => null,
         };
         return new(own?.Note ?? Note, own?.Warn ?? Warn, own?.Problem ?? Problem);

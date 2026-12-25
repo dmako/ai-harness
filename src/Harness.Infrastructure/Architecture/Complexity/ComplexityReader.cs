@@ -12,7 +12,7 @@ public sealed class ComplexityReader(CloneExtractor extractor)
     public const string Measured = "roslyn-backed-mcp/get_complexity_metrics";
 
     /// <summary>
-    /// Findings for the enabled languages (csharp, go, typescript), each with its own thresholds. Exact C# values,
+    /// Findings for the enabled languages (csharp, go, typescript, dart), each with its own thresholds. Exact C# values,
     /// when given (measured by the complexity provider), replace the count of the same C# member; members only the
     /// provider reports (properties, members the count missed) are added.
     /// </summary>
@@ -169,6 +169,9 @@ public sealed class ComplexityReader(CloneExtractor extractor)
                 + " closures).",
             "typescript" => "Counted from its source as ESLint's complexity rule counts it (branches, loops, case,"
                 + " catch, ?:, ?., ?? and &&/||, with the arrows and functions inside it).",
+            "dart" => "Counted from its source as ESLint's complexity rule counts JavaScript (branches and loops, in"
+                + " collections too, case, switch arms, catch, ?:, null-aware operators and &&/||, with its closures and"
+                + " local functions).",
             _ => "Counted from its source as Roslyn-Backed-MCP counts it (branches, loops, case labels, switch"
                 + " arms, catch, ?:, ?? and &&/||, with its lambdas and local functions); the compiler's value can"
                 + " differ by one or two.",

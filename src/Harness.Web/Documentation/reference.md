@@ -769,6 +769,38 @@ without a Dart SDK.
   `main()` in `lib/main.dart` or `lib/main_<flavour>.dart`) is no package of
   others; a Flutter app is a front end in the workspace's system view.
 
+### Dart repeated code and complexity
+
+Repeated code and complex functions are found in Dart as in TypeScript, from
+the source alone. Test files (`test`, `integration_test`, `test_driver`,
+`*_test.dart`), generated files, and `example`, hidden and build folders are
+left out; files in `bin` count.
+
+- **Members:** functions, methods, constructors, getters, setters and
+  operators with a body (a block or `=>`), and variables whose value is a
+  closure. Closures and local functions count toward the member around them.
+- **Complexity** is one, plus one for each:
+  - `if`, `for` and `while` (`do` once), in a collection as in a statement;
+  - `case` of a switch statement and arm of a switch expression, but not
+    `default` or its equal, a bare `_`;
+  - `catch`, and `on Type` without one;
+  - `?:`, `&&` and `||`, in patterns too;
+  - null-aware operator: `??`, `??=`, `?.`, `?[`, `?..`, `...?`, and `?x` in
+    a collection.
+
+  Cascades (`..`), `when` guards, `!` and the `case` of an `if (x case …)`
+  add nothing. Branches inside a string's `${}` count. Null-aware code can
+  score high while it reads easily: raise the thresholds in
+  `[architecture.complexity.dart]` if so.
+- **Repeated code** compares bodies whether written as a block or with `=>`,
+  with or without trailing commas. Left out is what Dart and Flutter have
+  every class write: overrides of the same member (but a widget's `build`
+  copied to another widget is reported), a `copyWith`, `fromJson`, `toJson`,
+  `fromMap`, `toMap`, `props`, `==`, `hashCode` or `toString` that is a
+  single expression, and runs of `X.of(context)` lookups and `super` calls.
+- **Across a workspace,** Dart files copied from one member to another are
+  compared as other code files are.
+
 ### npm registries
 
 Harness reads npm package versions, deprecations, advisories and search
@@ -1003,13 +1035,16 @@ prerelease = false                # true: prereleases count as updates
 response_bytes = 20000            # a list result pages beyond this many bytes; at least 2000
 
 [architecture.complexity]         # cyclomatic complexity of functions
-languages = ["csharp", "go", "typescript"] # list only "csharp", "go" to leave TypeScript/JavaScript out
+languages = ["csharp", "go", "typescript", "dart"] # list only some to leave the others out
 note = 11                         # lowest value reported as a note
 warn = 21                         # ... as a warning
 problem = 51                      # ... as a problem
 
 [architecture.complexity.typescript]  # optional: one language's own thresholds
 warn = 31
+
+[architecture.complexity.dart]        # likewise csharp, go
+note = 15
 
 [architecture.complexity.metrics]     # exact C# values from roslyn-backed-mcp's workspace
 enabled = true                        # false: C# is only counted from source

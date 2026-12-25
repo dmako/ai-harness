@@ -83,7 +83,7 @@ internal static class ConfigurationValidation
         {
             Require(
                 ComplexityConfiguration.Known.Contains(language, StringComparer.Ordinal),
-                "architecture.complexity.languages: unknown language (csharp, go or typescript)"
+                "architecture.complexity.languages: unknown language (csharp, go, typescript or dart)"
             );
         }
         Require(complexity.Metrics.TimeoutMs > 0, "architecture.complexity.metrics.timeout_ms must be > 0");

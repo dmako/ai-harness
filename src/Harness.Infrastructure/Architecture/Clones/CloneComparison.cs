@@ -22,7 +22,7 @@ public static class CloneComparison
             var key = string.Join('\0', input[index].Canonical);
             if (byCanonical.TryGetValue(key, out var previous))
             {
-                if (!Overrides(input[previous], input[index]))
+                if (Copyable(input[previous], input[index]))
                 {
                     groups.Join(previous, index, 1);
                 }
@@ -65,7 +65,7 @@ public static class CloneComparison
     )
     {
         options ??= new();
-        if (Nested(left, right) || Overrides(left, right) || Template(left, right) || OtherLogic(left, right))
+        if (Nested(left, right) || !Copyable(left, right) || Template(left, right) || OtherLogic(left, right))
         {
             return (0, false);
         }
@@ -328,7 +328,16 @@ public static class CloneComparison
         && (left.Line <= right.Line && right.End <= left.End || right.Line <= left.Line && left.End <= right.End);
 
     private static bool Overrides(CloneFunction left, CloneFunction right) =>
-        left.Override && right.Override && left.Name == right.Name;
+        left.Override && right.Override && Member(left) == Member(right);
+
+    /// <summary>
+    /// Whether equal bodies are a copy to report. Overrides of one member are written per type; but a Flutter
+    /// widget is its build method, so two alike are one widget written twice.
+    /// </summary>
+    private static bool Copyable(CloneFunction left, CloneFunction right) =>
+        !Overrides(left, right) || left.Language is "dart" && Member(left) is "build";
+
+    private static string Member(CloneFunction function) => function.Name.Split('.')[^1];
 
     internal static double Alike(IReadOnlyList<string> left, IReadOnlyList<string> right)
     {

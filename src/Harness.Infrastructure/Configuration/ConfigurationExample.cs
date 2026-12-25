@@ -53,8 +53,8 @@ public static partial class ConfigurationExample
             [
                 new(
                     "languages",
-                    "[\"csharp\", \"go\", \"typescript\"]",
-                    "list only \"csharp\", \"go\" to leave TypeScript/JavaScript out"
+                    "[\"csharp\", \"go\", \"typescript\", \"dart\"]",
+                    "list only some to leave the others out"
                 ),
                 new("note", "11", "lowest value reported as a note"),
                 new("warn", "21", "... as a warning"),
@@ -63,7 +63,7 @@ public static partial class ConfigurationExample
         ),
         new(
             "architecture.complexity.typescript",
-            "one language's own thresholds (also csharp, go)",
+            "one language's own thresholds (also csharp, go, dart)",
             [new("note", "11"), new("warn", "31"), new("problem", "51")]
         ),
         new(
@@ -314,10 +314,14 @@ public static partial class ConfigurationExample
         ("update", ["check", "prerelease"]),
         ("mcp", ["response_bytes"]),
         ("architecture", ["complexity", "packages", "mutations"]),
-        ("architecture.complexity", ["languages", "note", "warn", "problem", "csharp", "go", "typescript", "metrics"]),
+        (
+            "architecture.complexity",
+            ["languages", "note", "warn", "problem", "csharp", "go", "typescript", "dart", "metrics"]
+        ),
         ("architecture.complexity.csharp", Levels),
         ("architecture.complexity.go", Levels),
         ("architecture.complexity.typescript", Levels),
+        ("architecture.complexity.dart", Levels),
         ("architecture.complexity.metrics", ["enabled", "timeout_ms"]),
         ("architecture.packages", ["enabled", "outdated"]),
         (

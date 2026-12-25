@@ -765,6 +765,21 @@ public sealed class ArchitectureViewTests
     });
 
     [Fact]
+    public Task ComplexityListsDartFunctionsUnderTheirLanguage() => Ui.RunAsync(async () =>
+    {
+        var api = Api();
+        api.Answers[Root + "/complexity"] = Complexity
+            .Replace("\"language\":\"csharp\"", "\"language\":\"dart\"", StringComparison.Ordinal)
+            .Replace("Rules.Grade", "CartPage.build", StringComparison.Ordinal);
+        var (window, _, model) = await OpenAsync("architecture/complexity", api);
+
+        var dart = Architecture(model).Complexity.Languages.Should().ContainSingle().Subject;
+        dart.Title.Should().Be("Dart");
+        dart.Top[0].Function.Name.Should().Be("CartPage.build");
+        window.Close();
+    });
+
+    [Fact]
     public Task ComplexityRowsShowTheirFindingsTasksAndOfferToMakeOne() => Ui.RunAsync(async () =>
     {
         var api = Api();

@@ -165,13 +165,14 @@ public sealed partial class CloneExtractor
     private sealed class FormWriter(
         List<CodeToken> tokens,
         HashSet<string> locals,
-        Dictionary<string, string>? captured
+        Dictionary<string, string>? captured,
+        bool dart = false
     )
     {
         private readonly Dictionary<string, string> _names = new(StringComparer.Ordinal);
         private readonly List<string> _canonical = [];
         private readonly List<string> _shape = [];
-        private readonly StatementSplitter _splitter = new();
+        private readonly StatementSplitter _splitter = new(dart: dart);
         private readonly Stack<int> _outer = [];
         private int _open;
 
@@ -248,9 +249,16 @@ public sealed partial class CloneExtractor
 
         private void Identifier(int index, CodeToken token)
         {
-            if (CloneLexer.Keywords.Contains(token.Text))
+            if ((dart ? DartTokens.Reserved : CloneLexer.Keywords).Contains(token.Text))
             {
                 Add(token.Text, token.Text, token, false);
+                return;
+            }
+
+            // In Dart a label (name: value) and a member keep the name their owner gave them.
+            if (dart && DartMemberAt(tokens, index))
+            {
+                Add(token.Text, "$", token, false);
                 return;
             }
 

@@ -536,6 +536,10 @@ public sealed partial class BuildReader
                 || part is "build" or "ephemeral" or "node_modules" or "example" or "examples"
             );
 
+    /// <summary>In a test folder of a package anywhere in the repository; test_driver holds a test's app.</summary>
+    internal static bool DartTestFolder(string file) =>
+        file.Split('/').SkipLast(1).TakeWhile(part => part is not "lib").Any(DartTestDirectories.Contains);
+
     private static bool DartTest(string file) =>
         DartTestDirectories.Contains(file.Split('/')[0]) || file.EndsWith("_test.dart", StringComparison.Ordinal);
 }

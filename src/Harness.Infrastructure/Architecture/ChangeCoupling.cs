@@ -217,13 +217,15 @@ public static class ChangeCoupling
     internal static bool Generated(string file)
     {
         var name = Path.GetFileName(file);
+        // A .NET build writes to bin; a Dart package keeps its command-line programs' source there.
+        var dart = name.EndsWith(".dart", StringComparison.OrdinalIgnoreCase);
         return GeneratedSuffixes.Any(suffix => name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
             || name.Contains(".generated.", StringComparison.OrdinalIgnoreCase)
             || file.Split('/')
                 .SkipLast(1)
                 .Any(part =>
                     part.Equals("migrations", StringComparison.OrdinalIgnoreCase)
-                    || part.Equals("bin", StringComparison.OrdinalIgnoreCase)
+                    || !dart && part.Equals("bin", StringComparison.OrdinalIgnoreCase)
                     || part.Equals("obj", StringComparison.OrdinalIgnoreCase)
                 );
     }
