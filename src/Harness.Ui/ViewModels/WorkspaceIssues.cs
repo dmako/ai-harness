@@ -502,7 +502,7 @@ public sealed partial class VersionsSection : SectionViewModel
         foreach (var r in rows)
         {
             var key = r.Kind is "core"
-                ? r.Owner + "\0" + string.Join(";", r.Versions.OrderBy(v => v.Key, StringComparer.Ordinal).Select(v => v.Key + "=" + string.Join(",", v.Value))) + "\0" + r.Published
+                ? r.Owner + "\0" + string.Join(",", r.Unmarked ?? []) + "\0" + string.Join(";", r.Versions.OrderBy(v => v.Key, StringComparer.Ordinal).Select(v => v.Key + "=" + string.Join(",", v.Value))) + "\0" + r.Published
                 : null;
             var prev = key is null ? default : merged.FirstOrDefault(x => x.Key == key);
             if (prev.Names is not null)
@@ -585,7 +585,7 @@ public sealed partial class VersionsSection : SectionViewModel
             }
             var cell = new VersionCell(string.Join(", ", vs), against is not null && vs.Any(v => Versions.Compare(v, against) < 0));
             cells.Add(cell);
-            if (r.Kind is "core")
+            if (r.Kind is "core" && r.Unmarked?.Contains(id) is not true)
             {
                 marks.Add((id, cell, names, vs));
             }

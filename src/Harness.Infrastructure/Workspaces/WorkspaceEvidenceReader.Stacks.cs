@@ -48,6 +48,8 @@ public sealed partial class WorkspaceEvidenceReader
         Dictionary<(string Kind, string Name), Dictionary<string, IReadOnlyList<string>>> rows = [];
         Dictionary<string, string> published = new(StringComparer.Ordinal);
         Dictionary<string, string> owners = new(StringComparer.Ordinal);
+        // by package: the members that use it from a build of another language than .NET
+        Dictionary<string, List<string>> unmarked = new(StringComparer.Ordinal);
         foreach (var member in members)
         {
             var model = await StackAsync(member, token).ConfigureAwait(false);
@@ -76,6 +78,15 @@ public sealed partial class WorkspaceEvidenceReader
                 {
                     Row("core", use.Package)[member.Id] = use.Versions;
                     owners[use.Package] = use.MemberId;
+                    if (model.Build?.Language is not "dotnet")
+                    {
+                        if (!unmarked.TryGetValue(use.Package, out var others))
+                        {
+                            others = [];
+                            unmarked.Add(use.Package, others);
+                        }
+                        others.Add(member.Id);
+                    }
                 }
             }
 
@@ -106,7 +117,10 @@ public sealed partial class WorkspaceEvidenceReader
                     row.Key.Kind is "core" ? owners.GetValueOrDefault(row.Key.Name) : null,
                     version,
                     distinct > 1
-                );
+                )
+                {
+                    Unmarked = row.Key.Kind is "core" ? unmarked.GetValueOrDefault(row.Key.Name) : null,
+                };
             })
             .OrderBy(row =>
                 row.Kind switch

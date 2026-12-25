@@ -142,6 +142,22 @@ public sealed class EvidenceTests
         dependencies.Nodes.Single(node => node.Project is "beta").Library.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task StackRowsOfAnotherLanguagesPackagesAreNotToBeLookedUpOnNuGet()
+    {
+        using var fixture = await WorkspaceFixture.CreateAsync();
+        fixture.Repositories[0].Write("pubspec.yaml", "name: acme_ui\nversion: 2.0.0\n");
+        fixture.Repositories[0].Write("lib/acme_ui.dart", "class AcmeButton {}\n");
+        fixture.Repositories[1].Write("pubspec.yaml", "name: shop\ndependencies:\n  acme_ui: 1.0.0\n");
+        fixture.Repositories[1].Write("lib/main.dart", "import 'package:acme_ui/acme_ui.dart';\nvoid main() {}\n");
+
+        var stack = await new WorkspaceEvidenceReader(fixture.Members).WorkspaceStackAsync(Token);
+
+        var row = stack.Rows.Single(row => row.Kind is "core");
+        row.Name.Should().Be("acme_ui");
+        row.Unmarked.Should().Equal(fixture.Members[1].Id);
+    }
+
     private static void Seed(WorkspaceFixture fixture)
     {
         var library = fixture.Repositories[0];

@@ -10,10 +10,11 @@ namespace Harness.Infrastructure.Architecture;
 /// Every direct package of a repository, per manifest (TASK-0286), whichever language <see cref="BuildReader"/>
 /// picks for Structure and Layers: NuGet packages of each .csproj/.fsproj/.vbproj as <see cref="StaticMsBuild"/>
 /// evaluates them, and npm packages of each package.json outside node_modules and generated folders, at the version
-/// the nearest lock file covering the manifest installs (package-lock.json v1-v3, yarn.lock v1). A manifest without
-/// such a lock file keeps its declared ranges, with no version in use.
+/// the nearest lock file covering the manifest installs (package-lock.json v1-v3, yarn.lock v1), and pub packages of
+/// each pubspec.yaml at the version its pubspec.lock records (TASK-0313). A manifest without such a lock file keeps
+/// its declared ranges, with no version in use.
 /// </summary>
-public sealed class PackageInventoryReader(AnalysisRepository repository, EcosystemReader ecosystem)
+public sealed partial class PackageInventoryReader(AnalysisRepository repository, EcosystemReader ecosystem)
 {
     /// <summary>Lock files by precedence when a folder has several: npm's shrinkwrap wins, as in npm.</summary>
     private static readonly string[] LockNames =
@@ -36,7 +37,7 @@ public sealed class PackageInventoryReader(AnalysisRepository repository, Ecosys
 
     public PackageInventory Read()
     {
-        List<PackageManifest> manifests = [.. NuGet(), .. Npm()];
+        List<PackageManifest> manifests = [.. NuGet(), .. Npm(), .. Pub()];
         return new(manifests.OrderBy(manifest => manifest.Path, WorkspaceNameComparer.Instance).ToArray());
     }
 

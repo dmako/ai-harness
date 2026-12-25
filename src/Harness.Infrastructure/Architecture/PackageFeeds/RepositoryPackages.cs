@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Harness.Core.Architecture;
+using Harness.Core.Providers;
 using Harness.Core.Workspaces;
 
 namespace Harness.Infrastructure.Architecture.PackageFeeds;
@@ -68,14 +69,20 @@ public static class RepositoryPackages
         ];
     }
 
-    /// <summary>The ecosystems (by name: nuget, npm) whose manifests reference the package directly.</summary>
+    /// <summary>
+    /// The ecosystems package_api serves (by name: nuget, npm) whose manifests reference the package directly; pub has
+    /// no package provider.
+    /// </summary>
     public static IReadOnlyList<string> Ecosystems(PackageInventory inventory, string package)
     {
         ArgumentNullException.ThrowIfNull(inventory);
         return
         [
             .. PackageEcosystem
-                .All.Where(ecosystem => Uses(inventory, ecosystem, package).Count > 0)
+                .All.Where(ecosystem =>
+                    PackageTools.Ecosystems.Contains(ecosystem.Name, StringComparer.Ordinal)
+                    && Uses(inventory, ecosystem, package).Count > 0
+                )
                 .Select(ecosystem => ecosystem.Name),
         ];
     }

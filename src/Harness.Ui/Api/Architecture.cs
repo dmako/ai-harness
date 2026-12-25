@@ -39,12 +39,15 @@ public sealed class StructureAnswer
 
     /// <summary>
     /// The update task each package is linked to (Architecture › Packages), by package id: a NuGet package's name, an
-    /// npm package's npm:name.
+    /// npm package's npm:name, a pub package's pub:name.
     /// </summary>
     public IReadOnlyDictionary<string, FindingMark> PackageTasks { get; init; } =
         new Dictionary<string, FindingMark>();
 
-    /// <summary>Every manifest's direct packages (.csproj NuGet, package.json npm), whichever language this is.</summary>
+    /// <summary>
+    /// Every manifest's direct packages (.csproj NuGet, package.json npm, pubspec.yaml pub), whichever language this
+    /// is.
+    /// </summary>
     public PackageInventory? Inventory { get; init; }
 }
 
@@ -54,7 +57,7 @@ public sealed class PackageInventory
     public IReadOnlyList<PackageManifest> Manifests { get; init; } = [];
 }
 
-/// <summary>A .csproj or package.json: its ecosystem (nuget, npm), the lock file its versions came from, its notes.</summary>
+/// <summary>A .csproj, package.json or pubspec.yaml: its ecosystem (nuget, npm, pub), the lock file its versions came from, its notes.</summary>
 public sealed class PackageManifest
 {
     public required string Path { get; init; }
@@ -72,8 +75,11 @@ public sealed class InventoryPackage
     public string Declared { get; init; } = "";
     public string? Version { get; init; }
 
-    /// <summary>registry, workspace, file, git or url.</summary>
+    /// <summary>registry, workspace, file, git, url, sdk, path or hosted (another package server).</summary>
     public string Source { get; init; } = "registry";
+
+    /// <summary>The server of a hosted package.</summary>
+    public string? Registry { get; init; }
 
     public string? Alias { get; init; }
     public string? Section { get; init; }

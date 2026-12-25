@@ -1703,6 +1703,37 @@ public sealed class ArchitectureViewTests
     });
 
     [Fact]
+    public Task PubPackagesAreListedWithTheirSourceAndNotLookedUp() => Ui.RunAsync(async () =>
+    {
+        var data = JsonNode.Parse(Structure)!;
+        data["inventory"] = JsonNode.Parse("""
+            {"manifests":[{"path":"pubspec.yaml","name":"shop","ecosystem":"pub","lock":"pubspec.lock","packages":[
+              {"name":"flutter","declared":"","source":"sdk"},
+              {"name":"git_kit","declared":"","version":"0.3.0","source":"git"},
+              {"name":"http","declared":"^1.2.0","version":"1.2.2+1","source":"registry"},
+              {"name":"local_kit","declared":"","source":"path"},
+              {"name":"private_kit","declared":"^2.0.0","source":"hosted","registry":"https://pub.example.test/"}]}]}
+            """);
+        var api = Api();
+        api.Answers[Root + "/structure"] = data.ToJsonString();
+        var (window, _, model) = await OpenAsync("architecture/packages", api);
+        var table = Architecture(model).Structure.Dependencies;
+        await Ui.UntilAsync(() => table.Rows.Count is 5);
+        Ui.Settle();
+
+        table.Rows.Select(r => (r.Id, r.Version, r.State, r.Reason)).Should().Equal(
+            ("pub:flutter", "sdk", "none", "an SDK dependency, part of the Dart or Flutter SDK"),
+            ("pub:git_kit", "0.3.0", "none", "a git dependency, not from the registry"),
+            ("pub:http", "1.2.2+1", "none", null),
+            ("pub:local_kit", "path", "none", "a path dependency, not from the registry"),
+            ("pub:private_kit", "^2.0.0", "none", "from https://pub.example.test/, not pub.dev"));
+        table.Summary.Should().Be("5 direct packages");
+        table.Notes.Should().Be("Newer versions and vulnerabilities of pub packages are not looked up.");
+        api.GetsWithQuery.Should().NotContain(g => g.StartsWith(Root + "/packages", StringComparison.Ordinal));
+        window.Close();
+    });
+
+    [Fact]
     public Task PackagesOfAMixedRepositoryNameTheirEcosystemAndMarkDeprecatedNpmVersions() => Ui.RunAsync(async () =>
     {
         var api = MixedApi();

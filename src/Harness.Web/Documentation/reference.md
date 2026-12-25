@@ -769,6 +769,33 @@ without a Dart SDK.
   `main()` in `lib/main.dart` or `lib/main_<flavour>.dart`) is no package of
   others; a Flutter app is a front end in the workspace's system view.
 
+### Dart and Flutter packages
+
+Architecture › Packages lists the direct packages of every `pubspec.yaml`
+(`dependencies` and `dev_dependencies`; folders that are hidden, `build`,
+`ephemeral` or example apps are left out), identified as `pub:name`. They
+are read offline: harness does not ask pub.dev, so they have no newer
+version, advisory or finding.
+
+- **Version in use:** what `pubspec.lock` records, read from disk up to
+  64 MiB: the package's own lock file, or for a member of a pub workspace
+  the workspace root's. A lock file of an unrelated project above does not
+  count, and one git does not list (ignored) is not read. Without a lock
+  file, or with a damaged one, the declared constraint is shown and the view
+  says so.
+- **Source:** `sdk:` (Flutter's own packages, shown without a version),
+  `git:`, `path:`, a `hosted:` server other than pub.dev, and another member
+  of the pub workspace are named as such and are never looked up. A package
+  counts as pub.dev's only when `pubspec.yaml` and the lock file both say
+  so.
+- **Overrides:** the lock file already holds the version and source that
+  `dependency_overrides` chose. `pubspec_overrides.yaml` is not read, for the
+  same reason: what it changed is in the lock file, and it is usually local
+  to one machine.
+- **Constraints** are pub's: build metadata takes part in the order
+  (`1.0.0` < `1.0.0+1`), `^0.20.2` means below `0.21.0`, and `<2.0.0`
+  excludes `2.0.0`'s pre-releases.
+
 ### Dart repeated code and complexity
 
 Repeated code and complex functions are found in Dart as in TypeScript, from

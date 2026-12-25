@@ -7,11 +7,15 @@ namespace Harness.Infrastructure.Architecture;
 /// A dependency of a pubspec.yaml: its version constraint ("" without one), where pub takes it from (hosted, sdk,
 /// path or git), whether it is a dev dependency, and its line.
 /// </summary>
-internal sealed record PubDependency(string Name, string Version, string Source, bool Dev, int Line);
+internal sealed record PubDependency(string Name, string Version, string Source, bool Dev, int Line)
+{
+    /// <summary>The package server a hosted dependency names, "" for the default one.</summary>
+    public string Url { get; init; } = "";
+}
 
 /// <summary>
 /// What harness reads of a Dart package's pubspec.yaml: its name and version, the member folders its pub workspace
-/// lists, and its direct dependencies.
+/// lists, its direct dependencies and its dependency_overrides.
 /// </summary>
 internal sealed record Pubspec(
     string Name,
@@ -20,6 +24,11 @@ internal sealed record Pubspec(
     IReadOnlyList<PubDependency> Dependencies
 )
 {
+    public IReadOnlyList<PubDependency> Overrides { get; init; } = [];
+
+    /// <summary>The file has a syntax error: what follows it was not read.</summary>
+    public bool Damaged { get; init; }
+
     /// <summary>
     /// Reads the file from YAML events, without building nodes: sections harness does not know are skipped however
     /// deep they nest, and what was read before a syntax error stays.
@@ -30,6 +39,8 @@ internal sealed record Pubspec(
         var version = "";
         List<string> workspace = [];
         List<PubDependency> dependencies = [];
+        List<PubDependency> overrides = [];
+        var damaged = false;
         try
         {
             var parser = new Parser(new StringReader(text.TrimStart('\uFEFF')));
@@ -55,6 +66,9 @@ internal sealed record Pubspec(
                         case "dev_dependencies":
                             dependencies.AddRange(Section(parser, dev: true));
                             break;
+                        case "dependency_overrides":
+                            overrides.AddRange(Section(parser, dev: false));
+                            break;
                         default:
                             parser.SkipThisAndNestedEvents();
                             break;
@@ -64,12 +78,13 @@ internal sealed record Pubspec(
         }
         catch (YamlException)
         { /* An unreadable rest supplies no evidence. */
+            damaged = true;
         }
-        return new(name, version, workspace, dependencies);
+        return new(name, version, workspace, dependencies) { Overrides = overrides, Damaged = damaged };
     }
 
     /// <summary>The scalar keys of the mapping that comes next; the caller consumes each key's value.</summary>
-    private static IEnumerable<Scalar> Keys(Parser parser)
+    internal static IEnumerable<Scalar> Keys(Parser parser)
     {
         parser.Consume<MappingStart>();
         while (!parser.TryConsume<MappingEnd>(out _))
@@ -87,7 +102,7 @@ internal sealed record Pubspec(
     }
 
     /// <summary>The scalar that comes next; "" for null and for anything but a scalar, which is skipped.</summary>
-    private static string Text(Parser parser)
+    internal static string Text(Parser parser)
     {
         if (!parser.TryConsume<Scalar>(out var scalar))
         {
@@ -129,22 +144,32 @@ internal sealed record Pubspec(
         foreach (var key in Keys(parser))
         {
             var line = checked((int)key.Start.Line);
-            var (version, source) = parser.Accept<MappingStart>(out _) ? Source(parser) : (Text(parser), "hosted");
-            dependencies.Add(new(key.Value, version, source, dev, line));
+            var (version, source, url) = parser.Accept<MappingStart>(out _)
+                ? Source(parser)
+                : (Text(parser), "hosted", "");
+            dependencies.Add(new(key.Value, version, source, dev, line) { Url = url });
         }
         return dependencies;
     }
 
     /// <summary>A dependency written as a mapping: <c>foo: {git: {url: …, path: packages/foo}}</c>.</summary>
-    private static (string Version, string Source) Source(Parser parser)
+    private static (string Version, string Source, string Url) Source(Parser parser)
     {
         var version = "";
         var source = "hosted";
+        var url = "";
         foreach (var key in Keys(parser).Select(key => key.Value))
         {
             if (key is "version")
             {
                 version = Text(parser);
+                continue;
+            }
+
+            // hosted: <url>, or the older hosted: {name: …, url: <url>}
+            if (key is "hosted")
+            {
+                url = parser.Accept<MappingStart>(out _) ? HostedUrl(parser) : Text(parser);
                 continue;
             }
 
@@ -155,6 +180,23 @@ internal sealed record Pubspec(
 
             parser.SkipThisAndNestedEvents();
         }
-        return (version, source);
+        return (version, source, url);
+    }
+
+    private static string HostedUrl(Parser parser)
+    {
+        var url = "";
+        foreach (var key in Keys(parser).Select(key => key.Value))
+        {
+            if (key is "url")
+            {
+                url = Text(parser);
+            }
+            else
+            {
+                parser.SkipThisAndNestedEvents();
+            }
+        }
+        return url;
     }
 }

@@ -183,7 +183,10 @@ internal sealed partial class UiReadService
         var inventory = await InventoryAsync(project, token);
         if (inventory.Manifests.Count is 0)
         {
-            throw new UiRequestException(400, "no package manifest here: no .csproj or package.json declares packages");
+            throw new UiRequestException(
+                400,
+                "no package manifest here: no .csproj, package.json or pubspec.yaml declares packages"
+            );
         }
 
         var linked = PackageUpdates.Links(database, inventory, token);

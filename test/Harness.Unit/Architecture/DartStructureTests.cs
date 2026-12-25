@@ -450,7 +450,7 @@ public sealed class DartStructureTests
                 new PubDependency("any_version", "", "hosted", false, 7),
                 new PubDependency("ranged", ">=1.0.0 <2.0.0", "hosted", false, 8),
                 new PubDependency("shared_ui", "", "git", false, 9),
-                new PubDependency("hosted_one", "^3.0.0", "hosted", false, 13),
+                new PubDependency("hosted_one", "^3.0.0", "hosted", false, 13) { Url = "https://pub.example.invalid" },
                 new PubDependency("local", "", "path", true, 15)
             );
         Pubspec.Parse("name: a\ndependencies:\n  b: ^1.0.0\n  c: [").Name.Should().Be("a");

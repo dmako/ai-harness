@@ -786,7 +786,10 @@ Both marks can be reached with Tab and read by screen readers. Versions
 managed centrally (`Directory.Packages.props`) count; a version harness
 cannot resolve (`$(Property)`, `1.*`, an open range) gets no mark, and
 transitive packages are not looked at (`dotnet list package --vulnerable
---include-transitive` covers those). An npm package is looked up at the
+--include-transitive` covers those). Dart's pub packages are listed in
+Architecture › Packages with the versions their `pubspec.lock` records, but
+harness does not look them up: they get no marks (the reference's *Dart and
+Flutter packages*). An npm package is looked up at the
 version its lock file installs (`package-lock.json`, `npm-shrinkwrap.json`,
 `yarn.lock` v1); without one it shows the range `package.json` declares and
 no marks, and says why (no lock file, or a workspace, file, git or URL
