@@ -453,7 +453,7 @@ public sealed class NpmMetadata(
         settings.AuthoritiesFor(new Uri(registry))?.Key ?? "";
 
     /// <summary>One request per key at a time in this process; later callers wait for the first one's answer.</summary>
-    private static async Task<T> Shared<T>(string key, Func<Task<T>> request)
+    internal static async Task<T> Shared<T>(string key, Func<Task<T>> request)
     {
         var lazy = InFlight.GetOrAdd(key, _ => new Lazy<Task>(request));
         try

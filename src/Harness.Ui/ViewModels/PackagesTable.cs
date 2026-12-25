@@ -35,28 +35,31 @@ public sealed record PackageDependency(
     string? TaskProject
 )
 {
-    /// <summary>The id the server knows it by: a NuGet package's name, an npm package's npm:name.</summary>
+    /// <summary>The id the server knows it by: a NuGet package's name, another's npm:name or pub:name.</summary>
     public string Id { get; init; } = Name;
 
-    /// <summary>NuGet or npm (empty when not known).</summary>
+    /// <summary>NuGet, npm or pub (empty when not known).</summary>
     public string Ecosystem { get; init; } = "";
 
     /// <summary>The repository has packages of more than one ecosystem: each row names its own.</summary>
     public bool ShowsEcosystem { get; init; }
 
-    /// <summary>Why it has no marks: no version in use (no lock file, a floating version) or not from a registry.</summary>
+    /// <summary>Why it has no marks: no version in use (no lock file, a floating version) or its source.</summary>
     public string? Reason { get; init; }
 
-    /// <summary>What the registry says of the deprecated versions in use (npm).</summary>
+    /// <summary>What the registry says of the deprecated versions in use (npm) or a discontinued package (pub).</summary>
     public string? Deprecation { get; init; }
+
+    /// <summary>The versions in use its publisher retracted (pub).</summary>
+    public string? Retracted { get; init; }
 
     /// <summary>Equal when it reads the same, its advisories too, so a reload keeps the row.</summary>
     public bool Equals(PackageDependency? other) =>
         other is not null
         && (Name, Version, Units, State, Latest, TaskId, TaskProject)
             == (other.Name, other.Version, other.Units, other.State, other.Latest, other.TaskId, other.TaskProject)
-        && (Id, Ecosystem, ShowsEcosystem, Reason, Deprecation)
-            == (other.Id, other.Ecosystem, other.ShowsEcosystem, other.Reason, other.Deprecation)
+        && (Id, Ecosystem, ShowsEcosystem, Reason, Deprecation, Retracted)
+            == (other.Id, other.Ecosystem, other.ShowsEcosystem, other.Reason, other.Deprecation, other.Retracted)
         && Advisories.SequenceEqual(other.Advisories);
 
     public override int GetHashCode() => HashCode.Combine(Id, Version, State, Latest, TaskId);
@@ -82,12 +85,16 @@ public sealed record PackageDependency(
             "current" => $"{Name}: {Version} is the newest stable version",
             "newer" => $"{Name}: newer stable version {Latest} (you use {Version})",
             "pending" => $"{Name}: looking up the newest stable version",
+            _ when IsRetracted => $"{Name}: no stable version newer than the retracted {Retracted}",
             _ when Reason is not null => $"{Name}: not looked up, {Reason}",
             _ => $"{Name}: the newest stable version is not known",
         };
 
     public bool IsDeprecated => Deprecation is not null;
     public string DeprecationName => $"{Name}: deprecated: {Deprecation}";
+
+    public bool IsRetracted => Retracted is not null;
+    public string RetractedName => $"{Name}: {Retracted} was retracted by its publisher, use another version";
 
     public bool HasAdvisories => Advisories.Count > 0;
     public string AdvisoriesName =>
@@ -105,8 +112,8 @@ public sealed record PackageDependency(
 }
 
 /// <summary>
-/// Architecture › Packages (TASK-0278, npm in TASK-0288): the repository's direct packages of every manifest (.csproj
-/// NuGet, package.json npm) once each per ecosystem, drawn at once from the structure read; the newest stable
+/// Architecture › Packages (TASK-0278, npm in TASK-0288, pub in TASK-0314): the repository's direct packages of every manifest (.csproj
+/// NuGet, package.json npm, pubspec.yaml pub) once each per ecosystem, drawn at once from the structure read; the newest stable
 /// versions, deprecations and known vulnerabilities fill in when the package sources answer (the marks Structure asks
 /// for after drawing). A Create task makes one task to update the outdated or vulnerable ones, linked to them as a
 /// finding links its task; a linked package shows the task's id, which opens it.
@@ -160,6 +167,7 @@ public sealed partial class PackagesTable(UiServices services, string projectId,
         var newer = Rows.Count(row => row.IsNewer);
         var vulnerable = Rows.Count(row => row.HasAdvisories);
         var deprecated = Rows.Count(row => row.IsDeprecated);
+        var retracted = Rows.Count(row => row.IsRetracted);
         var ecosystems = Rows.GroupBy(row => row.Ecosystem).ToArray();
         Summary =
             Shell.Plural(Rows.Count, "direct package")
@@ -173,9 +181,10 @@ public sealed partial class PackagesTable(UiServices services, string projectId,
                     ? $" · {newer} with a newer stable version · {vulnerable} with known vulnerabilities"
                     : ""
             )
-            + (deprecated > 0 ? $" · {deprecated} deprecated" : "");
+            + (deprecated > 0 ? $" · {deprecated} deprecated" : "")
+            + (retracted > 0 ? $" · {retracted} retracted" : "");
         List<string> notes = [];
-        if (!lookedUp && Rows.Count > 0)
+        if (uses.Count > 0 && uses.All(use => use.Rules is null))
         {
             notes.Add("Newer versions and vulnerabilities are looked up for NuGet packages only.");
         }
@@ -204,7 +213,7 @@ public sealed partial class PackagesTable(UiServices services, string projectId,
 
     /// <summary>
     /// The packages to ask the packages endpoint about, each at a version in use once: name@version (NuGet),
-    /// npm:name@version (npm).
+    /// npm:name@version (npm), pub:name@version (pub).
     /// </summary>
     public static IReadOnlyList<string> Wanted(RepositoryArchitecture? architecture, PackageInventory? inventory) =>
         [
@@ -219,12 +228,14 @@ public sealed partial class PackagesTable(UiServices services, string projectId,
     {
         public static readonly Rules NuGet = new("nuget", "NuGet", StringComparer.OrdinalIgnoreCase, "");
         public static readonly Rules Npm = new("npm", "npm", StringComparer.Ordinal, "npm:");
+        public static readonly Rules Pub = new("pub", "pub", StringComparer.Ordinal, "pub:");
 
         public static Rules? Of(string ecosystem) =>
             ecosystem.ToUpperInvariant() switch
             {
                 "NUGET" => NuGet,
                 "NPM" => Npm,
+                "PUB" => Pub,
                 _ => null,
             };
 
@@ -307,13 +318,42 @@ public sealed partial class PackagesTable(UiServices services, string projectId,
         {
             reason = package.Source switch
             {
+                "sdk" => "an SDK dependency, part of the Dart or Flutter SDK",
+                "hosted" => $"from {package.Registry ?? "another package server"}, not pub.dev",
                 not "registry" => $"a {package.Source} dependency, not from the registry",
-                _ when rules == Rules.Npm && manifest.Lock is null => "no lock file names the version installed",
-                _ when rules == Rules.Npm => $"{manifest.Lock} does not name the version installed",
+                _ when rules != Rules.NuGet && manifest.Lock is null => "no lock file names the version installed",
+                _ when rules != Rules.NuGet => $"{manifest.Lock} does not name the version installed",
                 _ => "no single version in use (a floating version or an unresolved property)",
             };
         }
-        return new Use(rules, display, manifest.Name, package.Name, inUse ?? package.Declared, inUse, reason);
+        return new Use(
+            rules,
+            display,
+            manifest.Name,
+            package.Name,
+            inUse ?? VersionShown(rules, package),
+            inUse,
+            reason
+        );
+    }
+
+    /// <summary>
+    /// What the version column shows of a package without a version in use: what is declared; a pub package from
+    /// elsewhere than pub.dev shows the version its lock file records, else its constraint, else its source.
+    /// </summary>
+    private static string VersionShown(Rules? rules, InventoryPackage package)
+    {
+        if (rules != Rules.Pub || package.Source is "registry")
+        {
+            return package.Declared;
+        }
+
+        if (package.Version is { Length: > 0 } version)
+        {
+            return version;
+        }
+
+        return package.Declared.Length > 0 ? package.Declared : package.Source;
     }
 
     /// <summary>One row per ecosystem and package name, with every version its manifests reference.</summary>
@@ -358,7 +398,17 @@ public sealed partial class PackagesTable(UiServices services, string projectId,
             .Where(v => v.Length > 0)
             .OrderDescending(Comparer<string>.Create(Versions.Compare))
             .FirstOrDefault();
+        var retracted = found
+            .Where(item => item.Mark.Retracted)
+            .Select(item => item.Use.InUse)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
         var state = StateOf(rules, marks, latest, asked.Length, found.Length);
+        if (state is "current" && retracted.Length > 0)
+        {
+            // nothing newer, but a retracted version is no newest stable one
+            state = "unknown";
+        }
         var deprecations = found
             .Where(item => item.Mark.Deprecated is { Length: > 0 })
             .Select(item => $"{item.Use.InUse}: {item.Mark.Deprecated}")
@@ -382,6 +432,7 @@ public sealed partial class PackagesTable(UiServices services, string projectId,
             ShowsEcosystem = several,
             Reason = rules is not null && asked.Length is 0 ? first.Reason : null,
             Deprecation = deprecations.Length > 0 ? string.Join("; ", deprecations) : null,
+            Retracted = retracted.Length > 0 ? string.Join(", ", retracted) : null,
         };
     }
 

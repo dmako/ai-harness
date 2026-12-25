@@ -19,12 +19,21 @@ public static class PackageSources
 
     /// <summary>A tarball URL.</summary>
     public const string Url = "url";
+
+    /// <summary>A package of the Dart or Flutter SDK (pub <c>sdk:</c>).</summary>
+    public const string Sdk = "sdk";
+
+    /// <summary>A local folder of a pub dependency (<c>path:</c>).</summary>
+    public const string Path = "path";
+
+    /// <summary>A package server other than the ecosystem's public registry (pub <c>hosted:</c>).</summary>
+    public const string Hosted = "hosted";
 }
 
 /// <summary>
 /// A direct package of one manifest: the registry name (an npm alias's target), what the manifest declares, and the
-/// version in use when one is known (NuGet: a pinned version; npm: the version the lock file installs), else null,
-/// like a floating NuGet version or an npm range without a lock file.
+/// version in use when one is known (NuGet: a pinned version; npm and pub: the version the lock file installs), else
+/// null, like a floating NuGet version or an npm range without a lock file.
 /// </summary>
 public sealed record InventoryPackage(
     [property: JsonPropertyName("name")] string Name,
@@ -41,7 +50,14 @@ public sealed record InventoryPackage(
     [JsonPropertyName("source")]
     public string Source { get; init; } = PackageSources.Registry;
 
-    /// <summary>The manifest section (npm: dependencies, devDependencies, optionalDependencies, peerDependencies).</summary>
+    /// <summary>The address of the server a <see cref="PackageSources.Hosted"/> package is on.</summary>
+    [JsonPropertyName("registry"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Registry { get; init; }
+
+    /// <summary>
+    /// The manifest section (npm: dependencies, devDependencies, optionalDependencies, peerDependencies; pub:
+    /// dependencies, dev_dependencies).
+    /// </summary>
     [JsonPropertyName("section"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Section { get; init; }
 
@@ -61,7 +77,7 @@ public sealed record InventoryPackage(
 }
 
 /// <summary>
-/// One manifest (a .csproj, a package.json) with its ecosystem and direct packages, the lock file its versions came
+/// One manifest (a .csproj, a package.json, a pubspec.yaml) with its ecosystem and direct packages, the lock file its versions came
 /// from, and notes on what could not be read (a damaged or unsupported lock file).
 /// </summary>
 public sealed record PackageManifest(
@@ -77,6 +93,13 @@ public sealed record PackageManifest(
     [JsonPropertyName("notes"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? Notes { get; init; }
 
+    /// <summary>
+    /// Packages, direct or not, that pub takes from elsewhere than pub.dev, with their <see cref="PackageSources"/>
+    /// value: what package_api must not ask a registry about.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyDictionary<string, string> Elsewhere { get; init; } = new Dictionary<string, string>();
+
     /// <summary>The ecosystem's rules (NuGet when the name is unknown).</summary>
     [JsonIgnore]
     public PackageEcosystem Rules => PackageEcosystem.Find(Ecosystem) ?? PackageEcosystem.NuGet;
@@ -84,8 +107,9 @@ public sealed record PackageManifest(
     /// <summary>
     /// The manifest as a build unit of its path, for the package checks that read units
     /// (<see cref="PackageCheck.Findings"/>): each package at its version in use, else as declared. A package of
-    /// another ecosystem than NuGet without a version in use is unresolved, so its declared text (an npm range, or an
-    /// exact version no lock file confirms) is never taken for one.
+    /// another ecosystem than NuGet without a version in use, or not from the registry, is unresolved, so neither its
+    /// declared text (an npm range, or an exact version no lock file confirms) nor the version of a git, path or other
+    /// server's package is taken for a registry version.
     /// </summary>
     public BuildUnit Unit()
     {
@@ -97,7 +121,8 @@ public sealed record PackageManifest(
                 package.Version ?? (package.Declared.Length is 0 ? null : package.Declared),
                 package.Frameworks,
                 package.Conditional,
-                package.Unresolved || package.Version is null && !nuget
+                package.Unresolved
+                    || !nuget && (package.Version is null || package.Source is not PackageSources.Registry)
             ))
         );
         return unit;

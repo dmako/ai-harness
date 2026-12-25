@@ -47,7 +47,7 @@ internal static class ConfigurationValidation
         "count",
         "confidence",
     ];
-    private static readonly string[] Languages = ["csharp", "typescript", "go", "python", "java"];
+    private static readonly string[] Languages = ["csharp", "typescript", "go", "python", "java", "dart"];
 
     internal static void Validate(HarnessConfiguration configuration)
     {
@@ -63,6 +63,7 @@ internal static class ConfigurationValidation
         );
         ValidateComplexity(configuration.Architecture.Complexity);
         ValidateMutations(configuration.Architecture.Mutations);
+        ValidateDeployment(configuration.Architecture.Deployment);
         ValidateScm(configuration.Scm);
         foreach (var (name, provider) in configuration.Providers.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
@@ -83,7 +84,7 @@ internal static class ConfigurationValidation
         {
             Require(
                 ComplexityConfiguration.Known.Contains(language, StringComparer.Ordinal),
-                "architecture.complexity.languages: unknown language (csharp, go or typescript)"
+                "architecture.complexity.languages: unknown language (csharp, go, typescript or dart)"
             );
         }
         Require(complexity.Metrics.TimeoutMs > 0, "architecture.complexity.metrics.timeout_ms must be > 0");
@@ -115,6 +116,18 @@ internal static class ConfigurationValidation
             Require(
                 MutationsConfiguration.Levels.Contains(level, StringComparer.Ordinal),
                 $"architecture.mutations.{key} must be off, info, warn or problem"
+            );
+        }
+    }
+
+    private static void ValidateDeployment(DeploymentConfiguration deployment)
+    {
+        Require(deployment.TimeoutMs > 0, "architecture.deployment.timeout_ms must be > 0");
+        foreach (var (key, level) in deployment.All())
+        {
+            Require(
+                DeploymentConfiguration.Levels.Contains(level, StringComparer.Ordinal),
+                $"architecture.deployment.{key} must be off, info, warn or problem"
             );
         }
     }
@@ -196,7 +209,7 @@ internal static class ConfigurationValidation
 
     /// <summary>
     /// The built-in search ([providers.search]): enabled, rg, fd and the routing keys; the built-in package
-    /// providers ([providers.nuget], [providers.npm]): enabled and the routing keys. Nothing to start.
+    /// providers ([providers.nuget], [providers.npm], [providers.pub]): enabled and the routing keys. Nothing to start.
     /// </summary>
     private static void ValidateBuiltIn(string key, ProviderConfiguration provider)
     {
@@ -219,7 +232,7 @@ internal static class ConfigurationValidation
 
         Require(
             key == "providers." + SearchTools.ProviderName,
-            $"{key}: type = \"{SearchTools.ProviderType}\" is the built-in search, [providers.{SearchTools.ProviderName}], or a built-in package provider, [providers.{PackageTools.ProviderName}] or [providers.{PackageTools.NpmProviderName}]"
+            $"{key}: type = \"{SearchTools.ProviderType}\" is the built-in search, [providers.{SearchTools.ProviderName}], or a built-in package provider, [providers.{PackageTools.ProviderName}], [providers.{PackageTools.NpmProviderName}] or [providers.{PackageTools.PubProviderName}]"
         );
         Require(
             provider.Command.Length == 0

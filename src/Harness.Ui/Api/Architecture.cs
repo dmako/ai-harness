@@ -21,6 +21,15 @@ public sealed class StructureAnswer
     /// </summary>
     public bool? HasCsharp { get; init; }
 
+    /// <summary>
+    /// What the repository deploys that can be drawn: helm (it has a chart), kubernetes (only applications of Argo CD or
+    /// plain manifests), or empty for nothing; null from a server that does not say.
+    /// </summary>
+    public string? Deployment { get; init; }
+
+    /// <summary>Whether there is code beside what is deployed; null from a server that does not say.</summary>
+    public bool? HasCode { get; init; }
+
     /// <summary>What a C# tool loads (.NET).</summary>
     public string? Input { get; init; }
 
@@ -39,12 +48,15 @@ public sealed class StructureAnswer
 
     /// <summary>
     /// The update task each package is linked to (Architecture › Packages), by package id: a NuGet package's name, an
-    /// npm package's npm:name.
+    /// npm package's npm:name, a pub package's pub:name.
     /// </summary>
     public IReadOnlyDictionary<string, FindingMark> PackageTasks { get; init; } =
         new Dictionary<string, FindingMark>();
 
-    /// <summary>Every manifest's direct packages (.csproj NuGet, package.json npm), whichever language this is.</summary>
+    /// <summary>
+    /// Every manifest's direct packages (.csproj NuGet, package.json npm, pubspec.yaml pub), whichever language this
+    /// is.
+    /// </summary>
     public PackageInventory? Inventory { get; init; }
 }
 
@@ -54,7 +66,7 @@ public sealed class PackageInventory
     public IReadOnlyList<PackageManifest> Manifests { get; init; } = [];
 }
 
-/// <summary>A .csproj or package.json: its ecosystem (nuget, npm), the lock file its versions came from, its notes.</summary>
+/// <summary>A .csproj, package.json or pubspec.yaml: its ecosystem (nuget, npm, pub), the lock file its versions came from, its notes.</summary>
 public sealed class PackageManifest
 {
     public required string Path { get; init; }
@@ -72,8 +84,11 @@ public sealed class InventoryPackage
     public string Declared { get; init; } = "";
     public string? Version { get; init; }
 
-    /// <summary>registry, workspace, file, git or url.</summary>
+    /// <summary>registry, workspace, file, git, url, sdk, path or hosted (another package server).</summary>
     public string Source { get; init; } = "registry";
+
+    /// <summary>The server of a hosted package.</summary>
+    public string? Registry { get; init; }
 
     public string? Alias { get; init; }
     public string? Section { get; init; }
@@ -448,8 +463,8 @@ public sealed class MissingPartner
 }
 
 /// <summary>
-/// GET …/packages?packages=name@version,…,npm:name@version: newer stable versions, deprecations and known
-/// vulnerabilities, keyed by lower-case name@version (NuGet) and npm:name@version (npm).
+/// GET …/packages?packages=name@version,…,npm:name@version,pub:name@version: newer stable versions, deprecations and known
+/// vulnerabilities, keyed by lower-case name@version (NuGet) and npm:name@version, pub:name@version.
 /// </summary>
 public sealed class PackageMarks
 {
@@ -481,8 +496,14 @@ public sealed class PackageMark
     /// <summary>A newer stable version, when there is one.</summary>
     public string? Latest { get; init; }
 
-    /// <summary>Why the version in use is deprecated, when its registry says so (npm).</summary>
+    /// <summary>
+    /// Why the version in use is deprecated, when its registry says so (npm), or that the package is discontinued and
+    /// what replaces it (pub).
+    /// </summary>
     public string? Deprecated { get; init; }
+
+    /// <summary>The version in use was retracted by its publisher (pub).</summary>
+    public bool Retracted { get; init; }
 
     public IReadOnlyList<Vulnerability> Vulnerabilities { get; init; } = [];
 }

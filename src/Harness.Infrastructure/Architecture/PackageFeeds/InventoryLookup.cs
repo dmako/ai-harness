@@ -12,8 +12,9 @@ public readonly record struct WantedPackage(PackageEcosystem Ecosystem, string N
 /// <summary>
 /// Package lookups for a repository's package inventory, every ecosystem at once (TASK-0288): NuGet packages from the
 /// sources the repository's NuGet configuration names, npm packages from the registries each package folder's npm
-/// configuration names (the folders' settings loaded once each). The answer's statuses are keyed by
-/// <see cref="PackageEcosystem.Key"/>, so equal names in NuGet and npm stay apart.
+/// configuration names (the folders' settings loaded once each), pub packages from pub.dev (TASK-0314).
+/// The answer's statuses are keyed by
+/// <see cref="PackageEcosystem.Key"/>, so equal names in two ecosystems stay apart.
 /// </summary>
 public static class InventoryLookup
 {
@@ -47,10 +48,13 @@ public static class InventoryLookup
 
     /// <summary>
     /// The statuses of <paramref name="wanted"/> (every package in use when null): NuGet's read in
-    /// <paramref name="nugetMode"/>, npm's in <paramref name="npmMode"/>; problems and notes of both together.
+    /// <paramref name="nugetMode"/>, npm's in <paramref name="npmMode"/>, pub's in <paramref name="pubMode"/>; problems
+    /// and notes of all together. A pub package is asked about only when the inventory itself has it from pub.dev at that
+    /// version, whatever <paramref name="wanted"/> says: no other name leaves the machine.
     /// </summary>
     /// <param name="root">The repository's root: NuGet settings and each npm package folder are read below it.</param>
     /// <param name="nugetUserFile">The user's NuGet.Config: null for this system's, empty for none.</param>
+    /// <param name="http">The client every ecosystem is read through: null for each one's own.</param>
     public static async Task<PackageLookup> LookupAsync(
         string root,
         PackageInventory inventory,
@@ -59,7 +63,9 @@ public static class InventoryLookup
         string? nugetUserFile,
         PackageLookupMode nugetMode,
         PackageLookupMode npmMode,
-        CancellationToken token
+        PackageLookupMode pubMode,
+        CancellationToken token,
+        HttpClient? http = null
     )
     {
         ArgumentNullException.ThrowIfNull(inventory);
@@ -77,7 +83,7 @@ public static class InventoryLookup
         if (nuget.Length > 0)
         {
             var lookup = await PackageMetadata
-                .For(globalConfigurationPath)
+                .For(globalConfigurationPath, http)
                 .LookupAsync(NuGetSettings.Load(root, nugetUserFile), nuget, nugetMode, token)
                 .ConfigureAwait(false);
             Merge(lookup, statuses, problems, notes);
@@ -94,7 +100,7 @@ public static class InventoryLookup
                     group => Folder(root, group.First().Manifest),
                     StringComparer.Ordinal
                 );
-            var metadata = NpmMetadata.For(globalConfigurationPath);
+            var metadata = NpmMetadata.For(globalConfigurationPath, http);
             Dictionary<string, NpmSettings> settings = new(StringComparer.Ordinal);
             foreach (
                 var group in npm.GroupBy(
@@ -116,6 +122,20 @@ public static class InventoryLookup
                     .ConfigureAwait(false);
                 Merge(lookup, statuses, problems, notes);
             }
+        }
+
+        var ours = used.Select(use => use.Package.Key).ToHashSet(StringComparer.Ordinal);
+        var pub = asked
+            .Where(package => ReferenceEquals(package.Ecosystem, PackageEcosystem.Pub) && ours.Contains(package.Key))
+            .Select(package => (package.Name, package.Version))
+            .ToArray();
+        if (pub.Length > 0)
+        {
+            var lookup = await PubMetadata
+                .For(globalConfigurationPath, http)
+                .LookupAsync(pub, pubMode, token)
+                .ConfigureAwait(false);
+            Merge(lookup, statuses, problems, notes);
         }
 
         return new(

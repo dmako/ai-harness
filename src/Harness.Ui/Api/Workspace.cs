@@ -112,7 +112,8 @@ public sealed class StackVersionRow
     public required string Name { get; init; }
 
     /// <summary>The versions each member uses, by member id.</summary>
-    public IReadOnlyDictionary<string, IReadOnlyList<string>> Versions { get; init; } = new Dictionary<string, IReadOnlyList<string>>();
+    public IReadOnlyDictionary<string, IReadOnlyList<string>> Versions { get; init; } =
+        new Dictionary<string, IReadOnlyList<string>>();
 
     /// <summary>The member whose package it is.</summary>
     public string? Owner { get; init; }
@@ -121,6 +122,9 @@ public sealed class StackVersionRow
     public string? Published { get; init; }
 
     public bool Differ { get; init; }
+
+    /// <summary>The members whose versions are no NuGet packages' and are not looked up.</summary>
+    public IReadOnlyList<string>? Unmarked { get; init; }
 }
 
 /// <summary>GET …/findings: the open findings per member and between them, as each one's last sync recorded them.</summary>

@@ -16,11 +16,13 @@ internal sealed partial class UiReadService
 
     /// <summary>
     /// Newer stable versions, deprecations and known vulnerabilities of the packages named in
-    /// ?packages=name@version,… (NuGet) and npm:name@version (npm) from the sources and registries the project's NuGet
-    /// and npm configurations resolve to (TASK-0141, npm in TASK-0288). The Architecture views ask for it after they
+    /// ?packages=name@version,… (NuGet), npm:name@version (npm) and pub:name@version (pub) from the sources and registries
+    /// the project's NuGet and npm configurations resolve to and pub.dev (TASK-0141, npm in TASK-0288, pub in TASK-0314).
+    /// The Architecture views ask for it after they
     /// have drawn, so they never wait for a package source; the answer is keyed by <see cref="PackageEcosystem.Key"/>
-    /// (NuGet's lower-case name@version, npm:name@version), and sources that cannot be read are its problems.
-    /// HARNESS_NUGET_OFFLINE and HARNESS_NPM_OFFLINE answer from the cache alone.
+    /// (NuGet's lower-case name@version, npm:name@version, pub:name@version), and sources that cannot be read are its
+    /// problems.
+    /// HARNESS_NUGET_OFFLINE, HARNESS_NPM_OFFLINE and HARNESS_PUB_OFFLINE answer from the cache alone.
     /// </summary>
     private async Task<JsonNode?> PackagesAsync(JsonObject project, UiReadRequest request, CancellationToken token)
     {
@@ -91,6 +93,11 @@ internal sealed partial class UiReadService
                 mark["deprecated"] = deprecation;
             }
 
+            if (status.Retracted)
+            {
+                mark["retracted"] = true;
+            }
+
             packages[key] = mark;
         }
 
@@ -113,10 +120,18 @@ internal sealed partial class UiReadService
             notes.Add((JsonNode)NpmOfflineNote);
         }
 
+        if (PubMetadata.Offline && wanted.Any(package => ReferenceEquals(package.Ecosystem, PackageEcosystem.Pub)))
+        {
+            notes.Add((JsonNode)PubOfflineNote);
+        }
+
         return result;
     }
 
-    /// <summary>One package of ?packages=: name@version for NuGet, npm:name@version (a scoped name too) for npm.</summary>
+    /// <summary>
+    /// One package of ?packages=: name@version for NuGet, npm:name@version (a scoped name too) for npm, pub:name@version
+    /// for pub.
+    /// </summary>
     private static WantedPackage? Wanted(string item)
     {
         var (ecosystem, rest) = PackageUpdates.Parse(item);
@@ -148,9 +163,14 @@ internal sealed partial class UiReadService
     private const string NpmOfflineNote =
         "HARNESS_NPM_OFFLINE is set: the npm marks come from the package cache alone, no registry is read";
 
+    private const string PubOfflineNote =
+        "HARNESS_PUB_OFFLINE is set: the pub marks come from the package cache alone, pub.dev is not read";
+
     /// <summary>
-    /// POST packages/task with {"packages":[id,…]} (TASK-0278, npm in TASK-0288): one task to update those of the named
-    /// direct packages (a NuGet package by its name, an npm one as npm:name) that are outdated or vulnerable, with
+    /// POST packages/task with {"packages":[id,…]} (TASK-0278, npm in TASK-0288, pub in TASK-0314): one task
+    /// to update those of the named
+    /// direct packages (a NuGet package by its name, an npm one as npm:name, a pub one as pub:name) that are
+    /// outdated or vulnerable, with
     /// their manifests, current and target versions and advisories, linked through their vulnerable-package and
     /// outdated-package finding keys; the packages already linked to a task are left out. It asks the same sources
     /// the packages endpoint does, which answer from the cache it filled.
@@ -183,7 +203,10 @@ internal sealed partial class UiReadService
         var inventory = await InventoryAsync(project, token);
         if (inventory.Manifests.Count is 0)
         {
-            throw new UiRequestException(400, "no package manifest here: no .csproj or package.json declares packages");
+            throw new UiRequestException(
+                400,
+                "no package manifest here: no .csproj, package.json or pubspec.yaml declares packages"
+            );
         }
 
         var linked = PackageUpdates.Links(database, inventory, token);
@@ -252,8 +275,9 @@ internal sealed partial class UiReadService
         $"the package sources did not answer within {PackagesWait.TotalSeconds:0} s; no marks for now";
 
     /// <summary>
-    /// The packages' versions, deprecations and advisories from the project's NuGet sources and npm registries (the
-    /// cache alone with HARNESS_NUGET_OFFLINE, HARNESS_NPM_OFFLINE); null when they did not answer within
+    /// The packages' versions, deprecations and advisories from the project's NuGet sources, npm registries and
+    /// pub.dev (the cache alone with HARNESS_NUGET_OFFLINE, HARNESS_NPM_OFFLINE, HARNESS_PUB_OFFLINE); null when they did
+    /// not answer within
     /// <see cref="PackagesWait"/>.
     /// </summary>
     private async Task<PackageLookup?> LookupAsync(
@@ -275,6 +299,7 @@ internal sealed partial class UiReadService
                 lifecycle.NuGetUserFile,
                 PackageMetadata.Offline ? PackageLookupMode.CacheOnly : PackageLookupMode.Network,
                 NpmMetadata.Offline ? PackageLookupMode.CacheOnly : PackageLookupMode.Network,
+                PubMetadata.Offline ? PackageLookupMode.CacheOnly : PackageLookupMode.Network,
                 limit.Token
             );
         }

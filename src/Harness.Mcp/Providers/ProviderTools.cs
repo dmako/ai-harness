@@ -349,6 +349,18 @@ public sealed class ProviderTools(
         }
 
         var output = new Dictionary<string, object?> { ["action"] = action };
+        // before any provider is asked: the name of a private pub package goes to no registry
+        if (
+            project is not null
+            && (action is "search" ? query : package) is { Length: > 0 } named
+            && await project.ReadWithheldPackageAsync(named, ecosystem, action is "search", token).ConfigureAwait(false)
+                is { Length: > 0 } withheld
+        )
+        {
+            output["note"] = withheld;
+            return output;
+        }
+
         if (ecosystem.Length > 0 && !await OffersAsync(ecosystem, capability, token).ConfigureAwait(false))
         {
             output["note"] = NotOffered(action, capability, ecosystem);
@@ -356,10 +368,10 @@ public sealed class ProviderTools(
         }
 
         // an ecosystem asked for is the only one asked; else info goes to the one whose manifests reference the package
-        var only = ecosystem;
-        if (only.Length is 0 && action is "info")
+        Func<string, bool>? skip = ecosystem.Length > 0 ? name => name != ecosystem : null;
+        if (ecosystem.Length is 0 && action is "info")
         {
-            only = await ReferencingAsync(package, capability, token).ConfigureAwait(false);
+            skip = await NotReferencingAsync(package, capability, token).ConfigureAwait(false);
         }
 
         var results = await CallAsync(
@@ -372,7 +384,7 @@ public sealed class ProviderTools(
                     Version: version,
                     Type: type
                 ),
-                only.Length > 0 ? name => name != only : null,
+                skip,
                 token
             )
             .ConfigureAwait(false);
@@ -381,9 +393,9 @@ public sealed class ProviderTools(
             output["note"] =
                 "no provider offers "
                 + capability
-                + "; the built-in nuget provider serves C# repositories and the built-in npm provider (search and info)"
-                + " TypeScript/JavaScript ones, unless [providers.nuget] or [providers.npm] enabled = false (see:"
-                + " harness docs providers)";
+                + "; the built-in nuget provider serves C# repositories, the built-in npm provider (search and info)"
+                + " TypeScript/JavaScript ones and the built-in pub provider (search and info) Dart ones, unless"
+                + " [providers.nuget], [providers.npm] or [providers.pub] enabled = false (see: harness docs providers)";
             return output;
         }
         AddPackageResults(output, results);
@@ -396,7 +408,7 @@ public sealed class ProviderTools(
     }
 
     /// <summary>
-    /// The ecosystem argument (nuget, npm), or one a package id names as npm:name or nuget:Name (taken off the
+    /// The ecosystem argument (nuget, npm, pub), or one a package id names as npm:name or nuget:Name (taken off the
     /// package); empty for none. Another value is refused with the allowed ones.
     /// </summary>
     private static string Ecosystem(string given, ref string package)
@@ -462,26 +474,41 @@ public sealed class ProviderTools(
             return $"the {ecosystem} provider does not offer {action} here (see provider_status)";
         }
 
-        var languages = ecosystem == PackageTools.NpmProviderName ? "TypeScript/JavaScript" : "C#";
+        var languages = ecosystem switch
+        {
+            PackageTools.NpmProviderName => "TypeScript/JavaScript",
+            PackageTools.PubProviderName => "Dart",
+            _ => "C#",
+        };
         return $"no {ecosystem} provider is active here: the built-in {ecosystem} provider serves {languages}"
             + $" repositories unless [providers.{ecosystem}] enabled = false (see provider_status)";
     }
 
     /// <summary>
-    /// The one ecosystem whose manifests reference the package, when its provider answers the capability here;
-    /// empty when none or several do, so every active provider is asked.
+    /// The providers not to ask about a package without an ecosystem: all but the one whose manifests reference it, when
+    /// its provider answers the capability here. When none or several do, every active provider is asked, but pub.dev
+    /// not about a package only other ecosystems' manifests use, which may be private there.
     /// </summary>
-    private async Task<string> ReferencingAsync(string package, string capability, CancellationToken token)
+    private async Task<Func<string, bool>?> NotReferencingAsync(
+        string package,
+        string capability,
+        CancellationToken token
+    )
     {
         if (project is null)
         {
-            return "";
+            return null;
         }
 
         var ecosystems = await project.ReadPackageEcosystemsAsync(package, token).ConfigureAwait(false);
-        return ecosystems.Count is 1 && await OffersAsync(ecosystems[0], capability, token).ConfigureAwait(false)
-            ? ecosystems[0]
-            : "";
+        if (ecosystems.Count is 1 && await OffersAsync(ecosystems[0], capability, token).ConfigureAwait(false))
+        {
+            return name => name != ecosystems[0];
+        }
+
+        return ecosystems.Count > 0 && !ecosystems.Contains(PackageTools.PubProviderName, StringComparer.Ordinal)
+            ? name => name is PackageTools.PubProviderName
+            : null;
     }
 
     /// <summary>
@@ -580,9 +607,11 @@ public sealed class ProviderTools(
             output["note"] =
                 "no package provider could answer (errors above): check the package name, version or type, and that "
                 + "the repository's package sources have the package with their credentials (NuGet: the sources "
-                + "nuget.config names; npm: the registries .npmrc names, a scope's own for a scoped name). Else read "
+                + "nuget.config names; npm: the registries .npmrc names, a scope's own for a scoped name; pub: pub.dev). "
+                + "Else read "
                 + "its restored copy (NuGet: ~/.nuget/packages/<id>/<version>/, with its XML docs; npm: "
-                + "node_modules/<name>/ with its .d.ts types), or search_project kind symbol for how this repository "
+                + "node_modules/<name>/ with its .d.ts types; pub: <name>-<version>/ in the "
+                + "pub cache), or search_project kind symbol for how this repository "
                 + "uses it";
         }
     }

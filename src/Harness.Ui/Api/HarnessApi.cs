@@ -17,6 +17,12 @@ public sealed partial class HarnessApi(HttpClient http)
     /// <summary>Lets a host stream a response body as it arrives (the browser's fetch buffers it otherwise).</summary>
     public Action<HttpRequestMessage>? Streaming { get; init; }
 
+    /// <summary>What the hosts set as HttpClient's Timeout: longer than the longest request, a download of charts.</summary>
+    public static readonly TimeSpan Longest = TimeSpan.FromMinutes(6);
+
+    /// <summary>How long a request may take unless it says otherwise: HttpClient's own limit.</summary>
+    private static readonly TimeSpan Usual = TimeSpan.FromSeconds(100);
+
     /// <summary>The Origin to send with writes (http://host:port), for hosts that are not a page of harness ui.</summary>
     public string? Origin { get; init; }
 
@@ -37,7 +43,8 @@ public sealed partial class HarnessApi(HttpClient http)
         string path,
         TBody body,
         System.Text.Json.Serialization.Metadata.JsonTypeInfo<TBody> type,
-        CancellationToken token
+        CancellationToken token,
+        TimeSpan? limit = null
     )
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(body, type) };
@@ -46,7 +53,7 @@ public sealed partial class HarnessApi(HttpClient http)
         {
             request.Headers.Add("Origin", origin);
         }
-        using var response = await SendAsync(request, token);
+        using var response = await SendAsync(request, token, limit: limit);
         await EnsureAsync(response, token);
         var text = await response.Content.ReadAsStringAsync(token);
         try
@@ -89,21 +96,28 @@ public sealed partial class HarnessApi(HttpClient http)
     private async Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
         CancellationToken token,
-        HttpCompletionOption completion = HttpCompletionOption.ResponseContentRead
+        HttpCompletionOption completion = HttpCompletionOption.ResponseContentRead,
+        TimeSpan? limit = null
     )
     {
         // without the query: it may hold what was searched for
         var name = $"{request.Method} /{request.RequestUri!.OriginalString.Split('?')[0].TrimStart('/')}";
+        var most = limit ?? Usual;
+        most = http.Timeout > TimeSpan.Zero && http.Timeout < most ? http.Timeout : most;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
+        if (http.Timeout != most)
+        {
+            stop.CancelAfter(most);
+        }
         try
         {
-            return await http.SendAsync(request, completion, token);
+            return await http.SendAsync(request, completion, stop.Token);
         }
         catch (OperationCanceledException exception) when (!token.IsCancellationRequested)
         {
-            var limit = http.Timeout.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture);
             throw new HarnessApiException(
-                exception.InnerException is TimeoutException
-                    ? $"{name}: no answer within {limit} s"
+                exception.InnerException is TimeoutException || stop.IsCancellationRequested
+                    ? $"{name}: no answer within {most.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture)} s"
                     : $"{name}: the request was cut off",
                 exception
             );
@@ -131,13 +145,16 @@ public sealed partial class HarnessApi(HttpClient http)
         {
             message = response.ReasonPhrase ?? "";
         }
-        throw new HarnessApiException($"{(int)response.StatusCode}: {message}");
+        throw new HarnessApiException($"{(int)response.StatusCode}: {message}") { Status = (int)response.StatusCode };
     }
 }
 
 /// <summary>A harness ui request that failed, with the server's message, or that it got no readable answer.</summary>
 public sealed class HarnessApiException : Exception
 {
+    /// <summary>The answer's HTTP status; 0 when there was no answer or it could not be read.</summary>
+    public int Status { get; init; }
+
     public HarnessApiException()
         : base("harness ui request failed") { }
 

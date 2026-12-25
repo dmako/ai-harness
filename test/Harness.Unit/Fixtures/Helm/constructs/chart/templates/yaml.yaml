@@ -1,0 +1,12 @@
+{{- $parsed := fromYaml .Values.rules }}
+{{- if not (hasKey $parsed "Error") }}
+groups:
+{{ toYaml $parsed.groups | indent 2 }}
+{{- end }}
+broken: {{ (fromYaml "a: [1").Error | empty }}
+scalars:
+{{- toYaml (dict "yes" "yes" "number" "012" "float" 1.5 "int" 3 "null" nil "colon" "a: b" "empty" "" "lines" "a\nb\n" "quote" "it's" "list" (list) "map" (dict) "version" "1.10" "date" "2024-01-01" "large" 1000000) | nindent 2 }}
+json: {{ toJson .Values.defaults | quote }}
+escaped: {{ "<a & b>" | toJson | quote }}
+round: {{ (fromJson "{\"a\": {\"b\": 2}}").a.b }}
+toml: {{ toToml (dict "a" 1 "b" (dict "c" "d")) | quote }}

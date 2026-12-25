@@ -297,6 +297,39 @@ public sealed class UiPackagesTests
         raw.Should().NotContain(Secret);
     }
 
+    [Fact]
+    public async Task PubPackagesShowTheirMarksFromTheCacheAndMakeTheirOwnLinkedUpdateTask()
+    {
+        using var fixture = await Registries.PubDevTests.AppAsync();
+        await Registries.PubDevTests.SeedAsync(Path.Combine(fixture.Global, "config.toml"));
+        await using var server = await UiFixture.StartAsync(fixture);
+        var id = (string)
+            JsonNode.Parse(await server.Client.GetStringAsync("/api/projects", Token))!["projects"]![0]!["id"]!;
+        var api = new HarnessApi(server.Client) { Origin = "http://" + server.Client.BaseAddress!.Authority };
+
+        var marks = await api.PackageMarksAsync(id, ["pub:kit@1.0.0", "pub:acme_hosted@1.0.0"], Token);
+        marks.Packages.Keys.Should().Equal("pub:kit@1.0.0");
+        var kit = marks.Packages["pub:kit@1.0.0"];
+        (kit.Latest, kit.Retracted, kit.Deprecated)
+            .Should()
+            .Be(("1.1.0", true, "discontinued, replaced by better_kit"));
+        kit.Vulnerabilities.Should().ContainSingle(v => v.Severity == "high" && v.Fixed == "1.1.0");
+        marks.Notes.Should().Contain(n => n.Contains("HARNESS_PUB_OFFLINE", StringComparison.Ordinal));
+
+        var made = await api.PackageTaskAsync(id, ["pub:kit"], Token);
+        made.Packages.Should().Equal("pub:kit");
+        var task = (await api.TasksAsync(id, Token)).Tasks.Single(t => t.Id == made.Task);
+        task.Title.Should().Be("Update kit to 1.1.0");
+        task.Goal.Should()
+            .StartWith("Update the pub package kit")
+            .And.Contain("**kit** 1.0.0 → 1.1.0")
+            .And.Contain("GHSA-kit (affects <1.1.0, fixed in 1.1.0)")
+            .And.Contain("deprecated: discontinued, replaced by better_kit")
+            .And.Contain("retracted by its publisher: 1.0.0");
+        task.Scope.Should().BeEquivalentTo("pubspec.yaml", "packages/core/pubspec.yaml");
+        (await api.StructureAsync(id, Token)).PackageTasks["pub:kit"].TaskId.Should().Be(made.Task);
+    }
+
     /// <summary>
     /// A NuGet source and an npm registry whose certificate comes from an unknown CA (TASK-0292): the packages answer
     /// names each with its URL, the reason and the fix, word for word as harness doctor's checks do.

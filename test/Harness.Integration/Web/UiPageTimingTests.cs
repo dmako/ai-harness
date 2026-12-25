@@ -63,6 +63,154 @@ public sealed class UiPageTimingTests(SharedBrowser browser)
         await MeasureAsync(executable, server.Client.BaseAddress!, output);
     }
 
+    /// <summary>
+    /// Architecture › Helm Chart with a chart of 400 resources (TASK-0306): opened, then its graph scrolled with the
+    /// wheel from end to end, a resource selected, and the keyboard's End. The table goes beside the pages' one, as
+    /// <c>name-deployment.md</c>, with a picture of the page at the start, after scrolling and after the selection.
+    /// </summary>
+    [Fact]
+    public async Task AChartOfHundredsOfResourcesOpensAndScrolls()
+    {
+        var output = Environment.GetEnvironmentVariable("HARNESS_UI_PAGE_TIMING") is { Length: > 0 } file
+            ? Path.ChangeExtension(Path.GetFullPath(file), null) + "-deployment"
+            : throw Xunit.Sdk.SkipException.ForSkip("Set HARNESS_UI_PAGE_TIMING to the Markdown file the per-page timing writes.");
+        var executable = Environment.GetEnvironmentVariable("HARNESS_UI_BROWSER") is { Length: > 0 } edge && File.Exists(edge)
+            ? edge
+            : throw Xunit.Sdk.SkipException.ForSkip("Set HARNESS_UI_BROWSER to a Chrome or Edge executable.");
+        using var fixture = await SyncFixture.CreateAsync();
+        WriteLargeChart(fixture);
+        await fixture.CommitAsync("a large chart");
+        await using var server = await UiFixture.StartAsync(fixture, uiBundle: Bundle());
+        var address = server.Client.BaseAddress!;
+        var projects = await server.Client.GetFromJsonAsync<JsonElement>("api/projects", Token);
+        var id = projects.GetProperty("projects")[0].GetProperty("id").GetString();
+        var answer = await server.Client.GetFromJsonAsync<JsonElement>($"api/projects/{id}/helm/deployment?chart=deploy", Token);
+        answer.GetProperty("resources").GetArrayLength().Should().Be(400);
+        var route = $"#/p/{id}/architecture/deployment?environment=default";
+
+        var first = await FirstAsync(executable, address, route);
+        var fromHome = await FromHomeAsync(executable, address, route);
+        var report = new StringBuilder()
+            .AppendLine(CultureInfo.InvariantCulture, $"A chart of 400 resources on {Environment.MachineName}, {DateTimeOffset.UtcNow:yyyy-MM-dd HH:mm} UTC.")
+            .AppendLine()
+            .AppendLine("| Step | Time | Longest gap between two frames | Stalls over 100 ms after |")
+            .AppendLine("| --- | ---: | ---: | --- |")
+            .AppendLine(CultureInfo.InvariantCulture, $"| opened first (runtime to loaded, {first.Visuals} visuals) | {Ms(first.Loaded)} | – | {Stalls(first.Later)} |")
+            .AppendLine(CultureInfo.InvariantCulture, $"| from Home | {Ms(fromHome.Loaded)} | {Ms(fromHome.Longest)} | {Stalls(fromHome.Later)} |")
+            .AppendLine(CultureInfo.InvariantCulture, $"| back again from Home | {Ms(fromHome.Back)} | {Ms(fromHome.BackLongest)} | – |");
+
+        await using var isolated = await browser.OpenAsync(executable, Token);
+        var page = isolated.Page;
+        await page.CommandAsync("Page.enable", new { });
+        await page.CommandAsync("Emulation.setDeviceMetricsOverride", new { width = 1280, height = 900, deviceScaleFactor = 1, mobile = false });
+        await page.CommandAsync("Page.addScriptToEvaluateOnNewDocument", new { source = StallLog.Replace("> 100", "> 0", StringComparison.Ordinal) });
+        await page.CommandAsync("Page.navigate", new { url = address + route });
+        await page.WaitAsync("Object.keys(globalThis.harnessTimings?.pages || {}).length > 0");
+        await Task.Delay(After, Token);
+        await PictureAsync(page, output + "-opened.png");
+        async Task StepAsync(string what, Func<Task> act)
+        {
+            await page.EvaluateAsync("void (__stalls = [])");
+            await act();
+            await Task.Delay(TimeSpan.FromSeconds(1), Token);
+            var longest = await NumberAsync(page, "Math.max(0, ...__stalls.map(s => s.ms))");
+            var over = await NumberAsync(page, "__stalls.filter(s => s.ms > 100).length");
+            report.AppendLine(CultureInfo.InvariantCulture, $"| {what} | – | {Ms(longest)} | {over} |");
+        }
+        const int X = 500;
+        const int Y = 650;
+        await StepAsync("wheel down, 120 notches 30 ms apart", () => WheelAsync(page, X, Y, 120, 120));
+        await PictureAsync(page, output + "-scrolled.png");
+        await StepAsync("wheel back up", () => WheelAsync(page, X, Y, 120, -120));
+        await StepAsync(
+            "a resource selected",
+            async () =>
+            {
+                foreach (var type in new[] { "mouseMoved", "mousePressed", "mouseReleased" })
+                {
+                    var button = type is "mouseMoved" ? "none" : "left";
+                    await page.CommandAsync("Input.dispatchMouseEvent", new { type, x = X, y = Y, button, clickCount = 1 });
+                }
+            }
+        );
+        await PictureAsync(page, output + "-selected.png");
+        await StepAsync(
+            "End, the last resource",
+            async () =>
+            {
+                foreach (var type in new[] { "keyDown", "keyUp" })
+                {
+                    await page.CommandAsync("Input.dispatchKeyEvent", new { type, key = "End", code = "End", windowsVirtualKeyCode = 35 });
+                }
+            }
+        );
+        await PictureAsync(page, output + "-end.png");
+        await File.WriteAllTextAsync(output + ".md", report.ToString(), Token);
+        TestContext.Current.SendDiagnosticMessage(report.ToString());
+    }
+
+    private static async Task WheelAsync(BrowserPage page, int x, int y, int notches, int delta)
+    {
+        for (var i = 0; i < notches; i++)
+        {
+            await page.CommandAsync("Input.dispatchMouseEvent", new { type = "mouseWheel", x, y, deltaX = 0, deltaY = delta });
+            await Task.Delay(30, Token);
+        }
+    }
+
+    private static async Task PictureAsync(BrowserPage page, string file)
+    {
+        var picture = await page.CommandAsync("Page.captureScreenshot", new { format = "png" });
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        await File.WriteAllBytesAsync(file, picture.GetProperty("data").GetBytesFromBase64(), Token);
+    }
+
+    /// <summary>80 applications, each with an Ingress, a Service, a Deployment, a ConfigMap and a volume claim.</summary>
+    private static void WriteLargeChart(SyncFixture fixture)
+    {
+        fixture.Write("deploy/Chart.yaml", "name: large\nversion: 1.0.0\n");
+        fixture.Write("deploy/values.yaml", "count: 80\n");
+        fixture.Write(
+            "deploy/templates/all.yaml",
+            """
+            {{- range $i := until (int .Values.count) }}
+            {{- $name := printf "part-%03d" $i }}
+            ---
+            apiVersion: networking.k8s.io/v1
+            kind: Ingress
+            metadata: {name: {{ $name }}}
+            spec: {rules: [{host: {{ $name }}.example.com, http: {paths: [{path: /, pathType: Prefix, backend: {service: {name: {{ $name }}, port: {number: 80}}}}]}}]}
+            ---
+            apiVersion: v1
+            kind: Service
+            metadata: {name: {{ $name }}}
+            spec: {selector: {app: {{ $name }}}, ports: [{port: 80}]}
+            ---
+            apiVersion: apps/v1
+            kind: Deployment
+            metadata: {name: {{ $name }}}
+            spec:
+              replicas: 2
+              template:
+                metadata: {labels: {app: {{ $name }}}}
+                spec:
+                  containers: [{name: web, image: "registry.example.com/part:1.{{ $i }}", envFrom: [{configMapRef: {name: {{ $name }}}}]}]
+                  volumes: [{name: data, persistentVolumeClaim: {claimName: {{ $name }}}}]
+            ---
+            apiVersion: v1
+            kind: ConfigMap
+            metadata: {name: {{ $name }}}
+            data: {level: info}
+            ---
+            apiVersion: v1
+            kind: PersistentVolumeClaim
+            metadata: {name: {{ $name }}}
+            spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 1Gi}}}
+            {{- end }}
+            """
+        );
+    }
+
     /// <summary>Times every page of the harness ui at <paramref name="address"/> and writes the table.</summary>
     private async Task MeasureAsync(string executable, Uri address, string output)
     {

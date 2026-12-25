@@ -261,7 +261,10 @@ internal sealed partial class UiReadService
     )
     {
         var uses = await PackageUsesAsync(members, reader, token);
-        var issues = uses.GroupBy(u => u.Package, StringComparer.Ordinal).Select(DriftIssue).OfType<JsonObject>();
+        // a pub package is another one than an npm package of its name (intl, path, http)
+        var issues = uses.GroupBy(u => (u.Package, Pub: EcosystemReader.Of(u.Path) is "pub"))
+            .Select(DriftIssue)
+            .OfType<JsonObject>();
         return [.. issues.OrderBy(i => i["title"]!.GetValue<string>(), StringComparer.Ordinal)];
     }
 
@@ -322,7 +325,7 @@ internal sealed partial class UiReadService
     }
 
     // Null unless the package is used at two or more versions by two or more projects.
-    private static JsonObject? DriftIssue(IGrouping<string, PackageUse> package)
+    private static JsonObject? DriftIssue(IGrouping<(string Package, bool Pub), PackageUse> package)
     {
         var versions = package
             .GroupBy(u => u.Version, StringComparer.Ordinal)
@@ -342,13 +345,14 @@ internal sealed partial class UiReadService
             .Distinct(StringComparer.Ordinal)
             .Count();
         var tooling =
-            package.All(u => u.Test) || ToolingPackagenames.Contains(package.Key, StringComparer.OrdinalIgnoreCase);
+            package.All(u => u.Test)
+            || ToolingPackagenames.Contains(package.Key.Package, StringComparer.OrdinalIgnoreCase);
         return Issue(
             "version-drift",
             !tooling && majors > 1 ? "warn" : "info",
-            package.Key,
+            package.Key.Package,
             $"{versions.Length} versions across {projects.Length} projects" + (majors > 1 ? " · different majors" : ""),
-            $"{package.Key} at {versions.Length} versions: "
+            $"{package.Key.Package} at {versions.Length} versions: "
                 + string.Join(
                     ", ",
                     versions.Select(g =>

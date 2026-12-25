@@ -20,7 +20,7 @@ public sealed class CloneCache(string directory)
         : this(directory) => _build = build;
 
     /// <summary>Bump when extraction changes what it produces for the same file.</summary>
-    internal const int ExtractorVersion = 1;
+    internal const int ExtractorVersion = 2;
 
     private const string Magic = "harness-clones";
 

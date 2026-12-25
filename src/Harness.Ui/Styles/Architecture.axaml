@@ -135,7 +135,7 @@
     <Setter Property="Foreground" Value="{DynamicResource Critical}" />
   </Style>
   <!-- Architecture › Packages: the Latest column's tick or exclamation (lv-ok/lv-warn colour the icon), a deprecated
-       npm version's pill like a low advisory's, and the advisories as pills, high and critical ones edged in the danger colour with their words in bold Ink -->
+       npm version's, discontinued pub package's or retracted version's pill like a low advisory's, and the advisories as pills, high and critical ones edged in the danger colour with their words in bold Ink -->
   <Style Selector="Border.pkg-mark">
     <Setter Property="Margin" Value="0,0,4,0" />
     <Setter Property="VerticalAlignment" Value="Center" />
@@ -215,6 +215,30 @@
   </Style>
   <Style Selector="Button.anode.dim">
     <Setter Property="Opacity" Value="0.4" />
+  </Style>
+
+  <!-- how a node differs from the environment it is compared with: in words, the hue only repeats them -->
+  <Style Selector="Button.anode.is-added TextBlock.node-badge">
+    <Setter Property="Foreground" Value="{DynamicResource GoodInk}" />
+  </Style>
+  <Style Selector="Button.anode.is-removed TextBlock.node-badge">
+    <Setter Property="Foreground" Value="{DynamicResource DangerInk}" />
+  </Style>
+  <Style Selector="Button.anode.is-changed TextBlock.node-badge">
+    <Setter Property="Foreground" Value="{DynamicResource GoldInk}" />
+  </Style>
+  <!-- the deployment's choices, and its graph while it still shows the earlier one -->
+  <Style Selector="StackPanel.choice">
+    <Setter Property="Width" Value="260" />
+    <Setter Property="Spacing" Value="4" />
+  </Style>
+  <Style Selector="StackPanel.deployed.stale">
+    <Setter Property="Opacity" Value="0.4" />
+    <Setter Property="IsHitTestVisible" Value="False" />
+  </Style>
+  <Style Selector="SelectableTextBlock.resource-name">
+    <Setter Property="FontSize" Value="{StaticResource TextMd}" />
+    <Setter Property="FontWeight" Value="Bold" />
   </Style>
 
   <Style Selector="Border.smell">

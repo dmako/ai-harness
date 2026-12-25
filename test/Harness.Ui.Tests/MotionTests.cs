@@ -163,11 +163,12 @@ public sealed class MotionTests
     public Task ADialogPopsIn() => Ui.RunAsync(async () =>
     {
         var (window, _, model) = await Ui.OpenMainAsync(1280, 800, address: "#/search", reducedMotion: false);
+        using var faded = RecordFades("dialog", out var seen);
         var open = model.Services.Dialogs.ConfirmAsync(new ConfirmDialog { Title = "Approve?" });
         Ui.Settle();
         var dialog = window.GetVisualDescendants().OfType<Border>().Single(b => b.Classes.Contains("dialog"));
-        dialog.Opacity.Should().BeLessThan(1, "it comes up from below, faded (.dlg[open])");
-        await Ui.UntilAsync(() => dialog.Opacity > 0.999);
+        await Ui.UntilAsync(() => seen.Count > 0 && dialog.Opacity > 0.999);
+        seen.Should().Contain(o => o < 0.5, "it comes up from below, faded (.dlg[open])");
         model.Services.Dialogs.Current!.Cancel();
         await open;
         window.Close();
@@ -182,11 +183,12 @@ public sealed class MotionTests
         var host = new Panel { Children = { layer } };
         Motion.Apply(host, true);
         var window = Ui.Show(host, 600, 300);
+        using var faded = RecordFades("toast", out var seen);
         toasts.Show("Saved");
         Ui.Settle();
         var toast = toasts.Items.Single();
         var pill = layer.GetVisualDescendants().OfType<Border>().Single(b => b.Classes.Contains("toast"));
-        pill.Opacity.Should().BeLessThan(1, "it slides in (toastin)");
+        seen.Should().Contain(o => o < 0.5, "it slides in (toastin)");
 
         await Ui.UntilAsync(() => toast.Leaving);
         toasts.Items.Should().Contain(toast, "it is still there while it fades out");
@@ -194,6 +196,22 @@ public sealed class MotionTests
         await Ui.UntilAsync(() => toasts.Items.Count == 0);
         window.Close();
     });
+
+    /// <summary>
+    /// Records every opacity a border of <paramref name="style"/> takes, until disposed. An entrance lasts a fraction of
+    /// a second: a slow runner can be past it before a test looks once, but it cannot miss a recorded change.
+    /// </summary>
+    private static IDisposable RecordFades(string style, out List<double> seen)
+    {
+        var opacities = seen = [];
+        return Visual.OpacityProperty.Changed.AddClassHandler<Border>((border, change) =>
+        {
+            if (border.Classes.Contains(style))
+            {
+                opacities.Add(change.GetNewValue<double>());
+            }
+        });
+    }
 
     /// <summary>The translate a section's rise animated, if one ran.</summary>
     private static Avalonia.Media.TranslateTransform? Rise(Visual section) =>

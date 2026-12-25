@@ -227,6 +227,7 @@ public sealed partial class WorkspaceEvidenceReader(IReadOnlyList<WorkspaceMembe
         {
             "NuGet" => UsingImport,
             "Go modules" => QuotedImport,
+            "pub" => PackageImport,
             _ => ScriptImport,
         };
         var needles = ImportNeedles(ecosystem, roots);
@@ -250,9 +251,12 @@ public sealed partial class WorkspaceEvidenceReader(IReadOnlyList<WorkspaceMembe
         {
             "NuGet" => "using ",
             "Go modules" => "\"",
+            "pub" => "package:",
             _ => "",
         };
-        return roots.Select(root => (root, prefix + root)).ToArray();
+        // a Dart package's name may start another's: package:ui/ is not package:ui_kit/
+        var suffix = ecosystem is "pub" ? "/" : "";
+        return roots.Select(root => (root, prefix + root + suffix)).ToArray();
     }
 
     /// <summary>
@@ -307,6 +311,7 @@ public sealed partial class WorkspaceEvidenceReader(IReadOnlyList<WorkspaceMembe
         {
             "NuGet" => Path.GetExtension(file).Equals(".cs", StringComparison.OrdinalIgnoreCase),
             "Go modules" => Path.GetExtension(file) is ".go",
+            "pub" => Path.GetExtension(file) is ".dart" && !BuildReader.DartGenerated(file),
             _ => Path.GetExtension(file).ToUpperInvariant() is ".TS" or ".TSX" or ".JS" or ".JSX" or ".MJS",
         };
 
@@ -317,6 +322,9 @@ public sealed partial class WorkspaceEvidenceReader(IReadOnlyList<WorkspaceMembe
 
     [GeneratedRegex("\"([^\"]+)\"", EcosystemReader.RxOptions, 1000)]
     private static partial Regex QuotedImport { get; }
+
+    [GeneratedRegex("['\"]package:([^'\"]+)['\"]", EcosystemReader.RxOptions, 1000)]
+    private static partial Regex PackageImport { get; }
 
     [GeneratedRegex("['\"]([^'\"]+)['\"]", EcosystemReader.RxOptions, 1000)]
     private static partial Regex ScriptImport { get; }

@@ -53,8 +53,8 @@ public static partial class ConfigurationExample
             [
                 new(
                     "languages",
-                    "[\"csharp\", \"go\", \"typescript\"]",
-                    "list only \"csharp\", \"go\" to leave TypeScript/JavaScript out"
+                    "[\"csharp\", \"go\", \"typescript\", \"dart\"]",
+                    "list only some to leave the others out"
                 ),
                 new("note", "11", "lowest value reported as a note"),
                 new("warn", "21", "... as a warning"),
@@ -63,7 +63,7 @@ public static partial class ConfigurationExample
         ),
         new(
             "architecture.complexity.typescript",
-            "one language's own thresholds (also csharp, go)",
+            "one language's own thresholds (also csharp, go, dart)",
             [new("note", "11"), new("warn", "31"), new("problem", "51")]
         ),
         new(
@@ -89,10 +89,35 @@ public static partial class ConfigurationExample
             ]
         ),
         new(
-            "architecture.packages",
-            "newer stable versions and known vulnerabilities of NuGet and npm packages",
+            "architecture.deployment",
+            "problems of the repository's Helm charts, Argo CD applications and manifests; a sync looks without the network",
             [
-                new("enabled", "true", "false: no package source or npm registry is read"),
+                new("enabled", "true", "false: none of them is looked at"),
+                new("timeout_ms", "10000", "what a sync may take for all charts and environments"),
+                new(
+                    "template",
+                    "\"problem\"",
+                    "a template that fails because of the chart: off | info | warn | problem"
+                ),
+                new("dependency", "\"warn\"", "a version range without a Chart.lock, or a lock that does not fit"),
+                new("package", "\"warn\"", "a chart at the repository's root without a .helmignore"),
+                new(
+                    "credential",
+                    "\"warn\"",
+                    "what looks like a plain credential in a value file, manifest or application"
+                ),
+                new("reference", "\"warn\"", "a Service, autoscaler, volume ... whose target is not in the chart"),
+                new("image", "\"warn\"", "an image with the tag latest or none"),
+                new("resources", "\"info\"", "a container without resource requests or limits"),
+                new("probe", "\"info\"", "a container behind a Service without a readiness probe"),
+                new("revision", "\"warn\"", "an Argo CD application whose chart has no exact version"),
+            ]
+        ),
+        new(
+            "architecture.packages",
+            "newer stable versions and known vulnerabilities of NuGet, npm and pub packages",
+            [
+                new("enabled", "true", "false: no package source, npm registry, pub.dev or chart repository is read"),
                 new("outdated", "false", "true: a package with a newer stable version is an info finding"),
             ]
         ),
@@ -140,6 +165,11 @@ public static partial class ConfigurationExample
             [new("enabled", "true", "false turns it off"), new("languages", "[\"typescript\"]", "where it serves")]
         ),
         new(
+            "providers.pub",
+            "built-in package_api search and info for Dart's pub packages, from pub.dev",
+            [new("enabled", "true", "false turns it off"), new("languages", "[\"dart\"]", "where it serves")]
+        ),
+        new(
             "providers.<name>",
             "any provider: every key",
             [
@@ -150,7 +180,7 @@ public static partial class ConfigurationExample
                 new("args", "[\"--mcp\"]"),
                 new("timeout_ms", "10000", "per call; 0 keeps the default"),
                 new("only", "[\"code.symbol_search\"]", "use just these capabilities"),
-                new("languages", "[\"csharp\"]", "answer for these languages only"),
+                new("languages", "[\"csharp\"]", "answer for these only: csharp, typescript, go, python, java, dart"),
                 new("context", "true", "false keeps it out of get_context"),
                 new("dir", "\"project\"", "start it in the project root"),
                 new("freshness", "\"indexed\"", "live | indexed"),
@@ -313,16 +343,36 @@ public static partial class ConfigurationExample
         ("sync", ["ignore"]),
         ("update", ["check", "prerelease"]),
         ("mcp", ["response_bytes"]),
-        ("architecture", ["complexity", "packages", "mutations"]),
-        ("architecture.complexity", ["languages", "note", "warn", "problem", "csharp", "go", "typescript", "metrics"]),
+        ("architecture", ["complexity", "packages", "mutations", "deployment"]),
+        (
+            "architecture.complexity",
+            ["languages", "note", "warn", "problem", "csharp", "go", "typescript", "dart", "metrics"]
+        ),
         ("architecture.complexity.csharp", Levels),
         ("architecture.complexity.go", Levels),
         ("architecture.complexity.typescript", Levels),
+        ("architecture.complexity.dart", Levels),
         ("architecture.complexity.metrics", ["enabled", "timeout_ms"]),
         ("architecture.packages", ["enabled", "outdated"]),
         (
             "architecture.mutations",
             ["enabled", "timeout_ms", "field", "collection", "io", "network", "process", "database"]
+        ),
+        (
+            "architecture.deployment",
+            [
+                "enabled",
+                "timeout_ms",
+                "template",
+                "dependency",
+                "package",
+                "credential",
+                "reference",
+                "image",
+                "resources",
+                "probe",
+                "revision",
+            ]
         ),
         ("providers", null),
         (

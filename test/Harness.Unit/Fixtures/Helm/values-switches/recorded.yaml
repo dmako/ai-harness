@@ -1,0 +1,28 @@
+---
+# Source: switches/charts/both/templates/values.yaml
+chart: both
+values: "{\"global\":{},\"mine\":1}"
+---
+# Source: switches/charts/decided/templates/values.yaml
+chart: decided
+values: "{\"enabled\":true,\"global\":{},\"mine\":1}"
+---
+# Source: switches/charts/filed/templates/values.yaml
+chart: filed
+values: "{\"enabled\":true,\"global\":{},\"mine\":1}"
+---
+# Source: switches/charts/older/templates/values.yaml
+chart: older
+values: "{\"global\":{},\"mine\":1}"
+---
+# Source: switches/charts/started/templates/values.yaml
+chart: started
+values: "{\"enabled\":true,\"global\":{},\"inner\":{\"enabled\":false},\"mine\":1}"
+---
+# Source: switches/charts/text/templates/values.yaml
+chart: text
+values: "{\"enabled\":\"false\",\"global\":{},\"mine\":1}"
+---
+# Source: switches/templates/values.yaml
+chart: switches
+values: "{\"both\":{\"global\":{},\"mine\":1},\"decided\":{\"enabled\":true,\"global\":{},\"mine\":1},\"filed\":{\"enabled\":true,\"global\":{},\"mine\":1},\"later\":{\"enabled\":false},\"older\":{\"global\":{},\"mine\":1},\"started\":{\"enabled\":true,\"global\":{},\"inner\":{\"enabled\":false},\"mine\":1},\"stopped\":{\"enabled\":false},\"tags\":{\"back\":false,\"front\":true},\"text\":{\"enabled\":\"false\",\"global\":{},\"mine\":1}}"

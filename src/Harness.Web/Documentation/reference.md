@@ -52,7 +52,7 @@ uninstall` alone lets you pick what to remove.
 | `harness update` | Installs the newest release from GitHub over the running harness: the archive for this platform, verified against `SHA256SUMS` before anything changes; each replaced file is moved aside (`NAME.old`, deleted once it no longer runs) and put back if the update fails. Only harness's own files are touched. `--check` only prints this version and the newest one (GitHub is asked every time; offline the newest is unknown). `--prerelease` counts prereleases. After installing, the new harness runs `harness migrate --providers` and the update says which provider versions moved and which were kept. Restart `harness ui` afterwards and run `harness migrate`. |
 | `harness migrate` | After an upgrade: brings the machine (global config, knowledge databases, user-scope MCP entries and hooks) and then every registered project (what `init` does, plus the guidance, hooks and MCP entries it already has) up to date, and syncs every worktree that exists. Projects run in parallel (`--jobs N`, default the processor count up to 4). `--full` makes the syncs full ones, `--dry-run` changes nothing, and `--json` gives a per-project result. It also moves provider versions (Providers › Provider versions); `--providers` does only that. A project's recorded calls of provider packs harness no longer ships (such as `graphify-csharp`) are dropped unless a table still names one; reports only ever count the providers a project serves with. Exits 1 when a project failed or was skipped (its folder is missing; it stays registered). |
 | `harness install` / `uninstall` | In a terminal: the setup wizard. With flags: adds or removes harness in Claude Code / Codex (`--client`, `--scope`, `--dry-run`). |
-| `harness doctor` | Checks the installation, database, clients, hooks, providers, NuGet package sources, npm registries and SCM connections, with a fix for each problem (`--all`: every project on the machine; `--fix roslyn-config` writes the roslyn-backed-mcp settings it proposes, see Providers › Roslyn-Backed-MCP settings; `--fix workspace` loads a workspace that failed to load again, see Providers › Roslyn-Backed-MCP workspace). |
+| `harness doctor` | Checks the installation, database, clients, hooks, providers, NuGet package sources, npm registries, pub.dev and SCM connections, with a fix for each problem (`--all`: every project on the machine; `--fix roslyn-config` writes the roslyn-backed-mcp settings it proposes, see Providers › Roslyn-Backed-MCP settings; `--fix workspace` loads a workspace that failed to load again, see Providers › Roslyn-Backed-MCP workspace). |
 | `harness status` | The project, its Git state, database and clients. |
 | `harness sync` | Refreshes the recorded state (branch, HEAD, files, findings). The Git hooks run it for you. C# files that need the C# server are measured afterwards in the background (see Providers › Background measuring of C#). |
 | `harness instructions` | Adds the harness guidance for agents to AGENTS.md / CLAUDE.md (`--remove`). |
@@ -167,6 +167,9 @@ enabled = true
 
 [providers.npm]                    # built-in package_api search and info for npm packages
 enabled = true
+
+[providers.pub]                    # built-in package_api search and info for Dart's pub packages
+enabled = true
 ```
 
 harness ui's Machine › Tools switches them on and off in the global
@@ -182,6 +185,14 @@ fetches and starts at the pinned version, so it needs no install step; a table w
 roslyn-backed-mcp. Every provider also takes
 `enabled = false` and `timeout_ms`. `harness doctor` checks each one and
 says what is missing.
+
+A provider's `languages` limits it to projects that have one of them:
+`csharp`, `typescript`, `go`, `python`, `java` or `dart`. Harness detects
+them from marker files in the repository's root and direct subfolders, such
+as `pubspec.yaml` for Dart and Flutter; the Gradle build in a Flutter app's
+`android` folder does not make it Java. `*_test.dart` files count as tests,
+and generated Dart files (`*.g.dart`, `*.freezed.dart`, `*.config.dart`,
+`*.tailor.dart`, `*.gr.dart`, `*.mocks.dart`) are left out of findings.
 
 - **codebase-memory** answers from an index: if the repository is not
   indexed, doctor says so with the command that indexes it. A repository
@@ -250,15 +261,24 @@ says what is missing.
   `enabled = false` turns it off. A `[providers.npm]` of another type
   (`type = "mcp"` with a `command`) is a provider of your own and takes the
   name instead.
-- **package_api's `ecosystem`** (`nuget` or `npm`) asks only that
-  ecosystem's provider, as a name such as `react` can exist in both; a
-  package id `npm:react` or `nuget:Newtonsoft.Json` does the same. Another
+- **pub** is built in the same way for Dart: harness answers `search` and
+  `info` for pub packages from pub.dev in a repository with a `pubspec.yaml`
+  in its root or a direct subfolder (see *pub.dev* below). Its table takes
+  the same keys, `languages` defaulting to `["dart"]`; a `[providers.pub]`
+  with a `command` is a provider of your own.
+- **package_api's `ecosystem`** (`nuget`, `npm` or `pub`) asks only that
+  ecosystem's provider, as a name such as `react` can exist in several; a
+  package id `npm:react`, `pub:http` or `nuget:Newtonsoft.Json` does the same. Another
   value is refused with the allowed ones, and `types`, `definition` or
-  `skills` with `ecosystem = "npm"` answer that npm does not offer them.
+  `skills` with `ecosystem = "npm"` or `"pub"` answer that it does not offer them.
   Without it, `info` asks the provider of the one ecosystem whose manifests
   reference the package (the package inventory of Architecture › Packages),
   else every package provider; `search` asks every one, each result naming
-  its provider.
+  its provider. Two rules keep private names in: a package the repository
+  has only as a pub package from elsewhere than pub.dev is asked about
+  nowhere, whatever the ecosystem (see *pub.dev*), and `info` without an
+  ecosystem does not ask pub.dev about a package that only NuGet or npm
+  manifests reference.
 
 ### Roslyn-Backed-MCP settings
 
@@ -716,6 +736,110 @@ are out of scope. The built-in nuget provider's `package_api` (see
 *Projects with their own nuget.config*) shares this cache and these
 sources.
 
+### Dart and Flutter structure
+
+Harness reads a Dart repository's structure (Architecture › Structure and
+Layers, `architecture_findings`, the workspace views) from its files alone,
+without a Dart SDK.
+
+- **Units of an app or package:** the folders below `lib`. A folder below
+  `sections`, `features`, `modules` or `domains` is a unit of its own
+  (`sections/home`), and so are the folders of `lib/src` and `lib/app`
+  (`app/router`, `app/theme`). Files directly in `lib` are the unit `lib`.
+  `test`, `integration_test` and `test_driver` are test units, `bin` and
+  `tool` entries.
+- **Units of a pub workspace:** the packages that `workspace:` in the root
+  `pubspec.yaml` lists, by path or glob, and the root when it has code.
+- **Several packages without `workspace:`** (as melos has them): the packages
+  are the units when the root has no code of its own. When the root is an app
+  or a package with code, it keeps its folders and each further package is one
+  unit beside them.
+- **Left out:** `example` folders, hidden and build folders.
+- **References:** imports and exports, `package:<name>/…` of a package in the
+  repository and relative ones, each target of a conditional import included.
+  A `part` file belongs to its library's unit. Generated files (`*.g.dart`,
+  `*.freezed.dart` and the others above) add none. Between packages a
+  dependency in `pubspec.yaml` is one too; a dev dependency is drawn dashed
+  and counts only against *unused*, so packages may use each other in tests.
+- **Layers' roles**, from the lowest, read from the folder or package name:
+
+  | Role | Names such as |
+  |---|---|
+  | base | `core`, `common`, `shared`, `utils`, `models`, `theme`, `l10n` |
+  | domain | `domain`, `usecases` |
+  | data | `data`, `api`, `network`, `repositories`, `services` |
+  | state | `bloc`, `cubit`, `providers`, `view_models` |
+  | ui | `widgets`, `components`, `ui` |
+  | feature, page | a folder of a container; `screens`, `pages`, `presentation` |
+  | app | `app`, `router`, `navigation`, `di` |
+
+  A lower one that references a higher one is a finding. Features and pages
+  rank the same, and app has no rank: a router knows every screen, and every
+  screen navigates by it.
+- **Workspace links:** a repository uses another member's package when a
+  `pubspec.yaml` depends on its name, from pub, Git or a path. An app (a
+  `main()` in `lib/main.dart` or `lib/main_<flavour>.dart`) is no package of
+  others; a Flutter app is a front end in the workspace's system view.
+
+### Dart and Flutter packages
+
+Architecture › Packages lists the direct packages of every `pubspec.yaml`
+(`dependencies` and `dev_dependencies`; folders that are hidden, `build`,
+`ephemeral` or example apps are left out), identified as `pub:name`.
+Newer versions, retractions and advisories come from pub.dev (*pub.dev*
+below).
+
+- **Version in use:** what `pubspec.lock` records, read from disk up to
+  64 MiB: the package's own lock file, or for a member of a pub workspace
+  the workspace root's. A lock file of an unrelated project above does not
+  count, and one git does not list (ignored) is not read. Without a lock
+  file, or with a damaged one, the declared constraint is shown and the view
+  says so.
+- **Source:** `sdk:` (Flutter's own packages, shown without a version),
+  `git:`, `path:`, a `hosted:` server other than pub.dev, and another member
+  of the pub workspace are named as such and are never looked up. A package
+  counts as pub.dev's only when `pubspec.yaml` and the lock file both say
+  so.
+- **Overrides:** the lock file already holds the version and source that
+  `dependency_overrides` chose. `pubspec_overrides.yaml` is not read, for the
+  same reason: what it changed is in the lock file, and it is usually local
+  to one machine.
+- **Constraints** are pub's: build metadata takes part in the order
+  (`1.0.0` < `1.0.0+1`), `^0.20.2` means below `0.21.0`, and `<2.0.0`
+  excludes `2.0.0`'s pre-releases.
+
+### Dart repeated code and complexity
+
+Repeated code and complex functions are found in Dart as in TypeScript, from
+the source alone. Test files (`test`, `integration_test`, `test_driver`,
+`*_test.dart`), generated files, and `example`, hidden and build folders are
+left out; files in `bin` count.
+
+- **Members:** functions, methods, constructors, getters, setters and
+  operators with a body (a block or `=>`), and variables whose value is a
+  closure. Closures and local functions count toward the member around them.
+- **Complexity** is one, plus one for each:
+  - `if`, `for` and `while` (`do` once), in a collection as in a statement;
+  - `case` of a switch statement and arm of a switch expression, but not
+    `default` or its equal, a bare `_`;
+  - `catch`, and `on Type` without one;
+  - `?:`, `&&` and `||`, in patterns too;
+  - null-aware operator: `??`, `??=`, `?.`, `?[`, `?..`, `...?`, and `?x` in
+    a collection.
+
+  Cascades (`..`), `when` guards, `!` and the `case` of an `if (x case …)`
+  add nothing. Branches inside a string's `${}` count. Null-aware code can
+  score high while it reads easily: raise the thresholds in
+  `[architecture.complexity.dart]` if so.
+- **Repeated code** compares bodies whether written as a block or with `=>`,
+  with or without trailing commas. Left out is what Dart and Flutter have
+  every class write: overrides of the same member (but a widget's `build`
+  copied to another widget is reported), a `copyWith`, `fromJson`, `toJson`,
+  `fromMap`, `toMap`, `props`, `==`, `hashCode` or `toString` that is a
+  single expression, and runs of `X.of(context)` lookups and `super` calls.
+- **Across a workspace,** Dart files copied from one member to another are
+  compared as other code files are.
+
 ### npm registries
 
 Harness reads npm package versions, deprecations, advisories and search
@@ -825,12 +949,302 @@ system; npm's `proxy`, `https-proxy` and `strict-ssl` settings are not
 read, and a registry URL with a user in it is not used. An answer has 20 s to
 start (60 s for `package_api`).
 
+### pub.dev
+
+Harness reads the versions and advisories of Dart's pub packages itself from
+`https://pub.dev/`, the one server it asks: `PUB_HOSTED_URL` and other
+package servers are not read, and pub's own cache and its stored tokens never
+are.
+
+- **What is sent:** package names and `package_api`'s search text, with no
+  login, token or cookie. Architecture › Packages, a sync and an update task
+  look up a package only when the inventory has it from pub.dev at a locked
+  version. A redirect to another host is not followed.
+- **What is never sent:** the name of a package from an SDK, Git, a path,
+  another package server or the pub workspace, or the repository's own
+  packages, transitive ones of `pubspec.lock` included. `package_api` checks
+  the name first, for `search` (when the whole text is such a name; SDK
+  names such as `flutter` are allowed there) and every other action,
+  with any `ecosystem` or none, and answers with a note without asking
+  pub.dev, NuGet, npm or a provider of your own. A name that a lock file also
+  records from pub.dev is a public one, and a name that a NuGet or npm
+  manifest also takes from its registry may still be asked about there. When
+  the repository has a `pubspec.yaml` but its packages cannot be read,
+  nothing is asked.
+- **Protocol:** version 2 of pub's repository specification: `GET
+  /api/packages/{name}`; `GET /api/packages/{name}/advisories` only when that
+  answer says the package has advisories; `GET /api/search?q=…`. An answer is
+  read up to 32 MiB and has 20 s to start (60 s for `package_api`).
+- **Newer version:** the highest version above the one in use that is neither
+  a pre-release nor retracted. A retracted version in use is marked
+  *retracted*; a discontinued package is marked *deprecated*, with its
+  replacement when pub.dev names one.
+- **Advisories** are OSV entries; withdrawn ones are ignored. A version is
+  affected when it is in a range (from `introduced`, up to but without
+  `fixed`, or up to and with `last_affected`) or in the listed `versions`,
+  compared in pub's order: a pre-release of the fixed version comes before
+  the fix, so it is affected. The fixed version shown is the first
+  one above the version in use that this advisory does not affect and that is
+  not retracted.
+- **Cache:** `cache/pub/` beside the global configuration (`packages/`,
+  `manifests/`, `search/`), kept as npm's: 24 h, and up to a week for a
+  sync, which reads nothing else. `HARNESS_PUB_OFFLINE=1` keeps every pub
+  lookup to the cache; `[architecture.packages] enabled = false` reads
+  nothing.
+- **Packages view and findings:** marks are asked for and keyed as
+  `pub:name@version`, with `retracted` beside `deprecated`; findings are
+  keyed `kind:<pubspec.yaml path>|<name>` and tasks are linked by
+  `pub:name`, all as for npm.
+- **package_api:** `search` gives names only, as pub.dev does. `info` gives
+  the version, description, repository, publish date, Dart SDK constraint,
+  retraction, discontinuation, the newer version, advisories, dependencies
+  and versions. Without `version` it describes the version the lock file
+  records, else the newest one the declared constraint allows, else the
+  newest stable one; `version` also takes a constraint such as `^1.2.0`.
+- **Doctor:** `pub-registry` checks, for a project with a `pubspec.yaml`,
+  that pub.dev answers an empty search, which names no package.
+
+### Helm charts: environments, resources and links
+
+harness ui's server renders a repository's charts itself, without `helm`, a
+cluster or the network, and answers what a chart deploys in each environment. It
+changes nothing in the repository.
+
+- **Environments** are found from the files in the chart's folder. Each is used
+  over the chart's own `values.yaml`:
+
+  | Found | Environment | Value files |
+  |---|---|---|
+  | always | `default` | none |
+  | `values-dev.yaml`, `values.dev.yaml` (or `.yml`) | `dev` | that file |
+  | a folder `dev/` of value files | `dev` | all YAML files directly in it, by name |
+  | a folder `ephemeral/` with only `base.yaml` | `ephemeral`, over `dev` | those of `dev/`, then its own |
+
+- **A folder counts** when at least one of its files sets a top-level value
+  that the chart knows: from `values.yaml`, from `.Values.…` in its templates,
+  or a dependency's name. Not taken: folders starting with a dot, `templates`,
+  `charts`, `crds`, another chart, folders with Kubernetes manifests, and
+  folders that a template reads with `.Files`.
+- **A layer:** a folder whose files are all called `base`, `common`, `shared`,
+  `default(s)`, `layer`, `overlay` or `override(s)` is only a part. It is put over
+  the folder it shares most keys with (at least half of its own), and its
+  `kind` is `layer`. When no folder fits, it is an environment like any other.
+  Values that a deployment tool adds on top are not known to harness, so an
+  environment that is switched on there can look empty here.
+- **Names:** the release is named after the chart and installed in the namespace
+  `default`; the real ones are not in the repository.
+- **Resources:** each has its kind, name, namespace, template, facts (images,
+  replicas, ports, hosts, keys and so on) and a `group`: `entry`, `service`,
+  `workload`, `configuration`, `storage`, `access` or `other`. `known` is false
+  for a kind harness does not know. `origin` is `declared`, `made` (another
+  resource creates it, such as the Secret of an ExternalSecret) or `external`
+  (only referred to). The `id` is the same in every environment.
+- **Links** go from the resource that names or selects to the other one:
+
+  | `kind` | From | To |
+  |---|---|---|
+  | `routes` | Ingress, Traefik's IngressRoute (TCP, UDP) and TraefikService, routes of the Gateway API | Service, TraefikService, Middleware, Gateway |
+  | `selects` | Service | workloads its labels fit |
+  | `uses` | workload, entry, account, ExternalSecret, Certificate, volume claim | ConfigMap, Secret, volume claim, ServiceAccount, secret store, issuer, volume |
+  | `scales` | HorizontalPodAutoscaler, VerticalPodAutoscaler, KEDA's ScaledObject | its target |
+  | `protects`, `restricts` | PodDisruptionBudget, NetworkPolicy | workloads they select |
+  | `binds` | RoleBinding, ClusterRoleBinding | role, ServiceAccount |
+  | `makes` | ExternalSecret, SealedSecret, Certificate, StatefulSet | Secret, volume claim |
+
+  A selector that fits nothing leads to an external `Pod` named by the selector.
+- **Secrets:** the values of a Secret are removed as soon as the chart is
+  rendered, before anything is kept or answered; its keys stay with
+  `(hidden)`. This covers Secrets in lists, in other resources and in text,
+  templates of an ExternalSecret or SealedSecret, and kubectl's
+  `last-applied-configuration`. The reason of a failed template is left out when
+  it quotes a value that may be secret. Values in a ConfigMap, a container's
+  `env`, `args` or an annotation are shown as they are.
+- **Comparing** two environments names the resources added, removed and changed,
+  with the fields. That Secrets have the same keys is compared, but not
+  their values; `secrets` names those Secrets. `incomplete` says that a
+  failure or a missing dependency may explain a difference.
+- **Kept in memory** until the repository or the cache of downloaded charts
+  changes; nothing is written to disk.
+- **Limits:** 2,000 declared resources, 10,000 links and 4 MiB of YAML for one
+  resource; `cut` says that something is left out. A resource lists at most 50
+  images, ports, hosts or keys; its YAML has them all. A render takes at most 20
+  seconds.
+- **HTTP**, all under `/api/projects/{id}` and read-only:
+  - `GET helm` gives the charts with their environments;
+  - `GET helm/deployment?chart=<folder>&environment=<id>` gives resources, links,
+    dependencies, failures and notes, without YAML;
+  - `GET helm/resource?chart=…&environment=…&id=<resource>` gives one resource with
+    its YAML;
+  - `GET helm/compare?chart=…&from=<id>&to=<id>` compares two environments.
+
+  An environment is chosen by the `id` that `GET helm` lists; a path is refused.
+- **The page** is Architecture › Helm Chart, at
+  `#/p/{id}/architecture/deployment?chart=<folder>&environment=<id>&compare=<id>`
+  (`chart` only when there are several). A choice that no longer exists gives way
+  to the first one, and the page says so. `GET structure` says when it is listed:
+  `deployment` is `helm` when the repository has a `Chart.yaml`, `kubernetes` when it
+  has only applications or manifests (the page is then called Deployment), else empty;
+  `has_code` is whether there is source code besides tests, generated and vendored
+  files and a chart's own `templates`, `files` and `charts`.
+
+### Argo CD applications and manifests
+
+harness ui also reads the Argo CD applications and the Kubernetes manifests that
+belong to no chart. Reading them sends no request.
+
+- **Applications:** every `Application` and `ApplicationSet` in the repository's YAML
+  files, ordered by `argocd.argoproj.io/sync-wave` (0 without one), then by name. An
+  ApplicationSet is listed with the kinds of its generators and is not expanded.
+- **A source** is one of
+  - `local`: its `path` is a folder of this repository. Argo CD rules decide what it
+    `holds`: a chart, a kustomization or manifests (with `directory.recurse`, `include`
+    and `exclude`). When `repoURL` is another address than this repository's remotes, the
+    source is still taken from here and marked `assumed`. A path that leaves the
+    repository is never read;
+  - `chart`: a chart of a chart repository or an `oci://` registry (also written without
+    the scheme). It is drawn once it is in the cache of downloaded charts;
+  - `values`: it only lends value files to other sources (`ref`);
+  - `external`: anything else, such as another Git repository. It is named and never
+    fetched.
+- **Values** go over the chart's own in Argo CD's order: `valueFiles` (also
+  `$ref/path`, when that file is in this repository), then `valuesObject` or else
+  `values`, then `parameters`.
+- **Not done, and said in a note:** value files behind a URL, `fileParameters`, config
+  management plugins, jsonnet, and what a kustomization changes (patches, generators, images,
+  prefixes and so on: its files are shown as written; remote ones are left out).
+- **Manifests** are YAML documents with `apiVersion` and `kind`, grouped by folder.
+  Left out: hidden and vendored folders, folders of tests, fixtures and examples; a
+  chart's folder; value, compose and `kustomization` files; folders with nothing but
+  CustomResourceDefinitions; and configuration that a tool reads (k0sctl, kind, kubeadm,
+  a kubeconfig …), which a note names. A file that cannot be read is listed and the others count.
+- **Hidden values:** the values of Secrets as for a chart, and in an application's own
+  YAML everything under `valuesObject`, `values`, `parameters` and a plugin's `env`. A user
+  or password in an address is removed.
+- **The link to another project** is made when exactly one project registered on this machine
+  fits. For a chart of a registry its chart has the same name, and two of these three agree: the
+  owner (the first group of the project's Git remote is in the registry's address), the
+  domain, and the exact version. For a Git source the address is that project's
+  remote and the chart is at the path. The name alone makes no link.
+- **HTTP**, beside the calls above:
+  - `GET helm` also gives `applications` and `manifests` (folders with their numbers
+    of files and resources);
+  - `GET helm/deployment?application=<id>` or `?manifests=<folder>` (`.` for the root), and
+    `GET helm/resource` with the same parameter and `id`; `?application=<id>` without `id` is
+    the application's own YAML;
+  - `GET helm/dependencies?application=<id>`, and `POST helm/download` with
+    `{"application": "…", "hosts": […]}`, under the rules of *Helm chart dependencies*. The
+    addresses come from the application's file, never from the request;
+  - `GET helm/links` gives the links to other projects.
+- **The page's address** has `?show=overview`, `?application=<id>` or
+  `?manifests=<folder>`.
+
+### Problems of Helm charts
+
+A sync renders the repository's charts in their environments, with what is there
+and without the network, and records what is wrong with them as architecture
+findings. They are smells in Architecture › Structure, also of a repository with
+nothing but a chart, and in `architecture_findings` and `get_context`. Argo CD applications
+and plain manifests are looked at too:
+
+| Finding | Default | What |
+| --- | --- | --- |
+| `chart-template` | problem | a template fails because of the chart: `required`, `fail`, a missing included template, wrong syntax. A note when only the chart's own values lack something and there is no other environment |
+| `chart-dependency` | warn | dependencies given as a version range without a `Chart.lock` or a chart in `charts/`, or a lock that no longer fits |
+| `chart-package` | warn | a chart at the repository's root without a `.helmignore`, so that tools' folders get into the package |
+| `chart-credential` | warn | what looks like a plain credential in `values.yaml` or an environment's value file |
+| `application-revision` | warn | an application takes a chart without an exact version: none, `*` or a range such as `1.x`; a branch or tag of a Git source is none |
+| `resource-reference` | warn | an Ingress, Service, autoscaler, workload … names something that is not in the rendered chart |
+| `container-image` | warn | an image with the tag `latest` or none, and no digest |
+| `container-resources` | info | a container without resource requests or limits |
+| `container-probe` | info | a workload behind a Service without a readiness probe |
+
+- **One finding per problem.** The same problem in several environments is one
+  finding that names them; workloads of one kind in one template are one finding,
+  and so are those of a packed dependency. Keys have files, kinds and names but no
+  line and no environment, so a mark survives an edit.
+- **Not reported:** Helm that harness's renderer does not support, and anything
+  only unknown because a dependency is not there or a limit was reached. References
+  are only judged in an environment that rendered as a whole.
+- **Meant to be elsewhere:** no finding for a reference that is optional, to
+  another namespace or a cluster-wide kind, to a Secret, to what another chart of
+  the repository declares, or to a name the values give under a key with
+  `existing` or `external` in it or beside `create: false`; nor when the chart has
+  resources of an operator that may make the target. Mark others by design.
+- **Left out:** charts in folders of tests, fixtures and examples; test hooks; an
+  image without a name or with an empty tag, which the deployment fills in; the
+  chart's own values when it has other environments.
+- **In manifests** a missing target is reported only when the repository can be expected to
+  have it: every file of the folder was read, no kustomization is there or above, others of
+  the same kind are in that namespace, no file or chart of the repository declares it, and no
+  application may bring it from elsewhere. A credential in an example file (`.example`, `.sample`,
+  `.template`) or a SOPS file is none.
+- **Of an application** its own document is judged: its version, and what looks like a plain
+  credential in the values it gives. The chart it takes from a registry is not.
+- **A credential is named by its key and file, never by its value,** in no finding, answer or log.
+  A place in a YAML file that harness ui or `architecture_findings`
+  (`snippets`) shows has the values of such keys replaced by `(hidden)`. It is a
+  guess by the key's name and the value's form: placeholders, references to
+  Secrets and SOPS values do not count.
+- **Time:** `timeout_ms` bounds all charts together, and one environment gets at most half of
+  what is left. A chart that fails or takes too long never fails the sync: its
+  findings of before stand, the sync's `Charts` line says so, and the next sync
+  tries again.
+
+`[architecture.deployment]` sets each level or switches a kind or all of it off
+(see *Configuration*).
+
+### Helm chart dependencies
+
+A chart's `Chart.yaml` names the charts it needs, often without having them in
+Git. harness downloads the missing ones only when you ask for it: never during
+a sync, while a chart is rendered or when a page opens.
+
+- **States:** each dependency is `vendored` (in the chart's `charts/`),
+  `cached` (downloaded before), `missing`, `disabled` (by its `condition` or
+  `tags` with the chosen value files) or `wrong-version` (in `charts/`, but
+  outside the range; it is used all the same, as Helm does). A `charts/`
+  folder that Git ignores does not count. What cannot be downloaded says why.
+- **Version:** the one `Chart.lock` names when it fits the range of
+  `Chart.yaml`, else the newest in the range. Without a lock file, a cached
+  version that fits is used until you clear the cache.
+- **Repositories:** `http://` and `https://` with an `index.yaml`, and
+  `oci://` registries, always without a login. One that asks for a login is
+  reported; the credentials of helm and docker are not read. Not downloaded:
+  folders (`file://`), names of helm's own configuration (`@name`), other
+  schemes, and URLs with a login, a query or a fragment.
+- **Hosts:** harness first tells which charts come from which hosts, and asks
+  only those you agreed to. An index, redirect or registry may lead to a further
+  host, which the answer names. Such a host gets no token of the first one,
+  is not asked over http when the repository uses https, and must not be more
+  internal than the repository: a public one cannot lead harness to your
+  computer or network.
+- **Checks:** the archive must have the digest of the index or registry (when
+  an index gives none, a note says so), at most 20 MiB packed, 100 MiB and
+  10,000 files unpacked, no file outside its folder, and the expected name
+  and version. An index is read up to 32 MiB, and a download takes at most 5
+  minutes. What fails or is cancelled leaves nothing in the cache.
+- **Cache:** `cache/helm/` beside the global configuration (Windows
+  `%AppData%\harness\cache\helm`, Linux `~/.config/harness/cache/helm`, macOS
+  `~/Library/Application Support/harness/cache/helm`; see *Configuration*),
+  shared by all your projects: a folder per repository, in it one per chart
+  with `<version>_<digest>.tgz` files. Nothing is written to the repository. To clear it, delete `cache/helm`, or the folder of one
+  repository or chart; what is needed again is then `missing` until the next
+  download.
+- **HTTP:** `GET /api/projects/{id}/helm/dependencies?chart=<folder>&values=<file>,…`
+  gives the states and `downloads` (hosts with their charts) and asks nobody.
+  `POST /api/projects/{id}/helm/download` with `{"chart": "…", "values": […],
+  "hosts": […]}` downloads; it answers 409 when a chart would come from a host
+  not in `hosts`. `[architecture.packages] enabled = false` turns downloads
+  off.
+
+The reasons for a server that cannot be read are those below.
+
 ### When a package source cannot be read
 
 Architecture › Packages, Machine › Agents and providers, `harness doctor`
-(`package-sources`, `npm-registries`) and `package_api` name the source with
-its URL and give the same reason and fix, for NuGet sources and npm
-registries:
+(`package-sources`, `npm-registries`, `pub-registry`) and `package_api` name
+the source with its URL and give the same reason and fix, for NuGet sources,
+npm registries and pub.dev:
 
 | Reason | What happened | Fix |
 |---|---|---|
@@ -950,13 +1364,16 @@ prerelease = false                # true: prereleases count as updates
 response_bytes = 20000            # a list result pages beyond this many bytes; at least 2000
 
 [architecture.complexity]         # cyclomatic complexity of functions
-languages = ["csharp", "go", "typescript"] # list only "csharp", "go" to leave TypeScript/JavaScript out
+languages = ["csharp", "go", "typescript", "dart"] # list only some to leave the others out
 note = 11                         # lowest value reported as a note
 warn = 21                         # ... as a warning
 problem = 51                      # ... as a problem
 
 [architecture.complexity.typescript]  # optional: one language's own thresholds
 warn = 31
+
+[architecture.complexity.dart]        # likewise csharp, go
+note = 15
 
 [architecture.complexity.metrics]     # exact C# values from roslyn-backed-mcp's workspace
 enabled = true                        # false: C# is only counted from source
@@ -972,8 +1389,21 @@ network = "info"
 process = "info"
 database = "info"
 
-[architecture.packages]           # NuGet and npm upgrades and vulnerabilities (see Providers)
-enabled = true                    # false: no package source or npm registry is read
+[architecture.deployment]         # problems of Helm charts, Argo CD applications and manifests; no network
+enabled = true                    # false: none of them is looked at
+timeout_ms = 10000                # what a sync may take for all charts and environments
+template = "problem"              # level of a template that fails: off, info, warn or problem
+dependency = "warn"               # ... of version ranges without a lock, or a lock that does not fit
+package = "warn"                  # ... of a chart at the root without a .helmignore
+credential = "warn"               # ... of what looks like a plain credential in a value file
+reference = "warn"                # ... of a reference to what is not in the chart
+image = "warn"                    # ... of an image with the tag latest or none
+revision = "warn"                 # ... of an application whose chart has no exact version
+resources = "info"                # ... of a container without requests or limits
+probe = "info"                    # ... of a workload behind a Service without a readiness probe
+
+[architecture.packages]           # NuGet, npm and pub upgrades and vulnerabilities (see Providers)
+enabled = true                    # false: no package source, npm registry, pub.dev or chart repository is read
 outdated = false                  # true: an outdated package is an info finding
 
 [providers.<name>]                # see Providers

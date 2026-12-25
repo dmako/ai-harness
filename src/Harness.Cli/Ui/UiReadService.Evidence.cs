@@ -113,7 +113,7 @@ internal sealed partial class UiReadService
                 var users = read.Architecture is { } known
                     ? await PackageUsersAsync(reader, members, id, known, token)
                     : null;
-                // Architecture › Packages lists every manifest's packages, NuGet and npm alike (TASK-0288)
+                // Architecture › Packages lists every manifest's packages, NuGet, npm and pub alike (TASK-0288)
                 var inventory = await reader.InventoryAsync(current, token);
                 return (read, repository, users, inventory);
             },
@@ -125,9 +125,17 @@ internal sealed partial class UiReadService
             ["language"] = read.Architecture?.Language ?? "",
             // whatever the main language, and without a readable project too (TASK-0302)
             ["has_csharp"] = repository.Files.Any(MutationTargets.Reads),
+            // what else decides the sections: what is deployed, and whether there is code beside it (TASK-0306)
+            ["deployment"] = ArchitectureSections.Deployment(repository),
+            ["has_code"] = read.Architecture is not null || ArchitectureSections.HasCode(repository),
         };
         if (read.Architecture is not { } architecture)
         {
+            // what a repository only deploys has findings too (TASK-0307)
+            if (Live(project) && ArchitectureSections.Deployment(repository).Length > 0)
+            {
+                await AddFindingsAsync(result, project, root, id, read, inventory, token);
+            }
             return result;
         }
         if (architecture.Language is "dotnet")

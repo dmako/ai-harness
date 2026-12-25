@@ -70,7 +70,7 @@ public sealed partial class CloneExtractor(AnalysisRepository repository, CloneC
     private Dictionary<string, CloneCacheEntry> Cached() => cache?.Load(repository.Root) ?? new(StringComparer.Ordinal);
 
     /// <summary>
-    /// A C# or TypeScript file's entry: the cached one while its hash holds, else lexed; null if skipped.
+    /// A C#, TypeScript or Dart file's entry: the cached one while its hash holds, else lexed; null if skipped.
     /// </summary>
     private CloneCacheEntry? FileEntry(string file, string language, string? recorded, CloneCacheEntry? known)
     {
@@ -101,8 +101,13 @@ public sealed partial class CloneExtractor(AnalysisRepository repository, CloneC
         return new(
             file,
             hash,
-            CFunctions(file, language, tokens),
-            language is "cs" ? ComplexityCounter.CSharp(file, tokens) : ComplexityCounter.Script(file, tokens),
+            language is "dart" ? DartFunctions(file, tokens) : CFunctions(file, language, tokens),
+            language switch
+            {
+                "cs" => ComplexityCounter.CSharp(file, tokens),
+                "dart" => ComplexityCounter.Dart(file, tokens),
+                _ => ComplexityCounter.Script(file, tokens),
+            },
             []
         );
     }
@@ -231,6 +236,8 @@ public sealed partial class CloneExtractor(AnalysisRepository repository, CloneC
         {
             ".GO" => "go",
             ".CS" => "cs",
+            // As in a Dart project's structure: no build output and no example app.
+            ".DART" when !BuildReader.DartSkipped(file) && !BuildReader.DartTestFolder(file) => "dart",
             ".TS"
             or ".TSX"
             or ".JS"

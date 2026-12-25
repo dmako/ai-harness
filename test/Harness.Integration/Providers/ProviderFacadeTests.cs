@@ -227,6 +227,9 @@ public sealed class ProviderFacadeTests
         registry.Register(
             new Fake("npm", [Capabilities.PackageSearch, Capabilities.PackageInfo], execute: Answer("npm"))
         );
+        registry.Register(
+            new Fake("pub", [Capabilities.PackageSearch, Capabilities.PackageInfo], execute: Answer("pub"))
+        );
         var session = new Referencing(["npm"]);
         var tools = new ProviderTools(registry, session);
 
@@ -261,23 +264,81 @@ public sealed class ProviderFacadeTests
         asked.Clear();
         session.Ecosystems = [];
         await Call(tools, "package_api", """{"action":"search","query":"react"}""");
-        asked.Should().BeEquivalentTo("nuget package.search ", "npm package.search ");
+        asked.Should().BeEquivalentTo("nuget package.search ", "npm package.search ", "pub package.search ");
 
-        foreach (var action in new[] { "types", "definition", "skills" })
+        asked.Clear();
+        await Call(tools, "package_api", """{"action":"info","package":"react"}""");
+        asked.Should().BeEquivalentTo("nuget package.info react", "npm package.info react", "pub package.info react");
+
+        foreach (
+            var json in new[]
+            {
+                """{"action":"info","package":"pub:http"}""",
+                """{"action":"info","package":"http","ecosystem":"pub"}""",
+            }
+        )
+        {
+            asked.Clear();
+            await Call(tools, "package_api", json);
+            asked.Should().Equal("pub package.info http");
+        }
+
+        asked.Clear();
+        session.Withheld = "http is private here";
+        var withheld = await Call(tools, "package_api", """{"action":"info","package":"http"}""");
+        withheld.GetProperty("note").GetString().Should().Be("http is private here");
+        asked.Should().BeEmpty();
+        session.Withheld = "";
+
+        foreach (
+            var (action, ecosystem) in new[] { "types", "definition", "skills" }.SelectMany(action =>
+                new[] { (action, "npm"), (action, "pub") }
+            )
+        )
         {
             asked.Clear();
             var refused = await Call(
                 tools,
                 "package_api",
-                $$"""{"action":"{{action}}","package":"react","type":"Component","ecosystem":"npm"}"""
+                $$"""{"action":"{{action}}","package":"react","type":"Component","ecosystem":"{{ecosystem}}"}"""
             );
             refused
                 .GetProperty("note")
                 .GetString()
                 .Should()
-                .StartWith(action + " is not offered for npm packages")
+                .StartWith($"{action} is not offered for {ecosystem} packages")
                 .And.Contain("search and info");
             asked.Should().BeEmpty();
+        }
+    }
+
+    [Fact]
+    public async Task TheBuiltInPubProviderServesADartRepositoryUnlessTurnedOff()
+    {
+        using var fixture = new ProviderFixture();
+        fixture.Write("pubspec.yaml", "name: app\n");
+        IProvider Packages(string name, ProviderConfiguration settings) =>
+            new Harness.Infrastructure.Architecture.PackageFeeds.PubPackageProvider(
+                name,
+                fixture.Root,
+                new(Path.Combine(fixture.Root, "global", "config.toml"), Offline: true)
+            );
+        ProviderRegistry Build(HarnessConfiguration configuration) =>
+            ConfiguredProviders.Build(configuration.Providers, fixture.Root, new CountingFactory(), packages: Packages);
+
+        await using (var registry = Build(new()))
+        {
+            registry.Providers().Select(provider => provider.Name).Should().Equal("pub");
+            registry.For(Capabilities.PackageInfo).Should().ContainSingle();
+            registry.For(Capabilities.PackageTypes).Should().BeEmpty();
+        }
+
+        fixture.Write("config.toml", "[providers.pub]\nenabled = false\n");
+        var off = ConfigurationLoader.LoadFiles("", Path.Combine(fixture.Root, "config.toml")).Value;
+        off.Providers["pub"].Type.Should().Be("builtin");
+        await using (var registry = Build(off))
+        {
+            registry.Providers().Should().BeEmpty();
         }
     }
 
@@ -462,7 +523,7 @@ public sealed class ProviderFacadeTests
     [InlineData(
         "package_api",
         """{"action":"info","package":"react","ecosystem":"pip"}""",
-        "ecosystem must be one of: nuget, npm"
+        "ecosystem must be one of: nuget, npm, pub"
     )]
     [InlineData(
         "package_api",
@@ -852,6 +913,15 @@ public sealed class ProviderFacadeTests
             Asked.Add(package);
             return Task.FromResult(Ecosystems);
         }
+
+        public string Withheld { get; set; } = "";
+
+        public Task<string> ReadWithheldPackageAsync(
+            string name,
+            string ecosystem,
+            bool search,
+            CancellationToken cancellationToken
+        ) => Task.FromResult(Withheld);
     }
 
     private sealed class Snapshot(ProviderProjectSnapshot snapshot) : IProviderProjectSession

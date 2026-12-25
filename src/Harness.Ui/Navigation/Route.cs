@@ -3,8 +3,9 @@ namespace Harness.Ui.Navigation;
 /// <summary>
 /// A page of harness ui by its hash address, as app.js route() reads it: home (#/), a project (#/p/&lt;id&gt;/&lt;view&gt;
 /// [/&lt;item&gt;]), a workspace (#/w/&lt;name&gt;/&lt;view&gt;[/&lt;item&gt;]), your knowledge, the machine, search (#/search?q=)
-/// and the docs (#/docs/&lt;doc&gt;). An address of the earlier layout (#/&lt;project&gt;/&lt;tab&gt;, #/workspaces/…) is read as
-/// the page it moved to, with <see cref="Moved"/> set so the host replaces the address.
+/// and the docs (#/docs/&lt;doc&gt;). A project's address may end in the choices made on the page (?chart=…). An address
+/// of the earlier layout (#/&lt;project&gt;/&lt;tab&gt;, #/workspaces/…) is read as the page it moved to, with
+/// <see cref="Moved"/> set so the host replaces the address.
 /// </summary>
 public sealed record Route
 {
@@ -67,6 +68,12 @@ public sealed record Route
     /// <summary>The search text (#/search?q=).</summary>
     public string Query { get; init; } = "";
 
+    /// <summary>
+    /// What is chosen on a project's page, as the address writes it after '?' (chart=…&amp;environment=…); read one with
+    /// <see cref="Option"/>. An item cannot hold it: its parts have slashes themselves.
+    /// </summary>
+    public string Options { get; init; } = "";
+
     /// <summary>The address was one of the earlier layout's; <see cref="Href"/> is where it moved.</summary>
     public bool Moved { get; init; }
 
@@ -98,6 +105,7 @@ public sealed record Route
                     Id = Seg(1),
                     View = ProjectViews.Any(v => v.View == Seg(2)) ? Seg(2) : DefaultView(defaultProjectView),
                     Item = string.Join('/', seg.Skip(3)),
+                    Options = query,
                 };
             case "w":
                 var (view, item) = WorkspaceMoved.TryGetValue(Seg(2), out var moved) ? moved : WorkspaceView(Seg(2), Seg(3));
@@ -123,7 +131,7 @@ public sealed record Route
     public string Href =>
         Page switch
         {
-            "project" => ProjectHref(Id, View, Item),
+            "project" => ProjectHref(Id, View, Item) + (Options.Length > 0 ? "?" + Options : ""),
             "workspace" => WorkspaceHref(Workspace, View, Item),
             "knowledge" or "machine" => "#/" + Page,
             "search" => Query.Length > 0 ? "#/search?q=" + Uri.EscapeDataString(Query) : "#/search",
@@ -174,6 +182,21 @@ public sealed record Route
             return segment;
         }
     }
+
+    /// <summary>The choice <paramref name="name"/> of <see cref="Options"/>; null when it names none.</summary>
+    public string? Option(string name) => HasOption(Options, name) ? QueryValue(Options, name) : null;
+
+    /// <summary>Choices as <see cref="Options"/> holds them; those that are null are left out.</summary>
+    public static string OptionsOf(params IEnumerable<(string Name, string? Value)> choices) =>
+        string.Join(
+            '&',
+            choices.Where(c => c.Value is not null).Select(c => $"{c.Name}={Uri.EscapeDataString(c.Value!)}")
+        );
+
+    private static bool HasOption(string query, string name) =>
+        query
+            .Split('&', StringSplitOptions.RemoveEmptyEntries)
+            .Any(pair => pair == name || pair.StartsWith(name + "=", StringComparison.Ordinal));
 
     private static string QueryValue(string query, string name)
     {

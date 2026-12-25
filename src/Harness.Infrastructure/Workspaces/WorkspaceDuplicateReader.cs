@@ -115,6 +115,10 @@ public sealed partial class WorkspaceDuplicateReader(
                 Code(file)
                 && !TaskParsing.IsTestFile(file)
                 && !ChangeCoupling.Generated(file)
+                && !(
+                    Path.GetExtension(file) is ".dart"
+                    && (BuildReader.DartSkipped(file) || BuildReader.DartTestFolder(file))
+                )
                 && !file.Contains("node_modules/", StringComparison.Ordinal)
             )
         )
@@ -316,5 +320,6 @@ public sealed partial class WorkspaceDuplicateReader(
                 or ".PY"
                 or ".JAVA"
                 or ".KT"
-                or ".RS";
+                or ".RS"
+                or ".DART";
 }

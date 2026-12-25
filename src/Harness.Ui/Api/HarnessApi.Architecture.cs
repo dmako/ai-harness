@@ -59,7 +59,7 @@ public sealed partial class HarnessApi
 
     /// <summary>
     /// Newer stable versions, deprecations and known vulnerabilities of these packages: name@version (NuGet) or
-    /// npm:name@version (npm) each.
+    /// npm:name@version (npm), pub:name@version (pub) each.
     /// </summary>
     public Task<PackageMarks> PackageMarksAsync(string projectId, IEnumerable<string> packages, CancellationToken token) =>
         GetAsync(

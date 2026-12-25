@@ -1,0 +1,92 @@
+---
+# Source: constructs/templates/apps.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: release-constructs-api
+  labels:
+    
+    app.kubernetes.io/name: release-constructs
+    app.kubernetes.io/version: "2.0"
+spec:
+  replicas: 2
+  template:
+    name: api
+    port: 9090
+    memory: 256Mi
+    cpu: 0.5
+    first: api
+  hosts: 
+  - api.example.test
+---
+# Source: constructs/templates/apps.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: release-constructs-web
+  labels:
+    
+    app.kubernetes.io/name: release-constructs
+    app.kubernetes.io/version: "2.0"
+spec:
+  replicas: 2
+  template:
+    name: web
+    port: 8080
+    memory: 128Mi
+    cpu: 0.5
+    first: web
+  hosts: 
+  - a.example.test
+  - b.example.test
+---
+# Source: constructs/templates/logic.yaml
+names: orders,stock
+seen: "{\"orders\":\"orders-user\"}"
+outer: outer
+keys: api web
+or: production
+and: 2
+default: "-XX:MaxRAMPercentage=70.0"
+ternary: a
+get: 80 orders
+omit: "{\"port\":80}"
+concat: "[1,\"b\"]"
+has: true
+first: orders stock
+numbers: 3 3 6 2
+text: A_B true b
+printf: 'a true 3 "q"'
+regex: 1,22 true
+braces: "{{ .Labels.a }}"
+message: "use {{ .name }} here"
+sha: ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb
+---
+# Source: constructs/templates/yaml.yaml
+groups:
+  - name: a
+    rules:
+    - alert: Down
+      expr: up == 0
+broken: false
+scalars:
+  colon: 'a: b'
+  date: "2024-01-01"
+  empty: ""
+  float: 1.5
+  int: 3
+  large: 1000000
+  lines: |
+    a
+    b
+  list: []
+  map: {}
+  "null": null
+  number: "012"
+  quote: it's
+  version: "1.10"
+  "yes": "yes"
+json: "{\"limits\":{\"cpu\":0.5,\"memory\":\"128Mi\"},\"port\":80}"
+escaped: "\"\\u003ca \\u0026 b\\u003e\""
+round: 2
+toml: "a = 1\n\n[b]\n  c = \"d\"\n"

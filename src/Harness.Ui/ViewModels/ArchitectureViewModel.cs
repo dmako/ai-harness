@@ -78,8 +78,9 @@ public sealed record UserRow(string Member, string Projects);
 /// <summary>
 /// A project's Architecture (app.js "architecture"): Structure, Layers, Packages, Complexity, Change coupling or Side
 /// effects by the address. Structure, Layers and Packages share what they read; Complexity loads on its own; Change
-/// coupling (which may start providers) and Side effects only once they are shown. Side effects are listed only for a
-/// project with C# code.
+/// coupling (which may start providers), Side effects and the deployment only once they are shown. Side effects are
+/// listed only for a project with C# code, the deployment (titled by what is deployed: Helm Chart or Deployment) for one with a
+/// chart, applications or manifests.
 /// </summary>
 public sealed partial class ArchitectureViewModel : ObservableObject, IDisposable
 {
@@ -87,15 +88,20 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
     private readonly string _id;
     private bool _couplingStarted;
     private bool _sideEffectsStarted;
+    private bool _deploymentStarted;
+    private Route _route;
 
     public ArchitectureViewModel(UiServices services, string projectId, Route route)
     {
         _services = services;
         _id = projectId;
+        _route = route;
         Structure = new StructureSection(services, projectId);
         Complexity = new ComplexitySection(services, projectId);
         Coupling = new CouplingSection(services, projectId);
         SideEffects = new SideEffectsSection(services, projectId);
+        Deployment = new DeploymentSection(services, projectId);
+        Deployment.Hold(); // until it is shown
         Structure.PropertyChanged += StructureChanged;
         Show(route);
     }
@@ -104,9 +110,10 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
     public ComplexitySection Complexity { get; }
     public CouplingSection Coupling { get; }
     public SideEffectsSection SideEffects { get; }
+    public DeploymentSection Deployment { get; }
     public ObservableCollection<TabItem> Sections { get; } = [];
 
-    /// <summary>structure, layers, packages, complexity, coupling or side-effects.</summary>
+    /// <summary>structure, layers, packages, complexity, coupling, side-effects or deployment.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(
         nameof(ShowsStructure),
@@ -115,7 +122,8 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
         nameof(ShowsPackages),
         nameof(ShowsComplexity),
         nameof(ShowsCoupling),
-        nameof(ShowsSideEffects)
+        nameof(ShowsSideEffects),
+        nameof(ShowsDeployment)
     )]
     public partial string Section { get; private set; } = "structure";
 
@@ -129,6 +137,7 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
     public bool ShowsComplexity => Section is "complexity";
     public bool ShowsCoupling => Section is "coupling";
     public bool ShowsSideEffects => Section is "side-effects";
+    public bool ShowsDeployment => Section is "deployment";
 
     public void Start()
     {
@@ -142,10 +151,12 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
 
     public void Show(Route route)
     {
-        Section = route.Item is "layers" or "packages" or "complexity" or "coupling" or "side-effects"
-            ? route.Item
-            : "structure";
+        _route = route;
         Arrange();
+        if (ShowsDeployment)
+        {
+            Deployment.Show(route);
+        }
     }
 
     /// <summary>
@@ -154,55 +165,91 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
     /// </summary>
     private bool CsharpAnswered => Structure.HasCsharp is not null || Structure.HasContent || Structure.HasError;
 
+    /// <summary>What is deployed is all there is: no code, so the sections about code have nothing to show.</summary>
+    private bool OnlyDeploys => Structure is { Deployment.Length: > 0, HasCode: false };
+
     /// <summary>
-    /// Which sections are listed, given the one shown. Side effects are about C# code (TASK-0302): without any, not
-    /// listed, and Structure is shown in their place. Until that is known they are listed only when shown, so their tab
-    /// does not come and go; where it cannot be known (a failed read, an older server) they are listed.
+    /// Which sections are listed, and which is shown for the address. Side effects are about C# code (TASK-0302) and
+    /// the deployment about what is deployed (TASK-0306): without any, not listed, and an address of theirs leads to the first
+    /// section. Until that is known they are listed only when addressed, so their tab does not come and go; where it
+    /// cannot be known (a failed read, an older server) Side effects are listed. A repository that only deploys has its
+    /// deployment first and Structure for its smells.
     /// </summary>
     private void Arrange()
     {
-        if (Structure.HasCsharp is false && ShowsSideEffects)
+        var asked = Asked(_route.Item);
+        if (asked.Length > 0 && !Exists(asked))
         {
-            Section = "structure";
+            asked = "";
             // after this turn: the shell may be in the middle of showing the address
-            Dispatcher.UIThread.Post(LeaveSideEffectsAddress);
+            Dispatcher.UIThread.Post(LeaveMissingSection);
         }
+        var first = OnlyDeploys ? "deployment" : "structure";
+        Section = asked.Length > 0 ? asked : first;
         var sideEffects = Structure.HasCsharp ?? (ShowsSideEffects || CsharpAnswered);
+        var deploys = Structure.Deployment is { } what ? what.Length > 0 : ShowsDeployment;
+        (string Key, string Label)[] all =
+        [
+            ("structure", "Structure"),
+            ("layers", "Layers"),
+            ("packages", "Packages"),
+            ("complexity", "Complexity"),
+            ("coupling", "Change coupling"),
+            ("side-effects", "Side effects"),
+            ("deployment", TitleOf(Structure.Deployment)),
+        ];
+        var sections = OnlyDeploys
+            ? [all[^1], all[0]]
+            : all.Where(s => (sideEffects || s.Key is not "side-effects") && (deploys || s.Key is not "deployment"));
         Lists.Sync(
             Sections,
-            new[]
-            {
-                ("structure", "Structure"),
-                ("layers", "Layers"),
-                ("packages", "Packages"),
-                ("complexity", "Complexity"),
-                ("coupling", "Change coupling"),
-                ("side-effects", "Side effects"),
-            }
-                .Where(s => sideEffects || s.Item1 is not "side-effects")
-                .Select(s => new TabItem(
-                    s.Item1,
-                    s.Item2,
-                    Route.ProjectHref(_id, "architecture", s.Item1 is "structure" ? null : s.Item1),
-                    0,
-                    s.Item1 == Section
-                ))
+            sections.Select(s => new TabItem(
+                s.Key,
+                s.Label,
+                // the plain address opens the first section, which is not Structure where only something is deployed
+                Route.ProjectHref(_id, "architecture", s.Key is "structure" && !OnlyDeploys ? null : s.Key),
+                0,
+                s.Key == Section
+            ))
         );
         StartCoupling();
         StartSideEffects();
+        StartDeployment();
     }
 
+    private static string Asked(string item) =>
+        item is "structure" or "layers" or "packages" or "complexity" or "coupling" or "side-effects" or "deployment"
+            ? item
+            : "";
+
+    /// <summary>The section can be shown, or it is not known yet that it cannot.</summary>
+    private bool Exists(string section) =>
+        section switch
+        {
+            "structure" => true,
+            "deployment" => Structure.Deployment is not "",
+            "side-effects" => Structure.HasCsharp is not false,
+            _ => !OnlyDeploys,
+        };
+
     /// <summary>
-    /// The address follows what is shown, so that applying it again (a reload of the shell's lists) does not bring Side
-    /// effects up once there is C# code, while its tab still leads there.
+    /// What the deployment's section is called, by what the server says is deployed; a chart, or only
+    /// applications and manifests. A chart is what an address leads to before it has said so.
     /// </summary>
-    private void LeaveSideEffectsAddress()
+    private static string TitleOf(string? deployment) => deployment is null or "helm" ? "Helm Chart" : "Deployment";
+
+    /// <summary>
+    /// The address follows what is shown, so that applying it again (a reload of the shell's lists) does not bring a
+    /// missing section up once there is something for it, while its tab still leads there.
+    /// </summary>
+    private void LeaveMissingSection()
     {
         var navigation = _services.Host.Navigation;
         if (
-            navigation.Current
-                is { Page: "project", View: "architecture", Item: "side-effects" } route
+            navigation.Current is { Page: "project", View: "architecture" } route
             && route.Id == _id
+            && Asked(route.Item) is { Length: > 0 } section
+            && !Exists(section)
         )
         {
             navigation.Replace(Route.ProjectHref(_id, "architecture"));
@@ -214,6 +261,7 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
         if (
             e.PropertyName
             is nameof(StructureSection.HasCsharp)
+                or nameof(StructureSection.Deployment)
                 or nameof(StructureSection.HasContent)
                 or nameof(StructureSection.Error)
         )
@@ -229,6 +277,7 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
         Complexity.Dispose();
         Coupling.Dispose();
         SideEffects.Dispose();
+        Deployment.Dispose();
     }
 
     /// <summary>Change coupling reads the history and may start providers: only once it is shown.</summary>
@@ -266,12 +315,51 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
         SideEffects.Follow(_services.Live);
         _ = SideEffects.LoadAsync();
     }
+
+    private bool _deploymentShown;
+
+    /// <summary>
+    /// The deployment: rendering a chart takes a while, so only once it is shown and the server has said that there is
+    /// one; left for another section, it ends its requests and waits.
+    /// </summary>
+    private void StartDeployment()
+    {
+        if (Structure.Deployment is "" && _deploymentStarted)
+        {
+            _deploymentStarted = false;
+            Deployment.Dispose();
+        }
+        if (_deploymentShown != ShowsDeployment)
+        {
+            _deploymentShown = ShowsDeployment;
+            if (_deploymentShown)
+            {
+                Deployment.Release();
+            }
+            else
+            {
+                Deployment.Hold();
+            }
+        }
+        if (!ShowsDeployment || _deploymentStarted || Structure.ProjectId is null)
+        {
+            return;
+        }
+        if (Structure.Deployment is null && !Structure.HasContent && !Structure.HasError)
+        {
+            Deployment.Expect();
+            return;
+        }
+        _deploymentStarted = true;
+        Deployment.Follow(_services.Live);
+        _ = Deployment.LoadAsync();
+    }
 }
 
 /// <summary>
 /// Structure, Layers and Packages (app.js viewArchitecture): what the project is built on, its units in layers and its
 /// findings with their triage; the layer graph with selection and the selected unit beside it; the direct packages in
-/// one table with their update task. The packages' marks (NuGet, npm) come after the rest is drawn.
+/// one table with their update task. The packages' marks (NuGet, npm, pub) come after the rest is drawn.
 /// </summary>
 public sealed partial class StructureSection : SectionViewModel
 {
@@ -311,6 +399,8 @@ public sealed partial class StructureSection : SectionViewModel
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowBuiltOn))]
+    [NotifyPropertyChangedFor(nameof(ShowSmells))]
+    [NotifyPropertyChangedFor(nameof(ShowUnknown))]
     public partial bool Known { get; private set; }
 
     [ObservableProperty]
@@ -320,6 +410,17 @@ public sealed partial class StructureSection : SectionViewModel
     /// <summary>Whether there is C# code whose side effects are measured; null while the server has not said.</summary>
     [ObservableProperty]
     public partial bool? HasCsharp { get; private set; }
+
+    /// <summary>What the repository deploys ("helm": it has a chart), empty for nothing; null while not said.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowSmells))]
+    [NotifyPropertyChangedFor(nameof(ShowUnknown))]
+    public partial string? Deployment { get; private set; }
+
+    /// <summary>Whether there is code beside what is deployed; null while the server has not said.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowUnknown))]
+    public partial bool? HasCode { get; private set; }
 
     [ObservableProperty]
     public partial string Summary { get; private set; } = "";
@@ -358,6 +459,12 @@ public sealed partial class StructureSection : SectionViewModel
     public bool HasUnit => Unit is not null;
     public bool HasStack => Parts.Count > 0 || Language is not null;
     public bool ShowBuiltOn => Known || HasStack;
+
+    /// <summary>What a repository deploys has smells too, with or without code whose structure is read.</summary>
+    public bool ShowSmells => Known || Deployment is { Length: > 0 };
+
+    /// <summary>Whether to say that there is no structure: not where nothing but a chart was to be expected.</summary>
+    public bool ShowUnknown => !Known && (!ShowSmells || HasCode is true);
     public string LanguageMark => ProjectStack.LanguageMark(Language);
     public bool HasUses => Uses.Count > 0;
     public bool HasBuildsBefore => BuildsBefore.Count > 0;
@@ -372,13 +479,21 @@ public sealed partial class StructureSection : SectionViewModel
     public bool HasUsers => Users.Count > 0;
     public bool ShowsUsers => Unit?.Package is { Length: > 0 };
 
-    private bool Imports => _structure?.Architecture?.Language is "typescript" or "go";
+    /// <summary>What a dashed line stands for: a project only built first, or a Dart package's dev dependency.</summary>
+    public string BuildsBeforeHead => IsDart ? "Dev dependencies" : "Builds first";
+    public string DashedWord => IsDart ? "only needs for development" : "builds first";
+    public string MatrixHint =>
+        $"Rows reference numbered columns. Select a name or column for details; hollow marks {(IsDart ? "are dev dependencies" : "build first")}, red marks reach up a layer or form a cycle.";
+
+    private bool IsDart => _structure?.Architecture?.Language is "dart";
+    private bool Imports => _structure?.Architecture?.Language is "typescript" or "go" or "dart";
 
     private string PackageNoun =>
         _structure?.Architecture?.Language switch
         {
             "go" => "Modules",
             "typescript" => "npm packages",
+            "dart" => "pub packages",
             _ => "Packages",
         };
 
@@ -415,6 +530,8 @@ public sealed partial class StructureSection : SectionViewModel
     private void Draw(StackAnswer? stack)
     {
         var s = _structure!;
+        HasCode = s.HasCode; // before what is deployed: the two together decide the sections
+        Deployment = s.Deployment;
         HasCsharp = s.HasCsharp;
         Language = stack?.Stack?.Language;
         var st = stack?.Stack;
@@ -426,7 +543,16 @@ public sealed partial class StructureSection : SectionViewModel
         OnPropertyChanged(nameof(HasUses));
         if (!Known)
         {
-            Board.Show([], null, false);
+            Board.Okay = (s.Snapshot, s.Deployment) switch
+            {
+                (null, "kubernetes") => "The problems of applications and manifests are found by a sync.",
+                (null, _) => "The problems of charts are found by a sync.",
+                (_, "kubernetes") =>
+                    "✓ No problems found in the applications and manifests: they name nothing that is missing, and no value looks like a plain credential.",
+                _ =>
+                    "✓ No problems found in the charts: what renders names nothing that is missing, and no value looks like a plain credential.",
+            };
+            Board.Show(ShowSmells ? s.Findings ?? [] : [], s.Snapshot, ShowSmells && s.Findings is not null);
             Dependencies.Show(null, null, null, null);
             return;
         }
@@ -449,6 +575,8 @@ public sealed partial class StructureSection : SectionViewModel
         {
             "dotnet" => Solutions(a) + $" · C# tools load: {s.Input}",
             "go" => "Go module: its packages; references are imports within the module (other modules are dependencies).",
+            "dart" when noun is "folder" => "Dart: the folders below lib, each section or feature a unit of its own; references are imports and exports (package: and relative), a part file counts as its library.",
+            "dart" => "Dart packages of this repository; references are their dependencies on each other and imports of them.",
             _ when noun is "folder" => "TypeScript: the folders below the source root, each feature a unit of its own; references are imports (relative, tsconfig paths, Vite aliases).",
             _ => "TypeScript monorepo: the workspace packages; references are their dependencies on each other and imports of them.",
         };
@@ -556,7 +684,8 @@ public sealed partial class StructureSection : SectionViewModel
             return $"Select a row or column to see what the {noun} {verb}, what {verb} it, its packages and who uses it.";
         }
         var opening = Big ? $"Point at a {noun} to see its lines; select" : "Select";
-        var buildHint = buildOrder ? "; a dashed one to a project it only builds first." : ".";
+        var dashed = IsDart ? "a package only its tests and tools use" : "a project it only builds first";
+        var buildHint = buildOrder ? $"; a dashed one to {dashed}." : ".";
         return $"{opening} a {noun} to see what it {verb}, what {verb} it, its packages and who uses it. Lines point from a {noun} to the {noun}s it {verb}"
             + buildHint;
     }
@@ -594,7 +723,7 @@ public sealed partial class StructureSection : SectionViewModel
             var name in new[]
             {
                 nameof(HasUnit), nameof(UnitLine), nameof(Publishes), nameof(HasPublishes), nameof(InNoSolution), nameof(RefWord), nameof(RefByWord),
-                nameof(PackagesHead), nameof(UsersNote), nameof(HasUsers), nameof(ShowsUsers), nameof(HasBuildsBefore),
+                nameof(PackagesHead), nameof(UsersNote), nameof(HasUsers), nameof(ShowsUsers), nameof(HasBuildsBefore), nameof(BuildsBeforeHead), nameof(DashedWord), nameof(MatrixHint),
             }
         )
         {
@@ -615,7 +744,7 @@ public sealed partial class StructureSection : SectionViewModel
     }
 
     /// <summary>
-    /// The packages' marks (NuGet and npm), asked once the view is drawn: the view never waits for the package sources.
+    /// The packages' marks (NuGet, npm and pub), asked once the view is drawn: the view never waits for the package sources.
     /// </summary>
     private async Task MarksAsync()
     {
@@ -800,6 +929,7 @@ public sealed partial class LanguageCx : ObservableObject
             "csharp" => "C#",
             "go" => "Go",
             "typescript" => "TypeScript and JavaScript",
+            "dart" => "Dart",
             _ => Language.Language,
         };
 

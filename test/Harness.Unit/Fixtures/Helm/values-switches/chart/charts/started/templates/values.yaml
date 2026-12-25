@@ -1,0 +1,3 @@
+{{- /* prints what this chart sees, for the test of the values */ -}}
+chart: {{ .Chart.Name }}
+values: {{ toJson .Values | quote }}

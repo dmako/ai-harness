@@ -14,8 +14,9 @@ public sealed record BuiltInPackageProvider(
 /// <summary>
 /// The built-in package providers (type builtin): 'nuget' answers package_api's search, info, types,
 /// type_definition and skills over NuGet V3 from the sources the repository's nuget.config resolves to (TASK-0268);
-/// 'npm' answers search and info from the registries the package folder's npm configuration names (TASK-0289).
-/// nuget serves C# repositories and npm TypeScript/JavaScript ones by default; [providers.&lt;name&gt;] enabled = false
+/// 'npm' answers search and info from the registries the package folder's npm configuration names (TASK-0289);
+/// 'pub' answers search and info from pub.dev (TASK-0314). nuget serves C# repositories, npm TypeScript/JavaScript
+/// and pub Dart ones by default; [providers.&lt;name&gt;] enabled = false
 /// turns one off, and a table of another type is a provider of the user's own that takes its place.
 /// </summary>
 public static class PackageTools
@@ -25,6 +26,9 @@ public static class PackageTools
 
     /// <summary>The built-in npm provider's name.</summary>
     public const string NpmProviderName = "npm";
+
+    /// <summary>The built-in pub provider's name.</summary>
+    public const string PubProviderName = "pub";
 
     /// <summary>The keys a built-in package provider's table takes: no command, args or mapping.</summary>
     public static IReadOnlyList<string> Keys { get; } =
@@ -53,8 +57,12 @@ public static class PackageTools
     public static BuiltInPackageProvider Npm { get; } =
         new(NpmProviderName, "npm", ["typescript"], [Capabilities.PackageSearch, Capabilities.PackageInfo]);
 
+    /// <summary>The built-in pub provider: search and info, as npm's.</summary>
+    public static BuiltInPackageProvider Pub { get; } =
+        new(PubProviderName, "pub", ["dart"], [Capabilities.PackageSearch, Capabilities.PackageInfo]);
+
     /// <summary>Every built-in package provider, NuGet first.</summary>
-    public static IReadOnlyList<BuiltInPackageProvider> All { get; } = [NuGet, Npm];
+    public static IReadOnlyList<BuiltInPackageProvider> All { get; } = [NuGet, Npm, Pub];
 
     /// <summary>The ecosystems package_api's ecosystem argument takes: the built-in providers' names.</summary>
     public static IReadOnlyList<string> Ecosystems { get; } = [.. All.Select(provider => provider.Name)];

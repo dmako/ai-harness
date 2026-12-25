@@ -41,7 +41,15 @@ public sealed record StackVersionRow(
     [property: JsonPropertyName("published"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         string? Published,
     [property: JsonPropertyName("differ")] bool Differ
-);
+)
+{
+    /// <summary>
+    /// The member ids whose package of this row is no NuGet package (an npm or pub one): their versions are not looked
+    /// up on the NuGet sources, which would tell them the name.
+    /// </summary>
+    [JsonPropertyName("unmarked"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Unmarked { get; init; }
+}
 
 public sealed record WorkspaceStackSummary(
     [property: JsonPropertyName("stacks")] IReadOnlyDictionary<string, ProjectStack> Stacks,

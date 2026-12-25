@@ -15,8 +15,8 @@ public static class ConfiguredProviders
     /// off or an enabled [providers.rg-fd] entry serves text and file search; an explicit [providers.search] entry
     /// is honoured either way. Without rg and fd it is named among the registry's unavailable providers. With
     /// <paramref name="packages"/> (the factory of the built-in package providers by name, which live where the
-    /// package feeds are read) they join them as 'nuget' in a C# repository and 'npm' in a TypeScript/JavaScript one,
-    /// or wherever [providers.nuget] or [providers.npm] names them, unless that table turns one off or is a provider
+    /// package feeds are read) they join them as 'nuget' in a C# repository, 'npm' in a TypeScript/JavaScript one and
+    /// 'pub' in a Dart one, or wherever a table of that name names them, unless that table turns one off or is a provider
     /// of another type.
     /// </summary>
     public static ProviderRegistry Build(

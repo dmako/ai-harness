@@ -37,6 +37,8 @@ public sealed class UiVersionDriftTests
                 // Two versions in one project only do not drift between projects.
                 ["B/B.csproj"] = Project(Package("Local", "1.0.0")),
                 ["C/C.csproj"] = Project(Package("Local", "2.0.0")),
+                ["web/package.json"] = """{"dependencies":{"intl":"^1.0.0"}}""",
+                ["mobile/pubspec.yaml"] = "name: a\ndependencies:\n  dio: ^5.4.0\n",
                 ["web/node_modules/dep/package.json"] = """{"dependencies":{"Major":"9.0.0"}}""",
                 ["IntegrationSuite/Suite.csproj"] = Project(
                     Package("Fixtures", "1.0.0"),
@@ -55,6 +57,8 @@ public sealed class UiVersionDriftTests
                         + Package("Property", "3.0.0")
                 ),
                 ["test/Checks.csproj"] = Project(Package("Checks", "2.0.0")),
+                // pub's intl is not npm's
+                ["pubspec.yaml"] = "name: b\ndependencies:\n  dio: ^4.0.0\n  intl: ^0.20.2\n",
                 ["Other/Suite.csproj"] = Project(Package("Fixtures", "2.0.0"), "<IsTestProject>true</IsTestProject>"),
             }
         );
@@ -83,13 +87,14 @@ public sealed class UiVersionDriftTests
                 ("Fixtures", "info", "2 versions across 2 projects · different majors"),
                 ("Major", "warn", "2 versions across 2 projects · different majors"),
                 ("Minor", "info", "2 versions across 2 projects"),
+                ("dio", "warn", "2 versions across 2 projects · different majors"),
                 ("xunit", "info", "2 versions across 2 projects · different majors")
             );
         var major = issues[2];
         major["title"]!.ToString().Should().Be("Major at 2 versions: 1.0.0 (1), 2.0.0 (1)");
         major["why"]!.ToString().Should().StartWith("The projects use different major versions");
         issues[3]["why"]!.ToString().Should().StartWith("The projects build against different versions");
-        issues[4]["why"]!.ToString().Should().StartWith("Build and test tooling");
+        issues[5]["why"]!.ToString().Should().StartWith("Build and test tooling");
         major["projects"]!.ToJsonString().Should().Be("""["alpha","beta"]""");
         major["evidence"]!
             .ToJsonString()

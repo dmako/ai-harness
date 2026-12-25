@@ -1,0 +1,3 @@
+environment: production
+apps:
+  api: {hosts: [api.example.test]}

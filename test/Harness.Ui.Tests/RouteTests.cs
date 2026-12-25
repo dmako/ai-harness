@@ -16,6 +16,11 @@ public sealed class RouteTests
     [InlineData("#/p/prj_1/nonsense", "project", "#/p/prj_1/overview")]
     [InlineData("#/p/prj_1/work/tasks", "project", "#/p/prj_1/work/tasks")]
     [InlineData("#/p/prj_1/work/TASK-0001", "project", "#/p/prj_1/work/TASK-0001")]
+    [InlineData(
+        "#/p/prj_1/architecture/deployment?chart=a%2Fb&environment=x%20y&compare=",
+        "project",
+        "#/p/prj_1/architecture/deployment?chart=a%2Fb&environment=x%20y&compare="
+    )]
     [InlineData("#/w/main", "workspace", "#/w/main/overview")]
     [InlineData("#/w/main/issues/versions", "workspace", "#/w/main/issues/versions")]
     [InlineData("#/w/main/nonsense", "workspace", "#/w/main/overview")]
@@ -32,6 +37,20 @@ public sealed class RouteTests
         route.Moved.Should().BeFalse();
         route.Href.Should().Be(href);
         Route.Parse(route.Href).Should().Be(route, "an address built from a route reads back as the same route");
+    }
+
+    [Fact]
+    public void AProjectsAddressHoldsTheChoicesMadeOnThePage()
+    {
+        var route = Route.Parse("#/p/prj_1/architecture/deployment?chart=deploy%2Fa%26b&environment=&other");
+
+        route.Item.Should().Be("deployment");
+        route.Option("chart").Should().Be("deploy/a&b");
+        route.Option("environment").Should().Be("", "it is there, and empty");
+        route.Option("compare").Should().BeNull();
+        Route.OptionsOf(("chart", "deploy/a&b"), ("environment", ""), ("compare", null))
+            .Should()
+            .Be("chart=deploy%2Fa%26b&environment=");
     }
 
     [Fact]

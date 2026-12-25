@@ -7,7 +7,7 @@ namespace Harness.Infrastructure.Architecture.Complexity;
 /// Lexical cyclomatic complexity per member, counted from the clone extractor's tokens. C# follows
 /// Microsoft.CodeAnalysis.Metrics: one plus each if, case label, loop, conditional (?:), conditional access
 /// (?. ?[]), ?? and short-circuit operator; switch-expression arms, catch, exception filters, patterns and ??=
-/// add nothing. Go follows gocyclo and TypeScript/JavaScript ESLint's complexity rule (see their partial files).
+/// add nothing. Go follows gocyclo, TypeScript/JavaScript and Dart ESLint's complexity rule (see their partial files).
 /// Lambdas, closures and nested functions count toward the member around them.
 /// </summary>
 internal static partial class ComplexityCounter

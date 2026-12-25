@@ -69,6 +69,42 @@ public sealed record ArchitectureConfiguration
     public ComplexityConfiguration Complexity { get; set; } = new();
     public PackagesConfiguration Packages { get; set; } = new();
     public MutationsConfiguration Mutations { get; set; } = new();
+    public DeploymentConfiguration Deployment { get; set; } = new();
+}
+
+/// <summary>
+/// Problems of what the repository deploys, its Helm charts (TASK-0307). A sync renders the charts for them, without the
+/// network and for at most TimeoutMs altogether. Each kind of finding has its level (off, info, warn or problem).
+/// </summary>
+public sealed record DeploymentConfiguration
+{
+    public static IReadOnlyList<string> Levels => MutationsConfiguration.Levels;
+
+    public bool Enabled { get; set; } = true;
+    public int TimeoutMs { get; set; } = 10_000;
+    public string Template { get; set; } = "problem";
+    public string Dependency { get; set; } = "warn";
+    public string Package { get; set; } = "warn";
+    public string Credential { get; set; } = "warn";
+    public string Reference { get; set; } = "warn";
+    public string Image { get; set; } = "warn";
+    public string Resources { get; set; } = "info";
+    public string Probe { get; set; } = "info";
+    public string Revision { get; set; } = "warn";
+
+    /// <summary>Each kind's configuration key with its level.</summary>
+    public IReadOnlyList<(string Key, string Level)> All() =>
+        [
+            ("template", Template),
+            ("dependency", Dependency),
+            ("package", Package),
+            ("credential", Credential),
+            ("reference", Reference),
+            ("image", Image),
+            ("resources", Resources),
+            ("probe", Probe),
+            ("revision", Revision),
+        ];
 }
 
 /// <summary>
@@ -120,8 +156,9 @@ public sealed record MutationsConfiguration
 }
 
 /// <summary>
-/// NuGet and npm package lookups (TASK-0141, TASK-0287): newer stable versions and known vulnerabilities from the
-/// project's package sources and npm registries, shown in Architecture; vulnerable packages are findings, outdated ones only with Outdated.
+/// NuGet, npm and pub package lookups (TASK-0141, TASK-0287, TASK-0314): newer stable versions and known
+/// vulnerabilities from the project's package sources, npm registries and pub.dev, shown in Architecture; vulnerable
+/// packages are findings, outdated ones only with Outdated.
 /// </summary>
 public sealed record PackagesConfiguration
 {
@@ -135,15 +172,16 @@ public sealed record PackagesConfiguration
 /// </summary>
 public sealed record ComplexityConfiguration
 {
-    public static IReadOnlyList<string> Known { get; } = ["csharp", "go", "typescript"];
+    public static IReadOnlyList<string> Known { get; } = ["csharp", "go", "typescript", "dart"];
 
-    public string[] Languages { get; set; } = ["csharp", "go", "typescript"];
+    public string[] Languages { get; set; } = ["csharp", "go", "typescript", "dart"];
     public int Note { get; set; } = 11;
     public int Warn { get; set; } = 21;
     public int Problem { get; set; } = 51;
     public ComplexityLevels? Csharp { get; set; }
     public ComplexityLevels? Go { get; set; }
     public ComplexityLevels? Typescript { get; set; }
+    public ComplexityLevels? Dart { get; set; }
     public MetricsConfiguration Metrics { get; set; } = new();
 
     public IReadOnlyDictionary<string, ComplexityThresholds> Thresholds() =>
@@ -156,6 +194,7 @@ public sealed record ComplexityConfiguration
             "csharp" => Csharp,
             "go" => Go,
             "typescript" => Typescript,
+            "dart" => Dart,
             _ => null,
         };
         return new(own?.Note ?? Note, own?.Warn ?? Warn, own?.Problem ?? Problem);

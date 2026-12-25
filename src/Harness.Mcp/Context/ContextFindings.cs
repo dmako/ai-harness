@@ -1,17 +1,24 @@
+using System.Text.RegularExpressions;
+using Harness.Core.Architecture;
 using Harness.Core.Findings;
 using Harness.Mcp.Architecture;
 
 namespace Harness.Mcp.Context;
 
-internal static class ContextFindings
+internal static partial class ContextFindings
 {
-    internal static void Add(Dictionary<string, object?> output, IReadOnlyList<FindingContextGroup> groups, int budget)
+    internal static void Add(
+        Dictionary<string, object?> output,
+        IReadOnlyList<FindingContextGroup> groups,
+        string task,
+        int budget
+    )
     {
         var files = ((List<Dictionary<string, object?>>)output["code"]!)
             .Select(file => (string)file["path"]!)
             .ToHashSet(StringComparer.Ordinal);
         var touching = groups
-            .SelectMany(g => g.Findings.Select(f => Touching(f, g, files)))
+            .SelectMany(g => g.Findings.Select(f => Touching(f, g, files, task)))
             .OfType<Dictionary<string, object?>>()
             .OrderBy(f =>
                 f["level"] switch
@@ -50,9 +57,15 @@ internal static class ContextFindings
         }
     }
 
-    private static Dictionary<string, object?>? Touching(Finding f, FindingContextGroup group, HashSet<string> files)
+    private static Dictionary<string, object?>? Touching(
+        Finding f,
+        FindingContextGroup group,
+        HashSet<string> files,
+        string task
+    )
     {
         var see = SeenIn(f, group.Member, files);
+        see = see.Length is 0 ? OfChart(f, group, task) : see;
         if (see.Length is 0)
         {
             return null;
@@ -89,6 +102,35 @@ internal static class ContextFindings
     }
 
     /// <summary>
+    /// The file of a chart's finding for a task about the chart: the context's code hardly ever has a template or a
+    /// value file. The task names the file or its folder, or Helm or Kubernetes, or there is nothing else than charts.
+    /// </summary>
+    private static string OfChart(Finding f, FindingContextGroup group, string task)
+    {
+        if (f.Source.Tool is not DeploymentFindings.Tool || group.Member.Length > 0)
+        {
+            return "";
+        }
+
+        var places = (f.Evidence ?? []).Select(e => FileOf(e, "")).Where(file => file.Length > 0).ToArray();
+        var named = Array.Find(places, file => Names(file) || Names(Path.GetFileName(file)));
+        var folder = f.Project is { Length: > 1 } project && Names(project + "/");
+        return named
+            ?? (
+                folder
+                || Deploying().IsMatch(task)
+                || group.Findings.All(one => one.Source.Tool is DeploymentFindings.Tool)
+                    ? places.FirstOrDefault() ?? ""
+                    : ""
+            );
+
+        bool Names(string text) => task.Contains(text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [GeneratedRegex(@"\b(?:helm|kubernetes|k8s)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Deploying();
+
+    /// <summary>
     /// The context file the finding is about: one its evidence names, else, for the project's own findings only,
     /// one in the finding's project folder; "" when it touches none.
     /// </summary>
@@ -98,11 +140,15 @@ internal static class ContextFindings
         return cited.Length > 0 || member.Length > 0 ? cited : FirstInArea(f.Project ?? "", files);
     }
 
-    // A project file or package.json stands for the folder it is in.
+    // A project file, package.json or pubspec.yaml stands for the folder it is in.
     private static string FirstInArea(string project, HashSet<string> files)
     {
         var area = project.TrimEnd('/');
-        if (Path.GetExtension(area).EndsWith("proj", StringComparison.Ordinal) || Path.GetExtension(area) is ".json")
+        if (
+            Path.GetExtension(area).EndsWith("proj", StringComparison.Ordinal)
+            || Path.GetExtension(area) is ".json"
+            || Path.GetFileName(area) is "pubspec.yaml"
+        )
         {
             area = Path.GetDirectoryName(area)?.Replace('\\', '/') ?? "";
         }

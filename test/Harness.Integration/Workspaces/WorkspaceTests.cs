@@ -388,6 +388,84 @@ public sealed class WorkspaceTests
         answer.Hits[^1].Exact.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("lib/src/button.dart", "shared_ui", "package:shared_ui/", "  shared_ui:")]
+    [InlineData("app/lib/main.dart", "", "", "")] // an app is no package of others
+    public async Task ImpactFindsTheUsersOfADartPackageByItsPubspec(
+        string path,
+        string package,
+        string import,
+        string manifest
+    )
+    {
+        using var fixture = await WorkspaceFixture.CreateAsync();
+        var repository = fixture.Repositories[0];
+        repository.Write("pubspec.yaml", "name: shared_ui # widgets\n");
+        repository.Write("package.json", """{"name":"tooling"}""");
+        repository.Write("lib/src/button.dart", "class Widget {}\n");
+        repository.Write("app/pubspec.yaml", "name: gallery\n");
+        repository.Write("app/lib/main.dart", "class Widget {}\n");
+        await using var current = new ProviderRegistry();
+        current.Register(
+            new EvidenceProvider(
+                "compiler",
+                [Capabilities.SymbolSearch],
+                (_, _) =>
+                    Task.FromResult(
+                        new ProviderResult
+                        {
+                            Items =
+                            [
+                                new()
+                                {
+                                    Name = "Widget",
+                                    Path = path,
+                                    Provider = "compiler",
+                                },
+                            ],
+                        }
+                    )
+            )
+        );
+        await using var search = new WorkspaceSearchSession(
+            new(fixture.Members[0], fixture.Members.Take(2).ToArray()),
+            current,
+            (_, _) =>
+            {
+                var registry = new ProviderRegistry();
+                registry.Register(
+                    new EvidenceProvider(
+                        "remote",
+                        [Capabilities.TextSearch],
+                        (request, _) =>
+                            Task.FromResult(
+                                new ProviderResult
+                                {
+                                    Items = request.Query switch
+                                    {
+                                        "  shared_ui:" => [new() { Path = "pubspec.yaml", StartLine = 6 }],
+                                        "package:shared_ui/" => [new() { Path = "lib/home.dart", StartLine = 2 }],
+                                        _ => [],
+                                    },
+                                }
+                            )
+                    )
+                );
+                return registry;
+            }
+        );
+
+        var answer = await search.ImpactAsync("Widget", 10, false, Token);
+
+        answer.Home.Should().Be(new SymbolHome(path, import, package, manifest));
+        answer
+            .Hits.Select(hit => (hit.Item.Path, hit.Via, hit.Exact))
+            .Should()
+            .Equal(
+                package.Length is 0 ? [] : [("pubspec.yaml", "package", true), ("lib/home.dart", "namespace", false)]
+            );
+    }
+
     private static Dictionary<string, JsonElement> Args(string json) =>
         JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json)!;
 

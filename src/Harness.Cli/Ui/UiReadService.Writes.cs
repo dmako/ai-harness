@@ -108,6 +108,7 @@ internal sealed partial class UiReadService : IUiWriteApi
             "board" => await SetBoardAsync(route.Value("id"), request.Body, token),
             "fix" => await FixAsync(project, request.Body, token),
             "measuring" => await MeasuringAsync(project, request.Body, token),
+            "helm/download" => await HelmDownloadAsync(project, request, token),
             "tasks/{tid}/agents" => await StartAgentAsync(project, request, token),
             "agents/{key}/{action}" => await AgentCommandAsync(project, request, token),
             "scm/choice" or "scm/test" => await WriteProjectScmAsync(project, request, token),

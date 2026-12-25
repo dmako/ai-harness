@@ -8,6 +8,7 @@ code evidence between agents and a browser UI. Start with the embedded
 - [Architecture and assembly boundaries](architecture/README.md)
 - [Core domain contracts](architecture/core.md)
 - [Infrastructure and durable state](architecture/infrastructure.md)
+- [Rendering Helm charts](architecture/helm.md)
 - [Provider orchestration](architecture/providers.md)
 - [MCP transport and tools](architecture/mcp.md)
 - [CLI and client integration](architecture/cli.md)
@@ -20,3 +21,4 @@ code evidence between agents and a browser UI. Start with the embedded
 - [C# formatting conventions](csharp-formatting.md)
 - [MIT license](../LICENSE)
 - [Unicode Character Database notice (Unicode License v3)](third-party-notices/unicode-license-v3.txt)
+- [Notices of the Go projects the Helm renderer follows](third-party-notices)

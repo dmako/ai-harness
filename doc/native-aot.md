@@ -19,6 +19,9 @@ the executables; managed bundle extraction is not part of this deployment.
 - Configuration DTOs use setters so absent JSON properties retain initializers.
   Tomlyn uses the generated `ConfigurationTomlContext` for `TomlTable` values,
   including date/time types that pass through configuration editors.
+- The Helm renderer writes and reads YAML, JSON and TOML itself (YamlDotNet's parser
+  events and the generated Tomlyn context only read), and its regular expressions
+  are interpreted, so it needs neither reflection nor generated code.
 - Backlog export writes YAML representation nodes, quotes string scalars and
   omits the document terminator so appended task sequences remain valid.
 - Web, Collect and Share use the Web SDK and request delegate generator. HTTP

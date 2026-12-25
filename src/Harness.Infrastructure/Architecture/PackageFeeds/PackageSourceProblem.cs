@@ -90,6 +90,17 @@ public sealed record PackageSourceProblem(string Source, string Location, string
         };
     }
 
+    /// <summary>pub.dev's failed request; it needs no login and no setting names it.</summary>
+    internal static PackageSourceProblem Pub(string location, PackageSourceException error) =>
+        new("pub", location, error.Kind, error.Message)
+        {
+            Label = location + " (pub)",
+            Fix =
+                error.Fix.Length > 0
+                    ? error.Fix
+                    : "try again later, and check that no proxy or captive portal answers in place of " + location,
+        };
+
     private static string Credential(NpmRegistryEntry registry, NpmSettings settings, string url)
     {
         var prefix = Uri.TryCreate(registry.Location, UriKind.Absolute, out var uri)

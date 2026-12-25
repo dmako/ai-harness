@@ -1,0 +1,15 @@
+environment: test
+replicas: 2
+debug: false
+apps:
+  web: {port: 8080, hosts: [b.example.test, a.example.test, b.example.test]}
+  api: {port: 9090, hosts: [], limits: {memory: 256Mi}}
+defaults: {port: 80, limits: {memory: 128Mi, cpu: 0.5}}
+databases:
+- {name: orders, user: orders-user}
+- {name: stock}
+rules: |
+  groups:
+  - name: a
+    rules: [{alert: Down, expr: up == 0}]
+message: 'use {{ "{{ .name }}" }} here'

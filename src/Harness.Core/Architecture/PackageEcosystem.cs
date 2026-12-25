@@ -1,8 +1,8 @@
 namespace Harness.Core.Architecture;
 
 /// <summary>
-/// A package version of one ecosystem (<see cref="NuGetVersion"/>, <see cref="NpmVersion"/>), compared by that
-/// ecosystem's rules; versions of different ecosystems do not compare. It is <see cref="IComparable"/> rather than
+/// A package version of one ecosystem (<see cref="NuGetVersion"/>, <see cref="NpmVersion"/>,
+/// <see cref="PubVersion"/>), compared by that ecosystem's rules; versions of different ecosystems do not compare. It is <see cref="IComparable"/> rather than
 /// IComparable&lt;PackageVersion&gt;, so each ecosystem's version stays comparable with its own type alone.
 /// </summary>
 public abstract class PackageVersion : IComparable
@@ -10,7 +10,7 @@ public abstract class PackageVersion : IComparable
     /// <summary>The ecosystem whose rules parse and compare this version.</summary>
     public abstract PackageEcosystem Ecosystem { get; }
 
-    /// <summary>The version without build metadata.</summary>
+    /// <summary>The version as compared: NuGet and npm drop build metadata, pub keeps it.</summary>
     public abstract string Text { get; }
 
     public abstract bool IsPrerelease { get; }
@@ -75,7 +75,7 @@ public interface IPackageVersionRange
 }
 
 /// <summary>
-/// A package ecosystem (NuGet, npm): its name, and how it parses versions, the version a manifest uses and the
+/// A package ecosystem (NuGet, npm, pub): its name, and how it parses versions, the version a manifest uses and the
 /// ranges its advisories name. Package statuses are keyed per ecosystem, so equal names in two stay apart.
 /// </summary>
 [System.Diagnostics.CodeAnalysis.SuppressMessage(
@@ -93,12 +93,18 @@ public abstract class PackageEcosystem
     /// <summary>npm: <see cref="NpmVersion"/> and node-semver ranges; names are case-sensitive.</summary>
     public static PackageEcosystem Npm { get; } = new NpmEcosystem();
 
-    public static IReadOnlyList<PackageEcosystem> All { get; } = [NuGet, Npm];
+    /// <summary>
+    /// Dart's pub: <see cref="PubVersion"/> and pub_semver constraints (<see cref="PubConstraint"/>), with
+    /// advisories naming versions in plain order (<see cref="PubAffected"/>); names are case-sensitive.
+    /// </summary>
+    public static PackageEcosystem Pub { get; } = new PubEcosystem();
 
-    /// <summary>The name in settings, keys and arguments: nuget, npm.</summary>
+    public static IReadOnlyList<PackageEcosystem> All { get; } = [NuGet, Npm, Pub];
+
+    /// <summary>The name in settings, keys and arguments: nuget, npm, pub.</summary>
     public abstract string Name { get; }
 
-    /// <summary>The name in text for people: NuGet, npm.</summary>
+    /// <summary>The name in text for people: NuGet, npm, pub.</summary>
     public abstract string DisplayName { get; }
 
     /// <summary>How package names of this ecosystem compare.</summary>
@@ -161,5 +167,23 @@ public abstract class PackageEcosystem
         public override IPackageVersionRange? AdvisoryRange(string? text) => NpmRange.Advisory(text);
 
         public override string Key(string name, string version) => "npm:" + name + "@" + version;
+    }
+
+    private sealed class PubEcosystem : PackageEcosystem
+    {
+        public override string Name => "pub";
+
+        public override string DisplayName => "pub";
+
+        public override StringComparer Names => StringComparer.Ordinal;
+
+        public override PackageVersion? Parse(string? text) => PubVersion.Parse(text);
+
+        public override PackageVersion? InUse(string? declared, bool unresolved = false) =>
+            unresolved ? null : PubVersion.Parse(declared);
+
+        public override IPackageVersionRange? AdvisoryRange(string? text) => PubAffected.Parse(text);
+
+        public override string Key(string name, string version) => "pub:" + name + "@" + version;
     }
 }

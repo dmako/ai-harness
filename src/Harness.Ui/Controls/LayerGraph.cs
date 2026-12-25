@@ -7,8 +7,21 @@ using Avalonia.Media;
 
 namespace Harness.Ui.Controls;
 
-/// <summary>A node of a layered graph: its id, words, a second line, a badge (users), and its tooltip.</summary>
-public sealed record GraphNode(string Id, string Label, string? Meta = null, string? Badge = null, string? Tip = null, string? Role = null);
+/// <summary>
+/// A node of a layered graph: its id, words, a second line, a badge (users, or how it differs), its tooltip, and a
+/// <paramref name="State"/> (added, removed, changed) its badge is coloured by. A <paramref name="Detail"/> is a third
+/// line of a node in a graph with nodes of one size, which are all higher then.
+/// </summary>
+public sealed record GraphNode(
+    string Id,
+    string Label,
+    string? Meta = null,
+    string? Badge = null,
+    string? Tip = null,
+    string? Role = null,
+    string? State = null,
+    string? Detail = null
+);
 
 /// <summary>A row of the graph, labelled (tests, layer 2, …), its nodes left to right.</summary>
 public sealed record GraphRow(string Label, IReadOnlyList<GraphNode> Nodes, bool Highlight = false);
@@ -24,9 +37,10 @@ public sealed record GraphEdge(string From, string To, bool Dashed = false, bool
 /// those it references, drawn under the nodes. A node is selected with a click (again to clear): it is marked, what it
 /// references and what references it are lit, the rest dimmed, and only its lines show. Pointing at a node shows its
 /// lines while nothing is selected. With <see cref="LinesOnFocus"/> (a large graph) lines show only for the node in
-/// focus. Reused wherever the UI draws who-references-whom.
+/// focus. Reused wherever the UI draws who-references-whom. With a <see cref="NodeWidth"/> the nodes are all of one
+/// size and only those in view are built (LayerGraph.Uniform.cs), for graphs of hundreds.
 /// </summary>
-public sealed class LayerGraph : Panel
+public sealed partial class LayerGraph : Panel
 {
     public static readonly StyledProperty<IReadOnlyList<GraphRow>?> RowsProperty = AvaloniaProperty.Register<LayerGraph, IReadOnlyList<GraphRow>?>(nameof(Rows));
 
@@ -101,6 +115,11 @@ public sealed class LayerGraph : Panel
 
     private void Build()
     {
+        if (IsUniform)
+        {
+            BuildUniform();
+            return;
+        }
         Children.Clear();
         Children.Add(_lines);
         _nodes.Clear();
@@ -187,6 +206,10 @@ public sealed class LayerGraph : Panel
     {
         _lines.Measure(Size.Infinity);
         var width = double.IsInfinity(availableSize.Width) ? 960 : availableSize.Width;
+        if (IsUniform)
+        {
+            return MeasureUniform(width);
+        }
         var y = 0.0;
         foreach (var (label, nodes, band) in _rows)
         {
@@ -213,6 +236,11 @@ public sealed class LayerGraph : Panel
 
     protected override Size ArrangeOverride(Size finalSize)
     {
+        if (IsUniform)
+        {
+            ArrangeUniform(finalSize);
+            return finalSize;
+        }
         var y = 0.0;
         foreach (var (label, nodes, band) in _rows)
         {
@@ -265,23 +293,23 @@ public sealed class LayerGraph : Panel
         var axis = Brush("Axis");
         foreach (var edge in (Edges ?? []).Where(edge => Shown(edge, focus)))
         {
-            if (!_nodes.TryGetValue(edge.From, out var from) || !_nodes.TryGetValue(edge.To, out var to))
+            if (PlaceOf(edge.From) is not { } from || PlaceOf(edge.To) is not { } to)
             {
                 continue;
             }
             var hot = focus is not null;
             var brush = EdgeBrush(edge, focus, axis);
             var pen = new Pen(brush, hot ? 1.8 : 1.2, edge.Dashed ? new DashStyle([4, 3], 0) : null);
-            DrawEdge(context, from.Bounds, to.Bounds, pen, brush);
+            DrawEdge(context, from, to, pen, brush);
         }
     }
 
     /// <summary>
     /// Whether a line is drawn: with a focus only the focused node's, without one all but the quiet ones (none when
-    /// lines show on focus only).
+    /// lines show on focus only, or in a narrow graph, where they would run behind node after node).
     /// </summary>
     private bool Shown(GraphEdge edge, string? focus) =>
-        focus is null ? !edge.Quiet && !LinesOnFocus : edge.From == focus || edge.To == focus;
+        focus is null ? !edge.Quiet && !LinesOnFocus && !IsStacked : edge.From == focus || edge.To == focus;
 
     /// <summary>A line's own tone; else, on focus, outgoing or incoming; else the axis.</summary>
     private IBrush EdgeBrush(GraphEdge edge, string? focus, IBrush axis)

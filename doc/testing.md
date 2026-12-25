@@ -57,6 +57,26 @@ variable they are skipped.
 The release workflow adds native publish, repeat hashes and archive probes for
 all four supported RIDs. Local execution does not imply those CI jobs ran.
 
+### Helm recordings
+
+`test/Harness.Unit/Fixtures/Helm` holds small charts written for the tests. Each
+folder is one case: `chart/`, optional value files `values-*.yaml`, and
+`recorded.yaml`, what the real `helm template` prints for them. `HelmExpressions`
+holds one-line templates for every function and construct: `cases.txt`, the chart
+they are tried in, and `recorded.json`. Recordings are never edited by hand. To
+change or add one, get helm for Linux at the version named in the script (v3.22.2,
+from <https://get.helm.sh>, with its published SHA-256), then on Linux or in WSL:
+
+```bash
+python3 scripts/record_helm.py --helm path/to/helm          # write
+python3 scripts/record_helm.py --helm path/to/helm --check  # compare only
+```
+
+The script runs `helm template release chart --namespace fixtures -f values-1.yaml …`
+without a cluster, with an empty home folder and in UTC. The tests themselves need
+no helm. A case helm renders and harness does not is listed in
+`HelmExpressionTests`, and must fail as unsupported.
+
 ### The Avalonia UI (BP-010)
 
 `Harness.Ui.Tests` runs with the solution. These are the headless view tests: the
@@ -121,6 +141,12 @@ $env:HARNESS_UI_PAGE_TIMING = 'artifacts/ui-timing.md'
 $env:HARNESS_UI_PAGE_TIMING_URL = 'http://127.0.0.1:17477/'
 dotnet test --project test/Harness.Integration -- --filter-class Harness.Integration.Web.UiPageTimingTests
 ```
+
+`AChartOfHundredsOfResourcesOpensAndScrolls` in the same class needs the same two
+variables and always uses a fixture of its own, a chart of 400 resources. It opens
+Architecture › Helm Chart, scrolls the graph with the wheel, selects a resource and
+goes to the last one, and writes `<name>-deployment.md` with the longest gap between
+two frames, and pictures of the page, beside the pages' file.
 
 The desktop app times its own start: `harness-ui-app <address> --timing` prints each step's milliseconds and closes
 once the first page has loaded.

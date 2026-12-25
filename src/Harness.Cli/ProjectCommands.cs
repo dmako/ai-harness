@@ -313,6 +313,11 @@ internal sealed class DoctorCommand(
                 checks.Add(registries);
             }
 
+            if (await PubRegistryAsync(inspection, cancellationToken) is { } pub)
+            {
+                checks.Add(pub);
+            }
+
             failed = checks.Any(check => check.Level == "fail");
             if (settings.Json)
             {
@@ -350,6 +355,17 @@ internal sealed class DoctorCommand(
                 lifecycle.GlobalConfigurationPath,
                 null,
                 null,
+                null,
+                token
+            )
+            : null;
+
+    /// <summary>Whether pub.dev can be read, for a repository with a pubspec.yaml (TASK-0314).</summary>
+    private async Task<HealthCheck?> PubRegistryAsync(ProjectInspection inspection, CancellationToken token) =>
+        inspection.GitError is null
+            ? await Harness.Infrastructure.Architecture.PackageFeeds.PubRegistryCheck.CheckAsync(
+                inspection.Location.Root,
+                lifecycle.GlobalConfigurationPath,
                 null,
                 token
             )

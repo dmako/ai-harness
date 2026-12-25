@@ -54,7 +54,7 @@ internal abstract class NpmLockFile
         }
     }
 
-    private static FileStream Open(AnalysisRepository repository, string path)
+    internal static FileStream Open(AnalysisRepository repository, string path)
     {
         var stream = new FileStream(
             repository.Resolve(path),

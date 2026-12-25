@@ -94,6 +94,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T16:47:25.761865800Z"
 
 [[memory]]
+id = "mem_0830bf4b67f5e43a"
+type = "convention"
+scope = "path:test"
+content = "Tests that start harness set `HARNESS_PUB_OFFLINE=1`, beside the NuGet and npm switches, so they never read pub.dev."
+source_ref = "TASK-0314, commit 0b0bc3c"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-25T10:32:48.593605600Z"
+
+[[memory]]
 id = "mem_09c978c936cfaa41"
 type = "goal"
 scope = "project"
@@ -157,6 +166,24 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-13T17:22:55.873800600Z"
 
 [[memory]]
+id = "mem_0da6002d72fb4081"
+type = "decision"
+scope = "project"
+content = "Helm charts are rendered by harness's **own Go template and Sprig evaluator** behind `IHelmRenderer`, not by HelmSharp, and are tested against recorded output of the real `helm template`. In a trial HelmSharp 2.3.0 gave wrong output without an error for many templates, cannot be stopped while rendering and causes Native AOT warnings. What the evaluator does not support is reported as unsupported, never as the chart's fault."
+source_ref = "User answer 2026-12-25 for TASK-0303"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-25T10:25:45.620377700Z"
+
+[[memory]]
+id = "mem_0dbee07730947651"
+type = "convention"
+scope = "path:src/Harness.Infrastructure/Architecture/Helm"
+content = "Every function of the Helm evaluator needs a case recorded from the real helm with scripts/record_helm.py, on Linux or WSL (Windows gives other dates and paths). What is not implemented is reported as unsupported by name, never guessed."
+source_ref = "TASK-0303, commit f33584d"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-25T20:06:32.037337000Z"
+
+[[memory]]
 id = "mem_0f963191350c7943"
 type = "decision"
 scope = "project"
@@ -182,6 +209,15 @@ content = "A `knowledge.toml` entry keeps the id its memory had when first share
 source_ref = "TASK-0062"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-13T16:39:50.449544300Z"
+
+[[memory]]
+id = "mem_1166d68a894745c2"
+type = "decision"
+scope = "path:src/Harness.Infrastructure/Architecture/Kubernetes"
+content = "Kubernetes resource ids are Kind.group/name, with the namespace only when it differs from the main one, so they match across environments. The reader, linker and comparer know nothing of charts and serve plain manifests too."
+source_ref = "TASK-0305, commit 6db6478"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-25T20:05:04.814185000Z"
 
 [[memory]]
 id = "mem_11b0c537535edceb"
@@ -238,6 +274,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-22T10:03:27.484126100Z"
 
 [[memory]]
+id = "mem_171b7ff12d2dc463"
+type = "decision"
+scope = "project"
+content = "**Dart/Flutter support** has the same limited level as TypeScript: project overview, repeated code and complexity, and direct pub packages with pub.dev updates and advisories. Each `lib/sections/<name>` or `lib/features/<name>` is its own structure unit. Out of scope: compiler-exact analysis, `dart analyze`, transitive packages, package types and private pub servers."
+source_ref = "User answers 2026-12-25, V-22 scope consultation"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-25T10:32:44.261312100Z"
+
+[[memory]]
 id = "mem_176ad6dcb8ff0942"
 type = "convention"
 scope = "path:src/Harness.Ui"
@@ -274,6 +319,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T17:33:02.525814000Z"
 
 [[memory]]
+id = "mem_19c98759a74c2d64"
+type = "decision"
+scope = "project"
+content = "Helm support is read-only: harness renders charts in-process and draws them in Architecture › Helm Chart, with the environment chosen in a combo above the graph. Chart dependencies are downloaded only by a button and cached. A repository with a chart and no code shows only Helm Chart and Structure in Architecture. Argo CD applications and plain manifests come as a second step."
+source_ref = "harness ui correction"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-25T10:27:28.806732100Z"
+
+[[memory]]
 id = "mem_1a099df40e37cd09"
 type = "warning"
 scope = "path:src/Harness.Infrastructure/Tasks"
@@ -290,6 +344,24 @@ content = "On Windows a provider command that resolves to a `.bat`/`.cmd` shim (
 source_ref = "TASK-0067"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-19T23:12:12.153040400Z"
+
+[[memory]]
+id = "mem_1b30f1788064803f"
+type = "decision"
+scope = "path:src/Harness.Infrastructure/Architecture/PackageFeeds"
+content = "pub.dev is the only pub server asked (`PUB_HOSTED_URL` is ignored). A name the repository has only as a private pub package (git, path, other server, workspace, SDK) is sent to no registry by `package_api`; when the inventory cannot be read, nothing is asked."
+source_ref = "TASK-0314, commit 0b0bc3c"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-25T10:32:00.827653500Z"
+
+[[memory]]
+id = "mem_1b81aafc69f3a546"
+type = "decision"
+scope = "path:src/Harness.Infrastructure/Architecture"
+content = "Dart structure units: a pub workspace's packages; else the root package's folders below lib with each further package as one unit; several packages below a root without code are the units. lib/app and lib/src are split into their folders (app/router, app/theme), because app as one unit makes a false circle with every feature. The role app (app, router, navigation, di) has no layer rank, as routers and screens know each other."
+source_ref = "TASK-0311, commit 4bd56b2"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-25T10:32:29.342693400Z"
 
 [[memory]]
 id = "mem_1c776af0f6901007"
@@ -382,6 +454,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-23T08:56:40.823950400Z"
 
 [[memory]]
+id = "mem_254e196ea2855dbc"
+type = "convention"
+scope = "path:test/Harness.Ui.Tests"
+content = "A UI test that opens the main window sets the theme on the opened window: the window applies its saved theme and overrides the application's."
+source_ref = "TASK-0306, UiChecks.cs"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-25T20:06:08.555781900Z"
+
+[[memory]]
 id = "mem_2606ce7edd1b7979"
 type = "goal"
 scope = "project"
@@ -443,6 +524,15 @@ content = "A provider is **degraded** (`Harness.Core.Telemetry.ProviderDegradati
 source_ref = "TASK-0267; 0857676"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-22T10:02:25.157220500Z"
+
+[[memory]]
+id = "mem_2c252dd835e2641a"
+type = "decision"
+scope = "path:src/Harness.Infrastructure/Architecture/Helm/Download"
+content = "Helm chart downloads run only on the user's request that names the hosts, without a login; helm's and docker's credentials are never read. An index, registry or redirect may lead to another host only over http(s), never from https to http, and never to a more internal address than the repository. [architecture.packages] enabled = false also refuses them."
+source_ref = "harness ui correction"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-25T20:05:43.349255600Z"
 
 [[memory]]
 id = "mem_2c4a14c84a925b8b"
@@ -571,6 +661,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-06T17:03:55.672250500Z"
 
 [[memory]]
+id = "mem_3830c8a405018b2d"
+type = "decision"
+scope = "path:src/Harness.Infrastructure/Architecture"
+content = "A Dart package with a main() directly in lib (main.dart, main_<flavour>.dart) is an app and is not offered as a package to other workspace members; publish_to: none does not exclude a package, since packages taken from Git are rarely published."
+source_ref = "TASK-0311, commit 4bd56b2"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-25T10:32:22.356853600Z"
+
+[[memory]]
 id = "mem_392f0884caaed55f"
 type = "decision"
 scope = "path:src/Harness.Infrastructure/Architecture"
@@ -605,6 +704,15 @@ content = "**Text colours in the Avalonia UI:**\n- `Critical` text is drawn only
 source_ref = "TASK-0147"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-19T23:39:23.527810500Z"
+
+[[memory]]
+id = "mem_3c035470c291a9d9"
+type = "decision"
+scope = "path:src/Harness.Infrastructure/Architecture/Clones"
+content = "Repeated Dart code: single-expression copyWith, fromJson, toJson, fromMap, toMap, props, ==, hashCode and toString are boilerplate and left out; overrides of one name are not copies, except `build`, because a widget is its build method. Dart members are named `Type.member` in these findings."
+source_ref = "TASK-0312, commit 0cfac85"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-25T10:32:10.608813500Z"
 
 [[memory]]
 id = "mem_3c2f9c0522ab66dd"
@@ -805,6 +913,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-23T08:56:25.425435600Z"
 
 [[memory]]
+id = "mem_4f0f9c1affd143ae"
+type = "decision"
+scope = "path:src/Harness.Infrastructure/Architecture"
+content = "**Dart complexity** follows ESLint's rule: if, loops (in collections too), case, switch-expression arms except a bare `_`, catch (or `on Type` without one), `?:`, `&&`, `||` and each null-aware operator (`??`, `??=`, `?.`, `?[`, `?..`, `...?`, `?x` element) add one; cascades, `when` guards, `!` and the case of an if-case add nothing. dart is a default language with its own `[architecture.complexity.dart]` thresholds."
+source_ref = "TASK-0312, commit 0cfac85"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-25T10:32:17.086026100Z"
+
+[[memory]]
 id = "mem_5045ea97eb52ee98"
 type = "warning"
 scope = "project"
@@ -1003,6 +1120,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-23T08:55:21.370053000Z"
 
 [[memory]]
+id = "mem_641b22a2da358004"
+type = "decision"
+scope = "path:src/Harness.Infrastructure/Architecture/Helm"
+content = "A Helm chart dependency in a git-ignored charts/ folder counts as missing, because harness reads only listed files; downloaded ones come from harness's own cache."
+source_ref = "harness ui correction"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-25T20:05:57.438734400Z"
+
+[[memory]]
 id = "mem_647f301725c154c6"
 type = "decision"
 scope = "path:src/Harness.Infrastructure/Projects"
@@ -1129,6 +1255,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T16:41:00.813600900Z"
 
 [[memory]]
+id = "mem_6fe152bff7e94562"
+type = "decision"
+scope = "path:src/Harness.Core/Architecture"
+content = "Advisory ranges of pub packages are matched in plain pub version order (`PubAffected`), not with `PubConstraint`, which leaves out the pre-releases of an exclusive upper bound."
+source_ref = "TASK-0314, commit 0b0bc3c"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-25T10:31:53.997019700Z"
+
+[[memory]]
 id = "mem_7115ef06180fe631"
 type = "decision"
 scope = "path:src/Harness.Ui"
@@ -1190,6 +1325,15 @@ content = "Maintain Harness as a standalone C#/.NET application with independent
 source_ref = "TASK-0035; doc/architecture/README.md; doc/testing.md"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-13T16:37:30.991798800Z"
+
+[[memory]]
+id = "mem_7aa7741b48a7e9d6"
+type = "decision"
+scope = "project"
+content = "harness does not change a project's Helm charts to work around problems it finds: they are shown as smells in Architecture › Structure. Valid Helm that harness's renderer does not support is harness's own limit, never a smell of the chart."
+source_ref = "User's idea in conversation, 2026-12-24; TASK-0307"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-25T10:26:41.943611700Z"
 
 [[memory]]
 id = "mem_7ab96a2721ae8324"
@@ -1345,6 +1489,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-19T23:47:12.339416700Z"
 
 [[memory]]
+id = "mem_8902a2bd2f958b80"
+type = "decision"
+scope = "path:src/Harness.Infrastructure/Architecture"
+content = "A pub package is looked up on pub.dev only when both `pubspec.yaml` (after overrides) and `pubspec.lock` place it there; workspace members and SDK, git, path and other-server packages are never asked about. `pubspec_overrides.yaml` is not read, as the lock file already reflects it."
+source_ref = "TASK-0313, commit 26b2d33"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-25T10:32:05.600026100Z"
+
+[[memory]]
 id = "mem_8aaf7d68db8b3ce0"
 type = "warning"
 scope = "path:test/Harness.Integration"
@@ -1406,6 +1559,15 @@ content = "`/api/activity` session items carry `count` (calls) and `failed`; col
 source_ref = "TelemetryStore.Activity.cs; OverviewViewModel.cs"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T17:31:18.902001500Z"
+
+[[memory]]
+id = "mem_91969426c04f02eb"
+type = "warning"
+scope = "path:src/Harness.Infrastructure/Architecture"
+content = "Any place that shows raw lines of a YAML file must pass them through `SecretLines.Hide` (after `PlainCredentials.Hide`): Secrets, inline values of Argo CD applications and kubectl's `last-applied-configuration` hold values that must not be shown."
+source_ref = "TASK-0308"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-25T20:06:38.504460700Z"
 
 [[memory]]
 id = "mem_9207e2d551701092"
@@ -1633,6 +1795,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T15:57:07.969048300Z"
 
 [[memory]]
+id = "mem_a8107043b730cc38"
+type = "decision"
+scope = "path:src/Harness.Infrastructure/Architecture/Helm"
+content = "A finding about a Helm chart never quotes a value or a renderer's reason; only text that stands literally in a template is repeated, and its key holds no line or environment."
+source_ref = "harness ui correction"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-25T20:04:00.632198200Z"
+
+[[memory]]
 id = "mem_a983c4165eee1b52"
 type = "warning"
 scope = "path:src/Harness.Ui/Styles"
@@ -1640,6 +1811,15 @@ content = "Avalonia Fluent's `TextBox` draws its placeholder (`PART_Placeholder`
 source_ref = "TASK-0152"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-06T17:13:22.715566300Z"
+
+[[memory]]
+id = "mem_a9f6392c43d89923"
+type = "decision"
+scope = "path:src/Harness.Infrastructure/Architecture/Argo"
+content = "A chart that an Argo CD application names links to a registered project only when the chart name is equal and two of owner, domain and exact version agree; a Git source needs the project's remote and the chart at that path. If more than one project fits, there is no link."
+source_ref = "TASK-0308"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-25T20:03:38.641918600Z"
 
 [[memory]]
 id = "mem_aad3cf6ace957135"
@@ -1885,6 +2065,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T17:16:59.908104600Z"
 
 [[memory]]
+id = "mem_c08490cdf57a9273"
+type = "decision"
+scope = "path:src/Harness.Infrastructure/Architecture/Helm"
+content = "Random and time-dependent Helm functions give fixed, marked placeholders and a note, so a render is the same every time; time is UTC and os path functions behave as on Linux. Default limits per chart: 20 s, 16 MB output, depth 1000; one template may use half of the time and work left."
+source_ref = "TASK-0303, commit f33584d"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-25T20:06:04.355457200Z"
+
+[[memory]]
 id = "mem_c23045adfd6ca9cd"
 type = "decision"
 scope = "path:scripts/publish_release.py"
@@ -2002,6 +2191,24 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-19T23:46:04.583158800Z"
 
 [[memory]]
+id = "mem_cf21d8f3c323eee6"
+type = "decision"
+scope = "path:src/Harness.Infrastructure/Architecture"
+content = "Values of Secrets are taken out on the server before a render is cached, answered or compared: only keys remain, also for Secrets in lists, other resources, texts and last-applied annotations, and failure reasons that quote a possibly secret value are cut."
+source_ref = "TASK-0305, commit 6db6478"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-25T20:04:59.250594500Z"
+
+[[memory]]
+id = "mem_cf61e5021391adc2"
+type = "decision"
+scope = "path:src/Harness.Infrastructure/Architecture/Helm"
+content = "Only a Helm chart's own failures (kind `chart`) become findings; unsupported Helm, limits and what a missing dependency leaves unknown never do. References are judged only in a complete render."
+source_ref = "harness ui correction"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-25T20:04:25.039548700Z"
+
+[[memory]]
 id = "mem_d10d52e2659a8fd3"
 type = "fact"
 scope = "project"
@@ -2081,6 +2288,15 @@ content = "Ordinary Git repository discovery and HEAD/ref reads parse Git metada
 source_ref = "TASK-0030"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T17:30:03.586742100Z"
+
+[[memory]]
+id = "mem_d9932e826a05596d"
+type = "decision"
+scope = "path:src/Harness.Infrastructure/Architecture/Helm"
+content = "A folder of value files beside a Helm chart is one environment made of all its files; a folder whose files are only called base, common, overlay or similar is a layer over the folder it shares most keys with (Deploy's ephemeral over dev)."
+source_ref = "harness ui correction"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-25T20:04:46.239696800Z"
 
 [[memory]]
 id = "mem_da4532d43979385c"
@@ -2171,6 +2387,15 @@ content = "Long lists in harness ui use a `VirtualizingStackPanel`, pinned by a 
 source_ref = "TASK-0226"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-06T17:03:48.278247500Z"
+
+[[memory]]
+id = "mem_e4ef65b2843e9fb3"
+type = "decision"
+scope = "path:src/Harness.Infrastructure/Architecture/Helm/Download"
+content = "Only a Helm chart's own dependencies are downloaded, as helm does; a version Chart.lock names but the repository lacks is an error, no other version is taken instead."
+source_ref = "harness ui correction"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-25T20:05:20.084255100Z"
 
 [[memory]]
 id = "mem_e63b75874782c68b"

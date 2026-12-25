@@ -122,7 +122,7 @@ public sealed class NpmPackageProvider(string name, string root, NpmProviderOpti
         NpmSettings.Load(folder, options.UserFile, options.GlobalFile, options.Environment);
 
     /// <summary>The answer with its size, as the NuGet provider's (TASK-0276): UTF-8 bytes of text and items.</summary>
-    private static ProviderResult Sized(ProviderResult result) =>
+    internal static ProviderResult Sized(ProviderResult result) =>
         result with
         {
             Bytes =
@@ -427,7 +427,7 @@ public sealed class NpmPackageProvider(string name, string root, NpmProviderOpti
         }
     }
 
-    private static void Line(StringBuilder text, string label, string value)
+    internal static void Line(StringBuilder text, string label, string value)
     {
         if (value.Length > 0)
         {
@@ -435,7 +435,7 @@ public sealed class NpmPackageProvider(string name, string root, NpmProviderOpti
         }
     }
 
-    private static string Shorten(string text, int length = DescriptionLength)
+    internal static string Shorten(string text, int length = DescriptionLength)
     {
         var line = string.Join(' ', text.Split((char[])['\n', '\r'], StringSplitOptions.RemoveEmptyEntries)).Trim();
         return line.Length > length ? line[..(length - 1)].TrimEnd() + "…" : line;

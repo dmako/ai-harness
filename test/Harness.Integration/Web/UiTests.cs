@@ -484,6 +484,29 @@ public sealed class UiTests
     }
 
     [Fact]
+    public async Task ComplexityListsDartFunctionsWithTheirOwnThresholds()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        fixture.Write("pubspec.yaml", "name: shop\n");
+        fixture.Write(
+            "lib/cart.dart",
+            "class Cart {\n  int total(int? tax) => tax == null ? 0 : tax;\n  bool get empty => true;\n}\n"
+        );
+        fixture.Write("lib/cart.g.dart", "int generated(int a) => a > 0 ? a : 0;\n");
+        fixture.Write(".harness/config.toml", "[architecture.complexity.dart]\nnote = 2\n");
+        await fixture.CommitAsync("dart complexity");
+        await using var server = await UiFixture.StartAsync(fixture);
+        var id = (await ReadAsync(server.Client, "/api/projects"))["projects"]![0]!["id"]!.GetValue<string>();
+
+        var languages = (await ReadAsync(server.Client, $"/api/projects/{id}/complexity"))["languages"]!.AsArray();
+
+        var dart = languages.Should().ContainSingle(l => l!["language"]!.GetValue<string>() == "dart").Which!;
+        dart["functions"]!.GetValue<int>().Should().Be(2);
+        dart["thresholds"]!.ToJsonString().Should().Be("""{"note":2,"warn":21,"problem":51}""");
+        dart["top"]!.AsArray().Select(f => f!["name"]!.GetValue<string>()).Should().Equal("Cart.total", "Cart.empty");
+    }
+
+    [Fact]
     public async Task FindingsReuseTheRequestsArchitectureReadWithoutReopeningFiles()
     {
         using var fixture = await SyncFixture.CreateAsync();

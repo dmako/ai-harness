@@ -2,7 +2,7 @@ using Harness.Core.Architecture;
 
 namespace Harness.Infrastructure.Architecture.Clones;
 
-internal sealed class StatementSplitter(bool go = false)
+internal sealed class StatementSplitter(bool go = false, bool dart = false)
 {
     internal static readonly HashSet<string> Opens = CloneLexer.Words(
         "if for foreach while switch lock try catch finally do case else select go"
@@ -40,7 +40,7 @@ internal sealed class StatementSplitter(bool go = false)
             return;
         }
 
-        var idiom = Idiomatic(_key);
+        var idiom = Idiomatic(_key) || dart && DartIdiom(_key);
         var header =
             !idiom
             && (_key[^1] is "{" || Opens.Contains(_key[0]) || _key[0] is "using" && _key.Count > 1 && _key[1] is "(");
@@ -109,6 +109,11 @@ internal sealed class StatementSplitter(bool go = false)
             return true;
         }
 
+        if (dart)
+        {
+            return DartBlock();
+        }
+
         var open = _key.Count(key => key is "(") - _key.Count(key => key is ")");
         if (open > 0 && !_key.Contains("=>", StringComparer.Ordinal) && !_key.Contains("func", StringComparer.Ordinal))
         {
@@ -123,6 +128,34 @@ internal sealed class StatementSplitter(bool go = false)
         return go ? _key.Contains("func", StringComparer.Ordinal) : _raw[^1] is ")" or "=>";
     }
 
+    /// <summary>
+    /// Whether a Dart { opens a block, a closure's in an argument list included, and no map, set or switch
+    /// expression, whose arms are values of the statement around it.
+    /// </summary>
+    private bool DartBlock()
+    {
+        if (_raw[^1] is not ")")
+        {
+            return _raw[^1] is "else" or "do" or "try" or "finally" or "async" or "sync" or "*" || _raw[0] is "on";
+        }
+
+        var depth = 0;
+        for (var index = _raw.Count - 1; index >= 0; index--)
+        {
+            depth += _raw[index] switch
+            {
+                ")" => 1,
+                "(" => -1,
+                _ => 0,
+            };
+            if (depth is 0)
+            {
+                return index <= 1 || _raw[index - 1] is not "switch";
+            }
+        }
+        return true;
+    }
+
     private static bool Idiomatic(List<string> key) =>
         key.Count <= 2
         || key[0] is "\u0001" && key[1] is "?."
@@ -134,6 +167,14 @@ internal sealed class StatementSplitter(bool go = false)
             "if" => key.Count <= 8 && key.Any(token => token is "nil" or "null" or "!"),
             _ => false,
         };
+
+    /// <summary>
+    /// A lookup every widget starts with (final theme = Theme.of(context)) and a call to the class above, as
+    /// super.initState(): Flutter asks for them, so they are no code to share.
+    /// </summary>
+    private static bool DartIdiom(List<string> key) =>
+        key[0] is "super"
+        || key.Count is >= 6 and <= 10 && key[^1] is ")" && key[^3] is "(" && key[^4] is "of" && key[^5] is ".";
 
     private static string Callee(List<string> key)
     {

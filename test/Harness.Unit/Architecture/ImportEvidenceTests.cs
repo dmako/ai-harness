@@ -98,4 +98,82 @@ public sealed class ImportEvidenceTests
         namespaces.Should().Be("example.com/lib/text");
         imports.Should().Be("main.go:4:example.com/lib/text");
     }
+
+    private const string SharedPubspec = "name: shared_ui\nversion: 1.2.0\npublish_to: none\n";
+
+    [Fact]
+    public async Task DartImportsAreThePackageUrisOfHandWrittenFiles()
+    {
+        var (files, namespaces, imports) = await ImportsAsync(
+            new() { ["pubspec.yaml"] = SharedPubspec, ["lib/shared_ui.dart"] = "class Button {}\n" },
+            new()
+            {
+                ["pubspec.yaml"] = "name: shop\n",
+                ["lib/a.dart"] =
+                    "import 'package:shared_ui_kit/kit.dart';\nimport 'package:shared_ui/shared_ui.dart';\n",
+                ["lib/b.dart"] = "import 'package:shared_ui_kit/kit.dart';\n",
+                ["lib/a.g.dart"] = "import 'package:shared_ui/shared_ui.dart';\n",
+            }
+        );
+
+        files.Should().Be(1);
+        namespaces.Should().Be("shared_ui/shared_ui.dart");
+        imports.Should().Be("lib/a.dart:2:shared_ui/shared_ui.dart");
+    }
+
+    [Fact]
+    public async Task ARepositoryIsLinkedToTheMemberWhosePackageItTakesFromGit()
+    {
+        using var packages = new ReaderTree(
+            new()
+            {
+                ["pubspec.yaml"] = "name: mobile_packages\nworkspace:\n  - packages/shared_ui\n",
+                ["packages/shared_ui/pubspec.yaml"] = SharedPubspec + "resolution: workspace\n",
+                ["packages/shared_ui/lib/shared_ui.dart"] = "class Button {}\n",
+            }
+        );
+        static Dictionary<string, string> App(string dependency) =>
+            new()
+            {
+                // two apps from one template keep its name, and are no packages of each other
+                ["pubspec.yaml"] = "name: app_template\ndependencies:\n  flutter: {sdk: flutter}\n" + dependency,
+                ["lib/main.dart"] = "import 'package:app_template/a.dart';\nvoid main() {}\n",
+            };
+        using var shop = new ReaderTree(
+            App(
+                """
+                  shared_ui:
+                    git:
+                      url: ssh://git@git.example.invalid/mobile/packages.git
+                      path: packages/shared_ui
+
+                """
+            )
+        );
+        using var other = new ReaderTree(App(""));
+        foreach (var root in new[] { packages.Root, shop.Root, other.Root })
+        {
+            using var git = Process.Start("git", ["-C", root, "init", "-q"]);
+            await git.WaitForExitAsync(TestContext.Current.CancellationToken);
+        }
+        var reader = new WorkspaceEvidenceReader([
+            new("packages", "p", packages.Root, ""),
+            new("shop", "s", shop.Root, ""),
+            new("other", "o", other.Root, ""),
+        ]);
+
+        var graph = await reader.DependencySummaryAsync(TestContext.Current.CancellationToken);
+
+        graph
+            .Nodes.Select(node => (node.ProjectId, Packages: string.Join(',', node.Packages ?? []), node.Library))
+            .Should()
+            .Equal(("p", "shared_ui", true), ("s", "", false), ("o", "", false));
+        var edge = graph.Edges.Should().ContainSingle().Which;
+        (edge.From, edge.To).Should().Be(("s", "p"));
+        edge.Via.Should().Equal(new ManifestReference("pubspec.yaml", 4, "shared_ui"));
+        (await reader.AdoptionAsync("other", TestContext.Current.CancellationToken)).Consumers.Should().BeEmpty();
+        (await reader.ProjectStackAsync("s", TestContext.Current.CancellationToken))
+            .Uses.Should()
+            .ContainSingle(use => use.Package == "shared_ui" && use.MemberId == "p");
+    }
 }

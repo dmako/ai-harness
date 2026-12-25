@@ -25,9 +25,10 @@ public sealed class ConfigurationTests
                     ["csharp"] = new(11, 21, 51),
                     ["go"] = new(11, 21, 51),
                     ["typescript"] = new(11, 21, 51),
+                    ["dart"] = new(11, 21, 51),
                 }
             );
-        new ComplexityConfiguration().Languages.Should().Equal("csharp", "go", "typescript");
+        new ComplexityConfiguration().Languages.Should().Equal("csharp", "go", "typescript", "dart");
         loaded.Sources.Global.Should().BeEmpty();
         Directory.Exists(path).Should().BeFalse();
     }
@@ -186,6 +187,18 @@ public sealed class ConfigurationTests
     }
 
     [Fact]
+    public void ProviderLanguagesAcceptDart()
+    {
+        using var directory = new ConfigurationDirectory();
+        File.WriteAllText(directory.Global, "[providers.search]\nlanguages = ['dart']");
+        ConfigurationLoader
+            .LoadFiles(directory.Global, directory.Project)
+            .Value.Providers["search"]
+            .Languages.Should()
+            .Equal("dart");
+    }
+
+    [Fact]
     public void ProjectChoosesComplexityThresholds()
     {
         using var directory = new ConfigurationDirectory();
@@ -215,6 +228,11 @@ public sealed class ConfigurationTests
                     ["typescript"] = new(16, 31, 51),
                 }
             );
+
+        File.WriteAllText(directory.Project, "[architecture.complexity.dart]\nnote = 15\nwarn = 30\n");
+        var dart = ConfigurationLoader.LoadFiles("", directory.Project).Value.Architecture.Complexity.Thresholds();
+        dart["dart"].Should().Be(new ComplexityThresholds(15, 30, 51));
+        dart["typescript"].Should().Be(new ComplexityThresholds(11, 21, 51));
 
         // Listing only csharp and go turns TypeScript/JavaScript off.
         File.WriteAllText(directory.Project, "[architecture.complexity]\nlanguages = ['csharp', 'go']\n");

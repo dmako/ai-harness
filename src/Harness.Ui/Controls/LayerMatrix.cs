@@ -19,6 +19,9 @@ public sealed class LayerMatrix : Panel
     public static readonly StyledProperty<string?> SelectedProperty = AvaloniaProperty.Register<LayerMatrix, string?>(
         nameof(Selected), defaultBindingMode: BindingMode.TwoWay
     );
+    public static readonly StyledProperty<string> DashedWordProperty = AvaloniaProperty.Register<LayerMatrix, string>(
+        nameof(DashedWord), "builds first"
+    );
 
     private const double LabelWidth = 180;
     private const double CellSize = 28;
@@ -39,10 +42,13 @@ public sealed class LayerMatrix : Panel
     public IReadOnlyList<GraphEdge>? Edges { get => GetValue(EdgesProperty); set => SetValue(EdgesProperty, value); }
     public string? Selected { get => GetValue(SelectedProperty); set => SetValue(SelectedProperty, value); }
 
+    /// <summary>What a hollow mark's row does to its column, in the mark's description.</summary>
+    public string DashedWord { get => GetValue(DashedWordProperty); set => SetValue(DashedWordProperty, value); }
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == RowsProperty || change.Property == EdgesProperty)
+        if (change.Property == RowsProperty || change.Property == EdgesProperty || change.Property == DashedWordProperty)
         {
             Build();
         }
@@ -92,7 +98,7 @@ public sealed class LayerMatrix : Panel
             }
             var from = nodes[row];
             var to = nodes[column];
-            var detail = $"{from.Label} {(edge.Dashed ? "builds first" : "references")} {to.Label}";
+            var detail = $"{from.Label} {(edge.Dashed ? DashedWord : "references")} {to.Label}";
             var isBack = !edge.Dashed && column < row && from.Role is not "test";
             var mark = new Border { Width = 18, Height = 18, Classes = { "matrix-mark" } };
             mark.Classes.Set("build", edge.Dashed);

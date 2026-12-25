@@ -25,7 +25,7 @@ internal static partial class Program
     private static readonly HttpRequestOptionsKey<bool> StreamingResponse = new("WebAssemblyEnableStreamingResponse");
 
     /// <summary>The page's one client, alive as long as the page.</summary>
-    private static readonly HttpClient Http = new();
+    private static readonly HttpClient Http = new() { Timeout = HarnessApi.Longest };
 
     private static Task Main()
     {

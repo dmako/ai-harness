@@ -1,0 +1,50 @@
+# what Helm makes of YAML: 1.1 booleans and octals, numbers through JSON
+yes: on
+n: no
+quoted: "yes"
+tilde: ~
+octal: 0644
+newOctal: 0o17
+notOctal: 0o9
+eight: 08
+hex: 0x1F
+negativeHex: -0x1F
+binary: 0b11
+underscores: 1_000
+half: .5
+pointOnly: 1.
+exponent: 1e3
+notExponent: 1e
+sexagesimal: 1:20
+date: 2024-01-01
+version: 1.10
+large: 12345678901234567890
+plus: +5
+equals: =
+oddCase: tRUE
+asText: !!str 5
+asNumber: !!int "7"
+encoded: !!binary YQ==
+custom: !thing 1
+1: number key
+1.5: float key
+Case: upper
+case: lower
+twice: first
+twice: second
+base: &base {a: 1, b: 2}
+alias: *base
+merged:
+  a: 0
+  <<: *base
+  b: 3
+mergedList:
+  <<: [*base, {b: 9, c: 9}]
+folded: >-
+  one
+  two
+literal: |
+  one
+  two
+---
+second: document

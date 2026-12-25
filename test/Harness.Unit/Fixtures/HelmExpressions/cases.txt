@@ -1,0 +1,733 @@
+# One case a line, in the chart beside this file; scripts/record_helm.py records what helm makes of each.
+# A line is the body of a template whose text helm gives back as JSON; after ! it is the whole file.
+# ⏎ stands for a line end.
+
+# Values, pipelines and actions
+{{ .Values.s | quote }}
+{{ if .Values.fs }}yes{{ else }}no{{ end }}
+{{ .Values.fs | default "x" }}
+{{ .Values.sp | default "x" | quote }}
+{{ or .Values.nope .Values.s }}
+{{ or .Values.nope "" "z" }}
+{{ and .Values.s .Values.num }}
+{{ and .Values.s .Values.nope }}
+{{ or .Values.nope false }}
+{{ .Values.big }}
+{{ .Values.exp }} {{ .Values.ver }} {{ .Values.oct }} {{ .Values.yes1 }} {{ .Values.d }}
+{{ .Values.f }}
+{{ .Values.nope }}
+{{ .Values.nope.deep }}
+{{ .Values.s.deep }}
+{{ .Values.m }}
+{{ .Values.l }}
+{{ toYaml .Values | indent 2 }}
+{{ toJson .Values }}
+{{ .Values.m | toPrettyJson | quote }}
+{{ .Values.m | toRawJson }}
+{{ "<a&b>" | toJson }}
+{{ "<a&b>" | toRawJson }}
+{{ .Values.key.A }}{{ .Values.key.a }}
+{{ printf "%s-%d-%v-%q-%05d-%.2f" .Values.s 5 true "q" 42 1.234 }}
+{{ printf "%s" .Values.num }}
+{{ printf "%d" .Values.num }}
+{{ printf "{x} %s" "y" }}
+{{ printf "%v" .Values.m }}
+{{ printf "%d%%" 5 }}
+{{ range .Values.l }}{{ . }},{{ end }}
+{{ range $i, $v := .Values.l }}{{ $i }}={{ $v }},{{ end }}
+{{ range $k, $v := .Values.m }}{{ $k }},{{ end }}
+{{ range .Values.m }}[{{ . }}]{{ end }}
+{{ range $x := .Values.em }}a{{ else }}none{{ end }}
+{{ $x := list }}{{ range .Values.l }}{{ $x = append $x . }}{{ end }}{{ $x }}
+{{ $x := 1 }}{{ if true }}{{ $x := 2 }}{{ end }}{{ $x }}
+{{ with .Values.fs }}{{ . }}{{ end }}
+{{ with .Values.m }}{{ .a }}{{ $.Values.s }}{{ end }}
+{{ with $q := .Values.m }}{{ $q.a }}{{ end }}
+{{ include "h" (dict "x" 1) }}
+{{ include "dollar" (dict "x" 1) }}
+{{ template "h" (dict "x" 1) }}
+{{ include "multi" . | nindent 2 }}
+{{ tpl "{{ .Values.s }}" . }}
+{{ tpl "{{ $.Values.s }}-{{ .x }}" (dict "Values" .Values "x" 3 "Template" .Template) }}
+{{ $.Files.Get "files/a.txt" | quote }}
+{{ range $p, $_ := .Files.Glob "files/*" }}{{ $p }},{{ end }}
+{{ range $p, $_ := .Files.Glob "files/**" }}{{ $p }},{{ end }}
+{{ range $p, $_ := .Files.Glob "files/{a,b}.*" }}{{ $p }},{{ end }}
+{{ range $p, $b := .Files.Glob "files/*.txt" }}{{ $b | toString | quote }},{{ end }}
+{{ (.Files.Glob "files/*").AsConfig | indent 2 }}
+{{ (.Files.Glob "files/*").AsSecrets | indent 2 }}
+{{ .Files.Lines "files/a.txt" }}
+{{ range .Files.Lines "files/a.txt" }}{{ . }},{{ end }}
+{{ .Values.l | uniq | sortAlpha | join "," }}
+{{ has "a" .Values.l }} {{ has 1 .Values.nums }}
+{{ keys .Values.m | sortAlpha }}
+{{ hasKey .Values.m "c" }} {{ hasKey .Values.m "C" }}
+{{ get .Values.m "zz" | quote }}
+{{ index .Values.m "C" 1 }}
+{{ index .Values.l 9 }}
+{{ dig "a" "b" "def" (dict "a" (dict "b" 3)) }}
+{{ toYaml (dict "k" "yes" "o" "on" "d" "2024-01-01" "x" "0x1" "e" "1e3" "c" "a: b" "h" "# x" "sp" " a" "star" "*a" "em" "" "t" "true" "nl" "a\nb" "nl2" "a\nb\n" "q" "it's" "dq" "a\"b" "u" "é" "l" (list) "m" (dict) "n" nil "at" "@a" "pct" "%a" "dash" "- a" "tab" "a\tb" "ver" "1.2.3" "n1" "012" "neg" "-1" "f" 1.0 "i" 3 "colon" "a:b" "colend" "a:") | nindent 2 }}
+{{ toYaml (list (dict "a" 1 "b" (list 1 2)) (list 1 (list 2)) "x") | nindent 2 }}
+{{ toYaml "plain" }}
+{{ (fromYaml "a: 1\nb: [1,2]").a }}
+{{ fromYaml "a: [1" }}
+{{ $r := fromYaml "a: [1" }}{{ hasKey $r "Error" }}{{ if $r.Error }}bad{{ end }}{{ empty $r.Error }}{{ not $r.Error }}{{ kindOf $r.Error }}{{ $r.Error | default "x" | empty }}{{ len $r }}
+{{ $r := fromYaml "- a" }}{{ hasKey $r "Error" }}{{ with fromJson "[1]" }}{{ if .Error }}bad{{ end }}{{ end }}{{ len (fromYamlArray "a: 1") }}{{ len (fromJsonArray "5") }}
+{{ (fromYaml "a: [1").Error | upper }}
+{{ (fromYaml "a: [1").Error | trunc 5 | quote }}
+{{ (fromJson "{\"a\":{\"b\":2}}").a.b }}
+{{ fromYamlArray "- 1\n- 2" }}
+{{ toToml (dict "a" 1 "b" (dict "c" "d")) | quote }}
+{{ int "5" }} {{ int64 5.7 }} {{ float64 "1.5" }} {{ atoi "7" }}
+{{ add 1 2 3 }} {{ sub 5 2 }} {{ mul 2 3 }} {{ div 7 2 }} {{ mod 7 2 }}
+{{ 5 | sub 7 }} {{ 2 | div 9 }}
+{{ add .Values.num 1 }} {{ add 1.5 1 }} {{ max 1 5 3 }} {{ min 4 2 }}
+{{ divf 1 3 }} {{ mulf 1.5 2 }} {{ round 1.2345 2 }} {{ ceil 1.2 }} {{ floor 1.8 }}
+{{ eq 1 1 }} {{ eq "a" "b" "a" }} {{ ne 1 2 }} {{ lt 1 2 }} {{ ge 2 2 }}
+{{ eq .Values.num 5 }}
+{{ eq (int .Values.num) 5 }}
+{{ eq .Values.num 5.0 }}
+{{ gt .Values.num 3 }}
+{{ gt (int .Values.num) 3 }}
+{{ eq .Values.nope nil }}
+{{ eq .Values.s "hello" }}
+{{ eq "5" 5 }}
+{{ not .Values.fs }} {{ empty .Values.sp }} {{ empty .Values.em }}
+{{ ternary "a" "b" true }} {{ true | ternary "a" "b" }}
+{{ coalesce .Values.nope .Values.es "c" }}
+{{ "a-b" | replace "-" "_" | upper }} {{ trunc 3 "abcdef" }} {{ trunc -3 "abcdef" }}
+{{ "abc" | trimSuffix "c" | trimPrefix "a" }} {{ trimAll "x" "xax" }} {{ trim " a " }}
+{{ title "hello world" }} {{ untitle "Hello World" }} {{ camelcase "foo_bar" }} {{ snakecase "FooBarBaz" }} {{ kebabcase "FooBarHTTP" }}
+{{ quote .Values.nope }} {{ squote "a'b" }} {{ quote "a" "b" }} {{ quote 5 }} {{ quote "a\"b\\c" }}
+{{ .Values.multi | nindent 4 }}
+{{ indent 2 "a\nb" }}
+{{ cat "a" "b" 1 }} {{ repeat 3 "ab" }} {{ substr 1 3 "abcd" }} {{ nospace "a b" }} {{ initials "Foo Bar" }}
+{{ regexMatch "^a+$" "aaa" }} {{ regexReplaceAll "a(x*)b" "-ab-axxb-" "${1}W" }} {{ regexFind "[0-9]+" "ab12" }} {{ regexFindAll "[a-z]" "a1b2" -1 }} {{ regexFindAll "[a-z]" "a1b2c" 2 }} {{ regexSplit "," "a,b" -1 }}
+{{ regexReplaceAll "a(x*)b" "-ab-axxb-" "$1W" }}
+{{ sha256sum "a" }} {{ sha1sum "a" }} {{ b64enc "a" }} {{ b64dec "YQ==" }} {{ adler32sum "a" }}
+{{ split "," "a,b" }} {{ (split "," "a,b")._1 }} {{ splitList "," "a,b" }} {{ (splitn "," 2 "a,b,c")._1 }}
+{{ first .Values.l }} {{ last .Values.l }} {{ rest .Values.l }} {{ initial .Values.l }} {{ reverse .Values.l }} {{ slice .Values.l 1 2 }}
+{{ without .Values.l "a" }} {{ compact (list 1 "" 2) }} {{ concat .Values.l .Values.nums }} {{ prepend .Values.l "z" }}
+{{ until 3 }} {{ untilStep 0 6 2 }} {{ seq 1 3 }} {{ len .Values.l }} {{ len "abc" }}
+{{ kindOf .Values.num }} {{ kindOf .Values.s }} {{ kindOf .Values.m }} {{ kindOf .Values.l }} {{ typeOf .Values.num }} {{ kindIs "map" .Values.m }} {{ kindOf 1 }} {{ kindOf .Values.nope }}
+{{ typeOf .Values.m }} {{ typeOf 1 }} {{ typeOf "a" }} {{ typeIs "string" "a" }}
+{{ semverCompare ">=1.20-0" .Capabilities.KubeVersion.Version }} {{ (semver "1.2.3").Major }} {{ semverCompare "^1.2.0" "1.3.0" }} {{ semverCompare "~1.2.0 || >2" "2.1.0" }}
+{{ .Capabilities.KubeVersion.Version }} {{ .Capabilities.KubeVersion.Major }} {{ .Capabilities.KubeVersion.Minor }} {{ .Capabilities.KubeVersion }} {{ .Capabilities.KubeVersion.GitVersion }}
+{{ .Capabilities.APIVersions.Has "batch/v1" }} {{ .Capabilities.APIVersions.Has "monitoring.coreos.com/v1" }} {{ .Capabilities.APIVersions.Has "apps/v1/Deployment" }}
+{{ .Chart.Name }} {{ .Chart.Version }} {{ .Chart.AppVersion }} {{ .Release.Name }} {{ .Release.Namespace }} {{ .Release.Service }} {{ .Release.IsInstall }} {{ .Release.Revision }} {{ .Template.Name }} {{ .Template.BasePath }}
+{{ lookup "v1" "Secret" "a" "b" }} {{ (lookup "v1" "Secret" "a" "b").data }}
+{{ getHostByName "localhost" }}
+{{ merge (dict "a" 1) (dict "a" 2 "b" 3) }} {{ mergeOverwrite (dict "a" 1) (dict "a" 2 "b" 3) }}
+{{ $d := dict "a" 1 }}{{ $_ := merge $d (dict "b" 2) }}{{ $d }}
+{{ $d := dict "a" 1 }}{{ $_ := mergeOverwrite $d (dict "a" 2) }}{{ $d }}
+{{ $d := dict "a" (dict "x" 1) }}{{ $e := deepCopy $d }}{{ $_ := set $e.a "x" 2 }}{{ $d }}{{ $e }}
+{{ pick .Values.m "a" "b" }} {{ omit .Values.m "C" }} {{ pluck "a" .Values.m (dict "a" 7) }} {{ values (dict "a" 1) }}
+{{ list 1 "a" true nil }} {{ dict "a" 1 "b" "x" }}
+{{ base "a/b.c" }} {{ dir "a/b/c" }} {{ ext "a.b" }} {{ clean "a/../b//c" }} {{ isAbs "/a" }}
+{{ print "a" 1 2 "b" }} {{ println "x" }}
+{{ required "msg" .Values.nope }}
+{{ required "msg" "" }}
+{{ fail "boom" }}
+{{ include "missing" . }}
+{{ nofunc 1 }}
+!a: 1⏎{{- if true -}}⏎⏎   b: 2⏎{{- end -}}⏎c: 3
+!a: 1⏎{{- if true }}⏎b: 2⏎{{- end }}⏎c: 3
+!{{ if true }}⏎a: 1⏎{{ end }}⏎  {{/* c */}}⏎b: 2
+{{ (list 1 2 | len) }} {{ list 1 2 | len }}
+{{ default list .Values.nope }} {{ default dict .Values.nope }}
+{{ 1000000 }} {{ 1.0 }} {{ 0x10 }} {{ 1e6 }} {{ 'a' }} {{ `raw` }} {{ true }}
+{{ .Values.num | int | add 1 }} {{ .Values.num | toString | quote }} {{ .Values.f | toString }} {{ .Values.big | toString }} {{ .Values.big | int }}
+{{ range $i := until 3 }}{{ if eq $i 1 }}{{ continue }}{{ end }}{{ $i }}{{ end }}
+{{ range 3 }}{{ . }}{{ end }}
+{{ $kc := .Values.m }}{{ $kc.zz | default "-a=b" | quote }}
+{{ if and .Values.s (not .Values.nope) }}y{{ end }}
+{{ if false }}1{{ else if eq .Values.s "hello" }}2{{ else }}3{{ end }}
+{{ .Values.l | toString }} {{ .Values.m | toString }}
+{{ regexQuoteMeta "a.b" }} {{ urlParse "http://a:1/b" }} {{ (urlParse "http://a:1/b").host }}
+{{ date "2006-01-02" (toDate "2006-01-02" "2020-02-03") }} {{ now | date "2006" | len }}
+{{ randAlphaNum 5 | len }} {{ uuidv4 | len }} {{ htpasswd "u" "p" | len }} {{ genCA "a" 1 | kindOf }}
+{{ toYaml .Values.big }} {{ toYaml .Values.num }} {{ toYaml .Values.f }}
+{{ hello }}
+!r: {{ .Values.s
+!{{ if true }}a: 1
+{{ wrap 3 "ab cd" | quote }} {{ plural "a" "b" 2 }} {{ abbrev 5 "hello world" }} {{ contains "a" "ba" }} {{ hasPrefix "a" "ab" }} {{ swapcase "aB" }}
+!r: {{ block "z" . }}q{{ end }}
+{{ toString nil | quote }} {{ nil | default "a" }}
+{{ (index .Values.l 0) }}{{ (dict "a" (dict "b" 1)).a.b }}
+{{ "a" | quote | quote }} {{ printf "%s" nil }} {{ printf "%s %s" "a" }} {{ printf "%-5s|" "a" }} {{ printf "%x" 255 }} {{ printf "%t" true }}
+
+# Syntax
+a {{- " b " -}} c
+a{{/* note */}}b{{- /* note */ -}} c
+{{ if eq 1 2 }}a{{ else with .Values.s }}{{ . }}{{ end }}
+{{ with .Values.nope }}a{{ else with .Values.s }}{{ . }}{{ else }}b{{ end }}
+{{ with .Values.nope }}a{{ else }}{{ .Values.s }}{{ end }}
+{{ range $i, $e := list "a" "b" }}{{ if $i }}, {{ end }}{{ $e }}{{ end }}
+{{ range list 1 2 3 4 }}{{ if eq . 3 }}{{ break }}{{ end }}{{ . }}{{ end }}
+{{ range $i, $j := 3 }}{{ $i }}{{ end }}
+{{ range $i := 3 }}{{ $i }}{{ end }}
+{{ range .Values.nope }}a{{ else }}b{{ end }}
+{{ range .Values.s }}a{{ end }}
+{{ range 0 }}a{{ else }}b{{ end }}
+{{ range 1.5 }}a{{ end }}
+{{ range $k, $v := .Values.nums }}{{ $k }}{{ $v }}{{ end }}
+{{ range dict "b" 1 "a" 2 "B" 3 "10" 4 "9" 5 }}{{ . }}{{ end }}
+{{ break }}
+{{ $x := 1 }}{{ $x = "a" }}{{ $x }}
+{{ $x = 1 }}
+{{ $nope }}
+{{ $a := 1 }}{{ range list 1 2 }}{{ $a = add $a . }}{{ end }}{{ $a }}
+{{ $a := dict "b" (dict "c" 1) }}{{ $a.b.c }}{{ $a.b.d }}{{ $a.x }}
+{{ $a := dict }}{{ $a.b.c }}
+{{ (dict "a" 1).b }}
+{{ (dict "a" nil).a.b }}
+{{ .Values.s.x.y }}
+{{ .Values.num.x }}
+{{ nil }}
+{{ nil | quote }}
+{{ 1 | nil }}
+{{ "a" | "b" }}
+{{ .Values.s 1 }}
+{{ .Nope }}
+{{ .Nope.x }}
+{{ .Chart.Nope }}
+{{ .Values.Nope }}
+{{ true }}{{ false }}{{ 1 }}{{ -1 }}{{ +1 }}{{ 1.5 }}{{ -0.0 }}{{ 1e3 }}{{ 1e21 }}{{ 0.00001 }}
+{{ 0b11 }} {{ 0o17 }} {{ 017 }} {{ 0xFF }} {{ 1_000 }}
+{{ 0x1p4 }}
+{{ 08 }}
+{{ 08.5 }}
+{{ 9223372036854775807 }}
+{{ 9223372036854775808 }}
+{{ 1i }}
+{{ '\n' }} {{ '\'' }} {{ '\x41' }} {{ 'é' }}
+{{ "\t\u00e9\x41\101\\\"" }}
+{{ "\q" }}
+{{ `a\n"b"` }}
+{{ "a" "b" }}
+{{ quote("a") }}
+{{ printf "%s"("a") }}
+{{(list 1 2)}}
+{{ ( ( add 1 2 ) ) }}
+{{ .Values.s | upper | lower | title }}
+{{ .Values . }}
+{{ end }}
+{{ else }}
+{{ if }}a{{ end }}
+{{ if true }}{{ else }}{{ else }}{{ end }}
+{{ if true
+{{ if true }}a{{ end }}⏎{{- if false }}b{{ end -}}⏎c
+{{ if and true false }}a{{ else if or false true }}b{{ end }}
+{{ and }}
+{{ or }}
+{{ and 1 }}
+{{ and 1 0 (fail "x") }}
+{{ or 1 (fail "x") }}
+{{ and 1 2 }}
+{{ not 1 }}{{ not 0 }}{{ not nil }}{{ not "" }}{{ not (list) }}{{ not (dict) }}
+{{ template "missing" . }}
+{{ template "dollar" }}
+{{ define "x" }}a{{ end }}
+{{ include "loop" (dict "n" 3) }}
+{{ include "h" 1 }}
+{{ include "h" }}
+{{ include "h" nil }}
+{{ include "multi" . | trim | nindent 4 }}
+{{ include 1 . }}
+{{ $ := 1 }}
+{{ $_ := set .Values "added" 1 }}{{ .Values.added }}
+{{ $_ := unset .Values "s" }}{{ .Values.s }}
+{{ .Values.m.C }} {{ .Values.m.b }}
+{{ .Values.neg }} {{ .Values.t }} {{ .Values.fl }} {{ .Values.nul }}
+{{ {{ }}
+{{ a.b }}
+{{ .Values.a-b }}
+{{ .Values.m.a.b.c }}
+{{ (.Values.m).a }}
+{{ (index .Values.m "C").x }}
+{{ "a⏎b" }}
+{{ `a⏎b` }}
+{{ $x, $y := 1 }}
+{{ range $x, $y, $z := list }}{{ end }}
+{{ call 1 }}
+{{ slice "abc" 1 }}
+{{ index "abc" 1 }}
+!{{ define "t" }}a: 1{{ end }}{{ template "t" . }}
+!{{ block "z" . }}a: q{{ end }}
+!{{- define "z" }}a{{ end }}⏎{{- define "z" }}b{{ end }}⏎r: {{ include "z" . }}
+!{{- define "h" }}mine{{ end }}⏎r: {{ include "h" (dict "x" 1) }}
+!a: 1⏎---⏎b: 2⏎---⏎⏎---⏎c: 3
+!---⏎a: 1⏎--- # x⏎b: 2
+!# only a comment
+!a: |⏎  x⏎  ---⏎  y
+!a: 1  ⏎⏎
+!a: {{ .Template.Name }}⏎b: {{ .Template.BasePath }}
+!a: b: c
+!a: {{ .Values.nope }}⏎b: "{{ .Values.nope }}"
+
+# Comparison
+{{ eq 1 1.0 }}
+{{ eq 1 "1" }}
+{{ eq nil nil }}
+{{ eq nil 1 }}
+{{ eq 1 nil }}
+{{ ne nil "a" }}
+{{ eq (list 1) (list 1) }}
+{{ eq (dict) (dict) }}
+{{ eq (list 1) nil }}
+{{ eq .Values.m nil }}
+{{ eq (list) 1 }}
+{{ eq true true }} {{ eq true false }} {{ eq true 1 }}
+{{ eq 1 2 1 }} {{ eq 1 2 3 }}
+{{ eq 1 }}
+{{ eq 1.5 1.5 }} {{ lt 1.5 2.5 }} {{ gt 1.5 2.5 }}
+{{ eq (int64 5) 5 }} {{ eq (float64 5) 5.0 }}
+{{ lt "a" "b" }} {{ le "b" "b" }} {{ ge "a" "b" }} {{ gt "b" "a" }}
+{{ lt 1 "a" }}
+{{ lt nil 1 }}
+{{ lt true false }}
+{{ lt 1 1.5 }}
+{{ le 2 2 }} {{ le 3 2 }} {{ ge 3 2 }}
+{{ len nil }}
+{{ len 5 }}
+{{ len "é" }} {{ len .Values.m }} {{ len (list) }}
+{{ index .Values.m "zz" }}
+{{ index .Values.m 1 }}
+{{ index .Values.l "a" }}
+{{ index .Values.l -1 }}
+{{ index .Values.l 1.0 }}
+{{ index .Values.nope 1 }}
+{{ index (dict "a" (dict "b" "c")) "a" "b" }}
+{{ index .Values.s 0 }}
+{{ index 5 0 }}
+{{ index (splitList "," "a,b") 1 }}
+
+# Printing
+{{ print }}|{{ print nil }}|{{ print "a" "b" }}|{{ print 1 2 }}|{{ print "a" 1 }}|{{ print 1.0 true }}
+{{ println "a" 1 nil }}
+{{ printf "%s %d %v" "a" 1 (list 1 "b") }}
+{{ printf "%s" 5 }} {{ printf "%d" "a" }} {{ printf "%d" 1.5 }}
+{{ printf "%s" (list "a" 1) }} {{ printf "%q" (list "a" "b") }}
+{{ printf "%v %+v" "a" 1 }}
+{{ printf "%#v" "b" }}
+{{ printf "%5d|%-5d|%05d|%+d|% d" 42 42 42 42 42 }}
+{{ printf "%5s|%-5s|%.2s|%5.1s" "abc" "abc" "abc" "abc" }}
+{{ printf "%f %.3f %8.2f %-8.2f| %e %g %G %08.3f" 1.5 1.5 1.5 1.5 1.5 1.5 1e10 1.5 }}
+{{ printf "%x %X %o %b %c %U %#x %#o" 255 255 8 5 65 65 255 8 }}
+{{ printf "%x %X" "abc" "abc" }}
+{{ printf "% x" "abc" }}
+{{ printf "%q" "a\"b" }}
+{{ printf "%#q" "ab" }}
+{{ printf "%q" 65 }}
+{{ printf "%t %t" true false }} {{ printf "%t" 1 }}
+{{ printf "%T %T %T %T %T" 1 "a" 1.5 (list) (dict) }}
+{{ printf "%T" nil }}
+{{ printf "%v" nil }}
+{{ printf "%%" }}
+{{ printf "%z" 1 }}
+{{ printf "%" }}
+{{ printf "%d" }}
+{{ printf "a" 1 }}
+{{ printf "%*d" 5 42 }}
+{{ printf "%.*f" 2 1.234 }}
+{{ printf "%[2]d %[1]d" 1 2 }}
+{{ printf "%[5]d" 1 }}
+{{ printf "%!" 1 }}
+{{ printf "%v" (dict "b" 1 "a" (dict "c" nil)) }}
+{{ printf "%s" (dict "b" 1) }}
+{{ printf "%v" (list 1.0 1e6 1e20 1e21 0.1) }}
+{{ printf "%6.2f%%" 12.345 }}
+{{ printf "%v" (int64 5) }}
+{{ printf "%d" (list 1 2) }}
+{{ printf "%05s" "ab" }}
+{{ printf "%-05d|" 3 }}
+{{ printf "%é" 1 }}
+{{ html "<a href='x'>&\"" }} {{ html 1 "a" }}
+{{ js "it's <b> \"x\" & \\ = é\n" }}
+{{ urlquery "a b&c=d/é~" }} {{ urlquery 1 2 }}
+{{ .Values.f }} {{ .Values.exp }} {{ 100000.0 }} {{ 1234567.0 }} {{ 0.0001 }} {{ 0.00001 }} {{ 123456789.5 }}
+{{ list 1.0 nil "a b" (list) (dict) true }}
+{{ dict "z" 1 "a" (list 1 2) "m" nil }}
+
+# Text
+{{ trim "  a b\t\n" }}|{{ upper "aé" }}|{{ lower "AÉ" }}
+{{ title "hello wORLD foo-bar foo_bar it's 1st éa" }}
+{{ untitle "Hello World  Foo-Bar" }}
+{{ swapcase "Hello World 1é" }}
+{{ camelcase "http_server" }}|{{ camelcase "foo-bar baz" }}|{{ camelcase "FOO_BAR" }}|{{ camelcase "_foo" }}|{{ camelcase "fooBar" }}|{{ camelcase "a__b" }}|{{ camelcase "" }}|{{ camelcase "__" }}
+{{ snakecase "HTTPServer" }}|{{ snakecase "fooBar1Baz" }}|{{ snakecase "foo-bar baz" }}|{{ snakecase "Foo2Bar" }}|{{ snakecase "x1y2z" }}|{{ snakecase "ABC" }}|{{ snakecase "" }}
+{{ kebabcase "FooBarBaz" }}|{{ kebabcase "foo_bar" }}|{{ kebabcase "v1.2.3" }}|{{ kebabcase "getHTTPResponse200Code" }}|{{ kebabcase "a.b/C" }}
+{{ abbrev 3 "abcdef" }}|{{ abbrev 4 "abcdef" }}|{{ abbrev 5 "abcdef" }}|{{ abbrev 10 "abcdef" }}
+{{ abbrevboth 5 10 "1234 5678 9123" }}|{{ abbrevboth 2 6 "1234567890" }}|{{ abbrevboth 8 9 "1234567890abcdef" }}|{{ abbrevboth 0 6 "1234567890" }}
+{{ trunc 5 "ab" }}|{{ trunc 0 "ab" }}|{{ trunc -5 "ab" }}|{{ trunc -1 "ab" }}
+{{ trunc 1 "é" }}
+{{ substr 0 2 "abc" }}|{{ substr -1 2 "abc" }}|{{ substr 1 -1 "abc" }}|{{ substr 1 9 "abc" }}
+{{ substr 5 2 "abc" }}
+{{ repeat 0 "a" }}|{{ repeat 2 "é" }}
+{{ repeat -1 "a" }}
+{{ trimall "$" "$5$" }}|{{ trimAll "ab" "abcba" }}|{{ trimSuffix "-" "a--" }}|{{ trimPrefix "a" "ba" }}
+{{ nospace " a b\tc\nd " }}|{{ initials "first try  again" }}|{{ initials "" }}
+{{ wrap 5 "hello world foo" }}
+{{ wrap 3 "abcdefgh ij" }}
+{{ wrapWith 3 "|" "abcdefgh ij" }}
+{{ wrapWith 5 "" "hello world foo" }}
+{{ contains "x" "abc" }} {{ contains "" "abc" }} {{ hasSuffix "c" "abc" }} {{ hasPrefix "b" "abc" }}
+{{ quote }}|{{ quote "" }}|{{ quote nil "a" }}|{{ quote 1.5 true }}|{{ quote (list 1 "a") }}|{{ quote "é\t\n\x01" }}
+{{ squote }}|{{ squote "" }}|{{ squote nil 1 }}|{{ squote 1 2 }}
+{{ cat }}|{{ cat nil "a" }}|{{ cat "a" (list 1) 2 }}
+{{ indent 2 "" }}|{{ indent 0 "a" }}|{{ nindent 2 "a\nb\n" }}|
+{{ indent -1 "a" }}
+{{ replace "" "-" "ab" }}|{{ replace "a" "" "banana" }}|{{ replace "x" "y" "ab" }}
+{{ plural "one" "many" 1 }}|{{ plural "one" "many" 0 }}
+{{ toString 5 }}|{{ toString 1.5 }}|{{ toString true }}|{{ toString (list 1) }}|{{ toString "a" }}|{{ toString (dict "a" 1) }}
+{{ sha1sum "" }} {{ sha256sum "é" }} {{ sha512sum "a" }} {{ adler32sum "" }}
+{{ b64enc "é" }} {{ b64enc "" }} {{ b64dec "w6k=" }} {{ b32enc "hello" }} {{ b32enc "a" }} {{ b32dec "NBSWY3DP" }} {{ b32dec "ME======" }}
+{{ b64dec "/w==" }}
+{{ b64dec "a" }}
+{{ b32dec "1" }}
+{{ splitList "" "abc" }}|{{ splitList "," "" }}|{{ splitList "x" "a" | len }}|{{ split "." "a.b" }}|{{ splitn "." 1 "a.b" }}|{{ splitn "." 0 "a.b" }}|{{ splitn "." -1 "a.b.c" }}
+{{ (split "." "a.b")._5 | quote }}
+{{ join "-" (list 1 "a" nil true) }}|{{ join "," "a" }}|{{ join "," nil }}|{{ join "," 5 }}
+{{ toStrings (list 1 nil "a") }}|{{ toStrings 5 }}|{{ toStrings nil }}
+{{ sortAlpha (list "b" "a" "B" "é") }}|{{ sortAlpha "a" }}|{{ sortAlpha (list 3 10 2) }}
+{{ upper 5 }}
+{{ upper nil }}
+{{ upper .Values.nope }}
+{{ trunc "3" "abc" }}
+{{ trunc 1.0 "abc" }}
+{{ trunc .Values.num "abcdefgh" }}
+{{ trunc (int .Values.num) "abcdefgh" }}
+
+# Regular expressions
+{{ regexMatch "[" "a" }}
+{{ mustRegexMatch "^a" "ab" }} {{ mustRegexMatch "b$" "a" }}
+{{ mustRegexMatch "[" "a" }}
+{{ regexFind "a+" "baaab" }}|{{ regexFind "x" "a" }}|{{ mustRegexFind "a|ab" "ab" }}
+{{ regexFind "(" "a" }}
+{{ regexFindAll "a." "abacad" -1 }}|{{ regexFindAll "a" "b" -1 }}|{{ regexFindAll "a" "aaa" 0 }}|{{ mustRegexFindAll "a*" "baab" -1 | len }}
+{{ regexReplaceAll "(\\w+) (\\w+)" "hello big world" "$2 $1" }}|{{ regexReplaceAll "(?P<x>a)" "aba" "<${x}>" }}|{{ regexReplaceAll "a" "aba" "$$" }}|{{ mustRegexReplaceAll "a*" "baac" "x" }}
+{{ regexReplaceAllLiteral "a(b)" "ab ab" "$1" }}|{{ mustRegexReplaceAllLiteral "a" "b" "c" }}
+{{ regexSplit "[,;]" "a,b;c" -1 }}|{{ regexSplit "," "a,b,c" 2 }}|{{ regexSplit "," "a,b" 0 }}|{{ mustRegexSplit "" "abc" -1 | len }}|{{ regexSplit "b" "abc" 1 }}
+{{ regexQuoteMeta "a.b*c[d]\\{e}(f)|^$+?" }}
+{{ regexMatch "(?i)HELLO" "hello" }} {{ regexMatch "^\\d{3}-\\d{4}$" "555-1234" }} {{ regexMatch "[[:alpha:]]+" "12a" }} {{ regexMatch "\\bfoo\\b" "a foo b" }}
+{{ regexMatch "(?s)a.b" "a\nb" }} {{ regexMatch "a.b" "a\nb" }} {{ regexMatch "(?m)^b$" "a\nb" }} {{ regexMatch "^b$" "a\nb" }} {{ regexMatch "b$" "b\n" }}
+{{ regexMatch "\\p{L}+" "é" }} {{ regexMatch "[^a-c]" "abc" }} {{ regexMatch "\\s" "\v" }} {{ regexMatch "\\w" "é" }} {{ regexMatch "[\\d-]+" "1-2" }}
+{{ regexMatch "a(?=b)" "ab" }} {{ regexMatch "(a)\\1" "aa" }}
+{{ regexFind "a+?" "aaa" }}|{{ regexFind "(?U)a+" "aaa" }}|{{ regexFind "x{2,3}" "xxxx" }}|{{ regexFind "a{,2}" "a{,2}" }}
+{{ regexMatch "a{1001}" "a" }}
+{{ regexReplaceAll "[^-A-Za-z0-9_.]" "a/b:c d" "-" }}|{{ regexReplaceAll "\\W+" "Foo Bar!" "" }}|{{ regexReplaceAll "^(.{3}).*$" "abcdef" "${1}" }}
+
+# Numbers
+{{ int "010" }} {{ int "0x1f" }} {{ int "2.0" }} {{ int "2.5" }} {{ int "a" }} {{ int nil }} {{ int true }} {{ int -1.9 }} {{ int "1_000" }} {{ int " 1" }} {{ int "+3" }} {{ int "-0b11" }}
+{{ int64 "9223372036854775807" }} {{ int64 "9223372036854775808" }} {{ int (list) }} {{ int "" }} {{ int "08" }} {{ int "0o17" }}
+{{ float64 "1e3" }} {{ float64 "a" }} {{ float64 5 }} {{ float64 true }} {{ float64 nil }} {{ float64 ".5" }} {{ float64 "" }}
+{{ atoi "12" }} {{ atoi "-3" }} {{ atoi "a" }} {{ atoi "012" }} {{ atoi "1.0" }} {{ atoi "" }}
+{{ toDecimal "0777" }} {{ toDecimal 777 }} {{ toDecimal "9" }}
+{{ add }} {{ add 1 }} {{ add "1" "a" 2 }} {{ add1 5 }} {{ add1 "x" }} {{ sub 1 5 }} {{ mul 2 3 4 }} {{ div -7 2 }} {{ mod -7 2 }}
+{{ div 1 0 }}
+{{ mod 1 0 }}
+{{ add 9223372036854775807 1 }}
+{{ max 1 }} {{ max -1 -5 }} {{ biggest 3 7 }} {{ min 3 "1" }} {{ max 1.9 1.1 }}
+{{ maxf 1.5 2 0.5 }} {{ minf 1.5 2 "0.5" }} {{ maxf 1 }}
+{{ add1f 1.5 }} {{ addf 0.1 0.2 }} {{ addf 1 2.5 "3" }} {{ subf 7.5 2 3 }} {{ subf 0.3 0.1 }} {{ mulf 1.1 1.1 }} {{ mulf 2 }} {{ divf 10 2 4 }} {{ divf 2 3 }} {{ divf -1 3 }}
+{{ divf 1 0 }}
+{{ floor 123.9999 }} {{ floor -1.5 }} {{ ceil 123.001 }} {{ ceil "1.1" }} {{ round 123.555555 3 }} {{ round 123.5 0 }} {{ round -1.5 0 }} {{ round 1.25 1 0.6 }} {{ round "2.345" 2 }}
+{{ until 0 }} {{ until 5 }} {{ until -2 }} {{ until -2 | len }}
+{{ untilStep 3 6 2 }} {{ untilStep 6 0 -2 }} {{ untilStep 0 5 0 }} {{ untilStep 5 0 1 }} {{ untilStep 0 5 -1 }} {{ untilStep 3 3 1 }}
+{{ seq 5 }}|{{ seq -3 }}|{{ seq 0 2 }}|{{ seq 2 -2 }}|{{ seq 0 2 10 }}|{{ seq 0 -2 -5 }}|{{ seq }}|{{ seq 5 1 1 }}|{{ seq 0 }}|{{ seq 1 2 3 4 }}|{{ seq 1 1 }}
+{{ kindOf (until 2) }} {{ typeOf (until 2) }} {{ typeOf (add 1 1) }} {{ typeOf (addf 1 1) }} {{ typeOf (int 1) }} {{ typeOf (float64 1) }} {{ typeOf (toDecimal 1) }}
+
+# Lists
+{{ list }}|{{ tuple 1 2 }}|{{ append (list 1) 2 }}|{{ push (list 1) 2 }}|{{ prepend (list 1) 0 }}|{{ mustAppend (list) 1 }}|{{ mustPush (list) 1 }}|{{ mustPrepend (list) 1 }}
+{{ append nil 1 }}
+{{ append "a" 1 }}
+{{ mustAppend "a" 1 }}
+{{ concat }}|{{ concat (list) }}|{{ concat (list 1) (list 2 3) }}|{{ concat (list) | toJson }}
+{{ concat 1 }}
+{{ first (list) }}|{{ last (list) }}|{{ rest (list) }}|{{ initial (list) }}|{{ rest (list) | toJson }}|{{ mustFirst (list 1) }}|{{ mustLast (list 1 2) }}|{{ mustRest (list 1 2) }}|{{ mustInitial (list 1 2) }}
+{{ first "abc" }}
+{{ first nil }}
+{{ reverse (list 1 2 3) }}|{{ mustReverse (list) }}|{{ reverse (splitList "," "a,b") }}
+{{ compact (list 0 "" nil "a" false (list)) }}|{{ mustCompact (list 1 0) }}|{{ uniq (list 1 1 "1" 1.0 (list 1) (list 1)) }}|{{ mustUniq (list) }}|{{ uniq nil }}
+{{ without (list 1 2 3) 2 3 }}|{{ mustWithout (list "a") "b" }}
+{{ has 4 (list 1 2) }} {{ has "a" nil }} {{ has (list 1) (list (list 1)) }} {{ mustHas 1 (list 1) }} {{ has 1 (list 1.0) }} {{ has "a" (splitList "," "a,b") }}
+{{ has "a" "abc" }}
+{{ slice (list 1 2 3) 1 }}|{{ slice (list 1 2 3) }}|{{ slice (list 1 2 3) 0 2 }}|{{ mustSlice (list 1 2 3) 1 1 }}|{{ slice (list) 1 }}
+{{ slice (list 1 2 3) 2 1 }}
+{{ slice (list 1 2 3) -1 }}
+{{ chunk 2 (list 1 2 3) }}|{{ mustChunk 5 (list 1) }}|{{ chunk 1 (list) }}|{{ range chunk 2 (until 5) }}{{ len . }}{{ end }}
+{{ toJson (chunk 2 (list 1 2 3)) }}
+{{ .Values.l | first | upper }}{{ .Values.l | last }}
+
+# Maps
+{{ dict "a" }}|{{ dict 1 2 }}|{{ dict }}|{{ dict nil 1 }}
+{{ get (dict "a" 1) "a" }}|{{ get (dict) "a" | quote }}|{{ get (dict "a" nil) "a" }}
+{{ get nil "a" }}
+{{ get .Values.nope "a" }}
+{{ set (dict "a" 1) "b" 2 }}|{{ unset (dict "a" 1 "b" 2) "a" }}|{{ unset (dict) "x" }}
+{{ set .Values.nope "a" 1 }}
+{{ hasKey (dict "a" nil) "a" }}
+{{ hasKey .Values.nope "a" }}
+{{ pluck "a" (dict "a" 1) (dict "b" 1) (dict "a" 2) }}|{{ keys (dict "a" 1) (dict "b" 1) }}|{{ values (dict) }}|{{ keys (dict) }}
+{{ pick (dict "a" 1 "b" 2) "a" "z" }}|{{ omit (dict "a" 1 "b" 2) "a" }}|{{ pick (dict "a" 1) }}|{{ omit (dict "a" 1) }}
+{{ merge (dict "a" "" "b" 0 "c" false "d" nil "e" (list)) (dict "a" 1 "b" 2 "c" true "d" 4 "e" (list 1)) }}
+{{ merge (dict "a" (dict "x" 1)) (dict "a" (dict "x" 2 "y" 3)) (dict "a" (dict "z" 4) "b" 5) }}
+{{ merge (dict "a" 1) (dict "a" (dict "x" 2)) }}|{{ merge (dict "a" (dict)) (dict "a" 1) }}|{{ merge (dict "a" (dict "x" 1)) (dict "a" 1) }}
+{{ mergeOverwrite (dict "a" (dict "x" 1 "w" 0)) (dict "a" (dict "x" 2 "y" 3)) }}|{{ mergeOverwrite (dict "a" 1) (dict "a" "") }}|{{ mergeOverwrite (dict "a" 1) (dict "a" nil) }}|{{ mergeOverwrite (dict "a" (list 1 2)) (dict "a" (list 3)) }}
+{{ mergeOverwrite (dict "a" 1) (dict "a" 0 "b" false) }}|{{ mergeOverwrite (dict "a" (dict "x" 1)) (dict "a" (dict)) }}|{{ mergeOverwrite (dict "a" (dict "x" 1)) (dict "a" 5) }}|{{ mergeOverwrite (dict "a" (list 1)) (dict "a" (list)) }}
+{{ merge (dict "a" 1) (dict "b" nil) }}|{{ mustMerge (dict "a" 1) (dict "a" 2) }}|{{ mustMergeOverwrite (dict "a" 1) (dict "a" 2) }}|{{ mergeOverwrite (dict) (dict "b" nil) }}
+{{ merge nil (dict "a" 1) }}
+{{ $a := dict "k" (dict "x" 1) }}{{ $b := merge (dict) $a }}{{ $_ := set $b.k "y" 2 }}{{ $a }}
+{{ mustDeepCopy (list 1 (dict "a" 2)) }}|{{ deepCopy "a" }}
+{{ deepCopy nil }}
+{{ dig "a" "b" "none" (dict "a" (dict)) }}|{{ dig "x" "none" (dict "a" 1) }}|{{ dig "a" "none" (dict "a" nil) }}
+{{ dig "a" "b" "none" (dict "a" 1) }}
+{{ dig "a" "none" nil }}
+{{ dig "a" (dict) }}
+{{ toJson (merge (dict) .Values) }}
+
+# Values of any type
+{{ default 1 0 }}|{{ default "a" "" }}|{{ default "a" false }}|{{ default "a" (list) }}|{{ default "a" }}|{{ default "a" "b" }}|{{ default "a" 0.0 }}|{{ default "a" nil }}
+{{ empty 0 }}{{ empty 1 }}{{ empty nil }}{{ empty "" }}{{ empty (dict) }}{{ empty (dict "a" 1) }}{{ empty false }}{{ empty 0.0 }}
+{{ coalesce 0 "" nil }}|{{ coalesce }}|{{ coalesce 0 2 3 }}|{{ all 1 "a" }}|{{ all 1 0 }}|{{ all }}|{{ any 0 1 }}|{{ any 0 "" }}|{{ any }}
+{{ ternary 1 2 false }}
+{{ ternary 1 2 "true" }}
+{{ typeOf nil }}|{{ typeOf (dict) }}|{{ typeOf (list) }}|{{ typeOf .Values }}|{{ typeOf .Chart }}|{{ typeOf .Release }}|{{ typeOf .Files }}|{{ typeOf .Capabilities }}|{{ typeOf .Capabilities.APIVersions }}|{{ typeOf . }}|{{ typeOf (split "," "a") }}|{{ typeOf (splitList "," "a") }}|{{ typeOf true }}|{{ typeOf 1.5 }}
+{{ typeOf .Subcharts }}|{{ typeOf .Template }}|{{ typeOf .Values.m }}|{{ typeOf .Values.f }}|{{ typeOf (semver "1.2.3") }}|{{ typeOf (now) }}|{{ typeOf (fromYaml "a: 1") }}|{{ typeOf (merge (dict) .Values) }}
+{{ kindOf nil }}|{{ kindOf true }}|{{ kindOf 1.5 }}|{{ kindOf (dict) }}|{{ kindOf (list) }}|{{ kindOf .Chart }}|{{ kindOf .Files }}|{{ kindOf .Capabilities }}|{{ kindOf (semver "1.2.3") }}|{{ kindOf (now) }}
+{{ kindIs "slice" (list) }} {{ kindIs "int" 1 }} {{ kindIs "invalid" nil }} {{ typeIs "int" 1 }} {{ typeIs "float64" .Values.num }} {{ typeIsLike "semver.Version" (semver "1.2.3") }} {{ typeIsLike "string" "a" }}
+{{ deepEqual (list 1 2) (list 1 2) }} {{ deepEqual (dict "a" 1) (dict "a" 1.0) }} {{ deepEqual nil nil }} {{ deepEqual (list) nil }} {{ deepEqual "a" "a" }}
+
+# Versions
+{{ semver "v1.2.3-beta.1+build.5" }}|{{ (semver "1.2.3-beta.1+b").Prerelease }}|{{ (semver "1.2.3-b+m").Metadata }}|{{ (semver "1.2.3").Minor }}|{{ (semver "1.2.3").Patch }}|{{ (semver "v1.2").Original }}|{{ (semver "1").String }}
+{{ (semver "1.2.3").IncMajor }}|{{ (semver "1.2.3").IncMinor }}|{{ (semver "1.2.3").IncPatch }}|{{ (semver "1.2.3").Compare (semver "1.3.0") }}|{{ (semver "1.2.3").Equal (semver "1.2.3") }}|{{ (semver "1.2.3").LessThan (semver "1.3.0") }}|{{ (semver "1.2.3").GreaterThan (semver "1.3.0") }}
+{{ semver "x" }}
+{{ semverCompare "x" "1.2.3" }}
+{{ semverCompare ">=1.0" "x" }}
+{{ semverCompare "^1.2" "1.9.9" }} {{ semverCompare "~1.2" "1.3.0" }} {{ semverCompare ">1.0 <2.0" "1.5.0" }} {{ semverCompare "1.x" "1.5.0" }} {{ semverCompare "*" "1.5.0" }} {{ semverCompare ">=1.2.3" "1.2.3-beta" }} {{ semverCompare ">=1.2.3-0" "1.3.0-beta" }} {{ semverCompare "!=1.2.3" "1.2.3" }} {{ semverCompare "1.2 - 1.4" "1.4.5" }} {{ semverCompare "^0.2.3" "0.3.0" }} {{ semverCompare "=1.2.3" "v1.2.3" }}
+
+# Data formats
+{{ toYaml nil }}|{{ toYaml "" }}|{{ toYaml 1.5 }}|{{ toYaml true }}|{{ toYaml (list) }}|{{ toYaml (dict) }}|{{ toYaml "a: b" }}|{{ toYaml "a\nb\n" }}|{{ toYaml 1000000.0 }}|{{ toYaml 1e21 }}|{{ toYaml 0.1 }}
+{{ toYaml (dict "a" (dict "b" (list 1 (dict "c" 2 "d" (list))) "e" nil)) }}
+{{ toYaml (list (list 1 2) (list (list 3))) }}
+{{ toYaml (dict "a10" 1 "a9" 2 "A" 3 "b" 4 "1" 5 "-x" 6 "_y" 7) }}
+{{ toYaml (dict "long" "aaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbb cccccccccccccccccccccccccc dddddddddddddddddddddddd eeeeeeeeeeeeeeee") }}
+{{ toYaml (dict "a" "  lead\nx" "b" "x \ny" "c" "\n" "d" "a\n\nb" "e" "a\n\n" "f" "\x01" "g" "é\u2028" "h" "~" "i" "null" "j" "NO" "k" "0o7" "l" "1_000" "m" "12:30:45" "n" "=" "o" "<<" "p" "!a" "q" "&a" "r" "a #b" "s" "a#b" "t" "[a" "u" "a, b" "v" "?" "w" "? a" "x" "'" "y" "`a" "z" ".5") }}
+{{ toYaml (dict "a" ".inf" "b" ".nan" "c" "1." "d" "+1" "e" "0b1" "f" "2024-01-01T00:00:00Z" "g" "on" "h" "y" "i" "Yes" "j" "TRUE" "k" "---" "l" "..." "m" "a\\b" "n" "{{ x }}" "o" "trailing " "p" "\ttab" "q" "a\r\nb") }}
+{{ toYamlPretty (dict "a" (list 1 (dict "b" 2)) "c" (dict "d" "x y")) }}
+{{ toYamlPretty (list 1 (list 2 3)) }}
+{{ toYamlPretty (dict "a" "<<" "b" "n" "c" "0o7" "d" "12:30" "e" "=" "f" "on" "g" " x" "h" "2024-01-01" "i" "1_0" "j" "x: y" "k" 1.5 "l" 1e21) }}
+{{ toYamlPretty (dict "a" "yes" "b" "a\nb" "c" "1.0" "d" nil "e" (list) "f" "") }}
+{{ fromYaml "a: 1\nb: 1.5\nc: yes\nd: ~\ne: [1, a]\nf: {g: 0x10}\nh: \"1\"\ni: 2024-01-01\nj: 1e3" | toJson }}
+{{ fromYaml "" }}|{{ fromYaml "a: &x 1\nb: *x" }}|{{ fromYaml "a: |\n  x\n  y\n" | toJson }}|{{ fromYaml "1: a" }}
+{{ fromYaml "[1]" }}
+{{ fromYamlArray "a: 1" }}
+{{ fromYamlArray "" }}|{{ fromYamlArray "[1, {a: b}]" }}
+{{ toJson nil }}|{{ toJson 1.0 }}|{{ toJson 1e21 }}|{{ toJson 1e-7 }}|{{ toJson "é\u2028\x01\n" }}|{{ toJson (list) }}|{{ toJson (rest (list)) }}|{{ toJson (dict "b" 1 "a" (list nil true)) }}|{{ mustToJson "a" }}|{{ toJson 1234567.5 }}
+{{ toPrettyJson (dict "a" (list 1 (dict)) "b" (list) "c" (dict "d" 1)) }}|{{ mustToPrettyJson "a" }}
+{{ mustToRawJson "<&>" }}|{{ toRawJson (dict "a" "<") }}
+{{ toJson .Chart }}
+{{ toYaml .Chart }}
+{{ toJson .Release }}
+{{ toJson .Files }}
+{{ toJson (semver "1.2.3") }}
+{{ fromJson "{\"a\":1,\"b\":1.0,\"c\":[],\"d\":null,\"e\":\"\\u00e9\"}" }}|{{ fromJson "{}" }}|{{ typeOf (fromJson "{\"a\":1}").a }}
+{{ fromJson "[1]" }}
+{{ fromJson "x" }}
+{{ fromJsonArray "[1,\"a\",null]" }}|{{ fromJsonArray "[]" }}
+{{ fromJsonArray "{}" }}
+{{ mustFromJson "[1]" }}|{{ mustFromJson "\"a\"" }}|{{ mustFromJson "null" }}
+{{ mustFromJson "x" }}
+{{ toToml (dict "s" "a\"b\n" "i" 1 "f" 1.0 "b" true "l" (list 1 2) "t" (dict "x" (dict "y" 1)) "a b" 2) }}
+{{ toToml (dict "a" (list (dict "b" 1) (dict "b" 2))) }}
+{{ toToml (dict "a" 1.5 "b" 1e10 "c" (list "x" "y") "d" (dict)) }}
+{{ toToml .Values.m }}
+{{ toToml (dict "a" nil) }}
+{{ fromToml "a = 1\n[b]\nc = \"d\"\ne = [1, 2]\nf = 1.5\ng = true" }}
+{{ fromToml "a = " }}
+{{ tpl "a" . }}|{{ tpl "" . }}|{{ tpl "{{ define \"q\" }}Q{{ end }}{{ include \"q\" . }}" . }}|{{ tpl "{{ include \"h\" (dict \"x\" 2) }}" . }}|{{ tpl "{{ .nope }}" (dict) }}
+{{ tpl "{{ nofunc }}" . }}
+{{ tpl "{{ .Values.nope.x }}" . }}
+{{ tpl (toYaml (dict "a" "{{ .Values.s }}")) . }}
+{{ required "need it" 0 }}|{{ required "m" false }}|{{ required "m" "a" }}
+
+# Objects
+{{ .Files.Get "nope" | quote }}
+{{ .Files.Get "Chart.yaml" | quote }}{{ .Files.Get "values.yaml" | len }}{{ .Files.Get "templates/t.yaml" | len }}
+{{ .Files.Get "../chart/values.yaml" | quote }}{{ .Files.Get "/etc/passwd" | quote }}
+{{ .Files.GetBytes "files/a.txt" }}
+{{ .Files.Get "files/a.txt" | b64enc }}
+{{ range $p, $_ := .Files.Glob "**.txt" }}{{ $p }},{{ end }}|{{ range $p, $_ := .Files.Glob "files/?.txt" }}{{ $p }},{{ end }}|{{ range $p, $_ := .Files.Glob "files/[ab].*" }}{{ $p }},{{ end }}|{{ range $p, $_ := .Files.Glob "files/[!a].*" }}{{ $p }},{{ end }}|{{ range $p, $_ := .Files.Glob "nope/*" }}{{ $p }},{{ end }}
+{{ range $p, $_ := .Files.Glob "files/*" }}{{ base $p }}: {{ $.Files.Get $p | trim | quote }},{{ end }}
+{{ range $p, $c := .Files }}{{ $p }}={{ len $c }},{{ end }}
+{{ (.Files.Glob "files/a*").AsConfig }}|{{ (.Files.Glob "nope").AsConfig }}|{{ (.Files.Glob "files/a*").AsSecrets }}
+{{ (.Files.Glob "files/**").Get "files/a.txt" }}
+{{ .Files.Lines "nope" }}
+{{ len .Files }}
+{{ .Files.Nope }}
+{{ .Chart.Type }}|{{ .Chart.Description }}|{{ .Chart.Keywords }}|{{ .Chart.IsRoot }}|{{ .Chart.APIVersion }}|{{ .Chart.Annotations }}|{{ .Chart.Home }}|{{ .Chart.Dependencies }}
+{{ .Chart.name }}
+{{ .Release.IsUpgrade }}|{{ .Release.Nope }}
+{{ .Release }}
+{{ .Template }}
+{{ .Capabilities.HelmVersion.Version }}|{{ .Capabilities.KubeVersion.String }}
+{{ .Capabilities.APIVersions.Has "v1" }}{{ .Capabilities.APIVersions.Has "networking.k8s.io/v1/Ingress" }}{{ .Capabilities.APIVersions.Has "policy/v1beta1" }}
+{{ .Capabilities.Nope }}
+{{ .Subcharts }}
+{{ .Values | toJson | fromJson | toYaml }}
+{{ $.Template.Name | base }}{{ $.Release.Name | trunc 2 }}
+
+# Paths and URLs
+{{ base "" }}|{{ base "/" }}|{{ base "a/b/" }}|{{ dir "" }}|{{ dir "/a" }}|{{ dir "a" }}|{{ dir "a/b/../c/d" }}|{{ ext "a/b" }}|{{ ext "a.tar.gz" }}|{{ clean "" }}|{{ clean "/../a/./b/" }}|{{ clean "../../a" }}|{{ isAbs "a" }}
+{{ urlParse "https://u:p@h.example:8080/a%20b/c?x=1&y=2#frag" }}
+{{ urlParse "mailto:a@b.example" }}|{{ urlParse "/a/b" }}|{{ urlParse "" }}|{{ urlParse "h.example/x" }}|{{ urlParse "http://[::1]:80/x" }}|{{ urlParse "HTTP://A.example" }}
+{{ urlParse "http://a b/" }}
+{{ urlParse "a:b" }}|{{ urlParse "http://h/%zz" }}
+{{ urlParse ":a" }}
+{{ urlJoin (dict "scheme" "http" "host" "h.example" "path" "/a b" "query" "x=1" "fragment" "f") }}|{{ urlJoin (dict "host" "h" "path" "a") }}|{{ urlJoin (dict "scheme" "http" "userinfo" "u:p" "host" "h") }}|{{ urlJoin (dict) }}|{{ urlJoin (urlParse "http://h/a?b#c") }}|{{ urlJoin (dict "opaque" "x" "scheme" "s") }}
+{{ urlJoin (dict "host" 5) }}
+
+{{ osBase "a/b.c" }}|{{ osDir "a/b/c" }}|{{ osClean "a/../b" }}|{{ osExt "a.b" }}|{{ osIsAbs "/a" }}
+
+# Dates
+{{ toDate "Monday 2 January 06 03:04:05 PM" "Thursday 29 february 24 12:01:02 PM" }}|{{ toDate "3PM 2006-1-2" "12AM 2024-1-2" }}|{{ toDate "Jan 2006" "xyz 2024" }}
+{{ toDate "2006-01-02 15:04:05" "2024-02-29 13:14:15" }}
+{{ $d := toDate "2006-01-02T15:04:05Z07:00" "2024-02-29T13:14:15Z" }}{{ date "Mon Jan _2 15:04:05 MST 2006" $d }}|{{ date "Monday, January 2 2006 3:04PM" $d }}|{{ date "06-1-2 03:04:05.000 pm -0700 Z07:00" $d }}|{{ date "002 02/01" $d }}
+{{ $d := toDate "2006-01-02" "2024-02-29" }}{{ dateInZone "2006-01-02 15:04" $d "UTC" }}|{{ date_in_zone "2006" $d "UTC" }}|{{ htmlDate $d }}|{{ htmlDateInZone $d "UTC" }}|{{ unixEpoch $d }}|{{ dateModify "24h" $d | htmlDate }}|{{ date_modify "-1h30m" $d }}|{{ dateModify "x" $d | htmlDate }}|{{ mustDateModify "1h" $d }}|{{ must_date_modify "1h" $d }}
+{{ mustDateModify "x" (toDate "2006" "2024") }}
+{{ toDate "2006-01-02" "x" }}|{{ mustToDate "2006-01-02" "2024-01-01" }}
+{{ mustToDate "2006-01-02" "x" }}
+{{ mustToDate "2006-01-02" "2024-13-01" }}
+{{ dateInZone "2006-01-02 15:04" (int64 86400) "UTC" }}|{{ htmlDateInZone 0 "UTC" }}|{{ dateInZone "2006-01-02" (int 86400) "UTC" }}
+{{ duration "95" }}|{{ duration (int64 3600) }}|{{ duration 95 }}|{{ duration "x" }}|{{ durationRound "2h10m5s" }}|{{ durationRound "50s" }}|{{ durationRound "400h" }}|{{ durationRound "10000h" }}|{{ durationRound "0s" }}|{{ durationRound 5 }}
+{{ now | typeOf }}|{{ ago (now) | typeOf }}
+{{ toDate "Jan 2, 2006 at 3:04pm (MST)" "Feb 3, 2013 at 7:54pm (UTC)" }}
+
+# Random: only what stays the same
+{{ randAlpha 5 | len }}{{ randAlphaNum 7 | len }}{{ randNumeric 3 | len }}{{ randAscii 4 | len }}{{ randAlpha 0 | len }}{{ randBytes 4 | len }}{{ randInt 3 4 }}
+{{ shuffle "aaa" }}|{{ shuffle "" }}|{{ bcrypt "a" | len }}|{{ htpasswd "a:b" "c" }}|{{ genPrivateKey "x" }}
+{{ randInt 3 3 }}
+{{ (genCA "a" 1).Cert | hasPrefix "-----BEGIN CERTIFICATE-----" }}{{ (genSelfSignedCert "a" nil (list "b") 1).Key | hasPrefix "-----BEGIN RSA PRIVATE KEY-----" }}{{ genSignedCert "a" (list) (list "b") 1 (genCA "a" 1) | typeOf }}
+{{ genSignedCert "a" nil nil 1 "x" }}
+{{ $k := genPrivateKey "rsa" }}{{ $k | hasPrefix "-----BEGIN RSA PRIVATE KEY-----" }}{{ genPrivateKey "ecdsa" | hasPrefix "-----BEGIN EC PRIVATE KEY-----" }}{{ genPrivateKey "ed25519" | hasPrefix "-----BEGIN PRIVATE KEY-----" }}{{ genCAWithKey "a" 1 $k | kindOf }}{{ genSelfSignedCertWithKey "a" nil nil 1 $k | kindOf }}{{ genSignedCertWithKey "a" nil nil 1 (genCAWithKey "b" 1 $k) $k | kindOf }}
+
+# As charts are written
+{{- $fullName := printf "%s-%s" .Release.Name .Chart.Name | trunc 63 | trimSuffix "-" -}}{{ $fullName }}
+{{- $name := default .Chart.Name .Values.nameOverride }}{{ if contains $name .Release.Name }}{{ .Release.Name | trunc 63 }}{{ else }}{{ printf "%s-%s" .Release.Name $name | trunc 63 | trimSuffix "-" }}{{ end }}
+{{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
+{{- with .Values.m }}⏎nodeSelector:⏎  {{- toYaml . | nindent 8 }}⏎{{- end }}
+{{ if semverCompare ">=1.19-0" .Capabilities.KubeVersion.GitVersion -}}networking.k8s.io/v1{{- else -}}extensions/v1beta1{{- end }}
+{{ range $key, $val := .Values.key }}⏎- name: {{ $key | upper | quote }}⏎  value: {{ $val | quote }}⏎{{- end }}
+{{ range $path, $_ := .Files.Glob "files/*" }}⏎{{ base $path }}: |-⏎{{ $.Files.Get $path | indent 2 }}{{ end }}
+{{ include "multi" . | sha256sum }}
+{{ include "multi" $ | b64enc | quote }}
+{{ if and .Values.t (or .Values.fl .Values.s) (not .Values.es) }}on{{ else }}off{{ end }}
+{{ if or (eq .Values.s "a") (eq .Values.s "hello") }}{{ .Values.num | int | mul 2 }}{{ end }}
+{{ (.Values.nope | default dict).x | default "none" }}
+{{ ((.Values.nope).x).y | default "none" }}
+{{ dig "a" "b" "c" .Values.key }}
+{{ $ctx := dict "root" $ "n" 1 }}{{ with $ctx }}{{ .root.Values.s }}{{ .n }}{{ end }}
+{{ range $i, $e := until (int .Values.num) }}{{ if ne $i 0 }},{{ end }}{{ $e }}{{ end }}
+{{ range tuple "a" "b" }}{{ . }}{{ $.Values.s }}{{ end }}
+{{ $l := list }}{{ range $k, $v := .Values.m }}{{ $l = append $l (printf "%s=%v" $k $v) }}{{ end }}{{ join ";" $l }}
+{{ .Values.l | toJson | quote }} {{ .Values.m | toJson | squote }}
+{{ toYaml .Values.m | trim | nindent 2 | trimSuffix "\n" }}
+{{ toYaml (dict "args" (list "--a=b" "-c" "{{ x }}" "a,b" "http://h:80/p?q=1&r=2" "50%" "*" "k: v" "$(X)" "@x" "1:2" "100m" "1Gi" "0.5" "1e2x" "+")) }}
+{{ toYaml (dict "cpu" "100m" "mem" "1Gi" "n" 0.5 "url" "http://h:80" "time" "10s" "tpl" "%h %l" "cron" "0 3 * * *" "path" "/a/b" "ver" "1.0" "hex" "0xg" "e" "1e" "dot" "1.2.3.4" "neg" "-a" "win" "C:\\x" "json" "{\"a\":1}") }}
+{{ toYaml (list (dict "name" "a" "ports" (list (dict "p" 80) (dict "p" 81 "q" (dict "r" (list)))))) }}
+{{ toYaml (dict "s" "line one\n  indented\n\nlast" "t" "\n\nx" "u" "a \n b" "v" "tab\tin\nlines" "w" "é\nü" "x" "#c\nd") }}
+{{ toYaml (dict "s" (printf "%s\n" (repeat 30 "word ")) "t" (repeat 30 "word ") "u" (repeat 30 "it's ") "v" (repeat 100 "x") "w" (printf "\x01 %s" (repeat 30 "word "))) }}
+{{ toYaml (dict (repeat 130 "k") 1 "a: b" 2 "true" 3 "" 4 "1.5" 5 "x y" 6) }}
+{{ toYaml (dict "a1" 1 "a01" 2 "a001" 3 "a.b" 4 "a-b" 5 "ab" 6 "aB" 7 "a_b" 8 "a 1" 9 "é" 10 "Z" 11 "z" 12 "10" 13 "9" 14) }}
+{{ toYaml (list nil true 1.0 100000000000 12345678901234567890.0 -0.5 1e-7) }}
+{{ toYaml (list (list) (dict) (list (dict)) (dict "a" (list (list 1)))) }}
+{{ fromYaml "a: 'x'\nb: \"y\\n\"\nc: >\n  f\n  g\nd: {a: 1, b: [2, 3]}\ne: 0755\nf: 1_000\ng: 0b11\nh: .5\ni: -.inf\nj: 12:30\nk: on\nl: 2001-12-14t21:59:43.10-05:00" | toJson }}
+{{ fromYaml "a: 'x'\nb: null\nc:\n- 1\n- - 2\nd: !!str 5\ne: ''\nf: \"\"" | toJson }}
+{{ fromYaml "a: 1\na: 2" | toJson }}
+{{ fromYaml "x: &d {a: 1}\ny:\n  <<: *d\n  b: 2" | toJson }}
+{{ fromYaml "a: 9223372036854775808\nb: 1.0\nc: 1e400\nd: 0o7\ne: 08\nf: 1.\ng: +1\nh: 0x" | toJson }}
+{{ fromYaml "true: a\n1.5: b\nnull: c" | toJson }}
+{{ fromJson "{\"a\":1e2,\"b\":12345678901234567890,\"c\":\"\\ud83d\\ude00\",\"d\":\"\\ud800\"}" | toJson }}
+{{ mustFromJson " [1 , 2 ] " }}
+{{ (fromYaml (toYaml .Values)).m.a }}
+{{ (fromYaml "a: 5").a | typeOf }} {{ (fromYaml "a: 5").a | add 1 }} {{ index (fromYamlArray "[5]") 0 | typeOf }}
+{{ (fromToml "a = 5").a | typeOf }} {{ fromToml "[[x]]\na = 1\n[[x]]\na = 2" }} {{ fromToml "a = 1979-05-27" }}
+{{ toToml (dict "x" (list) "y" (dict "z" (list (dict "a" (list "q")))) "s" "é\t\\" "k.k" 1 "f" 3.25 "big" 1e25) }}
+{{ toToml (dict "a" (dict "b" (dict "c" 1)) "d" 1) }}
+{{ toToml (list 1) }}
+{{ toToml "a" }}
+{{ toToml (dict) }}
+{{ toToml (dict "a" (list 1 "b")) }}
+{{ toToml (dict "a" (dict "z" 1 "y" (dict "x" 2)) "b" (list (dict "c" (dict "d" 1)))) }}
+{{ set (set (dict) "a" 1) "b" 2 | toJson }}
+{{ $d := .Values.m }}{{ $_ := set $d "new" (dict "x" 1) }}{{ $.Values.m.new.x }}
+{{ $c := .Values.l }}{{ $c = append $c "z" }}{{ len .Values.l }}{{ len $c }}
+{{ merge (dict) .Values.key (dict "A" "no" "B" "yes") | toJson }}
+{{ mergeOverwrite (deepCopy .Values.key) (dict "A" "new") | toJson }}{{ .Values.key.A }}
+{{ tpl .Values.s . }}{{ tpl "{{ range list 1 2 }}{{ . }}{{ end }}" . }}{{ tpl "{{- /* c */ -}} x" . }}
+{{ tpl "{{ $x := .Values.num }}{{ $x }}{{ include \"dollar\" (dict \"x\" $.Values.s) }}" $ }}
+{{ tpl "{{ .Template.Name }}" . }}
+{{ define "inner" }}[{{ . }}]{{ end }}{{ include "inner" 1 }}
+{{ regexReplaceAll "([a-z])([A-Z])" "fooBarBaz" "${1}-${2}" | lower }} {{ regexReplaceAll "[[:space:]]+" "a  b\tc" "_" }} {{ regexReplaceAll "(^|-)a" "a-a-b" "x" }}
+{{ regexFind "[^/]+$" "a/b/c.txt" }} {{ regexFindAll "[0-9]+" "a1b22c333" 2 }} {{ regexSplit "\\s*,\\s*" "a , b,c" -1 }} {{ regexMatch "^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$" "10.0.0.1" }}
+{{ regexReplaceAll "$" "ab" "!" }} {{ regexReplaceAll "^" "ab" "!" }} {{ regexReplaceAll "" "ab" "-" }} {{ regexReplaceAll "b*" "abc" "-" }}
+{{ regexMatch "\\A[\\w.-]+@[\\w-]+\\.\\w+\\z" "a.b@c.example" }} {{ regexMatch "[\\w-]" "-" }} {{ regexMatch "\\Qa.b\\E" "a.b" }} {{ regexMatch "\\x41\\x{42}" "AB" }} {{ regexMatch "[\\]a]" "]" }} {{ regexMatch "[]a]" "]" }}
+{{ regexFind "(a|ab)(c|bcd)(d*)" "abcd" }} {{ regexFind "a*?b" "aab" }} {{ regexMatch "a{2}{3}" "aaaaaa" }} {{ regexMatch "a**" "a" }} {{ regexMatch "\\_" "_" }} {{ regexMatch "\\pN" "5" }} {{ regexMatch "\\z" "" }}
+{{ regexReplaceAll "." "é" "x" }} {{ regexFindAll "." "aéb" -1 }} {{ regexReplaceAll "[^\\x00-\\x7F]" "aéb" "" }}
+{{ "10" | int64 | add 5 | toString | quote }} {{ 3 | int | eq 3 }} {{ .Values.num | eq 5.0 }} {{ .Values.num | int64 | eq 5 }}
+{{ ceil (divf 7 2) | int }} {{ round (divf 10 3) 2 }} {{ mulf 0.75 1024 | floor }} {{ div (mul 1024 75) 100 }}
+{{ max (int .Values.num) 3 | toString }} {{ len (list 1 2) | eq 2 }} {{ gt (len .Values.l) 3 }}
+{{ "a.b.c" | splitList "." | last }} {{ (split "." "a.b.c")._0 }} {{ "a.b.c" | splitList "." | rest | join "." }}
+{{ list "b" "a" | sortAlpha | first }} {{ list 1 2 3 | has 2 }} {{ .Values.l | uniq | len }} {{ without .Values.nums 1.0 }}
+{{ "" | default "x" | quote }} {{ "0" | default "x" }} {{ .Values.fl | default true }} {{ .Values.num | default 3 }} {{ .Values.nul | default "n" }}
+{{ .Values.t | ternary "yes" "no" }} {{ hasKey .Values "nope" | ternary 1 2 }} {{ kindIs "string" .Values.s }} {{ kindIs "invalid" .Values.nul }}
+{{ hasKey .Values.m "C" }} {{ hasKey . "Values" }} {{ keys . | sortAlpha }}
+{{ .Values.l | join "," | quote }} {{ .Values.nums | join "," }} {{ .Values.m.C | join "," }}
+{{ quote .Values.big }} {{ quote .Values.exp }} {{ .Values.big | int64 }} {{ printf "%d" (int .Values.big) }} {{ printf "%.0f" .Values.big }} {{ printf "%v" .Values.big }} {{ toString .Values.big }}
+{{ print .Values.big }} {{ .Values.big | toJson }} {{ list .Values.big | toYaml }} {{ cat .Values.big "x" }} {{ join "-" (list .Values.big) }}
+{{ "a: 1" | fromYaml | toYaml }} {{ "x" | b64enc | b64dec }} {{ "abc" | trunc 2 | upper | repeat 2 }}
+{{ "Hello" | lower | title | untitle }} {{ "foo bar" | nospace | camelcase }} {{ "XmlHttpRequest" | snakecase }} {{ "some-thing_else" | camelcase }} {{ "a1B2" | kebabcase }}
+{{ .Capabilities.APIVersions | len | lt 10 }} {{ has "apps/v1" .Capabilities.APIVersions }}
+{{ range $k, $v := .Values }}{{ $k }},{{ end }}
+{{ range $k, $v := (dict "a" 1) }}{{ $k }}{{ $v }}{{ else }}none{{ end }}{{ $k := 1 }}{{ $k }}
+{{ with $x := 5 }}{{ $x }}{{ . }}{{ end }}
+{{ if $x := .Values.s }}{{ $x }}{{ else }}no{{ end }}
+{{ $x := 1 }}{{ range $x := list 5 6 }}{{ $x }}{{ end }}{{ $x }}
+{{ $x := 1 }}{{ $y := 2 }}{{ range $x, $y = list 5 6 }}{{ end }}{{ $x }}{{ $y }}
+{{ range list 1 2 }}{{ with 0 }}{{ else }}{{ continue }}{{ end }}{{ . }}{{ end }}x
+{{ range list 1 2 }}{{ range list 3 4 }}{{ break }}{{ end }}{{ . }}{{ end }}
+a{{- 1 }} {{ 2 -}} b {{-3}} {{ -3 }}
+{{-1 }}
+{{- /* a */}}b
+{{/* a */ -}} b
+{{ /* a */ }}
+{{/* a }}
+a {{ "x" -}}⏎⏎  b
+!{{- /* x */ -}}⏎a: 1⏎
+!a: 1⏎---⏎{{- if true }}⏎b: 2⏎{{- end }}
+!{{ range list 1 2 }}⏎---⏎a: {{ . }}⏎{{ end }}
+!a: 1⏎--- ⏎b: 1⏎...⏎
+!a: "x---y"⏎b: ---⏎
+!⏎⏎a: 1⏎  ⏎# c⏎
+!{{ if false }}a: 1{{ end }}
+!- a⏎- b
+!a: 1⏎b:⏎	- x
+!a: 1⏎a: 2
+!a: {b: 1
+!a: 1⏎ b: 2
+!{{ toYaml .Values }}
+!a:⏎{{ toYaml .Values.m | indent 2 }}⏎b: {{ .Values.multi | quote }}
+!text only
+!a: é ü ☃
+!a: 1{{ "\r\n" }}b: 2
+
+{{ toYaml "a\n\n" }}|{{ toYaml (list "\n\n") }}|{{ toYamlPretty "a\n\n" }}|{{ toYaml "\n" }}
+
+# Not in Helm, or not in harness
+{{ env "HOME" }}
+{{ expandenv "$HOME" }}
+{{ deepCopy (semver "1.2.3") }}
+{{ encryptAES "k" "a" | len }}
+{{ decryptAES "k" "a" }}
+{{ derivePassword 1 "long" "p" "u" "s" | len }}
+{{ buildCustomCert "a" "b" }}

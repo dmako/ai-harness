@@ -9,7 +9,7 @@
              x:Class="Harness.Ui.Views.ArchitectureView"
              x:DataType="vm:ArchitectureViewModel"
              d:DataContext="{x:Static preview:PreviewData.Architecture}">
-  <!-- a project's Architecture (app.js "architecture"): Structure, Layers, Complexity, Change coupling or Side effects by the address -->
+  <!-- a project's Architecture (app.js "architecture"): Structure, Layers, Complexity, Change coupling, Side effects or what is deployed, by the address -->
   <StackPanel>
     <Border Classes="subnav">
       <ItemsControl ItemsSource="{Binding Sections}">
@@ -75,10 +75,10 @@
               </Border>
             </StackPanel>
 
-            <TextBlock Name="Unknown" Classes="empty" IsVisible="{Binding !Known}" TextWrapping="Wrap"
+            <TextBlock Name="Unknown" Classes="empty" IsVisible="{Binding ShowUnknown}" TextWrapping="Wrap"
                        Text="No .NET solution or project, Go module or TypeScript project was found here, so there is no structure to show." />
 
-            <StackPanel Classes="section" Spacing="6" IsVisible="{Binding Known}">
+            <StackPanel Classes="section" Spacing="6" IsVisible="{Binding ShowSmells}">
               <TextBlock Classes="h3" Text="Smells" />
               <views:FindingsView Name="Findings" DataContext="{Binding Board}" />
             </StackPanel>
@@ -99,12 +99,12 @@
                     </StackPanel>
                   </Border>
                   <TextBlock Classes="hint" IsVisible="{Binding Matrix}" TextWrapping="Wrap"
-                             Text="Rows reference numbered columns. Select a name or column for details; hollow marks build first, red marks reach up a layer or form a cycle." />
+                             Text="{Binding MatrixHint}" />
                   <ScrollViewer HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding !Matrix}">
                     <c:LayerGraph Name="Graph" Rows="{Binding Rows}" Edges="{Binding Edges}" Selected="{Binding Selected}" LinesOnFocus="{Binding Big}" />
                   </ScrollViewer>
                   <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" IsVisible="{Binding Matrix}">
-                    <c:LayerMatrix Name="Matrix" Rows="{Binding Rows}" Edges="{Binding Edges}" Selected="{Binding Selected}" />
+                    <c:LayerMatrix Name="Matrix" DashedWord="{Binding DashedWord}" Rows="{Binding Rows}" Edges="{Binding Edges}" Selected="{Binding Selected}" />
                   </ScrollViewer>
                 </StackPanel>
                 <Border Name="Side" Grid.Column="1" Classes="side" Width="300" VerticalAlignment="Top" HorizontalAlignment="Stretch">
@@ -123,7 +123,7 @@
                       <TextBlock Classes="muted small" Text="nothing here" IsVisible="{Binding !ReferencedBy.Count}" />
                       <ItemsControl ItemsSource="{Binding ReferencedBy}" ItemTemplate="{StaticResource RelatedTemplate}" />
                       <StackPanel Spacing="4" IsVisible="{Binding HasBuildsBefore}">
-                        <TextBlock Classes="label" Text="Builds first" />
+                        <TextBlock Classes="label" Text="{Binding BuildsBeforeHead}" />
                         <ItemsControl ItemsSource="{Binding BuildsBefore}" ItemTemplate="{StaticResource RelatedTemplate}" />
                       </StackPanel>
                       <TextBlock Classes="label" Text="{Binding PackagesHead}" />
@@ -173,7 +173,7 @@
           <StackPanel Name="PackagesPanel" Spacing="8" DataContext="{Binding Dependencies}" x:DataType="vm:PackagesTable"
                       IsVisible="{Binding $parent[views:ArchitectureView].((vm:ArchitectureViewModel)DataContext).ShowsPackages}">
             <TextBlock Classes="hint" TextWrapping="Wrap"
-                       Text="The packages the project references directly (NuGet in .csproj files, npm in package.json), once each with the versions its manifests use: whether a newer stable version is published, whether the version in use is deprecated, and its known vulnerabilities." />
+                       Text="The packages the project references directly (NuGet in .csproj files, npm in package.json, pub in pubspec.yaml), once each with the versions its manifests use: whether a newer stable version is published, whether the version in use is deprecated or retracted, and its known vulnerabilities." />
             <TextBlock Name="PackagesEmpty" Classes="empty" Text="{Binding EmptyText}" IsVisible="{Binding IsEmpty}" TextWrapping="Wrap" />
             <WrapPanel ItemSpacing="8" LineSpacing="6" IsVisible="{Binding !IsEmpty}">
               <TextBlock Name="PackagesSummary" Classes="small" Text="{Binding Summary}" TextWrapping="Wrap" VerticalAlignment="Center" />
@@ -229,6 +229,13 @@
                                 <StackPanel Orientation="Horizontal">
                                   <c:Icon Kind="st-warn" />
                                   <TextBlock Text="deprecated" />
+                                </StackPanel>
+                              </Border>
+                              <Border Name="PkgRetracted" Classes="pill deprecated lv-warn" IsVisible="{Binding IsRetracted}" HorizontalAlignment="Left"
+                                      ToolTip.Tip="{Binding RetractedName}" AutomationProperties.Name="{Binding RetractedName}">
+                                <StackPanel Orientation="Horizontal">
+                                  <c:Icon Kind="st-warn" />
+                                  <TextBlock Text="retracted" />
                                 </StackPanel>
                               </Border>
                               <ItemsControl Name="PkgAdvisories" ItemsSource="{Binding Advisories}"
@@ -528,6 +535,17 @@
           <Button Name="SideEffectsMore" Classes="ghost small" HorizontalAlignment="Left" Content="Load more" AutomationProperties.Name="Load more members that change state"
                   IsVisible="{Binding More}" Command="{Binding LoadMoreCommand}" />
         </StackPanel>
+      </views:SectionView.Body>
+    </views:SectionView>
+
+    <!-- what the repository deploys: built once it is shown -->
+    <views:SectionView Name="DeploymentSection" DataContext="{Binding Deployment}" IsVisible="{Binding $parent[views:ArchitectureView].((vm:ArchitectureViewModel)DataContext).ShowsDeployment}">
+      <views:SectionView.Body>
+        <ContentControl x:DataType="vm:DeploymentSection" HorizontalContentAlignment="Stretch" c:OnDemand.Shown="{Binding HasContent}" c:OnDemand.Content="{Binding}">
+          <c:OnDemand.Template>
+            <DataTemplate x:DataType="vm:DeploymentSection"><views:DeploymentView /></DataTemplate>
+          </c:OnDemand.Template>
+        </ContentControl>
       </views:SectionView.Body>
     </views:SectionView>
   </StackPanel>

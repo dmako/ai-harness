@@ -215,6 +215,26 @@ fewer. `BoardViewTests.ACardIsBuiltFromFewVisuals` and
 Board, the project tag is still built hidden on every card (3 visuals). Creating
 it only on a workspace's Board would save more (see "Hidden is not free").
 
+### A graph of hundreds of resources (TASK-0306)
+
+Architecture › Helm Chart draws a chart's resources with `LayerGraph` in its uniform mode
+(`LayerGraph.Uniform.cs`): every node has the same size, so the graph's extent and every place are known at
+once, and only the nodes in view are built, at most 8 new ones per pass, and recycled. The graph has a scroller
+of its own beside the panel. Lines of a graph this large are drawn for the resource in focus only.
+
+Measured with `UiPageTimingTests.AChartOfHundredsOfResourcesOpensAndScrolls`: a chart of 400 resources (80 × Ingress,
+Service, Deployment, ConfigMap, PersistentVolumeClaim), AOT bundle, Edge headless, 1280 × 900, two runs on the
+development machine, warm server:
+
+| Step | Time | Longest gap between two frames |
+| --- | ---: | ---: |
+| Opened first, runtime to loaded (696 visuals) | 2290–2471 ms | no stall over 100 ms after it settled |
+| From Home | 867–1388 ms | 436–772 ms while it is built, none over 100 ms after |
+| Back again from Home | 17 ms | – |
+| Wheel from end to end, 120 notches 30 ms apart | – | 19–40 ms |
+| A resource selected | – | 41–45 ms |
+| End, the last resource | – | 25–35 ms |
+
 ## The start, step by step (TASK-0297)
 
 The rule for both hosts: start fast, and load each item once it is available. The shell needs no list; the sidebar

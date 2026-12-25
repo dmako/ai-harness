@@ -1,10 +1,14 @@
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
+using Harness.Core.Architecture;
 using Harness.Core.Workspaces;
 using Harness.Infrastructure.Architecture;
+using Harness.Infrastructure.Architecture.Helm;
+using Harness.Infrastructure.Architecture.Helm.Download;
 using Harness.Infrastructure.Memory;
 using Harness.Infrastructure.Projects;
 using Harness.Infrastructure.Workspaces;
+using Harness.Integration.Registries;
 using Harness.Integration.Sync;
 using Xunit;
 
@@ -133,6 +137,147 @@ public sealed class ViewCacheTests
             );
         }
         views.AnalysisCount.Should().Be(ViewCache.Analyses);
+    }
+
+    /// <summary>Counts renders, and holds one back while the gate is closed.</summary>
+    private sealed class CountingRenderer : IHelmRenderer
+    {
+        private readonly HelmRenderer _renderer = new();
+        private int _renders;
+        public int Renders => _renders;
+        public TaskCompletionSource? Gate { get; set; }
+        public TaskCompletionSource Stopped { get; } = new();
+
+        public IReadOnlyList<HelmChartInfo> Charts(AnalysisRepository repository) => _renderer.Charts(repository);
+
+        public async Task<HelmRenderResult> RenderAsync(
+            AnalysisRepository repository,
+            HelmRenderRequest request,
+            CancellationToken token
+        )
+        {
+            Interlocked.Increment(ref _renders);
+            try
+            {
+                await (Gate?.Task ?? Task.CompletedTask).WaitAsync(token);
+            }
+            catch (OperationCanceledException)
+            {
+                Stopped.TrySetResult();
+                throw;
+            }
+
+            return await _renderer.RenderAsync(repository, request, token);
+        }
+    }
+
+    [Fact]
+    public async Task AChartRendersAgainOnlyAfterAChangedValueFileACommitOrADownloadedDependency()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        fixture.Write(
+            "chart/Chart.yaml",
+            "name: shop\nversion: 1.0.0\ndependencies: [{name: library, version: 1.x, repository: 'https://charts.example.test'}]\n"
+        );
+        fixture.Write("chart/values-dev.yaml", "text: one\n");
+        fixture.Write("chart/values-prod.yaml", "text: prod\n");
+        const string Map = "kind: ConfigMap\napiVersion: v1\nmetadata: {name: ";
+        fixture.Write("chart/templates/a.yaml", Map + "a}\ndata: {text: '{{ .Values.text }}'}\n");
+        fixture.Write("chart/templates/b.yaml", Map + "b}\ndata: {at: '{{ include \"library.at\" . }}'}\n");
+        await fixture.CommitAsync("chart");
+        using var views = new ViewCache(fixture.Lifecycle);
+        var project = new ViewMember("prj_test", fixture.Root, "");
+        var cache = HelmChartCache.For(Path.Combine(fixture.Global, "config.toml"));
+        var renderer = new CountingRenderer();
+        async Task<HelmRendered> ReadAsync(string environment, CancellationToken token) =>
+            await views.HelmAsync(
+                project,
+                "chart\n" + environment,
+                cache.State(),
+                async stop =>
+                    await new HelmDeploymentReader(renderer, cache).ReadAsync(
+                        await AnalysisRepository.OpenAsync(fixture.Root, stop),
+                        "chart",
+                        environment,
+                        stop
+                    ),
+                token
+            );
+
+        // together, and once more
+        renderer.Gate = new();
+        var together = Enumerable.Range(0, 5).Select(_ => ReadAsync("values-dev.yaml", Token)).ToArray();
+        renderer.Gate.SetResult();
+        var first = (await Task.WhenAll(together))[0];
+        first.Resource("ConfigMap/a")!.Yaml.Should().Contain("text: one");
+        first.Deployment.Dependencies[0].State.Should().Be(HelmDependencyStates.Missing);
+        (await ReadAsync("values-dev.yaml", Token)).Should().BeSameAs(first);
+        renderer.Renders.Should().Be(1);
+        await ReadAsync("values-prod.yaml", Token);
+        renderer.Renders.Should().Be(2, "another environment");
+
+        // a changed value file, which the watcher tells of a moment later
+        fixture.Write("chart/values-dev.yaml", "text: two\n");
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (
+            (await ReadAsync("values-dev.yaml", Token)).Resource("ConfigMap/a")!.Yaml
+            == first.Resource("ConfigMap/a")!.Yaml
+        )
+        {
+            DateTime.UtcNow.Should().BeBefore(deadline, "a changed value file renders again");
+            await Task.Delay(50, Token);
+        }
+
+        (await ReadAsync("values-dev.yaml", Token)).Resource("ConfigMap/a")!.Yaml.Should().Contain("text: two");
+        // let the watcher finish telling, then commit
+        await Task.Delay(500, Token);
+        await ReadAsync("values-dev.yaml", Token);
+        var uncommitted = renderer.Renders;
+        await fixture.CommitAsync("two");
+        while (renderer.Renders == uncommitted)
+        {
+            DateTime.UtcNow.Should().BeBefore(deadline.AddSeconds(10), "a commit renders again");
+            await ReadAsync("values-dev.yaml", Token);
+            await Task.Delay(50, Token);
+        }
+
+        // let the watcher finish telling
+        await Task.Delay(500, Token);
+        (await ReadAsync("values-dev.yaml", Token)).Deployment.Failures.Should().ContainSingle();
+        var before = renderer.Renders;
+        await ReadAsync("values-dev.yaml", Token);
+        renderer.Renders.Should().Be(before);
+
+        // a downloaded dependency
+        var archive = ChartFiles.Pack("library", "1.4.0");
+        cache
+            .Save(
+                HelmSource.Parse("https://charts.example.test"),
+                "library",
+                "1.4.0",
+                HelmChartCache.DigestOf(archive),
+                archive
+            )
+            .Should()
+            .BeTrue();
+        var supplied = await ReadAsync("values-dev.yaml", Token);
+        renderer.Renders.Should().Be(before + 1);
+        supplied.Deployment.Failures.Should().BeEmpty();
+        supplied.Resource("ConfigMap/b")!.Yaml.Should().Contain("at: 1.4.0");
+        supplied.Deployment.Dependencies[0].State.Should().Be(HelmDependencyStates.Cached);
+
+        // a request that is closed takes its render with it
+        renderer.Gate = new();
+        using var closed = new CancellationTokenSource();
+        var waiting = ReadAsync("", closed.Token);
+        while (renderer.Renders == before + 1)
+        {
+            await Task.Delay(10, Token);
+        }
+
+        await closed.CancelAsync();
+        await FluentActions.Awaiting(() => waiting).Should().ThrowAsync<OperationCanceledException>();
+        await renderer.Stopped.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
     }
 
     [Fact]

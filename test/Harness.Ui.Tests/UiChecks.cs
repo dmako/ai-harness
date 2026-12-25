@@ -47,6 +47,8 @@ internal static class UiChecks
                 foreach (var (width, height) in Sizes)
                 {
                     var window = await open(width, height);
+                    // the main window applied its own saved theme to the application when it opened
+                    window.RequestedThemeVariant = theme;
                     try
                     {
                         problems.AddRange(Check(window).Select(p => $"[{width}x{height} {theme}] {p}"));

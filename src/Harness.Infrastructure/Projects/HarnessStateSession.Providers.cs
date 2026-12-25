@@ -369,6 +369,20 @@ public sealed partial class HarnessStateSession
             package
         );
 
+    public Task<string> ReadWithheldPackageAsync(
+        string name,
+        string ecosystem,
+        bool search,
+        CancellationToken cancellationToken
+    ) =>
+        Architecture.PackageFeeds.RepositoryPackages.WithheldAsync(
+            location.Root,
+            name,
+            ecosystem,
+            search,
+            cancellationToken
+        );
+
     public async Task<Core.Architecture.ComplexityMetricsStatus?> ReadComplexityMetricsAsync(
         CancellationToken cancellationToken
     )

@@ -148,7 +148,7 @@ internal sealed class UiProjectCatalog(ProjectLifecycle lifecycle)
         return (JsonObject)(await Refresh(project).Task.WaitAsync(token)).DeepClone();
     }
 
-    private JsonObject[] Registered() =>
+    internal JsonObject[] Registered() =>
         lifecycle.Registry.Load()["projects"]!.AsArray().OfType<JsonObject>().ToArray();
 
     /// <summary>

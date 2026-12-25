@@ -1,0 +1,332 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Harness.Ui.ViewModels"
+             xmlns:views="using:Harness.Ui.Views"
+             xmlns:c="using:Harness.Ui.Controls"
+             x:Class="Harness.Ui.Views.DeploymentView"
+             x:DataType="vm:DeploymentSection">
+  <!-- what a repository deploys: what to show (a chart and its environment, an application, a folder of manifests, or the
+       overview of all), an application's own facts, what is missing or failed, the kinds, and the graph with the
+       selected resource beside it. Every text of a repository is shown as plain text. -->
+  <UserControl.Resources>
+    <DataTemplate x:Key="PickTemplate" x:DataType="vm:EnvironmentPick">
+      <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}" />
+    </DataTemplate>
+    <DataTemplate x:Key="LinkedTemplate" x:DataType="vm:LinkedRow">
+      <Button Classes="ghost small linked" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" AutomationProperties.Name="{Binding AccessibleName}"
+              Command="{Binding $parent[views:DeploymentView].((vm:DeploymentSection)DataContext).PickCommand}" CommandParameter="{Binding}">
+        <StackPanel>
+          <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+          <TextBlock Classes="muted small" TextWrapping="Wrap">
+            <TextBlock.Text><MultiBinding StringFormat="{}{0} · {1}"><Binding Path="How" /><Binding Path="Kind" /></MultiBinding></TextBlock.Text>
+          </TextBlock>
+        </StackPanel>
+      </Button>
+    </DataTemplate>
+    <DataTemplate x:Key="YamlTemplate" x:DataType="vm:DeployedPanel">
+      <StackPanel Spacing="8">
+        <DockPanel IsVisible="{Binding HasYaml}">
+          <Button Name="CopyYaml" DockPanel.Dock="Right" Classes="ghost small" Content="Copy" AutomationProperties.Name="Copy the YAML" c:Links.Copy="{Binding YamlText}" />
+          <TextBlock Classes="label" Text="YAML" />
+        </DockPanel>
+        <TextBlock Name="YamlNote" Classes="muted small" Text="{Binding YamlNote}" TextWrapping="Wrap" IsVisible="{Binding HasYamlNote}" />
+        <ScrollViewer Name="YamlScroll" MaxHeight="360" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" IsVisible="{Binding HasYaml}">
+          <StackPanel Margin="0,0,14,14">
+            <ItemsControl Name="Yaml" ItemsSource="{Binding Yaml}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="x:String"><SelectableTextBlock Classes="mono small" Text="{Binding}" /></DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Button Name="MoreYaml" Classes="ghost small" HorizontalAlignment="Left" Content="{Binding MoreYamlLabel}" AutomationProperties.Name="{Binding MoreYamlLabel}"
+                    IsVisible="{Binding HasMoreYaml}" Command="{Binding MoreYamlCommand}" />
+          </StackPanel>
+        </ScrollViewer>
+      </StackPanel>
+    </DataTemplate>
+  </UserControl.Resources>
+  <StackPanel Spacing="12">
+    <WrapPanel ItemSpacing="12" LineSpacing="8">
+      <StackPanel Classes="choice" IsVisible="{Binding HasPicks}">
+        <TextBlock Classes="dlabel" Text="{Binding PickLabel}" />
+        <ComboBox Name="ChartPicker" ItemsSource="{Binding Picks}" SelectedItem="{Binding Picked}" HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding PickLabel}">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:DeployedPick">
+              <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+      </StackPanel>
+      <StackPanel Classes="choice" IsVisible="{Binding HasEnvironments}">
+        <TextBlock Classes="dlabel" Text="Environment" />
+        <ComboBox Name="EnvironmentPicker" ItemsSource="{Binding Environments}" SelectedItem="{Binding Environment}" ItemTemplate="{StaticResource PickTemplate}"
+                  HorizontalAlignment="Stretch" AutomationProperties.Name="Environment" />
+      </StackPanel>
+      <StackPanel Classes="choice" IsVisible="{Binding HasComparisons}">
+        <TextBlock Classes="dlabel" Text="Compare with" />
+        <ComboBox Name="ComparePicker" ItemsSource="{Binding Comparisons}" SelectedItem="{Binding Compare}" ItemTemplate="{StaticResource PickTemplate}"
+                  HorizontalAlignment="Stretch" AutomationProperties.Name="Compare with" />
+      </StackPanel>
+      <Button Name="GoUp" Classes="ghost" VerticalAlignment="Bottom" Content="Back to the overview" AutomationProperties.Name="Back to the overview"
+              IsVisible="{Binding CanGoUp}" Command="{Binding ShowOverviewCommand}" />
+    </WrapPanel>
+    <Border Name="Notice" Classes="callout" IsVisible="{Binding HasNotice}">
+      <TextBlock Classes="small" Text="{Binding Notice}" TextWrapping="Wrap" />
+    </Border>
+    <StackPanel Name="DrawingLine" Spacing="4" IsVisible="{Binding Drawing}">
+      <TextBlock Classes="muted small" Text="{Binding DrawingLine}" />
+      <ProgressBar IsIndeterminate="{Binding Drawing}" AutomationProperties.Name="{Binding DrawingLine}" />
+    </StackPanel>
+    <Border Name="DrawFailure" Classes="error" IsVisible="{Binding HasDrawError}">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Classes="ghost" Content="Retry" AutomationProperties.Name="Draw again" Command="{Binding DrawAgainCommand}" Margin="12,0,0,0" VerticalAlignment="Center" />
+        <SelectableTextBlock Text="{Binding DrawError}" TextWrapping="Wrap" />
+      </DockPanel>
+    </Border>
+
+    <StackPanel Spacing="12" Classes="deployed" Classes.stale="{Binding Stale}">
+      <ContentControl Name="ApplicationPart" HorizontalContentAlignment="Stretch" c:OnDemand.Shown="{Binding HasApplication}" c:OnDemand.Content="{Binding Application}">
+        <c:OnDemand.Template>
+          <DataTemplate x:DataType="vm:ApplicationFacts">
+            <Border Classes="side">
+              <StackPanel Spacing="8">
+                <StackPanel>
+                  <SelectableTextBlock Name="ApplicationName" Classes="resource-name" Text="{Binding Name}" TextWrapping="Wrap" />
+                  <TextBlock Classes="muted small" Text="{Binding Kind, StringFormat='{}{0} of Argo CD'}" />
+                </StackPanel>
+                <ItemsControl Name="ApplicationFacts" ItemsSource="{Binding Facts}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:FactRow">
+                      <Grid ColumnDefinitions="84,*" Margin="0,2">
+                        <TextBlock Classes="muted small" Text="{Binding Label}" />
+                        <SelectableTextBlock Grid.Column="1" Classes="small" Text="{Binding Value}" TextWrapping="Wrap" />
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <StackPanel Spacing="4" IsVisible="{Binding HasSources}">
+                  <TextBlock Classes="label" Text="{Binding SourcesHead}" />
+                  <ItemsControl Name="ApplicationSources" ItemsSource="{Binding Sources}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:SourceRow">
+                        <StackPanel Margin="0,2" Spacing="1">
+                          <SelectableTextBlock Classes="mono small" FontWeight="SemiBold" Text="{Binding Title}" TextWrapping="Wrap" />
+                          <SelectableTextBlock Classes="small" Text="{Binding Where}" TextWrapping="Wrap" />
+                          <SelectableTextBlock Classes="muted small" Text="{Binding Note}" TextWrapping="Wrap" IsVisible="{Binding HasNote}" />
+                          <Button Name="OpenProject" Classes="ghost small" HorizontalAlignment="Left" IsVisible="{Binding HasLink}" AutomationProperties.Name="{Binding LinkLabel}"
+                                  Command="{Binding $parent[views:DeploymentView].((vm:DeploymentSection)DataContext).OpenCommand}" CommandParameter="{Binding Href}">
+                            <TextBlock Text="{Binding LinkLabel}" TextWrapping="Wrap" />
+                          </Button>
+                        </StackPanel>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+                <ItemsControl Name="Related" ItemsSource="{Binding Related}" IsVisible="{Binding HasRelated}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><WrapPanel ItemSpacing="6" LineSpacing="6" /></ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:PlaceRow">
+                      <Button Classes="ghost small" AutomationProperties.Name="{Binding Label}"
+                              Command="{Binding $parent[views:DeploymentView].((vm:DeploymentSection)DataContext).OpenCommand}" CommandParameter="{Binding Href}">
+                        <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
+                      </Button>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <WrapPanel ItemSpacing="6" LineSpacing="6">
+                  <Button Name="OpenApplication" Classes="ghost small" AutomationProperties.Name="{Binding File, StringFormat='Open {0}'}"
+                          Command="{Binding $parent[views:MainView].((vm:MainViewModel)DataContext).ShowEvidenceCommand}" CommandParameter="{Binding Place}">
+                    <TextBlock Text="{Binding File}" TextWrapping="Wrap" />
+                  </Button>
+                  <Button Name="ShowDocument" Classes="ghost small" AutomationProperties.Name="{Binding $parent[views:DeploymentView].((vm:DeploymentSection)DataContext).DocumentLabel}"
+                          Content="{Binding $parent[views:DeploymentView].((vm:DeploymentSection)DataContext).DocumentLabel}"
+                          Command="{Binding $parent[views:DeploymentView].((vm:DeploymentSection)DataContext).ToggleDocumentCommand}" />
+                </WrapPanel>
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </c:OnDemand.Template>
+      </ContentControl>
+      <ContentControl Name="DocumentPart" HorizontalContentAlignment="Stretch" Content="{Binding Document}" ContentTemplate="{StaticResource YamlTemplate}" IsVisible="{Binding HasDocument}" />
+      <TextBlock Name="Summary" Classes="hint" Text="{Binding Summary}" TextWrapping="Wrap" IsVisible="{Binding Summary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+      <Border Name="DependenciesPart" Classes="callout" IsVisible="{Binding Dependencies.HasRows}">
+        <StackPanel Spacing="6">
+          <TextBlock Classes="label" Text="{Binding DependenciesHead}" TextWrapping="Wrap" />
+          <ItemsControl Name="DependencyRows" ItemsSource="{Binding Dependencies.Rows}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:NeededChartRow">
+                <StackPanel Margin="0,2">
+                  <SelectableTextBlock Classes="mono small" Text="{Binding Name}" TextWrapping="Wrap" />
+                  <SelectableTextBlock Classes="small" Text="{Binding State}" TextWrapping="Wrap" />
+                  <SelectableTextBlock Classes="small" Text="{Binding Reason}" TextWrapping="Wrap" IsVisible="{Binding HasReason}" />
+                  <SelectableTextBlock Classes="small" Text="{Binding FixLine}" TextWrapping="Wrap" IsVisible="{Binding HasFix}" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Button Classes="ghost small" HorizontalAlignment="Left" Content="{Binding Dependencies.MoreLabel}" AutomationProperties.Name="Show all charts it needs"
+                  IsVisible="{Binding Dependencies.HasMore}" Command="{Binding Dependencies.ShowAllCommand}" />
+          <Button Name="Download" HorizontalAlignment="Left" Content="Download…" AutomationProperties.Name="Download the missing charts"
+                  IsVisible="{Binding HasDownload}" IsEnabled="{Binding CanDownload}" Command="{Binding DownloadCommand}" />
+        </StackPanel>
+      </Border>
+      <StackPanel Name="DownloadProgress" Spacing="6" IsVisible="{Binding Downloading}">
+        <TextBlock Classes="small" Text="{Binding DownloadLine}" TextWrapping="Wrap" />
+        <ProgressBar IsIndeterminate="{Binding Downloading}" AutomationProperties.Name="Downloading charts" />
+        <Button Name="DownloadStop" Classes="ghost small" HorizontalAlignment="Left" Content="Cancel" AutomationProperties.Name="Cancel the download" Command="{Binding CancelDownloadCommand}" />
+      </StackPanel>
+      <SelectableTextBlock Name="DownloadNote" Classes="small" Text="{Binding DownloadNote}" TextWrapping="Wrap" IsVisible="{Binding HasDownloadNote}" />
+      <Border Name="DownloadFailure" Classes="callout bad" IsVisible="{Binding HasDownloadError}">
+        <SelectableTextBlock Classes="small" Text="{Binding DownloadError}" TextWrapping="Wrap" />
+      </Border>
+
+      <Border Name="FailuresPart" Classes="callout" IsVisible="{Binding Failures.HasRows}">
+        <StackPanel Spacing="6">
+          <TextBlock Classes="label" Text="{Binding FailuresHead}" TextWrapping="Wrap" />
+          <ItemsControl Name="FailureRows" ItemsSource="{Binding Failures.Rows}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:FailureRow">
+                <StackPanel Margin="0,2">
+                  <SelectableTextBlock Classes="mono small" Text="{Binding File}" TextWrapping="Wrap" />
+                  <TextBlock Classes="small" FontWeight="SemiBold" Text="{Binding Lead}" TextWrapping="Wrap" />
+                  <SelectableTextBlock Classes="small" Text="{Binding Reason}" TextWrapping="Wrap" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Button Name="MoreFailures" Classes="ghost small" HorizontalAlignment="Left" Content="{Binding Failures.MoreLabel}" AutomationProperties.Name="Show all files that failed"
+                  IsVisible="{Binding Failures.HasMore}" Command="{Binding Failures.ShowAllCommand}" />
+        </StackPanel>
+      </Border>
+      <StackPanel Name="NotesPart" Spacing="2" IsVisible="{Binding Notes.HasRows}">
+        <ItemsControl ItemsSource="{Binding Notes.Rows}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="x:String"><TextBlock Classes="muted small" Text="{Binding}" TextWrapping="Wrap" /></DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Button Classes="ghost small" HorizontalAlignment="Left" Content="{Binding Notes.MoreLabel}" AutomationProperties.Name="Show all notes"
+                IsVisible="{Binding Notes.HasMore}" Command="{Binding Notes.ShowAllCommand}" />
+      </StackPanel>
+
+      <StackPanel Name="ComparePart" Spacing="4" IsVisible="{Binding HasDifferences}">
+        <TextBlock Name="Differences" Text="{Binding Differences}" TextWrapping="Wrap" />
+        <TextBlock Name="Incomplete" Classes="small" Text="{Binding Incomplete}" TextWrapping="Wrap" IsVisible="{Binding HasIncomplete}" />
+        <TextBlock Name="Uncompared" Classes="muted small" Text="{Binding Uncompared}" TextWrapping="Wrap" IsVisible="{Binding HasUncompared}" />
+        <CheckBox Name="OnlyDifferences" IsChecked="{Binding OnlyDifferences}" Content="Show only what differs" AutomationProperties.Name="Show only what differs" />
+      </StackPanel>
+      <Border Name="CompareFailure" Classes="callout bad" IsVisible="{Binding HasCompareError}">
+        <SelectableTextBlock Classes="small" Text="{Binding CompareError}" TextWrapping="Wrap" />
+      </Border>
+
+      <TextBlock Name="Empty" Classes="empty" Text="{Binding Empty}" TextWrapping="Wrap" IsVisible="{Binding HasEmpty}" />
+
+      <WrapPanel ItemSpacing="10" LineSpacing="6" IsVisible="{Binding HasChips}">
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <TextBlock Classes="dlabel" Text="Kinds" VerticalAlignment="Center" />
+          <Button Name="AllKinds" Classes="ghost small" Content="All" AutomationProperties.Name="Show all kinds" Command="{Binding AllKindsCommand}" />
+          <Button Name="NoKinds" Classes="ghost small" Content="None" AutomationProperties.Name="Show no kind" Command="{Binding NoKindsCommand}" />
+        </StackPanel>
+        <ItemsControl Name="Kinds" ItemsSource="{Binding Chips}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate><WrapPanel ItemSpacing="6" LineSpacing="6" /></ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:FilterChip">
+              <ToggleButton Classes="chip" IsChecked="{Binding On}" AutomationProperties.Name="{Binding Label}">
+                <TextBlock Text="{Binding Label}" MaxWidth="280" TextTrimming="CharacterEllipsis" />
+              </ToggleButton>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </WrapPanel>
+      <WrapPanel Name="LinkedPart" ItemSpacing="8" LineSpacing="4" IsVisible="{Binding HasLinkedOf}">
+        <TextBlock Classes="small" Text="{Binding LinkedLine}" TextWrapping="Wrap" VerticalAlignment="Center" />
+        <Button Name="ShowWhole" Classes="ghost small" Content="Show the whole graph" AutomationProperties.Name="Show the whole graph" Command="{Binding ShowWholeCommand}" />
+      </WrapPanel>
+      <TextBlock Name="AllHidden" Classes="empty" Text="Nothing to show with this filter: switch a kind on above." IsVisible="{Binding AllHidden}" TextWrapping="Wrap" />
+
+      <Grid Name="GraphGrid" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" IsVisible="{Binding HasRows}" c:SidePanel.Follows="True" c:SidePanel.Gap="12">
+        <!-- a box of its own, so that the panel stays beside a graph of hundreds -->
+        <ScrollViewer Name="GraphScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" VerticalAlignment="Top">
+          <c:LayerGraph Name="Graph" NodeWidth="{Binding NodeWidth}" Margin="1,1,14,1" Rows="{Binding Rows}" Edges="{Binding Edges}" Selected="{Binding Selected}" LinesOnFocus="{Binding Big}" />
+        </ScrollViewer>
+        <Border Name="Side" Grid.Column="1" Classes="side" IsVisible="{Binding !IsOverview}" Width="340" VerticalAlignment="Top" HorizontalAlignment="Stretch">
+          <Panel>
+            <TextBlock Name="SideHint" Classes="hint" TextWrapping="Wrap" IsVisible="{Binding !HasSelection}"
+                       Text="Select a resource for its facts and YAML: what it uses is outlined in the accent, what uses it in gold. The arrow keys go from one to the next." />
+            <ContentControl HorizontalContentAlignment="Stretch" c:OnDemand.Shown="{Binding HasSelection}" c:OnDemand.Content="{Binding Panel}">
+              <c:OnDemand.Template>
+                <DataTemplate x:DataType="vm:DeployedPanel">
+                  <StackPanel Spacing="8">
+                    <DockPanel>
+                      <Button Name="CloseSide" DockPanel.Dock="Right" Classes="icon" VerticalAlignment="Top" ToolTip.Tip="Close" AutomationProperties.Name="Close the resource"
+                              Command="{Binding $parent[views:DeploymentView].((vm:DeploymentSection)DataContext).UnselectCommand}"><c:Icon Kind="close" /></Button>
+                      <SelectableTextBlock Name="ResourceName" Classes="resource-name" VerticalAlignment="Center" Text="{Binding Name}" TextWrapping="Wrap" />
+                    </DockPanel>
+                    <SelectableTextBlock Name="ResourceLine" Classes="muted small" Text="{Binding Line}" TextWrapping="Wrap" />
+                    <TextBlock Name="ResourceOrigin" Classes="small" Text="{Binding Origin}" TextWrapping="Wrap" IsVisible="{Binding HasOrigin}" />
+                    <TextBlock Name="ResourceChange" Classes="small" FontWeight="SemiBold" Text="{Binding Change}" TextWrapping="Wrap" IsVisible="{Binding HasChange}" />
+                    <ItemsControl Name="Fields" ItemsSource="{Binding Fields.Rows}" IsVisible="{Binding Fields.HasRows}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:FieldRow">
+                          <StackPanel Margin="0,3">
+                            <SelectableTextBlock Classes="mono small" FontWeight="SemiBold" Text="{Binding Path}" TextWrapping="Wrap" />
+                            <SelectableTextBlock Classes="muted mono small" Text="{Binding From, StringFormat='was {0}'}" TextWrapping="Wrap" MaxLines="6" />
+                            <SelectableTextBlock Classes="mono small" Text="{Binding To, StringFormat='is {0}'}" TextWrapping="Wrap" MaxLines="6" />
+                          </StackPanel>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button Classes="ghost small" HorizontalAlignment="Left" Content="{Binding Fields.MoreLabel}" AutomationProperties.Name="Show all differences"
+                            IsVisible="{Binding Fields.HasMore}" Command="{Binding Fields.ShowAllCommand}" />
+                    <ItemsControl Name="Facts" ItemsSource="{Binding Facts}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:FactRow">
+                          <Grid ColumnDefinitions="76,*" Margin="0,2">
+                            <TextBlock Classes="muted small" Text="{Binding Label}" />
+                            <SelectableTextBlock Grid.Column="1" Classes="small" Text="{Binding Value}" TextWrapping="Wrap" />
+                          </Grid>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <StackPanel Name="KeysPart" Spacing="2" IsVisible="{Binding HasKeys}">
+                      <TextBlock Classes="label" Text="{Binding KeysHead}" />
+                      <SelectableTextBlock Classes="mono small" Text="{Binding Keys}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <TextBlock Name="SecretNote" Classes="muted small" Text="Harness never reads out the values of a Secret." TextWrapping="Wrap" IsVisible="{Binding IsSecret}" />
+                    <StackPanel Spacing="2" IsVisible="{Binding Uses.HasRows}">
+                      <TextBlock Classes="label" Text="It leads to" />
+                      <ItemsControl Name="Uses" ItemsSource="{Binding Uses.Rows}" ItemTemplate="{StaticResource LinkedTemplate}" />
+                      <Button Classes="ghost small" HorizontalAlignment="Left" Content="{Binding Uses.MoreLabel}" AutomationProperties.Name="Show all it leads to"
+                              IsVisible="{Binding Uses.HasMore}" Command="{Binding Uses.ShowAllCommand}" />
+                    </StackPanel>
+                    <StackPanel Spacing="2" IsVisible="{Binding UsedBy.HasRows}">
+                      <TextBlock Classes="label" Text="What leads to it" />
+                      <ItemsControl Name="UsedBy" ItemsSource="{Binding UsedBy.Rows}" ItemTemplate="{StaticResource LinkedTemplate}" />
+                      <Button Classes="ghost small" HorizontalAlignment="Left" Content="{Binding UsedBy.MoreLabel}" AutomationProperties.Name="Show all that leads to it"
+                              IsVisible="{Binding UsedBy.HasMore}" Command="{Binding UsedBy.ShowAllCommand}" />
+                    </StackPanel>
+                    <Button Name="ShowLinked" Classes="ghost small" HorizontalAlignment="Left" Content="Show only what is linked with it" AutomationProperties.Name="Show only what is linked with it"
+                            IsVisible="{Binding HasLinks}" Command="{Binding $parent[views:DeploymentView].((vm:DeploymentSection)DataContext).ShowLinkedCommand}" />
+                    <StackPanel Spacing="2" IsVisible="{Binding HasFile}">
+                      <TextBlock Classes="label" Text="{Binding FileHead}" />
+                      <Button Name="OpenTemplate" Classes="ghost small" HorizontalAlignment="Left" HorizontalContentAlignment="Left" IsVisible="{Binding HasPlace}" AutomationProperties.Name="{Binding File, StringFormat='Open {0}'}"
+                              Command="{Binding $parent[views:MainView].((vm:MainViewModel)DataContext).ShowEvidenceCommand}" CommandParameter="{Binding Place}">
+                        <TextBlock Text="{Binding File}" TextWrapping="Wrap" />
+                      </Button>
+                      <SelectableTextBlock Classes="mono small" Text="{Binding File}" TextWrapping="Wrap" IsVisible="{Binding HasPacked}" />
+                      <TextBlock Classes="muted small" Text="In a packed chart, so there is no file to open here." TextWrapping="Wrap" IsVisible="{Binding HasPacked}" />
+                    </StackPanel>
+                    <ContentControl HorizontalContentAlignment="Stretch" Content="{Binding}" ContentTemplate="{StaticResource YamlTemplate}" />
+                  </StackPanel>
+                </DataTemplate>
+              </c:OnDemand.Template>
+            </ContentControl>
+          </Panel>
+        </Border>
+      </Grid>
+    </StackPanel>
+  </StackPanel>
+</UserControl>

@@ -146,6 +146,49 @@ public sealed class ProviderRoutingTests
         ProviderRouting.DetectLanguages(deep.Path).Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("pubspec.yaml")]
+    [InlineData("app/pubspec.yaml")]
+    public void LanguageDetectionFindsDartInTheRootOrADirectSubfolder(string pubspec)
+    {
+        using var root = new Root();
+        root.Write(pubspec, "");
+        ProviderRouting.DetectLanguages(root.Path).Should().Equal("dart");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("app/")]
+    public void LanguageDetectionLeavesOutTheAndroidBuildOfAFlutterApp(string app)
+    {
+        using var root = new Root();
+        root.Write(app + "pubspec.yaml", "");
+        root.Write(app + "android/build.gradle.kts", "");
+        root.Write(app + "android/settings.gradle.kts", "");
+        root.Write(app + "android/app/build.gradle.kts", "");
+        ProviderRouting.DetectLanguages(root.Path).Should().Equal("dart");
+    }
+
+    [Theory]
+    [InlineData("pom.xml")]
+    [InlineData("server/build.gradle")]
+    public void LanguageDetectionKeepsAJavaBuildOutsideTheAndroidFolderOfAFlutterApp(string build)
+    {
+        using var root = new Root();
+        root.Write("pubspec.yaml", "");
+        root.Write("android/build.gradle.kts", "");
+        root.Write(build, "");
+        ProviderRouting.DetectLanguages(root.Path).Should().Equal("dart", "java");
+    }
+
+    [Fact]
+    public void LanguageDetectionKeepsTheAndroidBuildOfAProjectWithoutAPubspec()
+    {
+        using var root = new Root();
+        root.Write("android/build.gradle.kts", "");
+        ProviderRouting.DetectLanguages(root.Path).Should().Equal("java");
+    }
+
     [Fact]
     public void NestedWorktreeFilterKeepsSubmodulesAndOutsidePathsAndRefreshesCache()
     {

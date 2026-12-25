@@ -52,6 +52,7 @@ public sealed class ConfigurationExampleTests
             "csharp",
             "go",
             "typescript",
+            "dart",
             "metrics",
         ];
         var names = options

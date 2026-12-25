@@ -287,8 +287,14 @@ public sealed record PackageStatus(
     /// <summary>The package's ecosystem; NuGet unless named.</summary>
     public PackageEcosystem Ecosystem { get; init; } = PackageEcosystem.NuGet;
 
-    /// <summary>Why the version in use is deprecated, when its registry says so (npm).</summary>
+    /// <summary>
+    /// Why the version in use is deprecated, when its registry says so (npm), or that the package is discontinued and
+    /// what replaces it (pub).
+    /// </summary>
     public string? Deprecation { get; init; }
+
+    /// <summary>The version in use was retracted by its publisher (pub): it should not be used.</summary>
+    public bool Retracted { get; init; }
 
     /// <summary>The status's key among statuses: <see cref="PackageEcosystem.Key"/>.</summary>
     public string Key => Ecosystem.Key(Name, Version);

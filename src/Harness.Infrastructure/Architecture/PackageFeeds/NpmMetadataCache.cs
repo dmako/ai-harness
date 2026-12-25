@@ -22,7 +22,8 @@ public sealed record CachedNpmAdvisories(
 /// by a hash of its URL): registry.json (whether it answers the advisories endpoint), packuments/ (versions,
 /// dist-tags and deprecations only, never the whole document), advisories/ (per package, with the versions asked),
 /// and for package_api manifests/ and search/ (dated by the file). Files are named by the package name and a hash of
-/// it and replaced whole; a file that cannot be read counts as missing. No credential is ever written.
+/// it and replaced whole; a file that cannot be read counts as missing. No credential is ever written. pub.dev's answers
+/// are kept the same way in cache/pub, as documents alone (<see cref="PubMetadata"/>).
 /// </summary>
 [System.Diagnostics.CodeAnalysis.SuppressMessage(
     "Globalization",
@@ -135,7 +136,10 @@ public sealed class NpmMetadataCache(string directory)
             }
         );
 
-    /// <summary>A document package_api stored (kind manifests or search, under a key), with when it was written.</summary>
+    /// <summary>
+    /// A document package_api or pub's lookups stored (kind manifests, search or packages, under a key), with when it
+    /// was written.
+    /// </summary>
     public (DateTimeOffset Fetched, string Text)? Document(string registry, string kind, string key)
     {
         var path = NamePath(registry, kind, key);

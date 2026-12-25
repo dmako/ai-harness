@@ -252,7 +252,10 @@ flight or next; and what needs a person, most urgent first. Then:
   packages in one table, see Package upgrades and vulnerabilities),
   Complexity (every function by cyclomatic complexity, the most
   complex named; exact C# values from roslyn-backed-mcp where a sync measured
-  them, see Exact C# complexity) and Change coupling.
+  them, see Exact C# complexity) and Change coupling. A repository with a
+  Helm chart also gets Helm Chart (see Helm charts), and one with only Argo CD
+  applications or Kubernetes manifests gets Deployment; without code of its own it
+  shows only that and Structure.
 - **Knowledge:** the memories by type (the team's marked PROJECT, with
   Share with project or Withdraw from project on each card), what applies
   to a path, and the Inbox: proposals to approve and memories a Git change
@@ -687,6 +690,20 @@ one included. To turn only `package_api` off:
 enabled = false
 ```
 
+Architecture › Structure and Layers read .NET, Go, TypeScript/JavaScript and
+Dart projects. A Flutter app shows the folders below `lib`, with each
+`lib/sections/<name>` or `lib/features/<name>` a unit of its own; a pub
+workspace shows its packages. The reference's *Dart and Flutter structure*
+says how units, references and layers are read.
+
+A Flutter app, one with a `pubspec.yaml`, is recognised as a Dart project:
+the Gradle build in its `android` folder does not make it Java,
+`*_test.dart` files count as tests, and generated files such as `*.g.dart`
+and `*.freezed.dart` are left out of findings. A provider's `languages` key
+accepts `dart`. Repeated code and complex functions are found in Dart too;
+`[architecture.complexity.dart]` sets its own thresholds, and the reference's
+*Dart repeated code and complexity* says what counts.
+
 In a TypeScript/JavaScript repository, including a .NET one with a front
 end such as `src/App/ClientApp/package.json`, the built-in npm provider
 answers `package_api`'s `search` and `info` for npm packages the same way,
@@ -694,6 +711,14 @@ from the registries your `.npmrc` files name (a scope's own registry and
 token included). Pass `ecosystem = "npm"` (or `"nuget"`) when a name exists
 in both; without it, `info` asks the ecosystem whose manifests reference
 the package. `[providers.npm] enabled = false` turns it off.
+
+In a Dart or Flutter repository the built-in pub provider does the same
+from pub.dev (`ecosystem = "pub"`, or `pub:http`; `[providers.pub]
+enabled = false` turns it off). A search gives names only, so ask for
+`info` next. A package that your `pubspec.yaml` or `pubspec.lock` takes only
+from Git, a path, the SDK, another package server or the repository itself
+is asked about nowhere: `package_api` says so instead of sending its name to
+pub.dev, NuGet or npm.
 
 Earlier versions started NugetMcpServer with `dnx` for this; `harness init`
 and `harness migrate` remove a `[providers.nuget]` table that only set that
@@ -752,8 +777,9 @@ and reported, and Machine › Agents and providers offers its update.
 ## Package upgrades and vulnerabilities
 
 Architecture marks each package a manifest references directly: the NuGet
-packages of each `.csproj` and the npm packages of each `package.json` (a
-ClientApp beside the .NET projects included), in Architecture › Packages,
+packages of each `.csproj`, the npm packages of each `package.json` (a
+ClientApp beside the .NET projects included) and the pub packages of each
+`pubspec.yaml`, in Architecture › Packages,
 in the Layers side panel's package list (.NET) and in a workspace's Version
 drift table for the members' own NuGet packages:
 
@@ -767,12 +793,19 @@ drift table for the members' own NuGet packages:
   version when known.
 - **deprecated** (npm): the registry deprecates the version in use; the
   tooltip gives its message.
+- **deprecated** (pub): the package is discontinued; the tooltip names the
+  package that replaces it, when pub.dev does.
+- **retracted** (pub): the publisher withdrew the version in use; move to
+  another one. A retracted version is never offered as the newer one.
 
 Both marks can be reached with Tab and read by screen readers. Versions
 managed centrally (`Directory.Packages.props`) count; a version harness
 cannot resolve (`$(Property)`, `1.*`, an open range) gets no mark, and
 transitive packages are not looked at (`dotnet list package --vulnerable
---include-transitive` covers those). An npm package is looked up at the
+--include-transitive` covers those). A pub package is looked up at the
+version `pubspec.lock` records, and only when it comes from pub.dev; one from
+the SDK, Git, a path or another server gets no marks, and its name is not
+sent anywhere. An npm package is looked up at the
 version its lock file installs (`package-lock.json`, `npm-shrinkwrap.json`,
 `yarn.lock` v1); without one it shows the range `package.json` declares and
 no marks, and says why (no lock file, or a workspace, file, git or URL
@@ -789,7 +822,8 @@ view draws at once and the marks follow; offline, the view stays as it is
 with a short note. npm packages come from the registries each package
 folder's npm configuration names (`.npmrc`, with its tokens and the CA
 certificates of `ca` and `cafile`, trusted beside the system's for npm
-registries alone); see the reference's *npm registries*.
+registries alone); see the reference's *npm registries*. pub packages come
+from pub.dev alone, without a login; see the reference's *pub.dev*.
 
 When a source cannot be read, Architecture › Packages names it with its URL,
 says why and how to fix it, for example:
@@ -807,30 +841,104 @@ another host's name, an expired one) from a host name that cannot be
 resolved, a refused connection, no answer in time, a proxy, a refused
 credential and an address that is no NuGet feed or npm registry; the
 reference's *When a package source cannot be read* lists them. `harness
-doctor` (`package-sources`, `npm-registries`), Machine › Agents and
+doctor` (`package-sources`, `npm-registries`, `pub-registry`), Machine › Agents and
 providers and `package_api` give the same reason and fix.
 
 Architecture › Packages lists every package referenced directly once per
 ecosystem, with the versions its manifests use; when the repository has
-both NuGet and npm packages, each row names its ecosystem under the
+packages of several ecosystems, each row names its ecosystem under the
 package, so equal names stay apart. A row shows a tick when the newest
 stable version is used, else an exclamation mark with that version, a
-*deprecated* pill for a deprecated npm version, and the known advisories
+*deprecated* pill for a deprecated npm version or a discontinued pub package,
+a *retracted* pill for a retracted pub version, and the known advisories
 with their severity (high and critical stand out). *Create task* on a row,
 or *Create task for all*, makes one ARCH task to update the outdated or
 vulnerable packages, with the versions in use, the version to move to, the
-advisories (and an npm deprecation) in its goal and the manifests using
+advisories (and a deprecation or retraction) in its goal and the manifests using
 them in its notes and scope; the packages link to it (through their
 `vulnerable-package` and `outdated-package` findings), so the row shows the
 task's id, which opens it.
 
-A vulnerable package, NuGet or npm, is also an architecture finding
+A vulnerable package, NuGet, npm or pub, is also an architecture finding
 (`vulnerable-package`: a warning for low and moderate, a problem for high
 and critical, keyed by its manifest and name), with the usual marks (by
 design, review); a sync builds these findings from the package cache alone
 and never waits for a source or registry. Turn on `outdated = true` under
 `[architecture.packages]` to get an info finding per outdated package too,
 or `enabled = false` to read no package source at all.
+
+## Helm charts
+
+Architecture › Helm Chart draws what a chart of the repository deploys. harness
+renders the chart itself, without `helm`, a cluster or the network, and never
+changes it. The section is listed when the repository has a `Chart.yaml`: last,
+or first and opened by default when there is no code beside the chart.
+
+- **Environment:** the combo above the graph lists the environments harness
+  finds from the chart's value files, `default` being the chart's own values. A
+  *layer over* another one is a folder of values that is only a part and is
+  read together with it. With several charts, another combo chooses the chart. Both
+  choices are in the address, so a link opens the same graph, and the last ones are
+  remembered for the project.
+- **Graph:** a row each for entry, services, workloads, configuration and
+  storage. The buttons above it show or hide a kind and give its count; access
+  (accounts and roles) and other kinds are off until you turn them on. Tab
+  reaches the graph, the arrow keys, Home and End move in it, and Enter selects. In
+  a large graph the lines show for the resource in focus only, and *Show only
+  what is linked with it* reduces the graph to one application.
+- **A resource:** select one to see its images, replicas, ports and hosts, what it
+  uses and what uses it, its template and its YAML. A Secret shows its keys and
+  never its values. The release's name and the namespace `default` are
+  assumed: the real ones are not in the repository.
+- **Compare with** marks the resources that are added, removed or changed against
+  another environment; select one for the changed fields. The page says when a
+  failed template or a missing chart may be the reason for a difference, and
+  names the Secrets of which only the keys were compared.
+- **Missing charts:** a chart may need others that are not in the repository.
+  They are listed, and **Download** fetches them after it has shown you the charts
+  and the hosts it would ask. They go into harness's own cache, not into the
+  repository. Opening the page asks no chart repository.
+- **Files that could not be rendered** are listed with the reason beside what did
+  render: the chart itself stops there, it needs a chart that is not here, or
+  harness's renderer cannot do it yet, which is no fault of the chart.
+
+### Argo CD applications and Kubernetes manifests
+
+The same section shows the Argo CD applications and the plain Kubernetes
+manifests of a repository. It is called Helm Chart when there is a chart too, and
+Deployment when there is none. **Show** chooses what you see:
+
+- **Overview** has a box for everything: the applications in a row per sync wave,
+  in the order Argo CD syncs them, then the charts and the folders with
+  manifests. An application names its source with the version, and where it deploys to;
+  a green edge marks what comes from this repository. Point at one to see which
+  folder or chart it deploys, select it to open it.
+- **An application** shows its order, destination, sync policy and sources above
+  the graph of what it deploys: manifests and charts of this repository at once, a
+  chart of a registry after **Download**, with the values the application gives.
+  *Show its YAML* hides those values, as they may be secret. When the chart is one of
+  another project harness knows on this machine, a button opens that project's
+  Helm Chart.
+- **What is somewhere else,** such as another Git repository, is named and not
+  drawn: harness never fetches it. An ApplicationSet is listed, but
+  not the applications its generators make.
+- **Manifests** are grouped by folder and drawn like the resources of a chart. A Secret
+  shows its keys only. Chart templates, value files, workflows, compose files,
+  kustomizations and folders of tests and examples are not among them.
+
+### Problems
+
+**Problems of a chart** are smells in Architecture › Structure, found by each
+sync: a template that fails, a dependency without a fixed version, a chart that
+would be packaged with the whole repository, a plain credential in a value file (named
+by its key, never shown), a reference to something that is not there, an image
+without a fixed tag, a container without requests, limits or a readiness probe.
+Applications and manifests are looked at in the same way; an application whose chart
+has no exact version (`*`, `1.x`) is one more. Mark one by design or make a task
+of it as usual. Harness changes none of them. `[architecture.deployment]` sets the levels.
+
+The reference's *Helm charts: environments, resources and links*, *Argo CD
+applications and manifests*, *Problems of Helm charts* and *Helm chart dependencies* have the rules and limits.
 
 ## When something seems off
 

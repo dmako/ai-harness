@@ -127,7 +127,7 @@ counts from source. On macOS the server names files under the resolved root
 (`/private/var` for `/var`), so a measured path is joined to the file harness
 asked for by its end.
 
-## Go and TypeScript
+## Go, TypeScript and Dart
 
 Go and TypeScript/JavaScript (TASK-0038) use the same reader with gocyclo's
 rules and ESLint's `complexity` rules. ESLint 9.39 agreed exactly on all 13
@@ -141,7 +141,12 @@ a named one (`addEventListener("load", () => …)` at the top of a file) is not
 reported. Go was checked against gocyclo's documented rules with fixtures; no Go
 toolchain was available to run gocyclo itself.
 
-All three languages are counted by default (`[architecture.complexity]
-languages = ["csharp", "go", "typescript"]`; TASK-0230 made TypeScript/JavaScript
+Dart (TASK-0312) follows ESLint's rules too, with Dart's own forms added: see
+the reference's *Dart repeated code and complexity*. No ESLint counterpart
+exists to compare with; hand counts of nine functions of a Flutter app
+(5 to 37) agreed exactly.
+
+All four languages are counted by default (`[architecture.complexity]
+languages = ["csharp", "go", "typescript", "dart"]`; TASK-0230 made TypeScript/JavaScript
 default after it proved stable). A project that lists only `csharp` and `go`
-leaves TypeScript and JavaScript out.
+leaves the others out.

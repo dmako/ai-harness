@@ -99,6 +99,39 @@ public sealed class CloneEvidenceTests
     }
 
     [Fact]
+    public async Task DartFilesCopiedBetweenMembersAreFound()
+    {
+        using var fixture = await WorkspaceFixture.CreateAsync();
+        const string Code =
+            "import 'package:NAME/app/theme.dart';\n\n/// The app's router.\nabstract final class AppRouter {\n"
+            + "  static final router = GoRouter(\n    initialLocation: '/',\n    routes: [\n"
+            + "      GoRoute(\n        path: '/',\n        name: 'home',\n"
+            + "        builder: (context, state) => const HomePage(),\n      ),\n    ],\n  );\n}\n";
+        foreach (var (repo, name) in fixture.Repositories.Take(2).Zip(["one", "two"]))
+        {
+            repo.Write("pubspec.yaml", $"name: {name}\n");
+            foreach (
+                var file in new[]
+                {
+                    "lib/router.dart",
+                    "lib/router.g.dart",
+                    "test/router_test.dart",
+                    "test_driver/app.dart",
+                }
+            )
+            {
+                repo.Write(file, Code.Replace("NAME", name, StringComparison.Ordinal));
+            }
+        }
+
+        var report = await new WorkspaceDuplicateReader(fixture.Members).ReadAsync(Token);
+
+        var group = report.Groups.Should().ContainSingle().Which;
+        group.Verdict.Should().Be("identical");
+        group.Copies.Select(copy => copy.Path).Should().Equal("lib/router.dart", "lib/router.dart");
+    }
+
+    [Fact]
     public async Task GitHotspotsAndMissingPartnersFollowHistoryIncludingRenames()
     {
         using var fixture = await SyncFixture.CreateAsync(commit: false);

@@ -1,0 +1,40 @@
+apiVersion: v2
+name: switches
+version: 1.0.0
+dependencies:
+- name: started
+  version: 1.x
+  repository: https://charts.example.test
+  condition: started.enabled
+- name: stopped
+  version: 1.x
+  repository: https://charts.example.test
+  condition: stopped.enabled
+- name: filed
+  version: 1.x
+  repository: https://charts.example.test
+  condition: filed.enabled
+- name: text
+  version: 1.x
+  repository: https://charts.example.test
+  condition: text.enabled
+- name: later
+  version: 1.x
+  repository: https://charts.example.test
+  condition: later.nothing,later.enabled
+- name: tagged
+  version: 1.x
+  repository: https://charts.example.test
+  tags: [back]
+- name: both
+  version: 1.x
+  repository: https://charts.example.test
+  tags: [back, front]
+- name: decided
+  version: 1.x
+  repository: https://charts.example.test
+  tags: [back]
+  condition: decided.enabled
+- name: older
+  version: 2.x
+  repository: https://charts.example.test

@@ -19,13 +19,16 @@ public sealed record PackageUpdate(
     /// <summary>The package's ecosystem; NuGet unless named.</summary>
     public PackageEcosystem Ecosystem { get; init; } = PackageEcosystem.NuGet;
 
-    /// <summary>Why a version in use is deprecated, when its registry says so (npm).</summary>
+    /// <summary>Why a version in use is deprecated (npm), or that the package is discontinued (pub).</summary>
     public string? Deprecation { get; init; }
+
+    /// <summary>The versions in use its publisher retracted (pub).</summary>
+    public IReadOnlyList<string> Retracted { get; init; } = [];
 }
 
 /// <summary>
-/// Architecture › Packages' update task (TASK-0278, npm in TASK-0288): one task to update outdated or vulnerable direct
-/// NuGet and npm packages, linked as a finding links its task, through the packages' vulnerable-package and
+/// Architecture › Packages' update task (TASK-0278, npm in TASK-0288, pub in TASK-0314): one task to update outdated or
+/// vulnerable direct packages, linked as a finding links its task, through the packages' vulnerable-package and
 /// outdated-package finding keys in every manifest declaring them (whether or not a sync has found them yet).
 /// </summary>
 public static class PackageUpdates
@@ -154,6 +157,10 @@ public static class PackageUpdates
                 {
                     Ecosystem = rules,
                     Deprecation = deprecation,
+                    Retracted =
+                    [
+                        .. found.Where(status => status.Retracted).Select(status => status.Version).Distinct(),
+                    ],
                 }
             );
         }
@@ -206,6 +213,11 @@ public static class PackageUpdates
             if (update.Deprecation is { Length: > 0 } deprecation)
             {
                 goal.Append("; deprecated: ").Append(deprecation);
+            }
+
+            if (update.Retracted.Count > 0)
+            {
+                goal.Append("; retracted by its publisher: ").Append(string.Join(", ", update.Retracted));
             }
 
             goal.Append('\n');
