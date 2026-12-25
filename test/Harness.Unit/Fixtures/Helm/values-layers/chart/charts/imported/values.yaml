@@ -1,0 +1,2 @@
+exports: {data: {fromChild: 5, replicas: 9}}
+nested: {table: {mine: false, theirs: 1}}

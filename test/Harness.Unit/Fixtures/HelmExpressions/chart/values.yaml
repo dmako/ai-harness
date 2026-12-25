@@ -1,0 +1,24 @@
+s: hello
+fs: "false"
+sp: " "
+num: 5
+f: 1.5
+big: 1000000
+neg: -3
+t: true
+fl: false
+nul: null
+yes1: yes
+m: {b: 1, a: x, C: [1, "2", true, null]}
+l: [c, a, b, a]
+nums: [3, 1, 2]
+em: {}
+el: []
+es: ""
+name: Foo
+multi: "a\nb"
+key: {A: upper, a: lower}
+oct: 0644
+exp: 1e3
+ver: 1.10
+d: 2024-01-01

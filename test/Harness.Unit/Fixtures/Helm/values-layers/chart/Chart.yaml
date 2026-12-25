@@ -1,0 +1,18 @@
+apiVersion: v2
+name: layers
+version: 1.0.0
+dependencies:
+- name: plain
+  version: 1.x
+  repository: https://charts.example.test
+- name: plain
+  alias: second
+  version: ~1.0
+  repository: https://charts.example.test
+- name: imported
+  version: ">=0.1.0, <2"
+  repository: https://charts.example.test
+  import-values:
+  - data
+  - child: nested.table
+    parent: target.inner

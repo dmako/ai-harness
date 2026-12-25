@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: each
+data:
+{{- range $path, $_ := .Files.Glob "files/*" }}
+  {{ base $path }}: |
+{{ tpl ($.Files.Get $path) $ | indent 4 }}
+{{- end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: whole
+  annotations:
+    checksum: {{ (.Files.Glob "files/*.conf").AsConfig | sha256sum }}
+data:
+{{ (.Files.Glob "files/*").AsConfig | indent 2 }}

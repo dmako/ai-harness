@@ -1,0 +1,39 @@
+---
+# Source: files/templates/config.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: each
+data:
+  app.conf: |
+    listen 8080
+    name shop
+    
+  settings.json: |
+    {"a": 1}
+---
+# Source: files/templates/config.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: whole
+  annotations:
+    checksum: 46f716df36395d846da1f23d06105e302bccd3d5c57baa61853307da927b2379
+data:
+  app.conf: |
+    listen 8080
+    name {{ .Values.name }}
+  settings.json: |
+    {"a": 1}
+---
+# Source: files/templates/list.yaml
+all:
+  .helmignore: "# not part of the chart\n*.bak\n/drafts/\nnotes/*.txt\n"
+  files/app.conf: "listen 8080\nname {{ .Values.name }}\n"
+  files/deep/more.conf: "deep\n"
+  files/settings.json: "{\"a\": 1}\n"
+  notes/a.md: "kept\n"
+none: ""
+lines:
+- "listen 8080"
+- "name {{ .Values.name }}"

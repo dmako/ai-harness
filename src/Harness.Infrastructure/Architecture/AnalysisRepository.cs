@@ -100,6 +100,46 @@ public sealed class AnalysisRepository(string root, IReadOnlyList<string> files,
         return text;
     }
 
+    /// <summary>
+    /// The bytes of a listed file under a folder ("" for the repository). A link is followed only to another listed
+    /// file under that folder. Unlike <see cref="Read"/> it throws, and keeps nothing.
+    /// </summary>
+    internal byte[] ReadBytes(string relative, string folder, int limit)
+    {
+        token.ThrowIfCancellationRequested();
+        var actual = Relative(Resolve(relative));
+        _listed ??= new(Files, IgnoresCase ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        if (
+            !_listed.Contains(actual)
+            || (
+                folder.Length > 0
+                && !actual.StartsWith(
+                    folder + "/",
+                    IgnoresCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal
+                )
+            )
+        )
+        {
+            throw new InvalidDataException("the link leads to a file that may not be read");
+        }
+
+        using var stream = new FileStream(
+            Path.Combine(Root, actual),
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete
+        );
+        if (stream.Length > limit)
+        {
+            throw new InvalidDataException("the file is larger than its limit");
+        }
+
+        var bytes = new byte[stream.Length];
+        return bytes[..stream.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false)];
+    }
+
+    private HashSet<string>? _listed;
+
     internal string Resolve(string relative)
     {
         if (Path.IsPathRooted(relative) || relative.Length is 0)

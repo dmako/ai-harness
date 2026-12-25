@@ -1,0 +1,4 @@
+image: {tag: three}
+global: {domain: null, added: 1}
+second: null
+newNull: null

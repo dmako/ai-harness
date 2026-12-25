@@ -87,6 +87,9 @@ per project as an `unresolved-reference` info finding instead of
 structure* describes its units, references and roles; a dev dependency between
 packages is a `build_order` reference.
 
+Helm charts are found and rendered by `IHelmRenderer`, harness's own evaluator of
+Go templates: see [Rendering Helm charts](helm.md).
+
 Repeated-code analysis compares functions, normalized structure and statement
 sequences, filters generated/test/vendor sources and reports qualified evidence.
 Change coupling combines history and provider evidence to suggest missing usual

@@ -1,0 +1,7 @@
+tags: {back: false, front: true}
+started: {enabled: true}
+stopped: {enabled: false}
+filed: {enabled: false}
+text: {enabled: "false"}
+later: {enabled: false}
+decided: {enabled: true}

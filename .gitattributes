@@ -16,3 +16,6 @@
 # The frozen JavaScript includes four original trailing spaces; preserve those too.
 src/Harness.Web/Assets/** -text whitespace=cr-at-eol,-blank-at-eol
 src/Harness.Web/Documentation/*.md -text whitespace=cr-at-eol
+
+# Helm fixtures are compared byte for byte with recordings of the real helm.
+test/Harness.Unit/Fixtures/Helm*/** -text

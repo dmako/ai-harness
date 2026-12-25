@@ -1,0 +1,4 @@
+image: {tag: two, extra: null}
+dropped: null
+list: [3]
+plain: {size: 20, table: {kept: null}}

@@ -1,0 +1,9 @@
+all:
+{{- range $path, $bytes := .Files.Glob "**" }}
+  {{ $path }}: {{ $bytes | toString | quote }}
+{{- end }}
+none: {{ .Files.Get "files/none" | quote }}
+lines:
+{{- range .Files.Lines "files/app.conf" }}
+- {{ . | quote }}
+{{- end }}

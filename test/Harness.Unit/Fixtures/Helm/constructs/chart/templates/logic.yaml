@@ -1,0 +1,33 @@
+{{- $names := list }}
+{{- $seen := dict }}
+{{- range .Values.databases }}
+{{- $names = append $names .name }}
+{{- if and .user (not (hasKey $seen .name)) }}
+{{- $_ := set $seen .name .user }}
+{{- end }}
+{{- end }}
+{{- $outer := "outer" }}
+{{- if true }}
+{{- $outer := "inner" }}
+{{- $_ := $outer }}
+{{- end }}
+names: {{ join "," $names }}
+seen: {{ $seen | toJson | quote }}
+outer: {{ $outer }}
+keys: {{ keys .Values.apps | sortAlpha | join " " }}
+or: {{ or .Values.nothing .Values.environment }}
+and: {{ and .Values.environment .Values.replicas }}
+default: {{ $seen.none | default "-XX:MaxRAMPercentage=70.0" | quote }}
+ternary: {{ ternary "a" "b" (eq .Values.environment "production") }}
+get: {{ get .Values.defaults "port" }} {{ index .Values.databases 0 "name" }}
+omit: {{ omit .Values.defaults "limits" | toJson | quote }}
+concat: {{ concat (list 1) (list "b") | toJson | quote }}
+has: {{ has "orders" $names }}
+first: {{ first $names }} {{ last $names }}
+numbers: {{ div 7 2 }} {{ add 1 2 }} {{ mul 2 3 }} {{ float64 .Values.replicas }}
+text: {{ "a-b" | replace "-" "_" | upper }} {{ hasPrefix "a" "ab" }} {{ trimPrefix "a" "ab" }}
+printf: {{ printf "%s %v %d %q" "a" true 3 "q" | squote }}
+regex: {{ regexFindAll "[0-9]+" "a1b22" -1 | join "," }} {{ regexMatch "^a.*$" "abc" }}
+braces: {{ "{{ .Labels.a }}" | quote }}
+message: {{ tpl .Values.message . | quote }}
+sha: {{ sha256sum "a" }}

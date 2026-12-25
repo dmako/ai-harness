@@ -1,0 +1,20 @@
+{{- /* one deployment for each app */ -}}
+{{- range $name, $app := .Values.apps }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "constructs.name" $ }}-{{ $name }}
+  labels: {{- include "$.odd/labels" $ | nindent 4 }}
+spec:
+  replicas: {{ $.Values.replicas }}
+  template:
+    {{- include "constructs.app" (dict "root" $ "name" $name "app" $app) | nindent 4 }}
+  {{- if $app.hosts }}
+  hosts: {{ $app.hosts | uniq | sortAlpha | toYaml | nindent 2 }}
+  {{- else if eq $name "api" }}
+  hosts: internal
+  {{- else }}
+  hosts: none
+  {{- end }}
+{{- end }}

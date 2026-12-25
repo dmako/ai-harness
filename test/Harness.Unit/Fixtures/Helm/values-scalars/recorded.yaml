@@ -1,0 +1,4 @@
+---
+# Source: scalars/templates/values.yaml
+chart: scalars
+values: "{\"1\":\"number key\",\"1.5\":\"float key\",\"Case\":\"upper\",\"alias\":{\"a\":1,\"b\":2},\"asNumber\":7,\"asText\":\"5\",\"base\":{\"a\":1,\"b\":2},\"binary\":3,\"case\":\"lower\",\"custom\":\"1\",\"date\":\"2024-01-01\",\"eight\":8,\"encoded\":\"a\",\"equals\":\"=\",\"exponent\":1000,\"false\":false,\"folded\":\"one two\",\"half\":0.5,\"hex\":31,\"large\":12345678901234567000,\"literal\":\"one\\ntwo\\n\",\"merged\":{\"a\":1,\"b\":3},\"mergedList\":{\"a\":1,\"b\":2,\"c\":9},\"negativeHex\":-31,\"newOctal\":15,\"notExponent\":\"1e\",\"notOctal\":\"0o9\",\"octal\":420,\"oddCase\":\"tRUE\",\"plus\":5,\"pointOnly\":1,\"quoted\":\"yes\",\"sexagesimal\":\"1:20\",\"tilde\":null,\"true\":true,\"twice\":\"second\",\"underscores\":1000,\"version\":1.1}"

@@ -1,0 +1,74 @@
+# Rendering Helm charts
+
+Source: [`src/Harness.Infrastructure/Architecture/Helm`](../../src/Harness.Infrastructure/Architecture/Helm).
+
+`IHelmRenderer` finds a repository's charts and renders one with chosen value
+files, without `helm`, a cluster, another process or the network. `HelmRenderer`
+is harness's own evaluator of Go templates; it follows **Helm 3.22.2** (Go 1.26,
+Sprig 3.3.0). HelmSharp 2.3.0 was tried first and rejected (TASK-0303): most of a
+set of one-line templates gave another result than helm without saying so, a
+render could not be stopped, and it brought Native AOT warnings. No package was
+added; the projects whose behaviour the code follows are in
+[the third-party notices](../third-party-notices).
+
+## What a render gives
+
+- `HelmRenderResult.Manifests`: each document with its template file.
+- `Failures`: each template that failed, with its file, a reason and a kind. The
+  others are still returned.
+- `Dependencies`: every declared dependency and whether it is available, disabled
+  or missing. One in a `charts/` folder Git ignores counts as missing; packed
+  charts can be given in `HelmRenderRequest.Archives`.
+- `Notes`: what the reader should know, such as placeholders.
+
+| Kind | Meaning |
+|---|---|
+| `chart` | the chart's own error: `required`, `fail`, a template that is not defined, a value under nothing |
+| `unsupported` | valid Helm that harness does not evaluate; the reason names it |
+| `dependency` | it needs a dependency that is not there |
+| `limit` | a limit on time, output, memory or recursion |
+| `unknown` | it cannot be told whose fault it is, such as rendered text that is not YAML |
+
+Only `chart` blames the chart. Rendered text can hold secrets: it is never logged
+or cached, and a manifest does not print its text.
+
+## Untrusted input
+
+A chart is data. Every loop turn, value and character is counted in `HelmBudget`
+before the memory is taken, so a limit or a cancelled token ends the work itself;
+the render has a thread of its own that ends with the task. One template may take
+half of the time and work left, so the others still get their turn. Regular
+expressions run on .NET's non-backtracking engine with the time left as timeout.
+`.Files` holds only listed files of the chart, links out of it excluded.
+
+## Differences from helm
+
+- **The same every time.** Random functions, certificates and the clock give marked
+  placeholders and a note: `randAlphaNum`, `randAlpha`, `randAscii`,
+  `randNumeric`, `randBytes`, `randInt` (its lower bound), `shuffle` (unchanged),
+  `uuidv4`, `bcrypt`, `htpasswd`, `genPrivateKey`, `genCA`, `genSelfSignedCert`,
+  `genSignedCert` and their `WithKey` forms, and `now`, `ago`, `date` or
+  `durationRound` where they need the present (2000-01-01). `keys` and `values`
+  come in order.
+- **No cluster and no network.** `lookup` gives an empty map and `getHostByName`
+  an empty text, as `helm template` does.
+- **Time is UTC.** Another zone is unsupported. The `os` path functions are those
+  of Linux.
+- **Not evaluated**, and reported as `unsupported`: `call`, `derivePassword`,
+  `buildCustomCert`, `encryptAES`, `decryptAES`; complex numbers and hexadecimal
+  fractions; `printf` with `%#v`, `%#q`, `%+q`, flags for `%x` of a text, or a
+  width over a million; the words of an error that `fromYaml`, `fromJson`,
+  `fromToml`, `b64dec` and `b32dec` give for invalid text (that there is an
+  `Error` is known for unfinished YAML and for another shape); `fromToml` of dates;
+  `toToml` of anything but a map; `chunk` below one; some regular expressions
+  (repeating what can be empty, scripts such as `\p{Greek}`, text outside the
+  basic plane, `(?i)` and `\b` beside letters that are not ASCII); case and word
+  functions on letters outside the basic plane; fields of the chart's
+  dependencies, build information and some methods of dates and versions.
+- `crds/` and `NOTES.txt` are not manifests. A `kubeVersion` that helm would
+  refuse is a note, and hooks are listed like other manifests.
+
+What harness renders is compared with recordings of the real helm: whole charts
+and about 700 one-line templates that cover every function
+(see [Helm recordings](../testing.md#helm-recordings)). To add a function, add it
+to `HelmFunctions`, add cases and record them.

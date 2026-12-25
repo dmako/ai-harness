@@ -1,0 +1,4 @@
+removed: 1
+size: 1
+table: {gone: 1, kept: 1, other: 1}
+global: {domain: sub.example.test, only: 1}

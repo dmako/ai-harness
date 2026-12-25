@@ -1,0 +1,4 @@
+# not part of the chart
+*.bak
+/drafts/
+notes/*.txt

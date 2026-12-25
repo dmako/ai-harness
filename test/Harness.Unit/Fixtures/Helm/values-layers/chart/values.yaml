@@ -1,0 +1,14 @@
+replicas: 1
+image: {name: app, tag: one}
+dropped: 1
+list: [1, 2]
+inherited: null
+global: {domain: example.test, table: {a: 1}}
+plain:
+  removed: null
+  size: 2
+  table: {gone: null, kept: 5}
+  global: {own: true, table: {b: 2}}
+second: {size: 3}
+undeclared: {size: 4}
+target: {inner: {mine: yes}}
