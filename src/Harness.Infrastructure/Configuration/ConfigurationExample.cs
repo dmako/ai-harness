@@ -150,7 +150,7 @@ public static partial class ConfigurationExample
                 new("args", "[\"--mcp\"]"),
                 new("timeout_ms", "10000", "per call; 0 keeps the default"),
                 new("only", "[\"code.symbol_search\"]", "use just these capabilities"),
-                new("languages", "[\"csharp\"]", "answer for these languages only"),
+                new("languages", "[\"csharp\"]", "answer for these only: csharp, typescript, go, python, java, dart"),
                 new("context", "true", "false keeps it out of get_context"),
                 new("dir", "\"project\"", "start it in the project root"),
                 new("freshness", "\"indexed\"", "live | indexed"),

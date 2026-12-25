@@ -34,6 +34,10 @@ public sealed class RetrievalTests
     [InlineData("test/Foo.cs", true)]
     [InlineData("src/foo.spec.ts", true)]
     [InlineData("src/test_foo.py", true)]
+    [InlineData("lib/src/order_test.dart", true)]
+    [InlineData("integration_test/app.dart", true)]
+    [InlineData("lib/src/order.dart", false)]
+    [InlineData("lib/src/latest.dart", false)]
     public void RecognizesTestFiles(string path, bool expected) => TaskParsing.IsTestFile(path).Should().Be(expected);
 
     [Fact]

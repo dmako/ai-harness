@@ -192,6 +192,7 @@ public static partial class TaskParsing
         var lower = name.ToLowerInvariant();
         if (
             lower.EndsWith("_test.go", StringComparison.Ordinal)
+            || lower.EndsWith("_test.dart", StringComparison.Ordinal)
             || name.EndsWith("Tests.cs", StringComparison.Ordinal)
             || name.EndsWith("Test.cs", StringComparison.Ordinal)
             || name.EndsWith("Tests.csproj", StringComparison.Ordinal)

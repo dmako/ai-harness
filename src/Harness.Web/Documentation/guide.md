@@ -687,6 +687,12 @@ one included. To turn only `package_api` off:
 enabled = false
 ```
 
+A Flutter app, one with a `pubspec.yaml`, is recognised as a Dart project:
+the Gradle build in its `android` folder does not make it Java,
+`*_test.dart` files count as tests, and generated files such as `*.g.dart`
+and `*.freezed.dart` are left out of findings. A provider's `languages` key
+accepts `dart`.
+
 In a TypeScript/JavaScript repository, including a .NET one with a front
 end such as `src/App/ClientApp/package.json`, the built-in npm provider
 answers `package_api`'s `search` and `info` for npm packages the same way,

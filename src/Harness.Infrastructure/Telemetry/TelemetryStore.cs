@@ -141,13 +141,20 @@ public sealed partial class TelemetryStore(HarnessDatabase database, TimeProvide
     /// <summary>Daily aggregates are kept this long, past the longest report window.</summary>
     internal const int ProviderDaysKept = 400;
 
-    internal static string Day(DateTimeOffset at) => at.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    internal static string Day(DateTimeOffset at) =>
+        at.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     /// <summary>
     /// Keeps the last <see cref="ProviderCallsKept"/> calls of this provider, so a busy provider does not push out
     /// the others' history; a bound for all providers together stays, and the daily counts outlive both.
     /// </summary>
-    private static void TrimProviderCalls(SqliteConnection c, SqliteTransaction t, string provider, long id, DateTimeOffset at)
+    private static void TrimProviderCalls(
+        SqliteConnection c,
+        SqliteTransaction t,
+        string provider,
+        long id,
+        DateTimeOffset at
+    )
     {
         Execute(
             c,
@@ -311,6 +318,7 @@ public sealed partial class TelemetryStore(HarnessDatabase database, TimeProvide
             ".PY" => "python",
             ".JAVA" => "java",
             ".KT" => "kotlin",
+            ".DART" => "dart",
             ".RS" => "rust",
             ".SQL" => "sql",
             _ => "other",

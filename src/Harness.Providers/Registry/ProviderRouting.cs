@@ -71,6 +71,8 @@ public static class ProviderRouting
         };
     }
 
+    private static readonly string[] JavaMarkers = ["pom.xml", "build.gradle", "build.gradle.kts"];
+
     /// <summary>The marker files of each language a project is detected to have.</summary>
     private static readonly (string Language, string[] Patterns)[] Markers =
     [
@@ -78,7 +80,8 @@ public static class ProviderRouting
         ("typescript", ["tsconfig.json", "package.json"]),
         ("go", ["go.mod"]),
         ("python", ["pyproject.toml", "requirements.txt", "setup.py"]),
-        ("java", ["pom.xml", "build.gradle", "build.gradle.kts"]),
+        ("java", JavaMarkers),
+        ("dart", ["pubspec.yaml"]),
     ];
 
     /// <summary>How deep below the root a package.json or tsconfig.json still marks TypeScript/JavaScript.</summary>
@@ -104,7 +107,8 @@ public static class ProviderRouting
 
     /// <summary>
     /// The languages a project has, from marker files in its root and direct subfolders (a folder named like a marker
-    /// counts). A front end nested deeper, like src/App/ClientApp/package.json, still marks TypeScript/JavaScript
+    /// counts). The Gradle or Maven build in the android folder of a Flutter app is part of that app, not Java. A front
+    /// end nested deeper, like src/App/ClientApp/package.json, still marks TypeScript/JavaScript
     /// (TASK-0289): when the first two levels have no marker of it, folders down to <see cref="NestedDepth"/> levels
     /// are looked through, breadth first and stopping at the first, skipping hidden, dependency and build folders,
     /// and at most <see cref="NestedFolders"/> of them.
@@ -122,12 +126,19 @@ public static class ProviderRouting
             return [];
         }
 
+        // only the root's subfolders are read, so only a root pubspec.yaml can have an android folder to leave out
+        var flutter = names.Contains("pubspec.yaml", StringComparer.Ordinal);
         List<DirectoryInfo> second = [];
         foreach (var directory in directories)
         {
             // the nested look goes on only below folders it would enter itself
             List<DirectoryInfo> below = [];
-            Read(directory, names, below);
+            List<string> entries = [];
+            Read(directory, entries, below);
+            var android = flutter && directory.Name is "android";
+            names.AddRange(
+                android ? entries.Where(name => !JavaMarkers.Contains(name, StringComparer.Ordinal)) : entries
+            );
             if (Searched(directory))
             {
                 second.AddRange(below);

@@ -197,12 +197,27 @@ public static class ChangeCoupling
                 or ".PROTO"
         && !file.Contains("node_modules/", StringComparison.Ordinal);
 
+    private static readonly string[] GeneratedSuffixes =
+    [
+        ".designer.cs",
+        ".g.cs",
+        ".g.i.cs",
+        "modelsnapshot.cs",
+        ".pb.go",
+        "_pb2.py",
+        // Dart's build_runner outputs
+        ".g.dart",
+        ".freezed.dart",
+        ".config.dart",
+        ".tailor.dart",
+        ".gr.dart",
+        ".mocks.dart",
+    ];
+
     internal static bool Generated(string file)
     {
         var name = Path.GetFileName(file);
-        return new[] { ".designer.cs", ".g.cs", ".g.i.cs", "modelsnapshot.cs", ".pb.go", "_pb2.py" }.Any(suffix =>
-                name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)
-            )
+        return GeneratedSuffixes.Any(suffix => name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
             || name.Contains(".generated.", StringComparison.OrdinalIgnoreCase)
             || file.Split('/')
                 .SkipLast(1)

@@ -183,6 +183,14 @@ roslyn-backed-mcp. Every provider also takes
 `enabled = false` and `timeout_ms`. `harness doctor` checks each one and
 says what is missing.
 
+A provider's `languages` limits it to projects that have one of them:
+`csharp`, `typescript`, `go`, `python`, `java` or `dart`. Harness detects
+them from marker files in the repository's root and direct subfolders, such
+as `pubspec.yaml` for Dart and Flutter; the Gradle build in a Flutter app's
+`android` folder does not make it Java. `*_test.dart` files count as tests,
+and generated Dart files (`*.g.dart`, `*.freezed.dart`, `*.config.dart`,
+`*.tailor.dart`, `*.gr.dart`, `*.mocks.dart`) are left out of findings.
+
 - **codebase-memory** answers from an index: if the repository is not
   indexed, doctor says so with the command that indexes it. A repository
   gets its first index from codebase-memory itself, never from harness

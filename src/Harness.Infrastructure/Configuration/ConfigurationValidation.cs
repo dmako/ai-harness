@@ -47,7 +47,7 @@ internal static class ConfigurationValidation
         "count",
         "confidence",
     ];
-    private static readonly string[] Languages = ["csharp", "typescript", "go", "python", "java"];
+    private static readonly string[] Languages = ["csharp", "typescript", "go", "python", "java", "dart"];
 
     internal static void Validate(HarnessConfiguration configuration)
     {

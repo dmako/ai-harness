@@ -186,6 +186,18 @@ public sealed class ConfigurationTests
     }
 
     [Fact]
+    public void ProviderLanguagesAcceptDart()
+    {
+        using var directory = new ConfigurationDirectory();
+        File.WriteAllText(directory.Global, "[providers.search]\nlanguages = ['dart']");
+        ConfigurationLoader
+            .LoadFiles(directory.Global, directory.Project)
+            .Value.Providers["search"]
+            .Languages.Should()
+            .Equal("dart");
+    }
+
+    [Fact]
     public void ProjectChoosesComplexityThresholds()
     {
         using var directory = new ConfigurationDirectory();
