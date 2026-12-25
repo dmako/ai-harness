@@ -89,6 +89,26 @@ public static partial class ConfigurationExample
             ]
         ),
         new(
+            "architecture.deployment",
+            "problems of the repository's Helm charts, which a sync renders without the network",
+            [
+                new("enabled", "true", "false: no chart is looked at"),
+                new("timeout_ms", "10000", "what a sync may take for all charts and environments"),
+                new(
+                    "template",
+                    "\"problem\"",
+                    "a template that fails because of the chart: off | info | warn | problem"
+                ),
+                new("dependency", "\"warn\"", "a version range without a Chart.lock, or a lock that does not fit"),
+                new("package", "\"warn\"", "a chart at the repository's root without a .helmignore"),
+                new("credential", "\"warn\"", "what looks like a plain credential in a value file"),
+                new("reference", "\"warn\"", "a Service, autoscaler, volume ... whose target is not in the chart"),
+                new("image", "\"warn\"", "an image with the tag latest or none"),
+                new("resources", "\"info\"", "a container without resource requests or limits"),
+                new("probe", "\"info\"", "a container behind a Service without a readiness probe"),
+            ]
+        ),
+        new(
             "architecture.packages",
             "newer stable versions and known vulnerabilities of NuGet, npm and pub packages",
             [
@@ -318,7 +338,7 @@ public static partial class ConfigurationExample
         ("sync", ["ignore"]),
         ("update", ["check", "prerelease"]),
         ("mcp", ["response_bytes"]),
-        ("architecture", ["complexity", "packages", "mutations"]),
+        ("architecture", ["complexity", "packages", "mutations", "deployment"]),
         (
             "architecture.complexity",
             ["languages", "note", "warn", "problem", "csharp", "go", "typescript", "dart", "metrics"]
@@ -332,6 +352,21 @@ public static partial class ConfigurationExample
         (
             "architecture.mutations",
             ["enabled", "timeout_ms", "field", "collection", "io", "network", "process", "database"]
+        ),
+        (
+            "architecture.deployment",
+            [
+                "enabled",
+                "timeout_ms",
+                "template",
+                "dependency",
+                "package",
+                "credential",
+                "reference",
+                "image",
+                "resources",
+                "probe",
+            ]
         ),
         ("providers", null),
         (

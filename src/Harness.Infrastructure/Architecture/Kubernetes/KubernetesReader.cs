@@ -46,6 +46,9 @@ internal sealed record KubernetesSet(
 
     /// <summary>Whether a limit left something out.</summary>
     public bool Cut { get; init; }
+
+    /// <summary>What is likely to cause trouble; a reference counts only when everything was read.</summary>
+    public IReadOnlyList<KubernetesProblem> Problems { get; init; } = [];
 }
 
 /// <summary>A resource and its document, without the values of Secrets.</summary>
@@ -212,11 +215,13 @@ internal sealed class KubernetesReader
             _failures.Add(new("", HelmFailureKinds.Limit, "linking the resources stopped: " + error.Message));
         }
 
-        return new([.. items.Select(item => item.Resource), .. linker.Added], linker.Links(), yaml)
+        var links = linker.Links();
+        return new([.. items.Select(item => item.Resource), .. linker.Added], links, yaml)
         {
             Namespace = home,
             Failures = _failures,
             Cut = _cut || linker.Cut,
+            Problems = KubernetesProblems.Read(items, linker.Added, links, home),
         };
     }
 

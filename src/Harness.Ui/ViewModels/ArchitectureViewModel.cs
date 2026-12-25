@@ -398,6 +398,8 @@ public sealed partial class StructureSection : SectionViewModel
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowBuiltOn))]
+    [NotifyPropertyChangedFor(nameof(ShowSmells))]
+    [NotifyPropertyChangedFor(nameof(ShowUnknown))]
     public partial bool Known { get; private set; }
 
     [ObservableProperty]
@@ -410,10 +412,13 @@ public sealed partial class StructureSection : SectionViewModel
 
     /// <summary>What the repository deploys ("helm": it has a chart), empty for nothing; null while not said.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowSmells))]
+    [NotifyPropertyChangedFor(nameof(ShowUnknown))]
     public partial string? Deployment { get; private set; }
 
     /// <summary>Whether there is code beside what is deployed; null while the server has not said.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowUnknown))]
     public partial bool? HasCode { get; private set; }
 
     [ObservableProperty]
@@ -453,6 +458,12 @@ public sealed partial class StructureSection : SectionViewModel
     public bool HasUnit => Unit is not null;
     public bool HasStack => Parts.Count > 0 || Language is not null;
     public bool ShowBuiltOn => Known || HasStack;
+
+    /// <summary>What a repository deploys has smells too, with or without code whose structure is read.</summary>
+    public bool ShowSmells => Known || Deployment is { Length: > 0 };
+
+    /// <summary>Whether to say that there is no structure: not where nothing but a chart was to be expected.</summary>
+    public bool ShowUnknown => !Known && (!ShowSmells || HasCode is true);
     public string LanguageMark => ProjectStack.LanguageMark(Language);
     public bool HasUses => Uses.Count > 0;
     public bool HasBuildsBefore => BuildsBefore.Count > 0;
@@ -531,7 +542,10 @@ public sealed partial class StructureSection : SectionViewModel
         OnPropertyChanged(nameof(HasUses));
         if (!Known)
         {
-            Board.Show([], null, false);
+            Board.Okay = s.Snapshot is null
+                ? "The problems of charts are found by a sync."
+                : "✓ No problems found in the charts: what renders names nothing that is missing, and no value looks like a plain credential.";
+            Board.Show(ShowSmells ? s.Findings ?? [] : [], s.Snapshot, ShowSmells && s.Findings is not null);
             Dependencies.Show(null, null, null, null);
             return;
         }

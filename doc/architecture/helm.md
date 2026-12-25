@@ -95,6 +95,31 @@ quotes it.
 To support another kind, add it to `KubernetesKinds` with its group; for its
 references add a case to `KubernetesLinker` and one to `KubernetesReaderTests.References`.
 
+## Problems as findings
+
+A sync turns what is wrong with the charts into architecture findings
+(`FindingSets.Charts.cs`, source tool `internal/charts`).
+
+- `KubernetesProblems` has the rules about resources (references, requests and
+  limits, probes, images). It knows no chart, so plain manifests can use it. Its
+  details name kinds, names and images only: the other text of a document (`env`,
+  `args`, ConfigMaps, annotations) can hold a credential.
+- `ChartProblems` has the rules about a chart (failed templates, dependencies,
+  `.helmignore`, credentials), decides what is only unknown, and merges
+  environments. Only the failure kind `chart` becomes a finding; references need a
+  render that is not `Incomplete`.
+- A failure's reason is not copied: by design it may share a few characters with
+  a secret. `Reason` recognises a missing template, an unset field and wrong syntax, and
+  otherwise repeats only a text that stands literally in a template.
+- `PlainCredentials` finds credentials and returns key paths alone. Its `Hide` is
+  what `EvidenceSnippets` shows of a YAML file.
+- The findings' fingerprint includes the cache of downloaded charts; it is not stored while
+  a chart waits for time.
+
+To add a kind, add its rule with a level in `DeploymentConfiguration`
+(configuration example and validation), and its words in `Findings.Kind` and `Findings.Risk` of
+`Harness.Ui`.
+
 ## The page
 
 Architecture › Helm Chart (`DeploymentSection` and `DeploymentView` in `Harness.Ui`)

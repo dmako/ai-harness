@@ -69,6 +69,40 @@ public sealed record ArchitectureConfiguration
     public ComplexityConfiguration Complexity { get; set; } = new();
     public PackagesConfiguration Packages { get; set; } = new();
     public MutationsConfiguration Mutations { get; set; } = new();
+    public DeploymentConfiguration Deployment { get; set; } = new();
+}
+
+/// <summary>
+/// Problems of what the repository deploys, its Helm charts (TASK-0307). A sync renders the charts for them, without the
+/// network and for at most TimeoutMs altogether. Each kind of finding has its level (off, info, warn or problem).
+/// </summary>
+public sealed record DeploymentConfiguration
+{
+    public static IReadOnlyList<string> Levels => MutationsConfiguration.Levels;
+
+    public bool Enabled { get; set; } = true;
+    public int TimeoutMs { get; set; } = 10_000;
+    public string Template { get; set; } = "problem";
+    public string Dependency { get; set; } = "warn";
+    public string Package { get; set; } = "warn";
+    public string Credential { get; set; } = "warn";
+    public string Reference { get; set; } = "warn";
+    public string Image { get; set; } = "warn";
+    public string Resources { get; set; } = "info";
+    public string Probe { get; set; } = "info";
+
+    /// <summary>Each kind's configuration key with its level.</summary>
+    public IReadOnlyList<(string Key, string Level)> All() =>
+        [
+            ("template", Template),
+            ("dependency", Dependency),
+            ("package", Package),
+            ("credential", Credential),
+            ("reference", Reference),
+            ("image", Image),
+            ("resources", Resources),
+            ("probe", Probe),
+        ];
 }
 
 /// <summary>

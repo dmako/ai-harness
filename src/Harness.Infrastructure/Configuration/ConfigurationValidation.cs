@@ -63,6 +63,7 @@ internal static class ConfigurationValidation
         );
         ValidateComplexity(configuration.Architecture.Complexity);
         ValidateMutations(configuration.Architecture.Mutations);
+        ValidateDeployment(configuration.Architecture.Deployment);
         ValidateScm(configuration.Scm);
         foreach (var (name, provider) in configuration.Providers.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
@@ -115,6 +116,18 @@ internal static class ConfigurationValidation
             Require(
                 MutationsConfiguration.Levels.Contains(level, StringComparer.Ordinal),
                 $"architecture.mutations.{key} must be off, info, warn or problem"
+            );
+        }
+    }
+
+    private static void ValidateDeployment(DeploymentConfiguration deployment)
+    {
+        Require(deployment.TimeoutMs > 0, "architecture.deployment.timeout_ms must be > 0");
+        foreach (var (key, level) in deployment.All())
+        {
+            Require(
+                DeploymentConfiguration.Levels.Contains(level, StringComparer.Ordinal),
+                $"architecture.deployment.{key} must be off, info, warn or problem"
             );
         }
     }

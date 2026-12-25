@@ -31,6 +31,14 @@ public static partial class Findings
             "cycle" => "circles",
             "complexity" => "functions with many paths through them",
             "side-effect" => "members writing outside their result",
+            "chart-template" => "templates that do not render",
+            "chart-dependency" => "charts whose dependencies are not fixed",
+            "chart-package" => "charts packaged with the whole repository",
+            "chart-credential" => "values that look like plain credentials",
+            "resource-reference" => "references to resources that are not there",
+            "container-resources" => "workloads without resource requests or limits",
+            "container-probe" => "workloads without a readiness probe",
+            "container-image" => "images without a fixed tag",
             _ => kind,
         };
 
@@ -49,6 +57,14 @@ public static partial class Findings
             "boundary" => "it breaks a rule recorded as knowledge",
             "complexity" => "hard to understand and test: bugs hide in the paths",
             "side-effect" => "a caller or test has to know what else a call changes",
+            "chart-template" => "Helm refuses the whole chart",
+            "chart-dependency" => "the same commit can deploy something else tomorrow",
+            "chart-package" => "tools' folders and ignored files get published",
+            "chart-credential" => "whoever can read the repository can use it",
+            "resource-reference" => "it breaks in the cluster, not when it is deployed",
+            "container-resources" => "one container can starve the others on its node",
+            "container-probe" => "requests reach pods that are not ready",
+            "container-image" => "nobody can say which version runs",
             _ => null,
         };
 

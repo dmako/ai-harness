@@ -6,6 +6,7 @@ using Harness.Core.Workspaces;
 using Harness.Infrastructure.Architecture;
 using Harness.Infrastructure.Architecture.Clones;
 using Harness.Infrastructure.Architecture.Complexity;
+using Harness.Infrastructure.Architecture.Helm;
 using Harness.Infrastructure.Architecture.Metrics;
 using Harness.Infrastructure.Architecture.Mutations;
 using Harness.Infrastructure.Architecture.PackageFeeds;
@@ -65,12 +66,36 @@ public sealed partial class FindingSets(
         {
             found.AddRange(SyncOnly(read.Architecture?.Projects ?? [], found, stored));
         }
-        else if (read.Architecture is not null)
+        else
         {
-            found.AddRange(await SyncedAsync(reader, own, stored, providers, refreshed, token).ConfigureAwait(false));
-            found.AddRange(await PackageFindingsAsync(reader, token).ConfigureAwait(false));
+            var charts = ChartsAsync(reader, stored, token);
+            try
+            {
+                if (read.Architecture is not null)
+                {
+                    found.AddRange(
+                        await SyncedAsync(reader, own, stored, providers, refreshed, token).ConfigureAwait(false)
+                    );
+                    found.AddRange(await PackageFindingsAsync(reader, token).ConfigureAwait(false));
+                }
+            }
+            finally
+            {
+                await ((Task)charts).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            }
+
+            found.AddRange(await charts.ConfigureAwait(false));
         }
-        return (FindingStore.Merge(DeadCodeReader.WithoutUnusedProjects(found)), read.Architecture is not null);
+
+        // a repository that only deploys has findings too; so has one whose last chart is gone, until they are taken back
+        var known =
+            read.Architecture is not null
+            || stored.Any(one => one.Source.Tool is ChartProblems.Tool && one.Status is not "gone")
+            || root.Length > 0
+                && ArchitectureSections
+                    .Deployment(await reader.RepositoryAsync(Current, token).ConfigureAwait(false))
+                    .Length > 0;
+        return (FindingStore.Merge(DeadCodeReader.WithoutUnusedProjects(found)), known);
     }
 
     /// <summary>
@@ -119,7 +144,7 @@ public sealed partial class FindingSets(
 
     /// <summary>
     /// The stored findings a quick read cannot recompute: providers', clones', complexity, NuGet packages', stale
-    /// knowledge and published packages' unused code.
+    /// knowledge, charts' and published packages' unused code.
     /// </summary>
     private static IEnumerable<ArchitectureFinding> SyncOnly(
         IEnumerable<LayeredUnit> projects,
@@ -140,6 +165,7 @@ public sealed partial class FindingSets(
                     or "internal/packages"
                     or ComplexityReader.Measured
                     or SideEffectsReader.Tool
+                    or ChartProblems.Tool
             || f.Kind is "stale-knowledge"
             || f.Kind is "unused" && published.Contains(f.Project ?? "") && !have.Contains(f.Key)
         );
@@ -472,7 +498,7 @@ public sealed partial class FindingSets(
             var (found, known) = await ProjectAsync(database is null, null, null, token).ConfigureAwait(false);
             if (!known)
             {
-                return new([], "no .NET, Go or TypeScript/JavaScript project found here");
+                return new([], "no .NET, Go or TypeScript/JavaScript project and no Helm chart found here");
             }
 
             var annotated = database is null
@@ -635,7 +661,7 @@ public sealed partial class FindingSets(
                 if (known)
                 {
                     results.Add(new("project", new FindingStore(database).Take(commit, found, token)));
-                    WorkspaceInputs.Store(stamp, inputs is null ? null : inputs + " " + Now());
+                    WorkspaceInputs.Store(stamp, inputs is null || _chartsWait ? null : inputs + " " + Now());
                 }
             }
         }

@@ -1086,6 +1086,52 @@ changes nothing in the repository.
   `has_code` is whether there is source code besides tests, generated and vendored
   files and a chart's own `templates`, `files` and `charts`.
 
+### Problems of Helm charts
+
+A sync renders the repository's charts in their environments, with what is there
+and without the network, and records what is wrong with them as architecture
+findings. They are smells in Architecture › Structure, also of a repository with
+nothing but a chart, and in `architecture_findings` and `get_context`:
+
+| Finding | Default | What |
+| --- | --- | --- |
+| `chart-template` | problem | a template fails because of the chart: `required`, `fail`, a missing included template, wrong syntax. A note when only the chart's own values lack something and there is no other environment |
+| `chart-dependency` | warn | dependencies given as a version range without a `Chart.lock` or a chart in `charts/`, or a lock that no longer fits |
+| `chart-package` | warn | a chart at the repository's root without a `.helmignore`, so that tools' folders get into the package |
+| `chart-credential` | warn | what looks like a plain credential in `values.yaml` or an environment's value file |
+| `resource-reference` | warn | an Ingress, Service, autoscaler, workload … names something that is not in the rendered chart |
+| `container-image` | warn | an image with the tag `latest` or none, and no digest |
+| `container-resources` | info | a container without resource requests or limits |
+| `container-probe` | info | a workload behind a Service without a readiness probe |
+
+- **One finding per problem.** The same problem in several environments is one
+  finding that names them; workloads of one kind in one template are one finding,
+  and so are those of a packed dependency. Keys have files, kinds and names but no
+  line and no environment, so a mark survives an edit.
+- **Not reported:** Helm that harness's renderer does not support, and anything
+  only unknown because a dependency is not there or a limit was reached. References
+  are only judged in an environment that rendered as a whole.
+- **Meant to be elsewhere:** no finding for a reference that is optional, to
+  another namespace or a cluster-wide kind, to a Secret, to what another chart of
+  the repository declares, or to a name the values give under a key with
+  `existing` or `external` in it or beside `create: false`; nor when the chart has
+  resources of an operator that may make the target. Mark others by design.
+- **Left out:** charts in folders of tests, fixtures and examples; test hooks; an
+  image without a name or with an empty tag, which the deployment fills in; the
+  chart's own values when it has other environments.
+- **A credential is named by its key and file, never by its value,** in no finding, answer or log.
+  A place in a YAML file that harness ui or `architecture_findings`
+  (`snippets`) shows has the values of such keys replaced by `(hidden)`. It is a
+  guess by the key's name and the value's form: placeholders, references to
+  Secrets and SOPS values do not count.
+- **Time:** `timeout_ms` bounds all charts together, and one environment gets at most half of
+  what is left. A chart that fails or takes too long never fails the sync: its
+  findings of before stand, the sync's `Charts` line says so, and the next sync
+  tries again.
+
+`[architecture.deployment]` sets each level or switches a kind or all of it off
+(see *Configuration*).
+
 ### Helm chart dependencies
 
 A chart's `Chart.yaml` names the charts it needs, often without having them in
@@ -1281,6 +1327,18 @@ io = "info"                       # ... of file I/O
 network = "info"
 process = "info"
 database = "info"
+
+[architecture.deployment]         # problems of Helm charts, rendered by a sync without the network
+enabled = true                    # false: no chart is looked at
+timeout_ms = 10000                # what a sync may take for all charts and environments
+template = "problem"              # level of a template that fails: off, info, warn or problem
+dependency = "warn"               # ... of version ranges without a lock, or a lock that does not fit
+package = "warn"                  # ... of a chart at the root without a .helmignore
+credential = "warn"               # ... of what looks like a plain credential in a value file
+reference = "warn"                # ... of a reference to what is not in the chart
+image = "warn"                    # ... of an image with the tag latest or none
+resources = "info"                # ... of a container without requests or limits
+probe = "info"                    # ... of a workload behind a Service without a readiness probe
 
 [architecture.packages]           # NuGet, npm and pub upgrades and vulnerabilities (see Providers)
 enabled = true                    # false: no package source, npm registry, pub.dev or chart repository is read

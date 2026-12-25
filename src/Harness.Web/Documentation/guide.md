@@ -901,8 +901,16 @@ or first and opened by default when there is no code beside the chart.
   render: the chart itself stops there, it needs a chart that is not here, or
   harness's renderer cannot do it yet, which is no fault of the chart.
 
-The reference's *Helm charts: environments, resources and links* and *Helm chart
-dependencies* have the rules and limits.
+**Problems of a chart** are smells in Architecture › Structure, found by each
+sync: a template that fails, a dependency without a fixed version, a chart that
+would be packaged with the whole repository, a plain credential in a value file (named
+by its key, never shown), a reference to something that is not there, an image
+without a fixed tag, a container without requests, limits or a readiness probe.
+Mark one by design or make a task of it as usual. Harness does not change the
+chart. `[architecture.deployment]` sets the levels.
+
+The reference's *Helm charts: environments, resources and links*, *Problems of
+Helm charts* and *Helm chart dependencies* have the rules and limits.
 
 ## When something seems off
 

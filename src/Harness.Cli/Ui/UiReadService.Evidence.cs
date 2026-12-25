@@ -131,6 +131,11 @@ internal sealed partial class UiReadService
         };
         if (read.Architecture is not { } architecture)
         {
+            // what a repository only deploys has findings too (TASK-0307)
+            if (Live(project) && ArchitectureSections.Deployment(repository).Length > 0)
+            {
+                await AddFindingsAsync(result, project, root, id, read, inventory, token);
+            }
             return result;
         }
         if (architecture.Language is "dotnet")

@@ -248,7 +248,7 @@ public static class ContextRenderer
                 output["debug"] = ContextWire.Debug(gathered, Merged.Folded, Packed, _calls, _debugEntries);
             }
 
-            ContextFindings.Add(output, project?.Findings ?? [], full);
+            ContextFindings.Add(output, project?.Findings ?? [], request.Task, full);
             return output;
         }
 

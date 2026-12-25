@@ -75,10 +75,10 @@
               </Border>
             </StackPanel>
 
-            <TextBlock Name="Unknown" Classes="empty" IsVisible="{Binding !Known}" TextWrapping="Wrap"
+            <TextBlock Name="Unknown" Classes="empty" IsVisible="{Binding ShowUnknown}" TextWrapping="Wrap"
                        Text="No .NET solution or project, Go module or TypeScript project was found here, so there is no structure to show." />
 
-            <StackPanel Classes="section" Spacing="6" IsVisible="{Binding Known}">
+            <StackPanel Classes="section" Spacing="6" IsVisible="{Binding ShowSmells}">
               <TextBlock Classes="h3" Text="Smells" />
               <views:FindingsView Name="Findings" DataContext="{Binding Board}" />
             </StackPanel>

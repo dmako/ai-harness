@@ -185,6 +185,11 @@ internal sealed class SyncCommand(
             await output.WriteLineAsync($"Metrics   side effects {result.SideEffects}");
         }
 
+        if (result.Charts.Length > 0)
+        {
+            await output.WriteLineAsync($"Charts    {result.Charts}");
+        }
+
         if (result.MeasuringProblem.Length > 0)
         {
             await output.WriteLineAsync(

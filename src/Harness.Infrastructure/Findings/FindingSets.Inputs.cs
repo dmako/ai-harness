@@ -88,6 +88,9 @@ public sealed partial class FindingSets
             // and pub.dev's (TASK-0314)
             text.Append("pub ");
             text.Append(Architecture.PackageFeeds.PubMetadata.CacheFor(globalConfigurationPath).Stamp()).Append('\n');
+            // and the downloaded charts a chart is rendered with (TASK-0307)
+            text.Append("helm ");
+            text.Append(Architecture.Helm.Download.HelmChartCache.For(globalConfigurationPath).State()).Append('\n');
             Providers(text);
             return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
         }

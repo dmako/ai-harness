@@ -328,3 +328,10 @@ public sealed record HelmComparison(
     [JsonPropertyName("incomplete")]
     public bool Incomplete { get; init; }
 }
+
+/// <summary>The findings about what a repository deploys (TASK-0307).</summary>
+public static class DeploymentFindings
+{
+    /// <summary>The tool their source names.</summary>
+    public const string Tool = "internal/charts";
+}

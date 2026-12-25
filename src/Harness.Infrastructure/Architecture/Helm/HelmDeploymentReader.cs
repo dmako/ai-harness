@@ -61,14 +61,18 @@ public sealed class HelmRendered
             Changes = changes,
             Same = same,
             Secrets = secrets,
-            Incomplete = Incomplete(from.Deployment) || Incomplete(to.Deployment),
+            Incomplete = from.Incomplete || to.Incomplete,
         };
-
-        static bool Incomplete(HelmDeployment one) =>
-            one.Cut
-            || one.Failures.Count > 0
-            || one.Dependencies.Any(dependency => dependency.State is HelmDependencyStates.Missing);
     }
+
+    /// <summary>
+    /// Whether something is missing (a failed template, a missing dependency, a limit), so that a resource that is not
+    /// there may only be unknown.
+    /// </summary>
+    internal bool Incomplete =>
+        Deployment.Cut
+        || Deployment.Failures.Count > 0
+        || Deployment.Dependencies.Any(dependency => dependency.State is HelmDependencyStates.Missing);
 }
 
 /// <summary>
@@ -117,14 +121,27 @@ public sealed partial class HelmDeploymentReader(IHelmRenderer renderer, HelmCha
                 $"The chart in '{chart}' has no environment '{wanted}'.",
                 nameof(environment)
             );
-        var release = Release(info.Name);
+        return await RenderAsync(repository, info, found, new(), token).ConfigureAwait(false);
+    }
+
+    /// <summary>One environment of a chart that <see cref="HelmEnvironments.Find"/> gave.</summary>
+    internal async Task<HelmRendered> RenderAsync(
+        AnalysisRepository repository,
+        HelmChartInfo info,
+        HelmEnvironment environment,
+        HelmLimits limits,
+        CancellationToken token
+    )
+    {
+        var (chart, release) = (info.Path, Release(info.Name));
         var dependencies = new HelmDependencyReader(cache).Resolve(
             repository,
             new(chart)
             {
-                ValueFiles = found.ValueFiles,
+                ValueFiles = environment.ValueFiles,
                 ReleaseName = release,
                 Namespace = Namespace,
+                Limits = limits,
             },
             token
         );
@@ -141,7 +158,7 @@ public sealed partial class HelmDeploymentReader(IHelmRenderer renderer, HelmCha
             .. rendered.Failures.Concat(dependencies.Report.Failures).Concat(set.Failures).Distinct(),
         ];
         return new(
-            new(chart, found)
+            new(chart, environment)
             {
                 Release = release,
                 Namespace = set.Namespace,

@@ -23,7 +23,10 @@ public sealed class ContextFindingsTests
             }
         );
 
-    private static Dictionary<string, object?> Run(int budget, params FindingContextGroup[] groups)
+    private static Dictionary<string, object?> Run(int budget, params FindingContextGroup[] groups) =>
+        Run("change it", budget, groups);
+
+    private static Dictionary<string, object?> Run(string task, int budget, params FindingContextGroup[] groups)
     {
         Dictionary<string, object?> output = new()
         {
@@ -34,7 +37,7 @@ public sealed class ContextFindingsTests
                 new() { ["path"] = "web/x.ts" },
             },
         };
-        ContextFindings.Add(output, groups, budget);
+        ContextFindings.Add(output, groups, task, budget);
         return output;
     }
 
@@ -141,6 +144,25 @@ public sealed class ContextFindingsTests
             .Select(f => f.GetValueOrDefault("mark"))
             .Should()
             .Equal("by design: why", "back for review (grew); by design: why", "task T-1", null);
+    }
+
+    /// <summary>A template is hardly ever among the context's code, so the task decides (TASK-0307).</summary>
+    [Theory]
+    [InlineData("set limits in deploy/templates/web.yaml", true)]
+    [InlineData("set limits in web.yaml", true)]
+    [InlineData("clean up deploy/", true)]
+    [InlineData("release the Helm chart", true)]
+    [InlineData("draw a chart of the sales", false)]
+    public void AChartsFindingIsSeenByATaskAboutTheChart(string task, bool seen)
+    {
+        var chart = Note("chart", "deploy", "deploy/templates/web.yaml (Deployment web)") with
+        {
+            Source = new("harness", DeploymentFindings.Tool),
+        };
+        var output = Run(task, 100_000, new FindingContextGroup("project", "", [chart, Note("code", "other")]));
+        output.ContainsKey("findings").Should().Be(seen);
+        var only = Run(task, 100_000, new FindingContextGroup("project", "", [chart]));
+        Seen(only).Should().Equal(["chart deploy/templates/web.yaml"], "there is nothing but the chart");
     }
 
     [Fact]

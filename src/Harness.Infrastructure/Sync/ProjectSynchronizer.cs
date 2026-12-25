@@ -24,6 +24,9 @@ public sealed record ProjectSyncResult(
     /// <summary>What the sync did to the potential side effects (TASK-0283); empty when no provider answers.</summary>
     public string SideEffects { get; init; } = "";
 
+    /// <summary>What the sync did to the problems of Helm charts (TASK-0307); empty without a chart.</summary>
+    public string Charts { get; init; } = "";
+
     /// <summary>Whether files wait for the background measurer (TASK-0301).</summary>
     public bool Waits { get; init; }
 
@@ -80,6 +83,7 @@ public sealed class ProjectSynchronizer(
         IReadOnlyList<Harness.Infrastructure.Findings.FindingSync> findings = [];
         var metrics = "";
         var sideEffects = "";
+        var charts = "";
         var waits = false;
         // Harness's own work runs while the providers refresh; only its provider questions wait (TASK-0104).
         async Task AlongsideAsync(Task<IReadOnlyList<Harness.Core.Sync.ProviderOutcome>> refreshed)
@@ -103,6 +107,7 @@ public sealed class ProjectSynchronizer(
                 .ConfigureAwait(false);
             metrics = sets.ComplexitySummary;
             sideEffects = sets.SideEffectsSummary;
+            charts = sets.ChartsSummary;
             waits = sets.Waits;
         }
 
@@ -138,6 +143,7 @@ public sealed class ProjectSynchronizer(
             Findings = findings,
             Metrics = metrics,
             SideEffects = sideEffects,
+            Charts = charts,
             Waits = waits,
             Knowledge = knowledge,
         };
