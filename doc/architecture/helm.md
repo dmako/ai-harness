@@ -30,7 +30,8 @@ added; the projects whose behaviour the code follows are in
 | `unknown` | it cannot be told whose fault it is, such as rendered text that is not YAML |
 
 Only `chart` blames the chart. Rendered text can hold secrets: it is never logged
-or cached, and a manifest does not print its text.
+or cached, and a manifest does not print its text. Reasons do not quote values that
+may be secret.
 
 ## Untrusted input
 
@@ -65,6 +66,34 @@ this computer knows are checked.
 
 Only the chart's own dependencies are downloaded, as helm does; one that a
 dependency lacks stays missing.
+
+## Environments, resources and links
+
+- `HelmEnvironments` finds the environments from the files beside a chart; the
+  reference's *Helm charts: environments, resources and links* has the rules.
+- `HelmDeploymentReader` is the way in: it finds the environment by its id, takes
+  the cached dependencies, renders and reads the result. `UiReadService.Helm`
+  answers from it.
+- [`Architecture/Kubernetes`](../../src/Harness.Infrastructure/Architecture/Kubernetes)
+  turns YAML documents into resources (`KubernetesReader`), links (`KubernetesLinker`)
+  and a comparison (`KubernetesComparer`). It takes a file's name and a text and knows
+  nothing of charts, so that plain manifests can use it.
+- `ViewCache.HelmAsync` keeps the last 12 results, at most 64 MB, in memory. The key is
+  the repository's HEAD and working tree, the chart, the environment and
+  `HelmChartCache.State()`. Requests for the same one share a render, which is
+  cancelled when the last of them is closed (`SharedResults`).
+
+**Secrets.** `KubernetesSecrets.Clean` copies a document without the values of
+Secrets before anything else sees it. Facts, links and the YAML answered are made
+from that copy: the YAML is written anew, so comments are gone too, keys are sorted and
+numbers look as `toYaml` writes them. `HelmReasons` keeps values that may be secret
+out of the failures of a render: values under names such as `password`, those of
+rendered Secrets and, for a template that mentions a Secret, any value. Text that
+is also in the templates is the chart's own and stays. A message about YAML never
+quotes it.
+
+To support another kind, add it to `KubernetesKinds` with its group; for its
+references add a case to `KubernetesLinker` and one to `KubernetesReaderTests.References`.
 
 ## Differences from helm
 

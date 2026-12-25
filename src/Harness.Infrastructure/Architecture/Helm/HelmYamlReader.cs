@@ -69,7 +69,13 @@ internal sealed partial class HelmYamlReader
         {
             return _anchors.TryGetValue(alias.Value.Value, out var known)
                 ? known
-                : throw HelmException.Chart($"the YAML uses the anchor '{alias.Value.Value}' without defining it");
+                : throw HelmException.Chart(
+                    // its name is not given: it may be a password that starts with an asterisk and lacks its quotes
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"the YAML uses an anchor at line {alias.Start.Line} without defining it; text that starts with * needs quotes"
+                    )
+                );
         }
 
         if (_parser.TryConsume<Scalar>(out var scalar))

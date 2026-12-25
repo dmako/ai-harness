@@ -1004,6 +1004,81 @@ are.
 - **Doctor:** `pub-registry` checks, for a project with a `pubspec.yaml`,
   that pub.dev answers an empty search, which names no package.
 
+### Helm charts: environments, resources and links
+
+harness ui's server renders a repository's charts itself, without `helm`, a
+cluster or the network, and answers what a chart deploys in each environment. It
+changes nothing in the repository.
+
+- **Environments** are found from the files in the chart's folder. Each is used
+  over the chart's own `values.yaml`:
+
+  | Found | Environment | Value files |
+  |---|---|---|
+  | always | `default` | none |
+  | `values-dev.yaml`, `values.dev.yaml` (or `.yml`) | `dev` | that file |
+  | a folder `dev/` of value files | `dev` | all YAML files directly in it, by name |
+  | a folder `ephemeral/` with only `base.yaml` | `ephemeral`, over `dev` | those of `dev/`, then its own |
+
+- **A folder counts** when at least one of its files sets a top-level value
+  that the chart knows: from `values.yaml`, from `.Values.…` in its templates,
+  or a dependency's name. Not taken: folders starting with a dot, `templates`,
+  `charts`, `crds`, another chart, folders with Kubernetes manifests, and
+  folders that a template reads with `.Files`.
+- **A layer:** a folder whose files are all called `base`, `common`, `shared`,
+  `default(s)`, `layer`, `overlay` or `override(s)` is only a part. It is put over
+  the folder it shares most keys with (at least half of its own), and its
+  `kind` is `layer`. When no folder fits, it is an environment like any other.
+  Values that a deployment tool adds on top are not known to harness, so an
+  environment that is switched on there can look empty here.
+- **Names:** the release is named after the chart and installed in the namespace
+  `default`; the real ones are not in the repository.
+- **Resources:** each has its kind, name, namespace, template, facts (images,
+  replicas, ports, hosts, keys and so on) and a `group`: `entry`, `service`,
+  `workload`, `configuration`, `storage`, `access` or `other`. `known` is false
+  for a kind harness does not know. `origin` is `declared`, `made` (another
+  resource creates it, such as the Secret of an ExternalSecret) or `external`
+  (only referred to). The `id` is the same in every environment.
+- **Links** go from the resource that names or selects to the other one:
+
+  | `kind` | From | To |
+  |---|---|---|
+  | `routes` | Ingress, Traefik's IngressRoute (TCP, UDP) and TraefikService, routes of the Gateway API | Service, TraefikService, Middleware, Gateway |
+  | `selects` | Service | workloads its labels fit |
+  | `uses` | workload, entry, account, ExternalSecret, Certificate, volume claim | ConfigMap, Secret, volume claim, ServiceAccount, secret store, issuer, volume |
+  | `scales` | HorizontalPodAutoscaler, VerticalPodAutoscaler, KEDA's ScaledObject | its target |
+  | `protects`, `restricts` | PodDisruptionBudget, NetworkPolicy | workloads they select |
+  | `binds` | RoleBinding, ClusterRoleBinding | role, ServiceAccount |
+  | `makes` | ExternalSecret, SealedSecret, Certificate, StatefulSet | Secret, volume claim |
+
+  A selector that fits nothing leads to an external `Pod` named by the selector.
+- **Secrets:** the values of a Secret are removed as soon as the chart is
+  rendered, before anything is kept or answered; its keys stay with
+  `(hidden)`. This covers Secrets in lists, in other resources and in text,
+  templates of an ExternalSecret or SealedSecret, and kubectl's
+  `last-applied-configuration`. The reason of a failed template is left out when
+  it quotes a value that may be secret. Values in a ConfigMap, a container's
+  `env`, `args` or an annotation are shown as they are.
+- **Comparing** two environments names the resources added, removed and changed,
+  with the fields. That Secrets have the same keys is compared, but not
+  their values; `secrets` names those Secrets. `incomplete` says that a
+  failure or a missing dependency may explain a difference.
+- **Kept in memory** until the repository or the cache of downloaded charts
+  changes; nothing is written to disk.
+- **Limits:** 2,000 declared resources, 10,000 links and 4 MiB of YAML for one
+  resource; `cut` says that something is left out. A resource lists at most 50
+  images, ports, hosts or keys; its YAML has them all. A render takes at most 20
+  seconds.
+- **HTTP**, all under `/api/projects/{id}` and read-only:
+  - `GET helm` gives the charts with their environments;
+  - `GET helm/deployment?chart=<folder>&environment=<id>` gives resources, links,
+    dependencies, failures and notes, without YAML;
+  - `GET helm/resource?chart=…&environment=…&id=<resource>` gives one resource with
+    its YAML;
+  - `GET helm/compare?chart=…&from=<id>&to=<id>` compares two environments.
+
+  An environment is chosen by the `id` that `GET helm` lists; a path is refused.
+
 ### Helm chart dependencies
 
 A chart's `Chart.yaml` names the charts it needs, often without having them in

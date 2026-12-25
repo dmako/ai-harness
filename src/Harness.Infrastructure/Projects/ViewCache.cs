@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json.Nodes;
+using Harness.Infrastructure.Architecture.Helm;
 using Harness.Infrastructure.Architecture.Metrics;
 using Harness.Infrastructure.Git;
 using Harness.Infrastructure.Storage;
@@ -28,6 +29,7 @@ public sealed class ViewCache(ProjectLifecycle lifecycle) : IDisposable
     private readonly ConcurrentDictionary<string, GitRepository?> _repositories = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Entry<object>> _analyses = new(StringComparer.Ordinal);
     private readonly Lock _analysisLock = new();
+    private readonly SharedResults<HelmRendered> _helm = new(12, 64 * 1024 * 1024, one => one.Size);
     private long _clock;
 
     private sealed record Entry(string Key, JsonNode Value)
@@ -92,6 +94,32 @@ public sealed class ViewCache(ProjectLifecycle lifecycle) : IDisposable
         }
 
         return value;
+    }
+
+    /// <summary>
+    /// What a chart deploys in one environment (TASK-0305), kept while the project's HEAD and working tree and the
+    /// cache of downloaded charts are unchanged. Requests that come together render once, and a render that nobody
+    /// waits for any more is cancelled.
+    /// </summary>
+    /// <param name="project">The project the chart is in.</param>
+    /// <param name="name">The chart and the environment.</param>
+    /// <param name="charts">The state of the cache of downloaded charts.</param>
+    /// <param name="render">Renders it.</param>
+    /// <param name="token">Ends this request's waiting.</param>
+    public async Task<HelmRendered> HelmAsync(
+        ViewMember project,
+        string name,
+        string charts,
+        Func<CancellationToken, Task<HelmRendered>> render,
+        CancellationToken token
+    )
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        // the key is taken before rendering: a change while it runs makes the next request render again
+        var key = await TreesKeyAsync([project], token).ConfigureAwait(false) + '\n' + charts;
+        return await _helm
+            .GetAsync(project.Id + '\n' + project.Root + '\n' + name, key, render, token)
+            .ConfigureAwait(false);
     }
 
     public int Count => _entries.Count;

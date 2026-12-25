@@ -2,13 +2,15 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using Harness.Core.Architecture;
 using Harness.Infrastructure.Architecture.Helm.Engine;
+using Harness.Infrastructure.Architecture.Kubernetes;
 
 namespace Harness.Infrastructure.Architecture.Helm;
 
 /// <summary>
 /// Renders charts with harness's own evaluator of Go templates (<see cref="TemplateRun"/>), which follows Helm
 /// <see cref="HelmObjects.HelmVersion"/>. It starts no program and opens no connection, and a template sees only what
-/// <see cref="HelmChartReader"/> loaded. Nothing rendered is logged or kept.
+/// <see cref="HelmChartReader"/> loaded. Nothing rendered is logged or kept, and the reasons of failures quote no value
+/// that may be secret (<see cref="HelmReasons"/>).
 /// </summary>
 public sealed class HelmRenderer : IHelmRenderer
 {
@@ -94,6 +96,9 @@ public sealed class HelmRenderer : IHelmRenderer
         private readonly GoStruct _capabilities = HelmObjects.Capabilities();
         private readonly List<HelmManifest> _manifests = [];
         private readonly List<HelmFailure> _failures = [];
+
+        /// <summary>The values of rendered Secrets, only to keep them out of the reasons of failures.</summary>
+        private readonly HashSet<string> _secrets = new(StringComparer.Ordinal);
         private int _output;
         private int _rendered;
 
@@ -133,7 +138,7 @@ public sealed class HelmRenderer : IHelmRenderer
 
             return new(
                 [.. _manifests.OrderBy(manifest => manifest.Template, StringComparer.Ordinal)],
-                [.. _failures.OrderBy(failure => failure.File, StringComparer.Ordinal)]
+                [.. Reasons().OrderBy(failure => failure.File, StringComparer.Ordinal)]
             )
             {
                 Dependencies = _prepared.Dependencies,
@@ -141,6 +146,22 @@ public sealed class HelmRenderer : IHelmRenderer
                 Notes = [.. reader.Notes, .. Notes()],
             };
         }
+
+        private List<HelmFailure> Reasons() =>
+            _failures.Count is 0
+                ? []
+                : HelmReasons.Clean(
+                    _failures,
+                    _sources
+                        .Values.DistinctBy(source => source.File)
+                        .ToDictionary(
+                            source => source.File,
+                            source => GoText.Decode(source.Content),
+                            StringComparer.Ordinal
+                        ),
+                    _prepared.Values,
+                    _secrets
+                );
 
         private IEnumerable<string> Notes()
         {
@@ -295,9 +316,15 @@ public sealed class HelmRenderer : IHelmRenderer
                 number++;
                 try
                 {
-                    if (HelmYamlReader.Read(document, _budget) is not (null or Dictionary<string, object?>))
+                    var content = HelmYamlReader.Read(document, _budget);
+                    if (content is not (null or Dictionary<string, object?>))
                     {
                         throw HelmException.Unknown("it holds no fields");
+                    }
+
+                    if (document.Contains("secret", StringComparison.OrdinalIgnoreCase))
+                    {
+                        KubernetesSecrets.Collect(content, _secrets);
                     }
 
                     _manifests.Add(new(file, document));

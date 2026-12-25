@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Harness.Core.Architecture;
@@ -66,6 +67,39 @@ public sealed class HelmChartCache(string directory)
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Changes whenever a chart is added, removed or written again; a render that used the cache is good while it stays.
+    /// </summary>
+    public string State()
+    {
+        try
+        {
+            var folder = new DirectoryInfo(directory);
+            return folder.Exists
+                ? DigestOf(
+                    Encoding.UTF8.GetBytes(
+                        string.Join(
+                            '\n',
+                            folder
+                                .EnumerateFiles("*" + Extension, SearchOption.AllDirectories)
+                                .Select(file =>
+                                    string.Create(
+                                        CultureInfo.InvariantCulture,
+                                        $"{file.FullName}|{file.Length}|{file.LastWriteTimeUtc.Ticks}"
+                                    )
+                                )
+                                .Order(StringComparer.Ordinal)
+                        )
+                    )
+                )
+                : "none";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return "unreadable:" + Guid.NewGuid().ToString("N");
+        }
     }
 
     /// <summary>

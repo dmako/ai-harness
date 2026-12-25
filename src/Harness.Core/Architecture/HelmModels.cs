@@ -205,3 +205,126 @@ public sealed record HelmRenderResult(IReadOnlyList<HelmManifest> Manifests, IRe
     /// <summary>What was left out, such as a link that leads out of the chart.</summary>
     public IReadOnlyList<string> Notes { get; init; } = [];
 }
+
+/// <summary>What an environment is made of.</summary>
+public static class HelmEnvironmentKinds
+{
+    /// <summary>The chart's own <c>values.yaml</c> alone.</summary>
+    public const string Defaults = "defaults";
+
+    /// <summary>One value file beside the chart: <c>values-dev.yaml</c> or <c>values.dev.yaml</c>.</summary>
+    public const string File = "file";
+
+    /// <summary>A folder of value files beside the chart, used together.</summary>
+    public const string Folder = "folder";
+
+    /// <summary>A folder that only holds a layer (<c>base.yaml</c>), put over the folder it goes with.</summary>
+    public const string Layer = "layer";
+}
+
+/// <summary>A set of value files a chart can be rendered with, found in the repository.</summary>
+/// <param name="Id">
+/// Unique for the chart: <c>default</c>, the file's name (<c>values-dev.yaml</c>) or the folder's with a slash
+/// (<c>dev/</c>).
+/// </param>
+/// <param name="Name">For people: <c>dev</c>. A file and a folder can give the same one.</param>
+/// <param name="Kind">One of <see cref="HelmEnvironmentKinds"/>.</param>
+public sealed record HelmEnvironment(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("kind")] string Kind
+)
+{
+    /// <summary>The value files relative to the repository, applied in this order over the chart's <c>values.yaml</c>.</summary>
+    [JsonPropertyName("value_files")]
+    public IReadOnlyList<string> ValueFiles { get; init; } = [];
+
+    /// <summary>The id of the environment that a layer lies over.</summary>
+    [JsonPropertyName("over"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Over { get; init; }
+}
+
+/// <summary>A chart and what it can be rendered with; the first environment is always its defaults.</summary>
+public sealed record HelmChartView(
+    [property: JsonPropertyName("chart")] HelmChartInfo Chart,
+    [property: JsonPropertyName("environments")] IReadOnlyList<HelmEnvironment> Environments
+);
+
+/// <summary>The charts of a repository.</summary>
+public sealed record HelmChartList([property: JsonPropertyName("charts")] IReadOnlyList<HelmChartView> Charts);
+
+/// <summary>What a chart deploys in one environment: its resources and links, without their YAML.</summary>
+public sealed record HelmDeployment(
+    [property: JsonPropertyName("chart")] string Chart,
+    [property: JsonPropertyName("environment")] HelmEnvironment Environment
+)
+{
+    /// <summary>The release's name it was rendered with: the chart's name.</summary>
+    [JsonPropertyName("release")]
+    public string Release { get; init; } = "";
+
+    /// <summary>The namespace most resources are in; ids leave it out.</summary>
+    [JsonPropertyName("namespace")]
+    public string Namespace { get; init; } = "";
+
+    [JsonPropertyName("resources")]
+    public IReadOnlyList<KubernetesResource> Resources { get; init; } = [];
+
+    [JsonPropertyName("links")]
+    public IReadOnlyList<KubernetesLink> Links { get; init; } = [];
+
+    /// <summary>Whether there are more resources or links than harness lists.</summary>
+    [JsonPropertyName("cut")]
+    public bool Cut { get; init; }
+
+    [JsonPropertyName("dependencies")]
+    public IReadOnlyList<HelmDependency> Dependencies { get; init; } = [];
+
+    /// <summary>What a download of the missing ones would ask, as <see cref="HelmDependencyReport.Downloads"/>.</summary>
+    [JsonPropertyName("downloads")]
+    public IReadOnlyList<HelmDownloadHost> Downloads { get; init; } = [];
+
+    /// <summary>Templates and value files that failed, beside what did render.</summary>
+    [JsonPropertyName("failures")]
+    public IReadOnlyList<HelmFailure> Failures { get; init; } = [];
+
+    [JsonPropertyName("notes")]
+    public IReadOnlyList<string> Notes { get; init; } = [];
+}
+
+/// <summary>One declared resource with its YAML; the values of a Secret are hidden.</summary>
+public sealed record HelmResourceText(
+    [property: JsonPropertyName("resource")] KubernetesResource Resource,
+    [property: JsonPropertyName("yaml")] string Yaml
+)
+{
+    /// <summary>Whether the YAML is longer than harness answers; what is there is its beginning.</summary>
+    [JsonPropertyName("cut")]
+    public bool Cut { get; init; }
+}
+
+/// <summary>What differs between two environments of a chart.</summary>
+public sealed record HelmComparison(
+    [property: JsonPropertyName("chart")] string Chart,
+    [property: JsonPropertyName("from")] string From,
+    [property: JsonPropertyName("to")] string To
+)
+{
+    [JsonPropertyName("changes")]
+    public IReadOnlyList<KubernetesChange> Changes { get; init; } = [];
+
+    /// <summary>How many resources are in both and the same.</summary>
+    [JsonPropertyName("same")]
+    public int Same { get; init; }
+
+    /// <summary>Secrets that are in both: their keys were compared, but not their values, which harness does not keep.</summary>
+    [JsonPropertyName("secrets")]
+    public IReadOnlyList<string> Secrets { get; init; } = [];
+
+    /// <summary>
+    /// Whether something is missing on either side (a failed template, a missing dependency, a limit), so that a
+    /// difference may come from that.
+    /// </summary>
+    [JsonPropertyName("incomplete")]
+    public bool Incomplete { get; init; }
+}

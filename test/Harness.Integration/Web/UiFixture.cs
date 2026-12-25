@@ -157,6 +157,15 @@ internal sealed class UiFixture : IAsyncDisposable
         }
     }
 
+    /// <summary>Stops harness ui; everything it printed since it announced its address.</summary>
+    public async Task<string> StopAsync()
+    {
+        var output = _process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
+        _process.Kill(true);
+        await _process.WaitForExitAsync(TestContext.Current.CancellationToken);
+        return await output + await _errors;
+    }
+
     public async ValueTask DisposeAsync()
     {
         Client.Dispose();
