@@ -21,6 +21,18 @@ public sealed record HelmRenderRequest(string Chart)
     public IReadOnlyList<byte[]> Archives { get; init; } = [];
 
     public HelmLimits Limits { get; init; } = new();
+
+    /// <summary>Values put over those of <see cref="ValueFiles"/>, in this order.</summary>
+    internal IReadOnlyList<HelmLayer> Layers { get; init; } = [];
+
+    /// <summary>
+    /// A chart that is not in the repository but in a registry, as an application names it; then <see cref="Chart"/> is
+    /// its name.
+    /// </summary>
+    internal HelmDeclared? Remote { get; init; }
+
+    /// <summary>The packed chart of <see cref="Remote"/>, once it is there.</summary>
+    internal byte[]? Packed { get; init; }
 }
 
 /// <summary>What one render may use; a chart is untrusted data and may be written to never end.</summary>

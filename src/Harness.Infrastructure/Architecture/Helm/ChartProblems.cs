@@ -19,6 +19,12 @@ public sealed record ChartFindings(IReadOnlyList<ArchitectureFinding> Findings, 
     /// <summary>How many charts were looked at.</summary>
     public int Charts { get; init; }
 
+    /// <summary>How many applications of Argo CD were looked at.</summary>
+    public int Applications { get; init; }
+
+    /// <summary>How many folders of plain manifests were looked at.</summary>
+    public int Folders { get; init; }
+
     /// <summary>Whether one of before still stands: only a rendered chart could have confirmed it.</summary>
     public bool Stands(ArchitectureFinding before)
     {
@@ -122,9 +128,19 @@ public sealed partial class ChartProblems(
             found.AddRange(Credentials(repository, chart, token));
         }
 
+        var manifests = Manifests(repository, token);
+        var applications = Applications(repository, token);
+        found.AddRange(Credentials(manifests));
+        found.AddRange(Credentials(applications));
+        found.AddRange(Revisions(applications));
         if (!Renders())
         {
-            return new(found, unread) { Charts = charts.Count };
+            return new(found, unread)
+            {
+                Charts = charts.Count,
+                Applications = applications.Count,
+                Folders = manifests.Count,
+            };
         }
 
         List<Rendered> all = [];
@@ -155,8 +171,17 @@ public sealed partial class ChartProblems(
             found.AddRange(References(files, environments, declared));
         }
 
+        found.AddRange(manifests.SelectMany(Workloads));
+        // what a chart or an application elsewhere brings along is not known when it did not render
+        if (unread.Count is 0 && all.TrueForAll(one => one.Result is { Incomplete: false }))
+        {
+            found.AddRange(References(manifests, applications, declared));
+        }
+
         return new(found, unread)
         {
+            Applications = applications.Count,
+            Folders = manifests.Count,
             Charts = charts.Count + unread.Count(one => !charts.Exists(chart => chart.Folder == one)),
         };
     }
@@ -596,12 +621,7 @@ public sealed partial class ChartProblems(
         )
         {
             var (kind, place, workload) = group.Key;
-            var level = kind switch
-            {
-                KubernetesProblems.Image => settings.Image,
-                KubernetesProblems.Probe => settings.Probe,
-                _ => settings.Resources,
-            };
+            var level = Level(kind);
             if (!On(level))
             {
                 continue;
@@ -624,29 +644,8 @@ public sealed partial class ChartProblems(
                     $"{subject}: {Problem(kind, details)}"
                     + number
                     + In(environments, group.Select(one => one.Environment)),
-                Why = kind switch
-                {
-                    KubernetesProblems.Image =>
-                        "Which version runs depends on when a node pulled it: two pods can differ, and a rollback brings "
-                            + "nothing back.",
-                    KubernetesProblems.Probe =>
-                        "Its Service sends requests to a pod as soon as the container runs, so some fail with every "
-                            + "rollout and while it starts or is stuck.",
-                    _ =>
-                        "Without requests the scheduler places the pod blindly, and without a memory limit one container can "
-                            + "take a node down with everything on it.",
-                },
-                Fix =
-                    (dependency is null ? "" : "Set it through the dependency's values. ")
-                    + kind switch
-                    {
-                        KubernetesProblems.Image => "Give the image a version as its tag, or a digest.",
-                        KubernetesProblems.Probe =>
-                            "Add a readinessProbe that answers once the container can serve requests.",
-                        _ =>
-                            "Set resources.requests to what it usually takes, and at least a memory limit; a CPU limit is a "
-                                + "matter of taste.",
-                    },
+                Why = Why(kind),
+                Fix = (dependency is null ? "" : "Set it through the dependency's values. ") + Fix(kind),
                 Evidence = Bounded([
                     .. group
                         .GroupBy(one => (one.Problem.Resource.Id, one.Problem.Resource.File, one.Problem.Detail))
@@ -664,6 +663,48 @@ public sealed partial class ChartProblems(
             };
         }
     }
+
+    private string Level(string kind) =>
+        kind switch
+        {
+            KubernetesProblems.Image => settings.Image,
+            KubernetesProblems.Probe => settings.Probe,
+            _ => settings.Resources,
+        };
+
+    private static string Why(string kind) =>
+        kind switch
+        {
+            KubernetesProblems.Image =>
+                "Which version runs depends on when a node pulled it: two pods can differ, and a rollback brings "
+                    + "nothing back.",
+            KubernetesProblems.Probe =>
+                "Its Service sends requests to a pod as soon as the container runs, so some fail with every "
+                    + "rollout and while it starts or is stuck.",
+            _ => "Without requests the scheduler places the pod blindly, and without a memory limit one container can "
+                + "take a node down with everything on it.",
+        };
+
+    private static string Fix(string kind) =>
+        kind switch
+        {
+            KubernetesProblems.Image => "Give the image a version as its tag, or a digest.",
+            KubernetesProblems.Probe => "Add a readinessProbe that answers once the container can serve requests.",
+            _ => "Set resources.requests to what it usually takes, and at least a memory limit; a CPU limit is a "
+                + "matter of taste.",
+        };
+
+    private static string Broken(string link) =>
+        link switch
+        {
+            KubernetesLinkKinds.Routes => "Requests that come in there are answered with an error.",
+            KubernetesLinkKinds.Selects => "The Service has no pods to send requests to, so every one fails.",
+            KubernetesLinkKinds.Scales => "The autoscaler has nothing to scale.",
+            KubernetesLinkKinds.Protects or KubernetesLinkKinds.Restricts =>
+                "It protects nothing, while it looks as if it did.",
+            KubernetesLinkKinds.Binds => "The permissions it gives reach nobody.",
+            _ => "Its pods do not start until something else has made it.",
+        };
 
     private static string Problem(string kind, List<string> details) =>
         kind switch
@@ -734,16 +775,7 @@ public sealed partial class ChartProblems(
                     $"{problem.Resource.Kind} {Named(problem.Resource.Name)}: "
                     + problem.Detail
                     + In(environments, group.Select(one => one.Environment)),
-                Why = problem.Link switch
-                {
-                    KubernetesLinkKinds.Routes => "Requests that come in there are answered with an error.",
-                    KubernetesLinkKinds.Selects => "The Service has no pods to send requests to, so every one fails.",
-                    KubernetesLinkKinds.Scales => "The autoscaler has nothing to scale.",
-                    KubernetesLinkKinds.Protects or KubernetesLinkKinds.Restricts =>
-                        "It protects nothing, while it looks as if it did.",
-                    KubernetesLinkKinds.Binds => "The permissions it gives reach nobody.",
-                    _ => "Its pods do not start until something else has made it.",
-                },
+                Why = Broken(problem.Link),
                 Fix =
                     "Correct the name or the labels, or add what is missing to the chart. If it is made elsewhere, give its name "
                     + "in a value called existing… or external…, or mark it by design.",

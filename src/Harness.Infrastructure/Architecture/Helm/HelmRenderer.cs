@@ -33,7 +33,7 @@ public sealed class HelmRenderer : IHelmRenderer
     )
     {
         var file = request.Chart.Length is 0 ? "Chart.yaml" : $"{request.Chart}/Chart.yaml";
-        if (!repository.Files.Contains(file))
+        if (request.Packed is null && !repository.Files.Contains(file))
         {
             throw new ArgumentException($"There is no chart in '{request.Chart}'.", nameof(request));
         }
@@ -107,6 +107,14 @@ public sealed class HelmRenderer : IHelmRenderer
             _prepared = prepared;
             _budget = budget;
             _release = HelmObjects.Release(request.ReleaseName, request.Namespace);
+            foreach (var layer in request.Layers)
+            {
+                // nobody knows what an application's values are, so no reason of a failure quotes one
+                KubernetesSecrets.Collect(layer.Values, _secrets, secret: true);
+                KubernetesSecrets.Collect(layer.Text, _secrets, secret: true);
+                _secrets.UnionWith(layer.Parameters.Select(one => one.Value).Where(value => value.Length > 0));
+            }
+
             _run = new(budget)
             {
                 Absent = prepared

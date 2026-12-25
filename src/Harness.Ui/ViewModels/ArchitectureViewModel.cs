@@ -79,7 +79,8 @@ public sealed record UserRow(string Member, string Projects);
 /// A project's Architecture (app.js "architecture"): Structure, Layers, Packages, Complexity, Change coupling or Side
 /// effects by the address. Structure, Layers and Packages share what they read; Complexity loads on its own; Change
 /// coupling (which may start providers), Side effects and the deployment only once they are shown. Side effects are
-/// listed only for a project with C# code, the deployment (titled by what is deployed: Helm Chart) for one with a chart.
+/// listed only for a project with C# code, the deployment (titled by what is deployed: Helm Chart or Deployment) for one with a
+/// chart, applications or manifests.
 /// </summary>
 public sealed partial class ArchitectureViewModel : ObservableObject, IDisposable
 {
@@ -169,7 +170,7 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
 
     /// <summary>
     /// Which sections are listed, and which is shown for the address. Side effects are about C# code (TASK-0302) and
-    /// the deployment about charts (TASK-0306): without any, not listed, and an address of theirs leads to the first
+    /// the deployment about what is deployed (TASK-0306): without any, not listed, and an address of theirs leads to the first
     /// section. Until that is known they are listed only when addressed, so their tab does not come and go; where it
     /// cannot be known (a failed read, an older server) Side effects are listed. A repository that only deploys has its
     /// deployment first and Structure for its smells.
@@ -232,8 +233,8 @@ public sealed partial class ArchitectureViewModel : ObservableObject, IDisposabl
         };
 
     /// <summary>
-    /// What the deployment's section is called, by what the server says is deployed; charts are the only thing so far,
-    /// so they are what an address leads to before it has said so.
+    /// What the deployment's section is called, by what the server says is deployed; a chart, or only
+    /// applications and manifests. A chart is what an address leads to before it has said so.
     /// </summary>
     private static string TitleOf(string? deployment) => deployment is null or "helm" ? "Helm Chart" : "Deployment";
 
@@ -542,9 +543,15 @@ public sealed partial class StructureSection : SectionViewModel
         OnPropertyChanged(nameof(HasUses));
         if (!Known)
         {
-            Board.Okay = s.Snapshot is null
-                ? "The problems of charts are found by a sync."
-                : "✓ No problems found in the charts: what renders names nothing that is missing, and no value looks like a plain credential.";
+            Board.Okay = (s.Snapshot, s.Deployment) switch
+            {
+                (null, "kubernetes") => "The problems of applications and manifests are found by a sync.",
+                (null, _) => "The problems of charts are found by a sync.",
+                (_, "kubernetes") =>
+                    "✓ No problems found in the applications and manifests: they name nothing that is missing, and no value looks like a plain credential.",
+                _ =>
+                    "✓ No problems found in the charts: what renders names nothing that is missing, and no value looks like a plain credential.",
+            };
             Board.Show(ShowSmells ? s.Findings ?? [] : [], s.Snapshot, ShowSmells && s.Findings is not null);
             Dependencies.Show(null, null, null, null);
             return;

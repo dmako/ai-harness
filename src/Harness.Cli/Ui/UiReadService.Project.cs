@@ -38,6 +38,7 @@ internal sealed partial class UiReadService
             "helm/deployment" => await HelmDeploymentAsync(project, request, token),
             "helm/resource" => await HelmResourceAsync(project, request, token),
             "helm/compare" => await HelmCompareAsync(project, request, token),
+            "helm/links" => await HelmLinksAsync(project, token),
             "helm/dependencies" => await HelmDependenciesAsync(project, request, token),
             "agents/{key}/log" => AgentLog(project, request),
             "agent-models" => await AgentModelsAsync(project, request, token),

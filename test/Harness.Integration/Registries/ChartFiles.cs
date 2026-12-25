@@ -22,10 +22,26 @@ internal static class ChartFiles
         return output.ToArray();
     }
 
-    /// <summary>Puts a classic repository with one chart at a path of a server.</summary>
-    public static void Repository(ChartServer server, string path, string name, string version)
+    /// <summary>A chart to install, with one template.</summary>
+    public static byte[] Install(string name, string version, string template)
     {
-        var archive = Pack(name, version);
+        using var output = new MemoryStream();
+        using (var gzip = new GZipStream(output, CompressionLevel.Optimal, leaveOpen: true))
+        using (var tar = new TarWriter(gzip))
+        {
+            Add(tar, $"{name}/Chart.yaml", $"apiVersion: v2\nname: {name}\nversion: {version}\n");
+            Add(tar, $"{name}/templates/all.yaml", template);
+        }
+
+        return output.ToArray();
+    }
+
+    /// <summary>Puts a classic repository with one chart at a path of a server.</summary>
+    public static void Repository(ChartServer server, string path, string name, string version) =>
+        Repository(server, path, name, version, Pack(name, version));
+
+    public static void Repository(ChartServer server, string path, string name, string version, byte[] archive)
+    {
         server.Serve(
             path + "/index.yaml",
             $"entries:\n  {name}:\n  - version: {version}\n    digest: {HelmChartCache.DigestOf(archive)}\n    urls: [{name}-{version}.tgz]\n"

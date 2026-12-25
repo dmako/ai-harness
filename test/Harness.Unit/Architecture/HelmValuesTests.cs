@@ -211,7 +211,7 @@ public sealed class HelmValuesTests
 
     internal static HelmBudget Budget(HelmLimits? limits = null) => new(limits ?? new(), CancellationToken.None);
 
-    private static JsonNode? Json(object? value) =>
+    internal static JsonNode? Json(object? value) =>
         value switch
         {
             Dictionary<string, object?> table => new JsonObject(

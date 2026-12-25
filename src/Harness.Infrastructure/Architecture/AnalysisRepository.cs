@@ -140,6 +140,12 @@ public sealed class AnalysisRepository(string root, IReadOnlyList<string> files,
 
     private HashSet<string>? _listed;
 
+    private Kubernetes.ManifestIndex? _manifests;
+
+    /// <summary>Which files hold manifests and applications outside charts; looked for once, when first asked.</summary>
+    internal Kubernetes.ManifestIndex Manifests =>
+        LazyInitializer.EnsureInitialized(ref _manifests, () => Kubernetes.ManifestIndex.Read(this));
+
     internal string Resolve(string relative)
     {
         if (Path.IsPathRooted(relative) || relative.Length is 0)
@@ -229,7 +235,9 @@ public sealed class AnalysisRepository(string root, IReadOnlyList<string> files,
                 {
                     for (var at = 0; at < name.Length; at++)
                     {
-                        span[at] = char.IsUpper(name[at]) ? char.ToLowerInvariant(name[at]) : char.ToUpperInvariant(name[at]);
+                        span[at] = char.IsUpper(name[at])
+                            ? char.ToLowerInvariant(name[at])
+                            : char.ToUpperInvariant(name[at]);
                     }
                 }
             );

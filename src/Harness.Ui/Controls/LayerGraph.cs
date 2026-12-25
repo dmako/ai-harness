@@ -9,7 +9,8 @@ namespace Harness.Ui.Controls;
 
 /// <summary>
 /// A node of a layered graph: its id, words, a second line, a badge (users, or how it differs), its tooltip, and a
-/// <paramref name="State"/> (added, removed, changed) its badge is coloured by.
+/// <paramref name="State"/> (added, removed, changed) its badge is coloured by. A <paramref name="Detail"/> is a third
+/// line of a node in a graph with nodes of one size, which are all higher then.
 /// </summary>
 public sealed record GraphNode(
     string Id,
@@ -18,7 +19,8 @@ public sealed record GraphNode(
     string? Badge = null,
     string? Tip = null,
     string? Role = null,
-    string? State = null
+    string? State = null,
+    string? Detail = null
 );
 
 /// <summary>A row of the graph, labelled (tests, layer 2, …), its nodes left to right.</summary>

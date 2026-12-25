@@ -42,6 +42,7 @@ namespace Harness.Core.Serialization;
 [JsonSerializable(typeof(Harness.Core.Architecture.EvidenceSnippet))]
 [JsonSerializable(typeof(Harness.Core.Architecture.FindingSource))]
 [JsonSerializable(typeof(Harness.Core.Architecture.HelmChartList))]
+[JsonSerializable(typeof(Harness.Core.Architecture.ArgoProjectLinks))]
 [JsonSerializable(typeof(Harness.Core.Architecture.HelmComparison))]
 [JsonSerializable(typeof(Harness.Core.Architecture.HelmDeployment))]
 [JsonSerializable(typeof(Harness.Core.Architecture.HelmDependencyReport))]

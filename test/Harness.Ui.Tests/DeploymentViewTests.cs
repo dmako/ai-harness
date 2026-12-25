@@ -136,7 +136,7 @@ public sealed class DeploymentViewTests
                 .Environments.Select(e => e.Label)
                 .Should()
                 .Equal("default, the chart's own values", "dev", "prod", "preview, a layer over dev");
-            section.Charts.Select(c => c.Label).Should().Equal("shop, deploy/shop", "common, deploy/common, a library");
+            section.Picks.Select(c => c.Label).Should().Equal("shop, deploy/shop", "common, deploy/common, a library");
 
             // chosen in the combo itself
             View(window).FindControl<ComboBox>("EnvironmentPicker")!.SelectedIndex = 3;

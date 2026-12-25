@@ -46,15 +46,40 @@ public sealed partial class HelmChartDownloader
     /// <param name="hosts">The hosts the user agreed to, as <see cref="HelmDependencyReport.Downloads"/> named them.</param>
     /// <exception cref="HelmHostsException">A chart would come from a host that is not among them; nothing was sent.</exception>
     /// <exception cref="ArgumentException">There is no such chart.</exception>
-    public async Task<HelmDownloadReport> DownloadAsync(
+    public Task<HelmDownloadReport> DownloadAsync(
         AnalysisRepository repository,
         HelmRenderRequest request,
         IReadOnlyCollection<string> hosts,
         CancellationToken token
     )
     {
+        ArgumentNullException.ThrowIfNull(request);
+        return DownloadAsync(repository, [request], request.Chart, hosts, token);
+    }
+
+    /// <summary>
+    /// The same for an application: its charts of registries and what its local charts need. The application is read
+    /// from the repository, so whoever asks cannot name another address.
+    /// </summary>
+    public Task<HelmDownloadReport> DownloadApplicationAsync(
+        AnalysisRepository repository,
+        string application,
+        IReadOnlyCollection<string> hosts,
+        CancellationToken token
+    ) => DownloadAsync(repository, new Argo.ArgoDeployment(repository, application, token).Charts(), "", hosts, token);
+
+    /// <summary>The same for what several charts need together: the user agrees once, to the hosts of all of them.</summary>
+    /// <param name="about">What the report calls them.</param>
+    internal async Task<HelmDownloadReport> DownloadAsync(
+        AnalysisRepository repository,
+        IReadOnlyList<HelmRenderRequest> requests,
+        string about,
+        IReadOnlyCollection<string> hosts,
+        CancellationToken token
+    )
+    {
         var reader = new HelmDependencyReader(_cache);
-        var before = reader.Resolve(repository, request, token);
+        var before = reader.Resolve(repository, requests, about, token);
         var other = before.Report.Downloads.Select(one => one.Host).Except(hosts, StringComparer.OrdinalIgnoreCase);
         if (other.ToArray() is { Length: > 0 } unnamed)
         {
@@ -74,7 +99,7 @@ public sealed partial class HelmChartDownloader
             }
             catch (PackageSourceException error)
             {
-                problems[wanted.Index] = Problem(error);
+                problems[wanted.Index] = Problem(error, wanted);
             }
             catch (OperationCanceledException) when (!token.IsCancellationRequested)
             {
@@ -99,24 +124,27 @@ public sealed partial class HelmChartDownloader
             }
             catch (PackageSourceException error)
             {
-                problems[wanted.Index] = Problem(error);
+                problems[wanted.Index] = Problem(error, wanted);
             }
         }
 
-        var after = reader.Read(repository, request, token);
+        var after = reader.Resolve(repository, requests, about, token).Report;
+        // a chart that is there now can bring dependencies of its own along: each problem goes to its own chart
+        var places = before.Report.Dependencies.Select((one, index) => (one, index)).ToArray();
         return new(
             after with
             {
                 Dependencies =
                 [
-                    .. after.Dependencies.Select(
-                        (one, index) =>
-                            one.State is HelmDependencyStates.Missing && problems.TryGetValue(index, out var problem)
-                                ? one with
-                                {
-                                    Problem = problem,
-                                }
-                                : one
+                    .. after.Dependencies.Select(one =>
+                        one is { State: HelmDependencyStates.Missing, Problem: null }
+                        && Array.Find(places, place => problems.ContainsKey(place.index) && Same(place.one, one))
+                            is { one: not null } failed
+                            ? one with
+                            {
+                                Problem = problems[failed.index],
+                            }
+                            : one
                     ),
                 ],
             }
@@ -128,14 +156,27 @@ public sealed partial class HelmChartDownloader
         };
     }
 
-    private static HelmDependencyProblem Problem(PackageSourceException error) =>
-        new(
+    private static bool Same(HelmDependency one, HelmDependency other) =>
+        (one.Parent, one.Name, one.Alias, one.Range, one.Repository)
+        == (other.Parent, other.Name, other.Alias, other.Range, other.Repository);
+
+    private static HelmDependencyProblem Problem(PackageSourceException error, HelmWanted wanted)
+    {
+        var fix = error.Fix.Length > 0 ? error.Fix : "try again later, and check the network or proxy";
+        if (error.Kind is "unauthorized" && wanted.Source.By is not HelmSource.ChartFile)
+        {
+            // nothing can be put into charts/ of an application
+            fix = "use a repository that anybody may read; harness draws the chart only when it can download it";
+        }
+
+        return new(
             error.Kind,
             error.Kind is "tls" or "unreachable" or "unauthorized" or "invalid"
                 ? PackageSourceProblem.ReasonOf(error.Kind, error.Message)
                 : error.Message,
-            error.Fix.Length > 0 ? error.Fix : "try again later, and check the network or proxy"
+            fix
         );
+    }
 
     /// <summary>What a server says that wants to know who asks.</summary>
     internal static PackageSourceException Login(HelmAnswer answer) =>
@@ -291,7 +332,7 @@ public sealed partial class HelmChartDownloader
                 : throw new PackageSourceException(
                     "invalid",
                     $"{source.Shown} has no index.yaml",
-                    "check the repository's URL in Chart.yaml; an OCI registry starts with oci://"
+                    $"check the repository's URL in {source.By}; an OCI registry starts with oci://"
                 );
         }
 
@@ -385,7 +426,7 @@ public sealed partial class HelmChartDownloader
                 throw new PackageSourceException(
                     "version",
                     $"{wanted.Source.Shown} has no chart {wanted.Name}",
-                    "check its name and repository in Chart.yaml"
+                    $"check its name and repository in {wanted.Source.By}"
                 );
             }
 
@@ -406,18 +447,26 @@ public sealed partial class HelmChartDownloader
                 ?? throw Absent(wanted);
         }
 
-        private static PackageSourceException Absent(HelmWanted wanted) =>
-            wanted.Locked is { } locked
-                ? new(
-                    "version",
-                    $"{wanted.Source.Shown} does not have {wanted.Name} {locked}, which Chart.lock names",
-                    "run helm dependency update to lock a version that is there"
-                )
-                : new(
+        private static PackageSourceException Absent(HelmWanted wanted)
+        {
+            var by = wanted.Source.By;
+            if (wanted.Locked is not { } locked)
+            {
+                return new(
                     "version",
                     $"{wanted.Source.Shown} has no version of {wanted.Name} in the range {wanted.Range}",
-                    "check the range in Chart.yaml"
+                    $"check the range in {by}"
                 );
+            }
+
+            return new(
+                "version",
+                $"{wanted.Source.Shown} does not have {wanted.Name} {locked}, which {wanted.LockedBy} names",
+                by is HelmSource.ChartFile
+                    ? "run helm dependency update to lock a version that is there"
+                    : $"name a version that is there in {by}"
+            );
+        }
 
         /// <summary>
         /// Unpacks the chart in memory, as a render does, within its limits: what cannot be rendered later, leaves

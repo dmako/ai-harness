@@ -95,6 +95,32 @@ quotes it.
 To support another kind, add it to `KubernetesKinds` with its group; for its
 references add a case to `KubernetesLinker` and one to `KubernetesReaderTests.References`.
 
+## Applications and manifests
+
+A repository's Argo CD applications and plain manifests use the same reader, links,
+page and findings (TASK-0308).
+
+- `ManifestIndex` (in `Architecture/Kubernetes`) tells which files hold manifests or
+  applications by the bytes `apiVersion` and `kind` at the start of a line, without parsing
+  YAML. `AnalysisRepository.Manifests` makes it once per opened repository, as every
+  structure answer needs it: about 40 ms for 58,000 files, 326 of them YAML. A file of another
+  tool that has both fields goes into its lists (`Other`, `Tools`).
+- [`Architecture/Argo`](../../src/Harness.Infrastructure/Architecture/Argo): `ArgoReader` reads
+  the applications and decides what each source is, `ArgoFolder` which files Argo CD would
+  take from a folder, `ArgoDeployment` makes one set of resources from all sources of an application.
+  It names what it leaves out in the notes and has no HTTP client.
+- A chart of a registry becomes a `HelmRenderRequest` with `Remote` (what to download) and
+  `Layers` (value files, values and parameters in order). `HelmDependencyReader` and
+  `HelmChartDownloader` treat that chart as one more dependency, so hosts, checks and
+  the cache are the same. The page sends an application's id, never an address.
+- `ProjectCharts` matches charts with registered projects; the reference has the rule.
+  `GET helm/links` is a request of its own, as it reads the charts of all projects.
+- `ArgoSecrets` removes the values an application gives and logins in addresses, called by
+  `KubernetesSecrets.Clean`. `SecretLines` does the same by lines for a piece of a file that is
+  shown as somebody wrote it (`EvidenceSnippets`), and rather hides too much.
+- `ChartProblems.Manifests.cs` has the rules for a missing target in manifests: it stays silent
+  whenever the target may come from elsewhere.
+
 ## Problems as findings
 
 A sync turns what is wrong with the charts into architecture findings
@@ -126,10 +152,17 @@ Architecture › Helm Chart (`DeploymentSection` and `DeploymentView` in `Harnes
 draws those answers; the client reads no YAML.
 
 - `ArchitectureSections` decides on the server whether something is deployed
-  (`deployment` of the structure answer, today `helm` or empty) and whether there is
+  (`deployment` of the structure answer: `helm`, `kubernetes` for only applications or
+  manifests, or empty) and whether there is
   code. `ArchitectureViewModel.Arrange` lists the sections from it and `TitleOf` names
   this one, so another kind of deployment needs a value and a title there, not
   another page. Until the structure answer is there an address of the section waits.
+- `DeployedFrom` says what is shown: the overview, an application, a chart in an
+  environment, or a folder of manifests. The overview comes first when there are more
+  applications than charts, or no chart. It asks for nothing more than `GET helm`; its nodes are
+  links, and only the one pointed at shows its lines, as they pass behind the rows between.
+  `DeploymentSection` is split by concern: `.Choice`, `.Applications`, `.Graph`, `.Explain`,
+  `.Download`.
 - A choice goes into the address (`Route.Options`) and the preference
   `deployment.<project>`. Every new choice, and leaving the section, cancels the
   request before it, so that an old answer cannot replace a newer one. Leaving also

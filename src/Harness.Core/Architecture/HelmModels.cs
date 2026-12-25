@@ -250,16 +250,35 @@ public sealed record HelmChartView(
     [property: JsonPropertyName("environments")] IReadOnlyList<HelmEnvironment> Environments
 );
 
-/// <summary>The charts of a repository.</summary>
-public sealed record HelmChartList([property: JsonPropertyName("charts")] IReadOnlyList<HelmChartView> Charts);
+/// <summary>What a repository deploys: its charts, and beside them Argo CD applications and plain manifests (TASK-0308).</summary>
+public sealed record HelmChartList([property: JsonPropertyName("charts")] IReadOnlyList<HelmChartView> Charts)
+{
+    /// <summary>In the order Argo CD applies them: by sync wave, then by name.</summary>
+    [JsonPropertyName("applications")]
+    public IReadOnlyList<ArgoApplication> Applications { get; init; } = [];
 
-/// <summary>What a chart deploys in one environment: its resources and links, without their YAML.</summary>
+    [JsonPropertyName("manifests")]
+    public IReadOnlyList<ManifestFolder> Manifests { get; init; } = [];
+}
+
+/// <summary>
+/// What a chart deploys in one environment, an Argo CD application, or the manifests of a folder: the resources and
+/// links, without their YAML.
+/// </summary>
 public sealed record HelmDeployment(
     [property: JsonPropertyName("chart")] string Chart,
     [property: JsonPropertyName("environment")] HelmEnvironment Environment
 )
 {
-    /// <summary>The release's name it was rendered with: the chart's name.</summary>
+    /// <summary>The Argo CD application it is of, by its id; then there is no chart.</summary>
+    [JsonPropertyName("application"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Application { get; init; }
+
+    /// <summary>The folder of plain manifests it is of; then there is no chart.</summary>
+    [JsonPropertyName("manifests"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Manifests { get; init; }
+
+    /// <summary>The release's name it was rendered with: the chart's name; empty without a chart.</summary>
     [JsonPropertyName("release")]
     public string Release { get; init; } = "";
 

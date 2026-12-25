@@ -37,6 +37,13 @@ public sealed partial class DeployedPanel : ObservableObject
     public Capped<LinkedRow> UsedBy { get; } = new(8);
     public Capped<FieldRow> Fields { get; } = new(8);
 
+    /// <summary>What is shown comes from an application or plain manifests, so there is no chart to speak of.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FileHead))]
+    public partial bool Plain { get; set; }
+
+    public string FileHead => Plain ? "File" : "Template";
+
     /// <summary>The YAML in parts of <see cref="YamlLines"/> lines, as many as were asked for.</summary>
     public ObservableCollection<string> Yaml { get; } = [];
 
@@ -144,7 +151,10 @@ public sealed partial class DeployedPanel : ObservableObject
     {
         Origin = resource.Origin switch
         {
+            "external" when Plain =>
+                "It is named here but not declared: something else has to put it into the cluster.",
             "external" => "The chart names it but does not declare it: something else has to put it into the cluster.",
+            "made" when Plain => "Not written anywhere: another resource creates it in the cluster.",
             "made" => "Not written in the chart: another resource creates it in the cluster.",
             _ => null,
         };

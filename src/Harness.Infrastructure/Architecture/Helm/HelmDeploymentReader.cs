@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using Harness.Core.Architecture;
+using Harness.Infrastructure.Architecture.Argo;
 using Harness.Infrastructure.Architecture.Helm.Download;
 using Harness.Infrastructure.Architecture.Kubernetes;
 
@@ -86,15 +87,33 @@ public sealed partial class HelmDeploymentReader(IHelmRenderer renderer, HelmCha
     /// <summary>Failures and notes answered; the first ones say enough.</summary>
     private const int MostProblems = 200;
 
-    public HelmChartList Charts(AnalysisRepository repository, CancellationToken token) =>
-        new([
+    /// <summary>What the repository deploys: its charts, applications and folders of plain manifests.</summary>
+    public HelmChartList Charts(AnalysisRepository repository, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        return new([
             .. renderer
                 .Charts(repository)
                 .Select(chart => new HelmChartView(
                     chart,
                     HelmEnvironments.Find(repository, chart, new HelmBudget(new(), token))
                 )),
-        ]);
+        ])
+        {
+            Applications = [.. ArgoReader.Read(repository, new HelmBudget(new(), token)).Select(one => one.View)],
+            Manifests =
+            [
+                .. repository
+                    .Manifests.Manifests.GroupBy(file => file.Folder, StringComparer.Ordinal)
+                    .OrderBy(folder => folder.Key, StringComparer.Ordinal)
+                    .Select(folder => new ManifestFolder(
+                        folder.Key,
+                        folder.Count(),
+                        folder.Sum(file => file.Documents)
+                    )),
+            ],
+        };
+    }
 
     /// <param name="repository">The repository the chart is in.</param>
     /// <param name="chart">The chart's folder.</param>
@@ -167,19 +186,8 @@ public sealed partial class HelmDeploymentReader(IHelmRenderer renderer, HelmCha
                 Cut = set.Cut,
                 Dependencies = dependencies.Report.Dependencies,
                 Downloads = dependencies.Report.Downloads,
-                Failures = Bounded(
-                    failures,
-                    more =>
-                        new(
-                            "",
-                            HelmFailureKinds.Limit,
-                            string.Create(CultureInfo.InvariantCulture, $"{more} further failures are left out")
-                        )
-                ),
-                Notes = Bounded(
-                    [.. rendered.Notes.Select(note => KubernetesFields.Clip(note, 500))],
-                    more => string.Create(CultureInfo.InvariantCulture, $"{more} further notes are left out")
-                ),
+                Failures = Failures(failures),
+                Notes = Notes(rendered.Notes),
             },
             set
         );
@@ -217,7 +225,7 @@ public sealed partial class HelmDeploymentReader(IHelmRenderer renderer, HelmCha
         "CA1308:Normalize strings to uppercase",
         Justification = "Kubernetes takes names in lower case only."
     )]
-    private static string Release(string chart)
+    internal static string Release(string chart)
     {
         const int Most = 53;
         var name = NoName().Replace(chart.ToLowerInvariant(), "-").Trim('-');

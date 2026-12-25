@@ -12,6 +12,9 @@ public static class ArchitectureSections
     /// <summary>The repository has a Helm chart.</summary>
     public const string Helm = "helm";
 
+    /// <summary>It has Argo CD applications or plain Kubernetes manifests, and no chart.</summary>
+    public const string Kubernetes = "kubernetes";
+
     private const string ChartFile = "Chart.yaml";
 
     /// <summary>
@@ -62,11 +65,18 @@ public static class ArchitectureSections
         ".zig",
     };
 
-    /// <summary>What the repository deploys: <see cref="Helm"/>, or empty for nothing harness can draw.</summary>
+    /// <summary>
+    /// What the repository deploys: <see cref="Helm"/>, <see cref="Kubernetes"/>, or empty for nothing harness can draw.
+    /// </summary>
     public static string Deployment(AnalysisRepository repository)
     {
         ArgumentNullException.ThrowIfNull(repository);
-        return repository.Files.Any(IsChart) ? Helm : "";
+        if (repository.Files.Any(IsChart))
+        {
+            return Helm;
+        }
+
+        return repository.Manifests.Any ? Kubernetes : "";
     }
 
     /// <summary>

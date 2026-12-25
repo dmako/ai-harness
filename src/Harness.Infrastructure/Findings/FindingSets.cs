@@ -498,7 +498,10 @@ public sealed partial class FindingSets(
             var (found, known) = await ProjectAsync(database is null, null, null, token).ConfigureAwait(false);
             if (!known)
             {
-                return new([], "no .NET, Go or TypeScript/JavaScript project and no Helm chart found here");
+                return new(
+                    [],
+                    "no .NET, Go or TypeScript/JavaScript project, no Helm chart and no Kubernetes manifest found here"
+                );
             }
 
             var annotated = database is null

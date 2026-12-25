@@ -253,7 +253,8 @@ flight or next; and what needs a person, most urgent first. Then:
   Complexity (every function by cyclomatic complexity, the most
   complex named; exact C# values from roslyn-backed-mcp where a sync measured
   them, see Exact C# complexity) and Change coupling. A repository with a
-  Helm chart also gets Helm Chart (see Helm charts); without code of its own it
+  Helm chart also gets Helm Chart (see Helm charts), and one with only Argo CD
+  applications or Kubernetes manifests gets Deployment; without code of its own it
   shows only that and Structure.
 - **Knowledge:** the memories by type (the team's marked PROJECT, with
   Share with project or Withdraw from project on each card), what applies
@@ -901,16 +902,43 @@ or first and opened by default when there is no code beside the chart.
   render: the chart itself stops there, it needs a chart that is not here, or
   harness's renderer cannot do it yet, which is no fault of the chart.
 
+### Argo CD applications and Kubernetes manifests
+
+The same section shows the Argo CD applications and the plain Kubernetes
+manifests of a repository. It is called Helm Chart when there is a chart too, and
+Deployment when there is none. **Show** chooses what you see:
+
+- **Overview** has a box for everything: the applications in a row per sync wave,
+  in the order Argo CD syncs them, then the charts and the folders with
+  manifests. An application names its source with the version, and where it deploys to;
+  a green edge marks what comes from this repository. Point at one to see which
+  folder or chart it deploys, select it to open it.
+- **An application** shows its order, destination, sync policy and sources above
+  the graph of what it deploys: manifests and charts of this repository at once, a
+  chart of a registry after **Download**, with the values the application gives.
+  *Show its YAML* hides those values, as they may be secret. When the chart is one of
+  another project harness knows on this machine, a button opens that project's
+  Helm Chart.
+- **What is somewhere else,** such as another Git repository, is named and not
+  drawn: harness never fetches it. An ApplicationSet is listed, but
+  not the applications its generators make.
+- **Manifests** are grouped by folder and drawn like the resources of a chart. A Secret
+  shows its keys only. Chart templates, value files, workflows, compose files,
+  kustomizations and folders of tests and examples are not among them.
+
+### Problems
+
 **Problems of a chart** are smells in Architecture › Structure, found by each
 sync: a template that fails, a dependency without a fixed version, a chart that
 would be packaged with the whole repository, a plain credential in a value file (named
 by its key, never shown), a reference to something that is not there, an image
 without a fixed tag, a container without requests, limits or a readiness probe.
-Mark one by design or make a task of it as usual. Harness does not change the
-chart. `[architecture.deployment]` sets the levels.
+Applications and manifests are looked at in the same way; an application whose chart
+has no exact version (`*`, `1.x`) is one more. Mark one by design or make a task
+of it as usual. Harness changes none of them. `[architecture.deployment]` sets the levels.
 
-The reference's *Helm charts: environments, resources and links*, *Problems of
-Helm charts* and *Helm chart dependencies* have the rules and limits.
+The reference's *Helm charts: environments, resources and links*, *Argo CD
+applications and manifests*, *Problems of Helm charts* and *Helm chart dependencies* have the rules and limits.
 
 ## When something seems off
 

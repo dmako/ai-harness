@@ -10,11 +10,38 @@ namespace Harness.Infrastructure.Findings;
 
 public sealed partial class FindingSets
 {
-    /// <summary>What the sync did to the problems of Helm charts (TASK-0307); empty without a chart.</summary>
+    /// <summary>What the sync did to the problems of what the repository deploys (TASK-0307); empty without any.</summary>
     public string ChartsSummary { get; private set; } = "";
 
     /// <summary>Whether a chart was left out for want of time, so that the next sync has to look again.</summary>
     private bool _chartsWait;
+
+    private static string Counted(int number, string what) =>
+        string.Create(CultureInfo.InvariantCulture, $"{number} {what}{(number is 1 ? "" : "s")}");
+
+    /// <summary>What was looked at: a repository without applications and manifests is told only of its charts.</summary>
+    private static string Subjects(ChartFindings read)
+    {
+        List<string> parts = [];
+        if (read.Charts > 0 || read is { Applications: 0, Folders: 0 })
+        {
+            parts.Add(Counted(read.Charts, "chart"));
+        }
+
+        if (read.Applications > 0)
+        {
+            parts.Add(Counted(read.Applications, "application"));
+        }
+
+        if (read.Folders > 0)
+        {
+            parts.Add(Counted(read.Folders, "folder") + " of manifests");
+        }
+
+        return parts is [.. var first, var last] && first.Count > 0
+            ? $"{string.Join(", ", first)} and {last}"
+            : parts[0];
+    }
 
     /// <summary>
     /// Problems of the repository's Helm charts, if enabled. Whatever goes wrong with a chart never fails the sync:
@@ -48,7 +75,7 @@ public sealed partial class FindingSets
             _chartsWait = read.Unread.Count > 0;
             ChartsSummary = string.Create(
                 CultureInfo.InvariantCulture,
-                $"{read.Findings.Count} problem{(read.Findings.Count is 1 ? "" : "s")} in {read.Charts} chart{(read.Charts is 1 ? "" : "s")}, {Stopwatch.GetElapsedTime(start).TotalSeconds:0.0} s"
+                $"{Counted(read.Findings.Count, "problem")} in {Subjects(read)}, {Stopwatch.GetElapsedTime(start).TotalSeconds:0.0} s"
             );
             if (_chartsWait)
             {

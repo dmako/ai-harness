@@ -1,3 +1,4 @@
+using System.Text;
 using Harness.Core.Architecture;
 
 namespace Harness.Infrastructure.Architecture.Helm;
@@ -30,7 +31,12 @@ internal sealed class HelmValues(HelmBudget budget)
         HelmBudget budget
     )
     {
-        var chart = reader.Load(request.Chart);
+        var chart = request.Packed is { } packed
+            ? reader.Unpack(packed) with
+            {
+                Supplied = false,
+            }
+            : reader.Load(request.Chart);
         List<HelmChart> supplied = [.. request.Archives.Select(reader.Unpack)];
         var layering = new HelmValues(budget);
         Dictionary<string, object?> chosen = new(StringComparer.Ordinal);
@@ -39,9 +45,65 @@ internal sealed class HelmValues(HelmBudget budget)
             chosen = layering.Over(chosen, HelmChartReader.About(file, () => Read(repository, file, budget)));
         }
 
+        foreach (var layer in request.Layers)
+        {
+            chosen = layering.Over(chosen, Read(repository, chart, layer, budget));
+            if (layer.Parameters.Count > 0)
+            {
+                chosen = layering.Copy(chosen);
+                foreach (var parameter in layer.Parameters)
+                {
+                    parameter.Apply(chosen, budget);
+                }
+            }
+        }
+
         var active = layering.Activate(Supply(chart, supplied, 0), chosen, "", "");
         active = layering.Import(active);
         return new(active, layering.Coalesce(active, chosen), layering._dependencies);
+    }
+
+    private static Dictionary<string, object?> Read(
+        AnalysisRepository repository,
+        HelmChart chart,
+        HelmLayer layer,
+        HelmBudget budget
+    )
+    {
+        Dictionary<string, object?> none = new(StringComparer.Ordinal);
+        if (layer.Text is { } text)
+        {
+            try
+            {
+                return HelmYamlReader.Table(Encoding.UTF8.GetBytes(text), budget);
+            }
+            catch (HelmException error) when (error.Kind is not HelmFailureKinds.Limit)
+            {
+                // the reason can quote the text
+                throw HelmException.Unknown("the values in the application are not YAML that harness can read");
+            }
+        }
+
+        if (layer.File is { } file)
+        {
+            return layer.Optional && !repository.Files.Contains(file)
+                ? none
+                : HelmChartReader.About(file, () => Read(repository, file, budget));
+        }
+
+        if (layer.Inside is not { } inside || inside is "values.yaml")
+        {
+            return layer.Values ?? none;
+        }
+
+        if (chart.Files.TryGetValue(inside, out var content))
+        {
+            return HelmChartReader.About(inside, () => HelmYamlReader.Table(content, budget));
+        }
+
+        return layer.Optional
+            ? none
+            : throw new HelmException(HelmFailureKinds.Chart, "the chart has no such value file") { File = inside };
     }
 
     private static Dictionary<string, object?> Read(AnalysisRepository repository, string file, HelmBudget budget)

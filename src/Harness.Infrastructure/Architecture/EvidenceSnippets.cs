@@ -73,8 +73,9 @@ public static partial class EvidenceSnippets
         var lines = TextLines(repository, site, file);
         if (Path.GetExtension(file).ToUpperInvariant() is ".YAML" or ".YML" or ".TPL")
         {
-            // a finding about a value file must not show the credential it is about (TASK-0307)
-            lines = Kubernetes.PlainCredentials.Hide(lines);
+            // a finding about a value file must not show the credential it is about (TASK-0307), nor what
+            // a Secret beside it holds (TASK-0308)
+            lines = Kubernetes.SecretLines.Hide(Kubernetes.PlainCredentials.Hide(lines));
         }
 
         var function =

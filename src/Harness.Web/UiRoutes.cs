@@ -111,6 +111,7 @@ public static class UiRoutes
         "/api/projects/{id}/helm/resource",
         "/api/projects/{id}/helm/compare",
         "/api/projects/{id}/helm/dependencies",
+        "/api/projects/{id}/helm/links",
         "/api/knowledge",
         "/api/knowledge/memories/{mid}",
         "/api/machine",

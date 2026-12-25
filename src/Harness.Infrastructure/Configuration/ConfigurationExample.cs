@@ -90,9 +90,9 @@ public static partial class ConfigurationExample
         ),
         new(
             "architecture.deployment",
-            "problems of the repository's Helm charts, which a sync renders without the network",
+            "problems of the repository's Helm charts, Argo CD applications and manifests; a sync looks without the network",
             [
-                new("enabled", "true", "false: no chart is looked at"),
+                new("enabled", "true", "false: none of them is looked at"),
                 new("timeout_ms", "10000", "what a sync may take for all charts and environments"),
                 new(
                     "template",
@@ -101,11 +101,16 @@ public static partial class ConfigurationExample
                 ),
                 new("dependency", "\"warn\"", "a version range without a Chart.lock, or a lock that does not fit"),
                 new("package", "\"warn\"", "a chart at the repository's root without a .helmignore"),
-                new("credential", "\"warn\"", "what looks like a plain credential in a value file"),
+                new(
+                    "credential",
+                    "\"warn\"",
+                    "what looks like a plain credential in a value file, manifest or application"
+                ),
                 new("reference", "\"warn\"", "a Service, autoscaler, volume ... whose target is not in the chart"),
                 new("image", "\"warn\"", "an image with the tag latest or none"),
                 new("resources", "\"info\"", "a container without resource requests or limits"),
                 new("probe", "\"info\"", "a container behind a Service without a readiness probe"),
+                new("revision", "\"warn\"", "an Argo CD application whose chart has no exact version"),
             ]
         ),
         new(
@@ -366,6 +371,7 @@ public static partial class ConfigurationExample
                 "image",
                 "resources",
                 "probe",
+                "revision",
             ]
         ),
         ("providers", null),

@@ -1,14 +1,123 @@
+using System.Text.Json.Serialization;
+
 namespace Harness.Ui.Api;
 
 // What a repository deploys (UiReadService.Helm): GET /api/projects/{id}/helm, helm/deployment, helm/resource,
-// helm/compare, helm/dependencies, and POST helm/download. The server renders and reads the YAML; no answer has a value
+// helm/compare, helm/dependencies, helm/links, and POST helm/download. The server renders and reads the YAML; no answer has a value
 // of a Secret. All texts come from the charts: they are shown as plain text only.
 // Required members are always in the server's answer.
 
-/// <summary>GET …/helm: the repository's charts, each with the environments it can be rendered for.</summary>
+/// <summary>What can be asked for: a chart, an Argo CD application or a folder of manifests; the overview shows all.</summary>
+public enum DeployedKind
+{
+    None,
+    Overview,
+    Application,
+    Chart,
+    Manifests,
+}
+
+/// <summary>One thing that is deployed.</summary>
+/// <param name="Id">A chart's or manifests' folder (empty for the root) or an application's id; null for not said.</param>
+/// <param name="Environment">Of a chart, else null.</param>
+public readonly record struct DeployedFrom(DeployedKind Kind, string? Id, string? Environment = null)
+{
+    /// <summary>The parameters that name it in helm/deployment, helm/resource and helm/dependencies.</summary>
+    public string Query =>
+        Kind switch
+        {
+            DeployedKind.Application => "application=" + Uri.EscapeDataString(Id ?? ""),
+            DeployedKind.Manifests => "manifests=" + Uri.EscapeDataString(Id is null or "" ? "." : Id),
+            _ => $"chart={Uri.EscapeDataString(Id ?? "")}&environment={Uri.EscapeDataString(Environment ?? "")}",
+        };
+}
+
+/// <summary>
+/// GET …/helm: the repository's charts, each with the environments it can be rendered for, its Argo CD applications in
+/// the order of their sync waves, and the folders with plain manifests.
+/// </summary>
 public sealed class HelmCharts
 {
     public required IReadOnlyList<HelmChartEntry> Charts { get; init; }
+    public IReadOnlyList<ArgoApplication> Applications { get; init; } = [];
+    public IReadOnlyList<ManifestFolder> Manifests { get; init; } = [];
+}
+
+/// <summary>An Application or ApplicationSet of Argo CD.</summary>
+public sealed class ArgoApplication
+{
+    public required string Id { get; init; }
+    public required string Kind { get; init; }
+    public required string Name { get; init; }
+    public required string File { get; init; }
+    public string Project { get; init; } = "";
+    public int Wave { get; init; }
+
+    /// <summary>The cluster's name or address; empty when none is named.</summary>
+    public string Cluster { get; init; } = "";
+    public string Namespace { get; init; } = "";
+    public bool Automated { get; init; }
+    public bool Prune { get; init; }
+    public bool SelfHeal { get; init; }
+    public IReadOnlyList<ArgoSource> Sources { get; init; } = [];
+
+    /// <summary>The kinds of an ApplicationSet's generators.</summary>
+    public IReadOnlyList<string> Generators { get; init; } = [];
+
+    /// <summary>The ids of the applications its sources declare.</summary>
+    public IReadOnlyList<string> Deploys { get; init; } = [];
+
+    public bool IsSet => Kind is "ApplicationSet";
+}
+
+/// <summary>Where an application takes what it deploys from; a login of the address is not in it.</summary>
+public sealed class ArgoSource
+{
+    /// <summary>local, chart, values or external.</summary>
+    public required string Kind { get; init; }
+    public required string Repository { get; init; }
+    public string? Chart { get; init; }
+    public string Revision { get; init; } = "";
+    public string? Path { get; init; }
+
+    /// <summary>For a local one: chart, kustomize or manifests.</summary>
+    public string? Holds { get; init; }
+
+    /// <summary>It counts as local for its path alone: the address is another than this repository's.</summary>
+    public bool Assumed { get; init; }
+    public string? Ref { get; init; }
+    public IReadOnlyList<string> ValueFiles { get; init; } = [];
+
+    /// <summary>The application gives values of its own.</summary>
+    public bool Inline { get; init; }
+    public string? Note { get; init; }
+}
+
+/// <summary>A folder with manifests that belong to no chart.</summary>
+public sealed class ManifestFolder
+{
+    public required string Path { get; init; }
+    public int Files { get; init; }
+    public int Resources { get; init; }
+}
+
+/// <summary>GET …/helm/links: the applications whose chart is one of a project registered on this machine.</summary>
+public sealed class ArgoProjectLinks
+{
+    public required IReadOnlyList<ArgoProjectLink> Links { get; init; }
+}
+
+public sealed class ArgoProjectLink
+{
+    public required string Application { get; init; }
+
+    /// <summary>The source's place in the application.</summary>
+    public int Source { get; init; }
+    public required string Project { get; init; }
+    public required string Name { get; init; }
+
+    /// <summary>The chart's folder there.</summary>
+    public required string Chart { get; init; }
 }
 
 public sealed class HelmChartEntry
@@ -182,11 +291,20 @@ public sealed class HelmDependencyReport
     public IReadOnlyList<HelmFailure> Failures { get; init; } = [];
 }
 
-/// <summary>POST …/helm/download: the chart, its value files and the hosts the user agreed to.</summary>
+/// <summary>
+/// POST …/helm/download: the chart and its value files, or the application whose charts are wanted, and the hosts the
+/// user agreed to.
+/// </summary>
 public sealed class HelmDownloadRequest
 {
-    public required string Chart { get; init; }
-    public required IReadOnlyList<string> Values { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Chart { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Values { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Application { get; init; }
     public required IReadOnlyList<string> Hosts { get; init; }
 }
 

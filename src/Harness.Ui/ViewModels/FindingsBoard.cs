@@ -39,6 +39,7 @@ public static partial class Findings
             "container-resources" => "workloads without resource requests or limits",
             "container-probe" => "workloads without a readiness probe",
             "container-image" => "images without a fixed tag",
+            "application-revision" => "applications without a fixed chart version",
             _ => kind,
         };
 
@@ -65,6 +66,7 @@ public static partial class Findings
             "container-resources" => "one container can starve the others on its node",
             "container-probe" => "requests reach pods that are not ready",
             "container-image" => "nobody can say which version runs",
+            "application-revision" => "a new release reaches the cluster without a commit",
             _ => null,
         };
 

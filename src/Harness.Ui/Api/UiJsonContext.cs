@@ -65,6 +65,7 @@ namespace Harness.Ui.Api;
 [JsonSerializable(typeof(PackageTaskAnswer))]
 [JsonSerializable(typeof(FindingAction))]
 [JsonSerializable(typeof(HelmCharts))]
+[JsonSerializable(typeof(ArgoProjectLinks))]
 [JsonSerializable(typeof(Deployment))]
 [JsonSerializable(typeof(ResourceText))]
 [JsonSerializable(typeof(DeploymentComparison))]

@@ -29,6 +29,12 @@ public sealed partial class LayerGraph
 
     private const double StackedLabel = 22;
 
+    /// <summary>A uniform node's height where nodes have a third line.</summary>
+    private const double TallNode = 78;
+
+    /// <summary>Nodes wider than this say more than a name: on a phone they get the whole width, and more elsewhere.</summary>
+    private const double Wordy = 200;
+
     /// <summary>Room for a row's label beside its nodes, wide enough for "Configuration".</summary>
     private const double UniformLabel = 104;
 
@@ -39,7 +45,7 @@ public sealed partial class LayerGraph
     private const double FirstView = 700;
 
     /// <summary>Built beyond the view, so that a small scroll shows them at once.</summary>
-    private const double Ahead = NodeHeight + Gap;
+    private const double Ahead = TallNode + Gap;
 
     /// <summary>Nodes built in one go. One costs about 15 ms in the browser; the rest follow after input.</summary>
     private const int AtOnce = 8;
@@ -166,12 +172,12 @@ public sealed partial class LayerGraph
         var stacked = width < Stacked;
         var left = stacked ? 0 : UniformLabel;
         var room = Math.Max(80, width - left);
-        var least = Math.Min(room, stacked ? Math.Min(NodeWidth, (room - Gap) / 2) : NodeWidth);
+        var least = Math.Min(room, stacked && NodeWidth <= Wordy ? Math.Min(NodeWidth, (room - Gap) / 2) : NodeWidth);
         var columns = Math.Max(1, (int)((room + Gap) / (least + Gap)));
-        var size = new Size(
-            Math.Min(Math.Max(least, WidestNode), (room - ((columns - 1) * Gap)) / columns),
-            NodeHeight
-        );
+        var wide = stacked ? room : NodeWidth * 1.4;
+        var widest = NodeWidth > Wordy ? Math.Max(WidestNode, wide) : WidestNode;
+        var height = (Rows ?? []).Any(row => row.Nodes.Any(node => node.Detail is not null)) ? TallNode : NodeHeight;
+        var size = new Size(Math.Min(Math.Max(least, widest), (room - ((columns - 1) * Gap)) / columns), height);
         var y = 0.0;
         var at = 0;
         foreach (var nodes in (Rows ?? []).Select(row => row.Nodes))
@@ -187,7 +193,7 @@ public sealed partial class LayerGraph
                 var used = (inLine * (size.Width + Gap)) - Gap;
                 var start = left + (lines is 1 && !stacked ? Math.Max(0, (room - used) / 2) : 0);
                 var place = new Rect(
-                    new Point(start + (column * (size.Width + Gap)), y + (line * (NodeHeight + Gap))),
+                    new Point(start + (column * (size.Width + Gap)), y + (line * (height + Gap))),
                     size
                 );
                 if (_slotOf.TryAdd(nodes[i].Id, _slots.Count))
@@ -195,7 +201,7 @@ public sealed partial class LayerGraph
                     _slots.Add(new Slot(nodes[i], place));
                 }
             }
-            y += Math.Max(NodeHeight, (lines * (NodeHeight + Gap)) - Gap);
+            y += Math.Max(height, (lines * (height + Gap)) - Gap);
             _bands[at] = _bands[at] with { Place = new Rect(0, top, width, y - top) };
             at++;
             y += RowGap;
@@ -444,6 +450,11 @@ public sealed partial class LayerGraph
             Classes = { "small", "node-badge" },
             Margin = new Thickness(6, 0, 0, 0),
         };
+        private readonly TextBlock _detail = new()
+        {
+            Classes = { "small", "muted" },
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
         private string? _role;
         private string? _state;
 
@@ -456,6 +467,7 @@ public sealed partial class LayerGraph
             var text = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
             text.Children.Add(_label);
             text.Children.Add(second);
+            text.Children.Add(_detail);
             Button = new Button
             {
                 Content = new NodeFrame { Child = text },
@@ -475,13 +487,18 @@ public sealed partial class LayerGraph
             _label.Text = node.Label;
             _meta.Text = node.Meta;
             _badge.Text = node.Badge;
+            _detail.Text = node.Detail;
+            _detail.IsVisible = node.Detail is not null;
             _badge.IsVisible = node.Badge is { Length: > 0 };
             Swap(ref _role, node.Role is { } role ? "role-" + role : null);
             Swap(ref _state, node.State is { } state ? "is-" + state : null);
             ToolTip.SetTip(Button, node.Tip ?? node.Label);
             AutomationProperties.SetName(
                 Button,
-                string.Join(' ', new[] { node.Meta, node.Label, node.Badge }.Where(part => part is { Length: > 0 }))
+                string.Join(
+                    ' ',
+                    new[] { node.Meta, node.Label, node.Badge, node.Detail }.Where(part => part is { Length: > 0 })
+                )
             );
         }
 

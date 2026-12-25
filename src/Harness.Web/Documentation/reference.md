@@ -1082,16 +1082,69 @@ changes nothing in the repository.
   `#/p/{id}/architecture/deployment?chart=<folder>&environment=<id>&compare=<id>`
   (`chart` only when there are several). A choice that no longer exists gives way
   to the first one, and the page says so. `GET structure` says when it is listed:
-  `deployment` is `helm` when the repository has a `Chart.yaml`, else empty;
+  `deployment` is `helm` when the repository has a `Chart.yaml`, `kubernetes` when it
+  has only applications or manifests (the page is then called Deployment), else empty;
   `has_code` is whether there is source code besides tests, generated and vendored
   files and a chart's own `templates`, `files` and `charts`.
+
+### Argo CD applications and manifests
+
+harness ui also reads the Argo CD applications and the Kubernetes manifests that
+belong to no chart. Reading them sends no request.
+
+- **Applications:** every `Application` and `ApplicationSet` in the repository's YAML
+  files, ordered by `argocd.argoproj.io/sync-wave` (0 without one), then by name. An
+  ApplicationSet is listed with the kinds of its generators and is not expanded.
+- **A source** is one of
+  - `local`: its `path` is a folder of this repository. Argo CD rules decide what it
+    `holds`: a chart, a kustomization or manifests (with `directory.recurse`, `include`
+    and `exclude`). When `repoURL` is another address than this repository's remotes, the
+    source is still taken from here and marked `assumed`. A path that leaves the
+    repository is never read;
+  - `chart`: a chart of a chart repository or an `oci://` registry (also written without
+    the scheme). It is drawn once it is in the cache of downloaded charts;
+  - `values`: it only lends value files to other sources (`ref`);
+  - `external`: anything else, such as another Git repository. It is named and never
+    fetched.
+- **Values** go over the chart's own in Argo CD's order: `valueFiles` (also
+  `$ref/path`, when that file is in this repository), then `valuesObject` or else
+  `values`, then `parameters`.
+- **Not done, and said in a note:** value files behind a URL, `fileParameters`, config
+  management plugins, jsonnet, and what a kustomization changes (patches, generators, images,
+  prefixes and so on: its files are shown as written; remote ones are left out).
+- **Manifests** are YAML documents with `apiVersion` and `kind`, grouped by folder.
+  Left out: hidden and vendored folders, folders of tests, fixtures and examples; a
+  chart's folder; value, compose and `kustomization` files; folders with nothing but
+  CustomResourceDefinitions; and configuration that a tool reads (k0sctl, kind, kubeadm,
+  a kubeconfig …), which a note names. A file that cannot be read is listed and the others count.
+- **Hidden values:** the values of Secrets as for a chart, and in an application's own
+  YAML everything under `valuesObject`, `values`, `parameters` and a plugin's `env`. A user
+  or password in an address is removed.
+- **The link to another project** is made when exactly one project registered on this machine
+  fits. For a chart of a registry its chart has the same name, and two of these three agree: the
+  owner (the first group of the project's Git remote is in the registry's address), the
+  domain, and the exact version. For a Git source the address is that project's
+  remote and the chart is at the path. The name alone makes no link.
+- **HTTP**, beside the calls above:
+  - `GET helm` also gives `applications` and `manifests` (folders with their numbers
+    of files and resources);
+  - `GET helm/deployment?application=<id>` or `?manifests=<folder>` (`.` for the root), and
+    `GET helm/resource` with the same parameter and `id`; `?application=<id>` without `id` is
+    the application's own YAML;
+  - `GET helm/dependencies?application=<id>`, and `POST helm/download` with
+    `{"application": "…", "hosts": […]}`, under the rules of *Helm chart dependencies*. The
+    addresses come from the application's file, never from the request;
+  - `GET helm/links` gives the links to other projects.
+- **The page's address** has `?show=overview`, `?application=<id>` or
+  `?manifests=<folder>`.
 
 ### Problems of Helm charts
 
 A sync renders the repository's charts in their environments, with what is there
 and without the network, and records what is wrong with them as architecture
 findings. They are smells in Architecture › Structure, also of a repository with
-nothing but a chart, and in `architecture_findings` and `get_context`:
+nothing but a chart, and in `architecture_findings` and `get_context`. Argo CD applications
+and plain manifests are looked at too:
 
 | Finding | Default | What |
 | --- | --- | --- |
@@ -1099,6 +1152,7 @@ nothing but a chart, and in `architecture_findings` and `get_context`:
 | `chart-dependency` | warn | dependencies given as a version range without a `Chart.lock` or a chart in `charts/`, or a lock that no longer fits |
 | `chart-package` | warn | a chart at the repository's root without a `.helmignore`, so that tools' folders get into the package |
 | `chart-credential` | warn | what looks like a plain credential in `values.yaml` or an environment's value file |
+| `application-revision` | warn | an application takes a chart without an exact version: none, `*` or a range such as `1.x`; a branch or tag of a Git source is none |
 | `resource-reference` | warn | an Ingress, Service, autoscaler, workload … names something that is not in the rendered chart |
 | `container-image` | warn | an image with the tag `latest` or none, and no digest |
 | `container-resources` | info | a container without resource requests or limits |
@@ -1119,6 +1173,13 @@ nothing but a chart, and in `architecture_findings` and `get_context`:
 - **Left out:** charts in folders of tests, fixtures and examples; test hooks; an
   image without a name or with an empty tag, which the deployment fills in; the
   chart's own values when it has other environments.
+- **In manifests** a missing target is reported only when the repository can be expected to
+  have it: every file of the folder was read, no kustomization is there or above, others of
+  the same kind are in that namespace, no file or chart of the repository declares it, and no
+  application may bring it from elsewhere. A credential in an example file (`.example`, `.sample`,
+  `.template`) or a SOPS file is none.
+- **Of an application** its own document is judged: its version, and what looks like a plain
+  credential in the values it gives. The chart it takes from a registry is not.
 - **A credential is named by its key and file, never by its value,** in no finding, answer or log.
   A place in a YAML file that harness ui or `architecture_findings`
   (`snippets`) shows has the values of such keys replaced by `(hidden)`. It is a
@@ -1328,8 +1389,8 @@ network = "info"
 process = "info"
 database = "info"
 
-[architecture.deployment]         # problems of Helm charts, rendered by a sync without the network
-enabled = true                    # false: no chart is looked at
+[architecture.deployment]         # problems of Helm charts, Argo CD applications and manifests; no network
+enabled = true                    # false: none of them is looked at
 timeout_ms = 10000                # what a sync may take for all charts and environments
 template = "problem"              # level of a template that fails: off, info, warn or problem
 dependency = "warn"               # ... of version ranges without a lock, or a lock that does not fit
@@ -1337,6 +1398,7 @@ package = "warn"                  # ... of a chart at the root without a .helmig
 credential = "warn"               # ... of what looks like a plain credential in a value file
 reference = "warn"                # ... of a reference to what is not in the chart
 image = "warn"                    # ... of an image with the tag latest or none
+revision = "warn"                 # ... of an application whose chart has no exact version
 resources = "info"                # ... of a container without requests or limits
 probe = "info"                    # ... of a workload behind a Service without a readiness probe
 

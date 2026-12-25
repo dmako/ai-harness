@@ -72,6 +72,12 @@ internal sealed partial class HelmVersionRange
     /// <summary>Whether Helm takes the text as a chart's version.</summary>
     public static bool IsVersion(string version) => ReadVersion(version) is not null;
 
+    /// <summary>Whether a range is one version with all its numbers, so that it never means another one.</summary>
+    public static bool IsExact(string range) => Exact().IsMatch(range) && IsVersion(range);
+
+    [GeneratedRegex(@"\Av?[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?\z", RegexOptions.CultureInvariant)]
+    private static partial Regex Exact();
+
     public static NpmVersion? ReadVersion(string version) => NpmVersion.Parse(Complete(version), loose: true);
 
     /// <summary>1.2 is 1.2.0: Helm completes a short version.</summary>

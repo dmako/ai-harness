@@ -17,16 +17,22 @@ internal static partial class KubernetesSecrets
     private const string LastApplied = "kubectl.kubernetes.io/last-applied-configuration";
 
     /// <param name="document">A document or an item of a list.</param>
-    public static Table Clean(Table document, HelmBudget budget) =>
-        Is(document)
-            ? Secret(document, budget)
-            : Map(
-                document,
-                budget,
-                KubernetesKinds.Api(document.Text("apiVersion"), "")
-                    is KubernetesKinds.ExternalSecrets
-                        or KubernetesKinds.SealedSecrets
-            );
+    public static Table Clean(Table document, HelmBudget budget)
+    {
+        if (Is(document))
+        {
+            return Secret(document, budget);
+        }
+
+        var clean = Map(
+            document,
+            budget,
+            KubernetesKinds.Api(document.Text("apiVersion"), "")
+                is KubernetesKinds.ExternalSecrets
+                    or KubernetesKinds.SealedSecrets
+        );
+        return ArgoSecrets.Is(clean) ? ArgoSecrets.Clean(clean, budget) : clean;
+    }
 
     public static bool Is(Table document) =>
         document.GetValueOrDefault("kind") is string kind

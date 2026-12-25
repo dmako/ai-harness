@@ -22,8 +22,8 @@ public sealed class StructureAnswer
     public bool? HasCsharp { get; init; }
 
     /// <summary>
-    /// What the repository deploys that can be drawn: helm (it has a chart), or empty for nothing; null from a server
-    /// that does not say.
+    /// What the repository deploys that can be drawn: helm (it has a chart), kubernetes (only applications of Argo CD or
+    /// plain manifests), or empty for nothing; null from a server that does not say.
     /// </summary>
     public string? Deployment { get; init; }
 

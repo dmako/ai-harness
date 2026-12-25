@@ -85,6 +85,47 @@ internal static partial class PlainCredentials
         }
     }
 
+    /// <summary>
+    /// The keys of a plain Secret whose values are a credential as it is written; none when they only stand for one, or
+    /// are encrypted.
+    /// </summary>
+    public static IReadOnlyList<string> InSecret(Table secret)
+    {
+        if (secret.ContainsKey("sops"))
+        {
+            return [];
+        }
+
+        return
+        [
+            .. Entries("stringData", text => text)
+                .Concat(Entries("data", Decoded))
+                .Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal),
+        ];
+
+        IEnumerable<string> Entries(string field, Func<string, string> read) =>
+            from pair in secret.Map(field) ?? []
+            let text = read(Text(pair.Value))
+            where Known(text) || (Strength(pair.Key) is not Word.None || File().IsMatch(pair.Key)) && !Placeholder(text)
+            select Shown(pair.Key);
+    }
+
+    private static string Decoded(string text)
+    {
+        var bytes = new byte[text.Length];
+        return Convert.TryFromBase64String(text.ReplaceLineEndings(""), bytes, out var count)
+            ? System.Text.Encoding.UTF8.GetString(bytes, 0, count)
+            : "";
+    }
+
+    /// <summary>Keys that hold a credential as a file.</summary>
+    [GeneratedRegex(@"\A(?:tls\.key|\.dockerconfigjson|\.dockercfg|ssh-privatekey|sshPrivateKey|kubeconfig)\z")]
+    private static partial Regex File();
+
+    /// <summary>Whether a value under this key looks like a credential.</summary>
+    public static bool Suspicious(string key, object? value) => Is(key, value);
+
     private static string Text(object? value) => value as string ?? KubernetesFields.Text(value);
 
     private static bool Is(string key, object? value)

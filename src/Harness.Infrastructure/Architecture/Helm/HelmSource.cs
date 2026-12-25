@@ -13,6 +13,11 @@ namespace Harness.Infrastructure.Architecture.Helm;
 /// <param name="Problem">Why there is no URL.</param>
 internal sealed record HelmSource(string Shown, Uri? Url, bool Registry, HelmDependencyProblem? Problem)
 {
+    public const string ChartFile = "Chart.yaml";
+
+    /// <summary>What names it: a <c>Chart.yaml</c>, or the application whose chart it is.</summary>
+    public string By { get; private init; } = ChartFile;
+
     private const string Oci = "oci://";
 
     /// <summary>The host as it is asked (an international name in its ASCII form), with a port that is not the usual one.</summary>
@@ -24,7 +29,9 @@ internal sealed record HelmSource(string Shown, Uri? Url, bool Registry, HelmDep
     public static string HostOf(Uri url) =>
         (url.HostNameType is UriHostNameType.IPv6 ? url.Host : url.IdnHost) + (url.IsDefaultPort ? "" : $":{url.Port}");
 
-    public static HelmSource Parse(string repository)
+    public static HelmSource Parse(string repository, string by = ChartFile) => Read(repository, by) with { By = by };
+
+    private static HelmSource Read(string repository, string by)
     {
         var text = repository.Trim();
         var shown = Strip(text);
@@ -32,8 +39,12 @@ internal sealed record HelmSource(string Shown, Uri? Url, bool Registry, HelmDep
         {
             return None(
                 shown,
-                "Chart.yaml names no repository for it, so it can only come from charts/",
-                "add its repository to Chart.yaml, or put the chart into charts/"
+                by is ChartFile
+                    ? "Chart.yaml names no repository for it, so it can only come from charts/"
+                    : $"{by} names no repository for it",
+                by is ChartFile
+                    ? "add its repository to Chart.yaml, or put the chart into charts/"
+                    : $"add its repository to {by}"
             );
         }
 
@@ -42,7 +53,7 @@ internal sealed record HelmSource(string Shown, Uri? Url, bool Registry, HelmDep
             return None(
                 shown,
                 "its repository is a name of helm's own configuration, which harness does not read",
-                "write the repository's URL in Chart.yaml"
+                $"write the repository's URL in {by}"
             );
         }
 
@@ -62,7 +73,7 @@ internal sealed record HelmSource(string Shown, Uri? Url, bool Registry, HelmDep
                 : None(
                     shown,
                     "harness downloads charts only from http://, https:// and oci:// repositories",
-                    "check the repository in Chart.yaml"
+                    $"check the repository in {by}"
                 );
         }
 
@@ -71,7 +82,7 @@ internal sealed record HelmSource(string Shown, Uri? Url, bool Registry, HelmDep
             ? None(
                 shown,
                 "its repository URL carries a login or a query; harness downloads without a login only",
-                "name the repository without them in Chart.yaml"
+                $"name the repository without them in {by}"
             )
             : new(PackageSourceProblem.Shown(shown), url, registry, null);
     }
@@ -83,7 +94,7 @@ internal sealed record HelmSource(string Shown, Uri? Url, bool Registry, HelmDep
     /// Without what may be a secret, by the text alone: the URL may be one .NET does not read. Whatever stands before
     /// an @ goes, also behind a slash or backslash, as readers of URLs disagree about where the host starts.
     /// </summary>
-    private static string Strip(string text)
+    internal static string Strip(string text)
     {
         var at = text.LastIndexOf('@', StringComparison.Ordinal);
         if (at > 0)

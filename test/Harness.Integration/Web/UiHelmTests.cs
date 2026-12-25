@@ -241,12 +241,13 @@ public sealed class UiHelmTests
         entry.Chart.Path.Should().Be("chart");
         entry.Environments.Should().Contain(one => one.Id == "values-dev.yaml");
 
-        var dev = await api.DeploymentAsync(id, "chart", "values-dev.yaml", Token);
+        var chart = new DeployedFrom(DeployedKind.Chart, "chart", "values-dev.yaml");
+        var dev = await api.DeploymentAsync(id, chart, Token);
         dev.Resources.Should().HaveCount(3);
         dev.Links.Should().HaveCount(2);
         dev.Failures.Should().HaveCount(3);
         dev.Dependencies.Should().ContainSingle(one => one.State == "missing");
-        var secret = await api.DeployedResourceAsync(id, "chart", "values-dev.yaml", "Secret/login", Token);
+        var secret = await api.DeployedResourceAsync(id, chart, "Secret/login", Token);
         secret.Yaml.Should().Contain("password: (hidden)");
         var compared = await api.CompareDeploymentsAsync(id, "chart", "values-dev.yaml", "values-prod.yaml", Token);
         compared.Changes.Should().ContainSingle();
@@ -257,12 +258,28 @@ public sealed class UiHelmTests
         var before = await api.HelmDependenciesAsync(id, "chart", values, Token);
         var host = before.Downloads.Should().ContainSingle().Subject.Host;
         var refused = async () =>
-            await api.DownloadChartsAsync(id, new() { Chart = "chart", Values = values, Hosts = [] }, Token);
-        (await refused.Should().ThrowAsync<HarnessApiException>()).Which.Status.Should().Be((int)HttpStatusCode.Conflict);
+            await api.DownloadChartsAsync(
+                id,
+                new()
+                {
+                    Chart = "chart",
+                    Values = values,
+                    Hosts = [],
+                },
+                Token
+            );
+        (await refused.Should().ThrowAsync<HarnessApiException>())
+            .Which.Status.Should()
+            .Be((int)HttpStatusCode.Conflict);
         charts.Requests.Should().BeEmpty();
         var answer = await api.DownloadChartsAsync(
             id,
-            new() { Chart = "chart", Values = values, Hosts = [host] },
+            new()
+            {
+                Chart = "chart",
+                Values = values,
+                Hosts = [host],
+            },
             Token
         );
         answer.Downloaded.Should().Equal("library 1.4.0");

@@ -90,6 +90,7 @@ public sealed record DeploymentConfiguration
     public string Image { get; set; } = "warn";
     public string Resources { get; set; } = "info";
     public string Probe { get; set; } = "info";
+    public string Revision { get; set; } = "warn";
 
     /// <summary>Each kind's configuration key with its level.</summary>
     public IReadOnlyList<(string Key, string Level)> All() =>
@@ -102,6 +103,7 @@ public sealed record DeploymentConfiguration
             ("image", Image),
             ("resources", Resources),
             ("probe", Probe),
+            ("revision", Revision),
         ];
 }
 
