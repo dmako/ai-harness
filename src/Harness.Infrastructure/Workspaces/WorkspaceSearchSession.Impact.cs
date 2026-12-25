@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using System.Xml;
 using Harness.Core.Providers;
 using Harness.Core.Workspaces;
+using Harness.Infrastructure.Architecture;
 using Harness.Infrastructure.Retrieval;
 
 namespace Harness.Infrastructure.Workspaces;
@@ -164,6 +165,11 @@ public sealed partial class WorkspaceSearchSession
     {
         var directory = Path.GetDirectoryName(Path.GetFullPath(Path.Combine(Current.Root, path)))!;
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Current.Root));
+        if (Path.GetExtension(path) is ".dart")
+        {
+            return await DartPackageAsync(reader, root, directory, token).ConfigureAwait(false);
+        }
+
         while (
             directory == root
             || directory.StartsWith(
@@ -237,6 +243,49 @@ public sealed partial class WorkspaceSearchSession
         return ("", ns, "");
     }
 
+    /// <summary>
+    /// A Dart file's package, from the nearest pubspec.yaml whatever other manifest is beside it. Others import it as
+    /// <c>package:name/…</c> and list it indented under a pubspec's dependencies. An app is no package of others.
+    /// </summary>
+    private static async Task<(string Package, string Namespace, string Ref)> DartPackageAsync(
+        RetrievalFileReader reader,
+        string root,
+        string? directory,
+        CancellationToken token
+    )
+    {
+        while (directory is not null && !File.Exists(Path.Combine(directory, "pubspec.yaml")))
+        {
+            directory = directory == root ? null : Path.GetDirectoryName(directory);
+        }
+
+        if (directory is null)
+        {
+            return ("", "", "");
+        }
+
+        try
+        {
+            var manifest = Path.GetRelativePath(root, Path.Combine(directory, "pubspec.yaml"));
+            var name = Pubspec
+                .Parse(await reader.ReadBodyAsync(manifest, 1, int.MaxValue, token).ConfigureAwait(false))
+                .Name;
+            return name.Length is 0 || File.Exists(Path.Combine(directory, "lib", "main.dart"))
+                ? ("", "", "")
+                : (name, "package:" + name + "/", "  " + name + ":");
+        }
+        catch (Exception error)
+            when (error
+                    is IOException
+                        or UnauthorizedAccessException
+                        or InvalidDataException
+                        or DecoderFallbackException
+            )
+        {
+            return ("", "", "");
+        }
+    }
+
     private static bool IsManifest(string path) =>
         Path.GetExtension(path).ToUpperInvariant() is ".CSPROJ" or ".FSPROJ" or ".VBPROJ" or ".PROPS" or ".TARGETS"
         || Path.GetFileName(path).ToUpperInvariant()
@@ -244,6 +293,7 @@ public sealed partial class WorkspaceSearchSession
                 or "PACKAGES.LOCK.JSON"
                 or "PAKET.DEPENDENCIES"
                 or "PACKAGE.JSON"
+                or "PUBSPEC.YAML"
                 or "GO.MOD";
 
     private static WorkspaceAnswer Empty() => new([], [], [], []);

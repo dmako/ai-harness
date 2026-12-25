@@ -98,11 +98,15 @@ internal static class ContextFindings
         return cited.Length > 0 || member.Length > 0 ? cited : FirstInArea(f.Project ?? "", files);
     }
 
-    // A project file or package.json stands for the folder it is in.
+    // A project file, package.json or pubspec.yaml stands for the folder it is in.
     private static string FirstInArea(string project, HashSet<string> files)
     {
         var area = project.TrimEnd('/');
-        if (Path.GetExtension(area).EndsWith("proj", StringComparison.Ordinal) || Path.GetExtension(area) is ".json")
+        if (
+            Path.GetExtension(area).EndsWith("proj", StringComparison.Ordinal)
+            || Path.GetExtension(area) is ".json"
+            || Path.GetFileName(area) is "pubspec.yaml"
+        )
         {
             area = Path.GetDirectoryName(area)?.Replace('\\', '/') ?? "";
         }

@@ -99,12 +99,12 @@
                     </StackPanel>
                   </Border>
                   <TextBlock Classes="hint" IsVisible="{Binding Matrix}" TextWrapping="Wrap"
-                             Text="Rows reference numbered columns. Select a name or column for details; hollow marks build first, red marks reach up a layer or form a cycle." />
+                             Text="{Binding MatrixHint}" />
                   <ScrollViewer HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding !Matrix}">
                     <c:LayerGraph Name="Graph" Rows="{Binding Rows}" Edges="{Binding Edges}" Selected="{Binding Selected}" LinesOnFocus="{Binding Big}" />
                   </ScrollViewer>
                   <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" IsVisible="{Binding Matrix}">
-                    <c:LayerMatrix Name="Matrix" Rows="{Binding Rows}" Edges="{Binding Edges}" Selected="{Binding Selected}" />
+                    <c:LayerMatrix Name="Matrix" DashedWord="{Binding DashedWord}" Rows="{Binding Rows}" Edges="{Binding Edges}" Selected="{Binding Selected}" />
                   </ScrollViewer>
                 </StackPanel>
                 <Border Name="Side" Grid.Column="1" Classes="side" Width="300" VerticalAlignment="Top" HorizontalAlignment="Stretch">
@@ -123,7 +123,7 @@
                       <TextBlock Classes="muted small" Text="nothing here" IsVisible="{Binding !ReferencedBy.Count}" />
                       <ItemsControl ItemsSource="{Binding ReferencedBy}" ItemTemplate="{StaticResource RelatedTemplate}" />
                       <StackPanel Spacing="4" IsVisible="{Binding HasBuildsBefore}">
-                        <TextBlock Classes="label" Text="Builds first" />
+                        <TextBlock Classes="label" Text="{Binding BuildsBeforeHead}" />
                         <ItemsControl ItemsSource="{Binding BuildsBefore}" ItemTemplate="{StaticResource RelatedTemplate}" />
                       </StackPanel>
                       <TextBlock Classes="label" Text="{Binding PackagesHead}" />

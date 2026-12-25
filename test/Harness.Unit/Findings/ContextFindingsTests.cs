@@ -56,6 +56,7 @@ public sealed class ContextFindingsTests
                     Note("evidence", "", "none", "web/x.ts:4 (X)"),
                     Note("csproj", "src/b/B.csproj"),
                     Note("json", "src/b/package.json", "README", "  "),
+                    Note("pubspec", "src/b/pubspec.yaml"),
                     Note("folder", "src/b/"),
                     Note("root", "B.csproj"),
                     Note("elsewhere", "other"),
@@ -79,6 +80,7 @@ public sealed class ContextFindingsTests
                 "evidence web/x.ts",
                 "csproj src/b/a.cs",
                 "json src/b/a.cs",
+                "pubspec src/b/a.cs",
                 "folder src/b/a.cs",
                 "member src/b/z.cs"
             );

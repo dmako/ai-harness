@@ -174,6 +174,7 @@ public static class ArchitectureAnalyzer
             "dotnet" => "internal/dotnet",
             "go" => "internal/goarch",
             "typescript" => "internal/tsarch",
+            "dart" => "internal/dartarch",
             _ => null,
         };
         return found
@@ -592,17 +593,136 @@ public static class ArchitectureAnalyzer
         ("page", ["pages", "routes", "routing", "router", "views", "screens", "app"]),
     ];
 
+    /// <summary>
+    /// Flutter's usual folder names, for a layer-first app (data, sections, widgets) and a feature-first one (app,
+    /// core, features). The app's shell, router and service locator have a role and no rank, see <see cref="Rank"/>.
+    /// </summary>
+    private static readonly (string Name, string[] Words)[] DartRoles =
+    [
+        (
+            "base",
+            [
+                "core",
+                "common",
+                "shared",
+                "foundation",
+                "utils",
+                "util",
+                "utilities",
+                "helpers",
+                "helper",
+                "extensions",
+                "constants",
+                "enums",
+                "types",
+                "models",
+                "model",
+                "entities",
+                "entity",
+                "dto",
+                "dtos",
+                "config",
+                "theme",
+                "themes",
+                "styles",
+                "assets",
+                "resources",
+                "l10n",
+                "i18n",
+                "localization",
+                "localizations",
+                "generated",
+                "gen",
+            ]
+        ),
+        ("domain", ["domain", "usecases", "usecase", "use_cases", "use_case", "interactors"]),
+        (
+            "data",
+            [
+                "data",
+                "api",
+                "network",
+                "networking",
+                "repositories",
+                "repository",
+                "services",
+                "service",
+                "datasources",
+                "datasource",
+                "data_sources",
+                "data_source",
+                "storage",
+                "database",
+                "db",
+                "persistence",
+                "cache",
+                "client",
+                "clients",
+            ]
+        ),
+        (
+            "state",
+            [
+                "bloc",
+                "blocs",
+                "cubit",
+                "cubits",
+                "state",
+                "states",
+                "store",
+                "stores",
+                "provider",
+                "providers",
+                "notifiers",
+                "controllers",
+                "viewmodels",
+                "viewmodel",
+                "view_models",
+                "view_model",
+            ]
+        ),
+        (
+            "ui",
+            [
+                "widgets",
+                "widget",
+                "components",
+                "component",
+                "ui",
+                "ui_kit",
+                "design_system",
+                "layouts",
+                "dialogs",
+                "icons",
+            ]
+        ),
+        ("feature", ["sections", "section", "features", "feature", "modules", "module", "domains"]),
+        ("page", ["screens", "screen", "pages", "page", "views", "view", "presentation"]),
+        (
+            "app",
+            ["app", "router", "routers", "routes", "routing", "navigation", "navigator", "di", "injection", "locator"]
+        ),
+    ];
+
     private static (string Name, string[] Words)[] Roles(string language) =>
         language switch
         {
             "dotnet" => DotnetRoles,
             "go" => GoRoles,
             "typescript" => TypeScriptRoles,
+            "dart" => DartRoles,
             _ => [],
         };
 
     private static int Rank(string language, string? role) =>
-        Array.FindIndex(Roles(language), item => item.Name == role);
+        (language, role) switch
+        {
+            // a Flutter app's router knows every screen and every screen navigates by it; its shell holds the theme
+            ("dart", "app") => -1,
+            // pages show features and features open pages
+            ("dart", "page") => Rank(language, "feature"),
+            _ => Array.FindIndex(Roles(language), item => item.Name == role),
+        };
 
     private static string? RoleOf(string language, BuildUnit unit)
     {
@@ -616,6 +736,7 @@ public static class ArchitectureAnalyzer
             "dotnet" => unit.Name.Split('.'),
             "go" => unit.Path.Split('/'),
             "typescript" => unit.Name.Split(['/', '@', '-', '.'], StringSplitOptions.RemoveEmptyEntries),
+            "dart" => DartWords(unit.Name),
             _ => [],
         };
         foreach (var word in words.Reverse())
@@ -628,5 +749,18 @@ public static class ArchitectureAnalyzer
             }
         }
         return null;
+    }
+
+    /// <summary>
+    /// A Dart unit's words, the telling one last: each folder's words, then the folder's whole name (view_models).
+    /// A folder below a container is a feature, whatever it is called (sections/settings, features/core).
+    /// </summary>
+    private static string[] DartWords(string name)
+    {
+        var parts = name.Split('/');
+        var features = Array.Find(DartRoles, role => role.Name is "feature").Words;
+        return parts.SkipLast(1).FirstOrDefault(features.Contains) is { } container
+            ? [container]
+            : parts.SelectMany(part => part.Split('_').Append(part)).ToArray();
     }
 }

@@ -566,6 +566,43 @@ public sealed class ArchitectureViewTests
     private static NodeFrame Frame(Button node) => (NodeFrame)node.Content!;
 
     [Theory]
+    [InlineData("folder", "Dart: the folders below lib, each section or feature a unit of its own; references are imports and exports (package: and relative), a part file counts as its library.")]
+    [InlineData("package", "Dart packages of this repository; references are their dependencies on each other and imports of them.")]
+    public Task ADartProjectIsNamedWithItsUnitsImportsAndPackages(string noun, string detail) => Ui.RunAsync(async () =>
+    {
+        var data = JsonNode.Parse(Structure)!;
+        data["language"] = "dart";
+        data["architecture"]!["language"] = "dart";
+        data["architecture"]!["noun"] = noun;
+        data["architecture"]!["projects"] = JsonNode.Parse("""
+            [{"name":"lib","path":"lib","layer":1,"kind":"entry","references":["lib/widgets"],"build_order":["packages/lints/pubspec.yaml"],
+              "packages":[{"name":"dio","version":"^5.4.0"}]},
+             {"name":"widgets","path":"lib/widgets","layer":0,"kind":"library","role":"ui","referenced_by":["lib"]},
+             {"name":"lints","path":"packages/lints/pubspec.yaml","layer":0,"kind":"library","build_order_by":["lib"]}]
+            """);
+        var api = Api();
+        api.Answers[Root + "/structure"] = data.ToJsonString();
+        api.Answers[Root + "/stack"] = """{"stack":{"language":"Dart","frameworks":[],"badge":"Dart"},"uses":[]}""";
+        var (window, _, model) = await OpenAsync("architecture/layers", api);
+        var s = Architecture(model).Structure;
+
+        (s.Language, s.LanguageMark).Should().Be(("Dart", "D"));
+        s.Summary.Should().Be($"3 {noun}s in 2 layers");
+        s.Detail.Should().Be(detail);
+        s.LayersHint.Should().Contain("s by what they import: layer 0 imports no other " + noun);
+        s.SideHint.Should().EndWith("; a dashed one to a package only its tests and tools use.");
+        s.MatrixHint.Should().Contain("hollow marks are dev dependencies");
+        s.Selected = "lib";
+        Ui.Settle();
+        (s.RefWord, s.RefByWord, s.PackagesHead).Should().Be(("Imports", "Imported by", "pub packages (1)"));
+        s.InNoSolution.Should().BeFalse();
+        var view = window.GetVisualDescendants().OfType<ArchitectureView>().Single();
+        view.GetVisualDescendants().OfType<TextBlock>().Should().Contain(text => text.Text == "Dev dependencies");
+        view.FindControl<LayerMatrix>("Matrix")!.DashedWord.Should().Be("only needs for development");
+        window.Close();
+    });
+
+    [Theory]
     [InlineData(390)]
     [InlineData(1280)]
     public Task LargeLayerGraphsSwitchToAnAccessibleDependencyMatrix(int width) => Ui.RunAsync(async () =>

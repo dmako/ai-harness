@@ -20,8 +20,12 @@ public sealed partial class EcosystemReader(AnalysisRepository repository)
     [GeneratedRegex(@"^[~^]?\d", RxOptions, 1000)]
     private static partial Regex NpmVersion { get; }
 
+    [GeneratedRegex(@"(?m)^(?:[\w<>?.]+\s+)?main\s*\(", RxOptions, 1000)]
+    private static partial Regex DartMainFunction { get; }
+
     private readonly Dictionary<string, IReadOnlyList<ManifestDependency>> _dependencies = new(StringComparer.Ordinal);
     private readonly Dictionary<string, OfferedPackage> _packages = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Pubspec> _pubspecs = new(StringComparer.Ordinal);
     public StaticMsBuild Build { get; } = new(repository);
 
     public static string Of(string path) =>
@@ -30,6 +34,7 @@ public sealed partial class EcosystemReader(AnalysisRepository repository)
             (_, ".CSPROJ" or ".FSPROJ" or ".VBPROJ" or ".PROPS" or ".TARGETS")
             or ("PACKAGES.CONFIG" or "PACKAGES.LOCK.JSON" or "PAKET.DEPENDENCIES", _) => "NuGet",
             ("PACKAGE.JSON", _) => "npm",
+            ("PUBSPEC.YAML", _) => "pub",
             _ when Path.GetFileName(path) is "go.mod" => "Go modules",
             _ => "",
         };
@@ -48,6 +53,7 @@ public sealed partial class EcosystemReader(AnalysisRepository repository)
         {
             "NuGet" when path.EndsWith(".csproj", StringComparison.Ordinal) => DotnetPackage(path),
             "npm" when !Vendored(path) => NpmPackage(path),
+            "pub" => PubPackage(path),
             "Go modules" => new OfferedPackage(GoModule.Match(repository.Read(path)).Groups[1].Value, ecosystem),
             _ => new OfferedPackage("", ecosystem, false),
         };
@@ -118,6 +124,68 @@ public sealed partial class EcosystemReader(AnalysisRepository repository)
         return new(name, "npm", name.Length > 0);
     }
 
+    /// <summary>
+    /// The Dart package others can depend on, whatever <c>publish_to</c> says: one taken from Git is rarely
+    /// published. An app is none, and neither is a pubspec.yaml without code of its own below lib.
+    /// </summary>
+    private OfferedPackage PubPackage(string path)
+    {
+        var name = Pubspec(path).Name;
+        return new(
+            name,
+            "pub",
+            name.Length > 0 && !BuildReader.DartSkipped(path) && LibFiles(path).Any() && !DartApp(path)
+        );
+    }
+
+    internal Pubspec Pubspec(string path)
+    {
+        if (!_pubspecs.TryGetValue(path, out var pubspec))
+        {
+            pubspec = Architecture.Pubspec.Parse(repository.Read(path));
+            _pubspecs.Add(path, pubspec);
+        }
+        return pubspec;
+    }
+
+    private IEnumerable<string> LibFiles(string pubspec)
+    {
+        var lib = pubspec[..^"pubspec.yaml".Length] + "lib/";
+        return repository.Files.Where(file => file.StartsWith(lib, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Whether the package is an app: a main() directly in lib, in main.dart or a flavour's main_dev.dart.
+    /// </summary>
+    internal bool DartApp(string pubspec) =>
+        LibFiles(pubspec)
+            .Any(file =>
+                file.LastIndexOf('/', StringComparison.Ordinal) == pubspec.Length - "pubspec.yaml".Length + 3
+                && DartMain(file)
+            );
+
+    internal bool DartMain(string file) =>
+        Path.GetFileName(file) is var name
+        && Path.GetExtension(name) is ".dart"
+        && (name is "main.dart" || name.StartsWith("main_", StringComparison.Ordinal))
+        && DartMainFunction.IsMatch(repository.Read(file));
+
+    /// <summary>
+    /// Whether the repository is a Flutter app's: one of its packages is an app that depends on Flutter, and a
+    /// pubspec.yaml is at the root or no other manifest is here (a back end may keep its app in a folder).
+    /// </summary>
+    internal bool FlutterApp()
+    {
+        var pubspecs = repository.Files.Where(file => Of(file) is "pub" && !BuildReader.DartSkipped(file)).ToArray();
+        return pubspecs.Any(file =>
+                Pubspec(file).Dependencies.Any(dependency => dependency.Name is "flutter") && DartApp(file)
+            )
+            && (
+                pubspecs.Contains("pubspec.yaml", StringComparer.Ordinal)
+                || repository.Files.All(file => Of(file) is "" or "pub")
+            );
+    }
+
     public IReadOnlyList<OfferedPackage> Offered() =>
         repository
             .Files.Where(path => Of(path).Length > 0 && !Vendored(path))
@@ -152,6 +220,14 @@ public sealed partial class EcosystemReader(AnalysisRepository repository)
                 })
                 .ToArray(),
             "npm" => NpmDependencies(path),
+            "pub" => Pubspec(path)
+                .Dependencies.Select(dependency => new ManifestDependency(
+                    dependency.Name,
+                    NpmVersion.IsMatch(dependency.Version) ? dependency.Version : "",
+                    path,
+                    dependency.Line
+                ))
+                .ToArray(),
             "Go modules" => AnalysisRepository
                 .Lines(repository.Read(path))
                 .Select((line, index) => (Match: GoRequire.Match(line), Line: index + 1))
@@ -215,7 +291,7 @@ public sealed partial class EcosystemReader(AnalysisRepository repository)
 
     public (IReadOnlyList<string> Roots, string Ecosystem) ImportRoots(IReadOnlyList<OfferedPackage> offered)
     {
-        foreach (var ecosystem in new[] { "NuGet", "npm", "Go modules" })
+        foreach (var ecosystem in new[] { "NuGet", "npm", "Go modules", "pub" })
         {
             var packages = offered
                 .Where(package => package.Ecosystem == ecosystem)

@@ -61,7 +61,7 @@ physical reads within a request and refresh on subsequent requests.
 
 ## Architecture evidence and findings
 
-File readers inspect .NET, JavaScript/TypeScript and other recognized manifests,
+File readers inspect .NET, JavaScript/TypeScript, Dart and other recognized manifests,
 public declarations, imports, configuration and repository history. Static
 MSBuild evaluation is bounded and does not load build tasks or execute projects.
 Compiler-exact semantics belong to external providers.
@@ -80,6 +80,12 @@ in Layers, counted for the `unused` finding, and left out of layers, cycles, lay
 rules. A reference still holding `@(` or `$(` after evaluation is reported once
 per project as an `unresolved-reference` info finding instead of
 `missing-project`.
+
+`BuildReader.Dart` reads a Dart repository from its `pubspec.yaml` files
+(`Pubspec`, from YAML events) and the directives at the top of each file
+(`DartDirective`), without a Dart SDK. The reference's *Dart and Flutter
+structure* describes its units, references and roles; a dev dependency between
+packages is a `build_order` reference.
 
 Repeated-code analysis compares functions, normalized structure and statement
 sequences, filters generated/test/vendor sources and reports qualified evidence.

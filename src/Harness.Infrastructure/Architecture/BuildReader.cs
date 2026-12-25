@@ -43,6 +43,13 @@ public sealed partial class BuildReader(AnalysisRepository repository, Ecosystem
                 ),
                 Read: (Func<ProjectBuild>)TypeScript
             ),
+            (
+                Count: repository.Files.Count(f =>
+                    Path.GetExtension(f) is ".dart" && !DartSkipped(f) && !DartGenerated(f)
+                ),
+                Detect: repository.Files.Any(f => Path.GetFileName(f) is "pubspec.yaml" && !DartSkipped(f)),
+                Read: (Func<ProjectBuild>)Dart
+            ),
         };
         foreach (var reader in readers.Where(reader => reader.Detect).OrderByDescending(reader => reader.Count))
         {

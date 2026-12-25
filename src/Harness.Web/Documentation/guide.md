@@ -687,6 +687,12 @@ one included. To turn only `package_api` off:
 enabled = false
 ```
 
+Architecture › Structure and Layers read .NET, Go, TypeScript/JavaScript and
+Dart projects. A Flutter app shows the folders below `lib`, with each
+`lib/sections/<name>` or `lib/features/<name>` a unit of its own; a pub
+workspace shows its packages. The reference's *Dart and Flutter structure*
+says how units, references and layers are read.
+
 A Flutter app, one with a `pubspec.yaml`, is recognised as a Dart project:
 the Gradle build in its `android` folder does not make it Java,
 `*_test.dart` files count as tests, and generated files such as `*.g.dart`

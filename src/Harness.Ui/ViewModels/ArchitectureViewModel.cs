@@ -372,13 +372,21 @@ public sealed partial class StructureSection : SectionViewModel
     public bool HasUsers => Users.Count > 0;
     public bool ShowsUsers => Unit?.Package is { Length: > 0 };
 
-    private bool Imports => _structure?.Architecture?.Language is "typescript" or "go";
+    /// <summary>What a dashed line stands for: a project only built first, or a Dart package's dev dependency.</summary>
+    public string BuildsBeforeHead => IsDart ? "Dev dependencies" : "Builds first";
+    public string DashedWord => IsDart ? "only needs for development" : "builds first";
+    public string MatrixHint =>
+        $"Rows reference numbered columns. Select a name or column for details; hollow marks {(IsDart ? "are dev dependencies" : "build first")}, red marks reach up a layer or form a cycle.";
+
+    private bool IsDart => _structure?.Architecture?.Language is "dart";
+    private bool Imports => _structure?.Architecture?.Language is "typescript" or "go" or "dart";
 
     private string PackageNoun =>
         _structure?.Architecture?.Language switch
         {
             "go" => "Modules",
             "typescript" => "npm packages",
+            "dart" => "pub packages",
             _ => "Packages",
         };
 
@@ -449,6 +457,8 @@ public sealed partial class StructureSection : SectionViewModel
         {
             "dotnet" => Solutions(a) + $" · C# tools load: {s.Input}",
             "go" => "Go module: its packages; references are imports within the module (other modules are dependencies).",
+            "dart" when noun is "folder" => "Dart: the folders below lib, each section or feature a unit of its own; references are imports and exports (package: and relative), a part file counts as its library.",
+            "dart" => "Dart packages of this repository; references are their dependencies on each other and imports of them.",
             _ when noun is "folder" => "TypeScript: the folders below the source root, each feature a unit of its own; references are imports (relative, tsconfig paths, Vite aliases).",
             _ => "TypeScript monorepo: the workspace packages; references are their dependencies on each other and imports of them.",
         };
@@ -556,7 +566,8 @@ public sealed partial class StructureSection : SectionViewModel
             return $"Select a row or column to see what the {noun} {verb}, what {verb} it, its packages and who uses it.";
         }
         var opening = Big ? $"Point at a {noun} to see its lines; select" : "Select";
-        var buildHint = buildOrder ? "; a dashed one to a project it only builds first." : ".";
+        var dashed = IsDart ? "a package only its tests and tools use" : "a project it only builds first";
+        var buildHint = buildOrder ? $"; a dashed one to {dashed}." : ".";
         return $"{opening} a {noun} to see what it {verb}, what {verb} it, its packages and who uses it. Lines point from a {noun} to the {noun}s it {verb}"
             + buildHint;
     }
@@ -594,7 +605,7 @@ public sealed partial class StructureSection : SectionViewModel
             var name in new[]
             {
                 nameof(HasUnit), nameof(UnitLine), nameof(Publishes), nameof(HasPublishes), nameof(InNoSolution), nameof(RefWord), nameof(RefByWord),
-                nameof(PackagesHead), nameof(UsersNote), nameof(HasUsers), nameof(ShowsUsers), nameof(HasBuildsBefore),
+                nameof(PackagesHead), nameof(UsersNote), nameof(HasUsers), nameof(ShowsUsers), nameof(HasBuildsBefore), nameof(BuildsBeforeHead), nameof(DashedWord), nameof(MatrixHint),
             }
         )
         {
@@ -800,6 +811,7 @@ public sealed partial class LanguageCx : ObservableObject
             "csharp" => "C#",
             "go" => "Go",
             "typescript" => "TypeScript and JavaScript",
+            "dart" => "Dart",
             _ => Language.Language,
         };
 

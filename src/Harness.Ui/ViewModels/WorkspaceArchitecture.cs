@@ -462,7 +462,7 @@ public sealed partial class BuildSection : SectionViewModel
             Empty = "No member references another member's packages.";
         }
         MapHint =
-            "Which members compile against another member's packages (NuGet, npm, Go modules), read from their manifests: what has to be upgraded and rebuilt when one changes. "
+            "Which members compile against another member's packages (NuGet, npm, Go modules, pub), read from their manifests: what has to be upgraded and rebuilt when one changes. "
             + (model.Nodes.Count <= 12
                 ? "Read it on two axes: down is depth (users above what they use, as in Runtime), right is how many members use it. A member three or more others use gets a bus: where their lines run together, they draw as one heavier line. A library on a bus stands at the right, level with the middle of its users, whose lines meet and run in together."
                 : "Users above what they use, as in Runtime; select a member to follow its lines.")

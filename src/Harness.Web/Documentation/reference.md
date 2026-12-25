@@ -724,6 +724,51 @@ are out of scope. The built-in nuget provider's `package_api` (see
 *Projects with their own nuget.config*) shares this cache and these
 sources.
 
+### Dart and Flutter structure
+
+Harness reads a Dart repository's structure (Architecture › Structure and
+Layers, `architecture_findings`, the workspace views) from its files alone,
+without a Dart SDK.
+
+- **Units of an app or package:** the folders below `lib`. A folder below
+  `sections`, `features`, `modules` or `domains` is a unit of its own
+  (`sections/home`), and so are the folders of `lib/src` and `lib/app`
+  (`app/router`, `app/theme`). Files directly in `lib` are the unit `lib`.
+  `test`, `integration_test` and `test_driver` are test units, `bin` and
+  `tool` entries.
+- **Units of a pub workspace:** the packages that `workspace:` in the root
+  `pubspec.yaml` lists, by path or glob, and the root when it has code.
+- **Several packages without `workspace:`** (as melos has them): the packages
+  are the units when the root has no code of its own. When the root is an app
+  or a package with code, it keeps its folders and each further package is one
+  unit beside them.
+- **Left out:** `example` folders, hidden and build folders.
+- **References:** imports and exports, `package:<name>/…` of a package in the
+  repository and relative ones, each target of a conditional import included.
+  A `part` file belongs to its library's unit. Generated files (`*.g.dart`,
+  `*.freezed.dart` and the others above) add none. Between packages a
+  dependency in `pubspec.yaml` is one too; a dev dependency is drawn dashed
+  and counts only against *unused*, so packages may use each other in tests.
+- **Layers' roles**, from the lowest, read from the folder or package name:
+
+  | Role | Names such as |
+  |---|---|
+  | base | `core`, `common`, `shared`, `utils`, `models`, `theme`, `l10n` |
+  | domain | `domain`, `usecases` |
+  | data | `data`, `api`, `network`, `repositories`, `services` |
+  | state | `bloc`, `cubit`, `providers`, `view_models` |
+  | ui | `widgets`, `components`, `ui` |
+  | feature, page | a folder of a container; `screens`, `pages`, `presentation` |
+  | app | `app`, `router`, `navigation`, `di` |
+
+  A lower one that references a higher one is a finding. Features and pages
+  rank the same, and app has no rank: a router knows every screen, and every
+  screen navigates by it.
+- **Workspace links:** a repository uses another member's package when a
+  `pubspec.yaml` depends on its name, from pub, Git or a path. An app (a
+  `main()` in `lib/main.dart` or `lib/main_<flavour>.dart`) is no package of
+  others; a Flutter app is a front end in the workspace's system view.
+
 ### npm registries
 
 Harness reads npm package versions, deprecations, advisories and search

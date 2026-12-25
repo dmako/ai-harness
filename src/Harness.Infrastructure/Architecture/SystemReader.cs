@@ -101,19 +101,20 @@ public sealed partial class SystemReader(IReadOnlyList<SystemMember> members)
         {
             var ecosystem = new EcosystemReader(member.Repository);
             var frontend =
-                member.Repository.Files.Contains("package.json", StringComparer.Ordinal)
-                && ecosystem
-                    .Dependencies("package.json")
-                    .Any(dependency =>
-                        dependency.Name
-                            is "react"
-                                or "vue"
-                                or "@angular/core"
-                                or "svelte"
-                                or "solid-js"
-                                or "next"
-                                or "nuxt"
-                    );
+                ecosystem.FlutterApp()
+                || member.Repository.Files.Contains("package.json", StringComparer.Ordinal)
+                    && ecosystem
+                        .Dependencies("package.json")
+                        .Any(dependency =>
+                            dependency.Name
+                                is "react"
+                                    or "vue"
+                                    or "@angular/core"
+                                    or "svelte"
+                                    or "solid-js"
+                                    or "next"
+                                    or "nuxt"
+                        );
             Node(
                 new(
                     member.Id,
