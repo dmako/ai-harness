@@ -29,11 +29,14 @@ internal sealed record HelmChart
 
     public IReadOnlyList<HelmChart> Subcharts { get; init; } = [];
 
+    /// <summary>It came with the request, not from the repository.</summary>
+    public bool Supplied { get; init; }
+
     public bool Library => Metadata.GetValueOrDefault("type") is "library";
 }
 
 /// <summary>A dependency as a chart declares it, with the values it takes over from it (<c>import-values</c>).</summary>
-internal sealed record HelmDeclared(HelmDependency Dependency, IReadOnlyList<HelmImport> Imports)
+internal sealed record HelmDeclared(HelmDependency Dependency, HelmSource Source, IReadOnlyList<HelmImport> Imports)
 {
     /// <summary>What it is called in values and paths.</summary>
     public string Key => Dependency.Alias ?? Dependency.Name;
@@ -57,7 +60,8 @@ internal sealed record HelmDeclared(HelmDependency Dependency, IReadOnlyList<Hel
     private static string State(HelmChart? fitting, HelmChart? named) =>
         (fitting, named) switch
         {
-            (not null, _) => HelmDependencyStates.Available,
+            ({ Supplied: true }, _) => HelmDependencyStates.Cached,
+            (not null, _) => HelmDependencyStates.Vendored,
             (_, not null) => HelmDependencyStates.WrongVersion,
             _ => HelmDependencyStates.Missing,
         };

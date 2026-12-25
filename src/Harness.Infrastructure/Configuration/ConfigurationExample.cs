@@ -92,7 +92,7 @@ public static partial class ConfigurationExample
             "architecture.packages",
             "newer stable versions and known vulnerabilities of NuGet, npm and pub packages",
             [
-                new("enabled", "true", "false: no package source, npm registry or pub.dev is read"),
+                new("enabled", "true", "false: no package source, npm registry, pub.dev or chart repository is read"),
                 new("outdated", "false", "true: a package with a newer stable version is an info finding"),
             ]
         ),

@@ -49,7 +49,11 @@ internal static class HelmArchive
     private static string Inside(string name)
     {
         var parts = name.Replace('\\', '/').Split('/');
-        var path = parts.Skip(1).Where(part => part is not ("" or ".")).ToArray();
+        // an absolute name, or one that starts above the target, is refused too, though its first part is dropped
+        var path = parts
+            .Skip(parts[0] is "" or ".." ? parts.Length : 1)
+            .Where(part => part is not ("" or "."))
+            .ToArray();
         return path.Length > 0 && !path.Contains("..") && !path[0].Contains(':', StringComparison.Ordinal)
             ? string.Join('/', path)
             : throw HelmException.Chart("the packed chart has a file outside its folder");

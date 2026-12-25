@@ -59,7 +59,7 @@ public sealed class HelmValuesTests
             .Prepare(new("chart") { ValueFiles = fixture.ValueFiles })
             .Dependencies.ToDictionary(one => $"{one.Parent}/{one.Name}", one => one.State, StringComparer.Ordinal);
 
-        states["/started"].Should().Be(HelmDependencyStates.Available);
+        states["/started"].Should().Be(HelmDependencyStates.Vendored);
         states["/stopped"].Should().Be(HelmDependencyStates.Disabled);
         states["/tagged"].Should().Be(HelmDependencyStates.Disabled);
         states["/older"].Should().Be(HelmDependencyStates.WrongVersion);
@@ -103,7 +103,7 @@ public sealed class HelmValuesTests
         var older = HelmFixture.Pack(("store/Chart.yaml", "name: store\nversion: 1.0.0\n"));
         var with = fixture.Prepare(new("app") { Archives = [older, archive] });
 
-        with.Dependencies[0].Should().Match<HelmDependency>(one => one.State == "available" && one.Version == "2.4.0");
+        with.Dependencies[0].Should().Match<HelmDependency>(one => one.State == "cached" && one.Version == "2.4.0");
         with.Chart.Subcharts.Should().ContainSingle().Which.Name.Should().Be("db");
         var values = (Dictionary<string, object?>)with.Values["db"]!;
         values["size"].Should().Be(5d);

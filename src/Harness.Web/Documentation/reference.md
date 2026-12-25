@@ -1004,6 +1004,52 @@ are.
 - **Doctor:** `pub-registry` checks, for a project with a `pubspec.yaml`,
   that pub.dev answers an empty search, which names no package.
 
+### Helm chart dependencies
+
+A chart's `Chart.yaml` names the charts it needs, often without having them in
+Git. harness downloads the missing ones only when you ask for it: never during
+a sync, while a chart is rendered or when a page opens.
+
+- **States:** each dependency is `vendored` (in the chart's `charts/`),
+  `cached` (downloaded before), `missing`, `disabled` (by its `condition` or
+  `tags` with the chosen value files) or `wrong-version` (in `charts/`, but
+  outside the range; it is used all the same, as Helm does). A `charts/`
+  folder that Git ignores does not count. What cannot be downloaded says why.
+- **Version:** the one `Chart.lock` names when it fits the range of
+  `Chart.yaml`, else the newest in the range. Without a lock file, a cached
+  version that fits is used until you clear the cache.
+- **Repositories:** `http://` and `https://` with an `index.yaml`, and
+  `oci://` registries, always without a login. One that asks for a login is
+  reported; the credentials of helm and docker are not read. Not downloaded:
+  folders (`file://`), names of helm's own configuration (`@name`), other
+  schemes, and URLs with a login, a query or a fragment.
+- **Hosts:** harness first tells which charts come from which hosts, and asks
+  only those you agreed to. An index, redirect or registry may lead to a further
+  host, which the answer names. Such a host gets no token of the first one,
+  is not asked over http when the repository uses https, and must not be more
+  internal than the repository: a public one cannot lead harness to your
+  computer or network.
+- **Checks:** the archive must have the digest of the index or registry (when
+  an index gives none, a note says so), at most 20 MiB packed, 100 MiB and
+  10,000 files unpacked, no file outside its folder, and the expected name
+  and version. An index is read up to 32 MiB, and a download takes at most 5
+  minutes. What fails or is cancelled leaves nothing in the cache.
+- **Cache:** `cache/helm/` beside the global configuration (Windows
+  `%AppData%\harness\cache\helm`, Linux `~/.config/harness/cache/helm`, macOS
+  `~/Library/Application Support/harness/cache/helm`; see *Configuration*),
+  shared by all your projects: a folder per repository, in it one per chart
+  with `<version>_<digest>.tgz` files. Nothing is written to the repository. To clear it, delete `cache/helm`, or the folder of one
+  repository or chart; what is needed again is then `missing` until the next
+  download.
+- **HTTP:** `GET /api/projects/{id}/helm/dependencies?chart=<folder>&values=<file>,…`
+  gives the states and `downloads` (hosts with their charts) and asks nobody.
+  `POST /api/projects/{id}/helm/download` with `{"chart": "…", "values": […],
+  "hosts": […]}` downloads; it answers 409 when a chart would come from a host
+  not in `hosts`. `[architecture.packages] enabled = false` turns downloads
+  off.
+
+The reasons for a server that cannot be read are those below.
+
 ### When a package source cannot be read
 
 Architecture › Packages, Machine › Agents and providers, `harness doctor`
@@ -1155,7 +1201,7 @@ process = "info"
 database = "info"
 
 [architecture.packages]           # NuGet, npm and pub upgrades and vulnerabilities (see Providers)
-enabled = true                    # false: no package source, npm registry or pub.dev is read
+enabled = true                    # false: no package source, npm registry, pub.dev or chart repository is read
 outdated = false                  # true: an outdated package is an info finding
 
 [providers.<name>]                # see Providers

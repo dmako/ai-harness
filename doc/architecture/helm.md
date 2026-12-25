@@ -16,9 +16,9 @@ added; the projects whose behaviour the code follows are in
 - `HelmRenderResult.Manifests`: each document with its template file.
 - `Failures`: each template that failed, with its file, a reason and a kind. The
   others are still returned.
-- `Dependencies`: every declared dependency and whether it is available, disabled
-  or missing. One in a `charts/` folder Git ignores counts as missing; packed
-  charts can be given in `HelmRenderRequest.Archives`.
+- `Dependencies`: every declared dependency and whether it is vendored (in
+  `charts/`), cached (given in `HelmRenderRequest.Archives`), missing, disabled
+  or of a wrong version. One in a `charts/` folder Git ignores counts as missing.
 - `Notes`: what the reader should know, such as placeholders.
 
 | Kind | Meaning |
@@ -40,6 +40,31 @@ the render has a thread of its own that ends with the task. One template may tak
 half of the time and work left, so the others still get their turn. Regular
 expressions run on .NET's non-backtracking engine with the time left as timeout.
 `.Files` holds only listed files of the chart, links out of it excluded.
+
+## Downloaded dependencies
+
+[`Helm/Download`](../../src/Harness.Infrastructure/Architecture/Helm/Download)
+keeps reading and downloading apart:
+
+- `HelmDependencyReader` tells the states and gives a render its cached charts
+  (`Supply`). It has no HTTP client, so nothing that uses it can send a request.
+- `HelmChartDownloader` is the only code that does, called by `POST
+  helm/download` alone. It takes the hosts the user agreed to, checks every chart in
+  memory as a render would unpack it, and writes the cache at the very end.
+- `HelmChartCache` is keyed by repository, name, version and digest. The digest is
+  in the file's name and checked on every read.
+
+`Chart.yaml`, an index, a registry's answers and redirects all name addresses, and
+all are untrusted. `HelmSource` turns a repository into a URL without a login or
+into a reason. `HelmHttp` checks every further address: http(s) only, no login, no
+step from https to http, and none more internal than the repository
+(public < private network < this computer < link-local). It looks the name up
+itself before the request, so a DNS server that changes its answer in between is
+not caught. Behind a proxy that resolves names, only literal addresses and names
+this computer knows are checked.
+
+Only the chart's own dependencies are downloaded, as helm does; one that a
+dependency lacks stays missing.
 
 ## Differences from helm
 

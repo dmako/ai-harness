@@ -161,7 +161,31 @@ internal sealed class HelmChartReader(AnalysisRepository repository, HelmBudget 
     public HelmChart Unpack(byte[] archive)
     {
         budget.Bytes(archive.Length);
-        return Assemble(HelmArchive.Unpack(archive, budget), "", 1);
+        return Assemble(HelmArchive.Unpack(archive, budget), "", 1) with { Supplied = true };
+    }
+
+    /// <summary>What a chart's own Chart.yaml declares, without loading the rest of it.</summary>
+    public IReadOnlyList<HelmDeclared> Declared(string folder) =>
+        Load(folder, path => path is ChartFile or "requirements.yaml").Declared;
+
+    /// <summary>The versions a chart's lock file names, by dependency name; none without a readable one.</summary>
+    public ILookup<string, string> Locked(string folder)
+    {
+        var prefix = folder.Length is 0 ? "" : folder + "/";
+        foreach (var name in new string[] { "Chart.lock", "requirements.lock" })
+        {
+            if (!repository.Files.Contains(prefix + name) || Bytes(prefix + name, name, folder) is not { } content)
+            {
+                continue;
+            }
+
+            var locked = About(name, () => HelmYamlReader.Table(content, budget)).GetValueOrDefault("dependencies");
+            return (locked as List<object?> ?? [])
+                .OfType<Dictionary<string, object?>>()
+                .ToLookup(entry => Text(entry, "name"), entry => Text(entry, "version"), StringComparer.Ordinal);
+        }
+
+        return Array.Empty<string>().ToLookup(name => name, StringComparer.Ordinal);
     }
 
     private HelmChart Assemble(Dictionary<string, byte[]> files, string place, int depth)
@@ -276,13 +300,16 @@ internal sealed class HelmChartReader(AnalysisRepository repository, HelmBudget 
                 continue;
             }
 
+            var source = HelmSource.Parse(Text(table, "repository"));
             yield return new(
-                new(Text(table, "name"), Text(table, "version"), Text(table, "repository"))
+                new(Text(table, "name"), Text(table, "version"), source.Shown)
                 {
+                    Host = source.Host,
                     Alias = Text(table, "alias") is { Length: > 0 } alias ? alias : null,
                     Condition = Text(table, "condition") is { Length: > 0 } condition ? condition : null,
                     Tags = [.. (table.GetValueOrDefault("tags") as List<object?> ?? []).Select(Text)],
                 },
+                source,
                 [
                     .. (table.GetValueOrDefault("import-values") as List<object?> ?? [])
                         .Select(Import)

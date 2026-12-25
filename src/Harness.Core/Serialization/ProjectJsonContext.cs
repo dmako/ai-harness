@@ -41,6 +41,8 @@ namespace Harness.Core.Serialization;
 [JsonSerializable(typeof(Harness.Core.Architecture.EvidenceSite))]
 [JsonSerializable(typeof(Harness.Core.Architecture.EvidenceSnippet))]
 [JsonSerializable(typeof(Harness.Core.Architecture.FindingSource))]
+[JsonSerializable(typeof(Harness.Core.Architecture.HelmDependencyReport))]
+[JsonSerializable(typeof(Harness.Core.Architecture.HelmDownloadReport))]
 [JsonSerializable(typeof(Harness.Core.Architecture.LayeredUnit))]
 [JsonSerializable(typeof(Harness.Core.Architecture.ManifestDependency))]
 [JsonSerializable(typeof(Harness.Core.Architecture.MemberPackageUse))]

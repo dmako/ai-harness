@@ -15,7 +15,8 @@ public sealed record HelmRenderRequest(string Chart)
 
     /// <summary>
     /// Packed charts (<c>.tgz</c>) to use as if they were in the chart's <c>charts/</c> folder, for dependencies that
-    /// are kept outside the repository. One in the folder wins.
+    /// are kept outside the repository (<see cref="Download.HelmDependencyReader.Supply"/> gives the cached ones).
+    /// One in the folder wins.
     /// </summary>
     public IReadOnlyList<byte[]> Archives { get; init; } = [];
 

@@ -67,8 +67,8 @@ public sealed class HelmChartReaderTests
             .Dependencies.Select(one => (one.Name, one.Version, one.State))
             .Should()
             .Equal(
-                ("sub", "1.2.0", HelmDependencyStates.Available),
-                ("packed", "3.1.0", HelmDependencyStates.Available),
+                ("sub", "1.2.0", HelmDependencyStates.Vendored),
+                ("packed", "3.1.0", HelmDependencyStates.Vendored),
                 ("gone", null, HelmDependencyStates.Missing)
             );
         charts[1].Error.Should().Be("Chart.yaml: the chart has no name");
