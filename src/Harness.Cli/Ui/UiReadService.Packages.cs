@@ -56,7 +56,7 @@ internal sealed partial class UiReadService
         var inventory = wanted.Any(package => !ReferenceEquals(package.Ecosystem, PackageEcosystem.NuGet))
             ? await InventoryAsync(project, token)
             : PackageInventory.Empty;
-        if (await LookupAsync(root, inventory, wanted, token) is not { } lookup)
+        if (await LookupAsync(project, inventory, wanted, token) is not { } lookup)
         {
             result["notes"]!.AsArray().Add((JsonNode)NoAnswer);
             return result;
@@ -226,7 +226,7 @@ internal sealed partial class UiReadService
             .Where(package => ids.Contains(PackageUpdates.Id(package.Ecosystem, package.Name)))
             .Distinct()
             .ToArray();
-        var lookup = await LookupAsync(root, inventory, wanted, token)
+        var lookup = await LookupAsync(project, inventory, wanted, token)
             ?? throw new UiRequestException(400, NoAnswer.Replace("no marks", "no task", StringComparison.Ordinal));
         List<PackageUpdate> due = [];
         foreach (var ecosystem in inventory.Ecosystems())
@@ -277,10 +277,10 @@ internal sealed partial class UiReadService
     /// The packages' versions, deprecations and advisories from the project's NuGet sources, npm registries and
     /// pub.dev (the cache alone with HARNESS_NUGET_OFFLINE, HARNESS_NPM_OFFLINE, HARNESS_PUB_OFFLINE); null when they did
     /// not answer within
-    /// <see cref="PackagesWait"/>.
+    /// <see cref="PackagesWait"/>. The requests made count in the project's statistics as harness's own (TASK-0321).
     /// </summary>
     private async Task<PackageLookup?> LookupAsync(
-        string root,
+        JsonObject project,
         PackageInventory inventory,
         IReadOnlyCollection<WantedPackage> wanted,
         CancellationToken token
@@ -288,10 +288,11 @@ internal sealed partial class UiReadService
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
         limit.CancelAfter(PackagesWait);
+        RegistryCalls calls = new();
         try
         {
             return await InventoryLookup.LookupAsync(
-                root,
+                UiProjectCatalog.Text(project, "root"),
                 inventory,
                 wanted,
                 lifecycle.GlobalConfigurationPath,
@@ -299,12 +300,17 @@ internal sealed partial class UiReadService
                 PackageMetadata.Offline ? PackageLookupMode.CacheOnly : PackageLookupMode.Network,
                 NpmMetadata.Offline ? PackageLookupMode.CacheOnly : PackageLookupMode.Network,
                 PubMetadata.Offline ? PackageLookupMode.CacheOnly : PackageLookupMode.Network,
-                limit.Token
+                limit.Token,
+                calls: calls
             );
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
             return null;
+        }
+        finally
+        {
+            await calls.SaveAsync(UiProjectCatalog.Text(project, "db_path"), gaveUp: !token.IsCancellationRequested);
         }
     }
 

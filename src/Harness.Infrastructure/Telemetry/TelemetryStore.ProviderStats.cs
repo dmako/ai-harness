@@ -46,9 +46,14 @@ public sealed partial class TelemetryStore
 {
     /// <summary>
     /// A provider's calls since <paramref name="since"/>: counts from the daily aggregates, which outlive the raw
-    /// calls; durations' median and p95 and the recent calls from the raw calls the provider still keeps.
+    /// calls; durations' median and p95 and the recent calls from the raw calls the provider still keeps. The
+    /// <paramref name="recent"/> calls are the latest of harness's own registry lookups and, apart from them, of the
+    /// others, as one refresh makes hundreds of lookups (TASK-0321).
     /// </summary>
-    public ProviderCallStats ProviderStats(string provider, DateTimeOffset since, int recent = 40)
+    /// <param name="registry">
+    /// Whether harness's own registry lookups under this name count: not for a provider of the user's own.
+    /// </param>
+    public ProviderCallStats ProviderStats(string provider, DateTimeOffset since, int recent = 40, bool registry = true)
     {
         ArgumentNullException.ThrowIfNull(provider);
         var day = Day(since);
@@ -58,6 +63,11 @@ public sealed partial class TelemetryStore
             ("$provider", provider),
             ("$day", day)
         );
+        if (!registry)
+        {
+            rows = [.. rows.Where(r => !ProviderCallResults.IsRegistry(Text(r[1])))];
+        }
+
         var durations = Query(
                 "SELECT capability,duration_ms FROM provider_calls WHERE provider=$provider AND at >= $from AND result <> 'skipped'",
                 ("$provider", provider),
@@ -80,11 +90,33 @@ public sealed partial class TelemetryStore
             .ThenBy(kind => kind.Kind, StringComparer.Ordinal)
             .ToList();
         var days = rows.Select(r => new ProviderDayCount(Text(r[0]), Text(r[1]), Text(r[2]), Int(r[3]))).ToList();
-        var calls = Query(
-                "SELECT at,capability,query,result,items,duration_ms,error FROM provider_calls WHERE provider=$provider AND at >= $from ORDER BY id DESC LIMIT $limit",
+        var oldest =
+            Query(
+                "SELECT MIN(at) FROM provider_calls WHERE provider=$provider AND ($registry OR " + NotRegistry + ")",
+                ("$provider", provider),
+                ("$registry", registry)
+            )[0][0] as string;
+        return new(kinds, days, RecentCalls(provider, from, recent, registry), oldest);
+    }
+
+    private List<ProviderRecentCall> RecentCalls(string provider, string from, int limit, bool registry) =>
+        Query(
+                """
+                SELECT at,capability,query,result,items,duration_ms,error FROM (
+                    SELECT * FROM (SELECT * FROM provider_calls
+                        WHERE provider=$provider AND at >= $from AND capability NOT LIKE $lookups
+                        ORDER BY id DESC LIMIT $limit)
+                    UNION ALL
+                    SELECT * FROM (SELECT * FROM provider_calls
+                        WHERE provider=$provider AND at >= $from AND capability LIKE $lookups
+                        ORDER BY id DESC LIMIT $own)
+                ) ORDER BY id DESC
+                """,
                 ("$provider", provider),
                 ("$from", from),
-                ("$limit", recent)
+                ("$lookups", ProviderCallResults.Registry + "%"),
+                ("$limit", limit),
+                ("$own", registry ? limit : 0)
             )
             .Select(r => new ProviderRecentCall(
                 Text(r[0]),
@@ -96,11 +128,6 @@ public sealed partial class TelemetryStore
                 r[6] as string
             ))
             .ToList();
-        var oldest =
-            Query("SELECT MIN(at) FROM provider_calls WHERE provider=$provider", ("$provider", provider))[0][0]
-            as string;
-        return new(kinds, days, calls, oldest);
-    }
 
     private static ProviderKindStats KindStats(string kind, List<object?[]> rows, List<long> taken, string? skipReason)
     {

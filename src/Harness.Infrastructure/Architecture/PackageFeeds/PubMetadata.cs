@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Harness.Core.Architecture;
+using Harness.Core.Providers;
 
 namespace Harness.Infrastructure.Architecture.PackageFeeds;
 
@@ -51,15 +52,20 @@ public sealed class PubMetadata(
     NpmMetadataCache cache,
     HttpClient? http = null,
     Func<DateTimeOffset>? clock = null,
-    string location = PubRegistry.Location
+    string location = PubRegistry.Location,
+    RegistryCalls? calls = null
 )
 {
     private readonly PubRegistry _registry = new(http ?? PubRegistry.Default, location);
 
     private DateTimeOffset Now => clock?.Invoke() ?? DateTimeOffset.UtcNow;
 
-    public static PubMetadata For(string globalConfigurationPath, HttpClient? http = null) =>
-        new(CacheFor(globalConfigurationPath), http);
+    /// <param name="calls">Counts the requests of a lookup harness makes itself; null for nobody.</param>
+    public static PubMetadata For(
+        string globalConfigurationPath,
+        HttpClient? http = null,
+        RegistryCalls? calls = null
+    ) => new(CacheFor(globalConfigurationPath), http, calls: calls);
 
     /// <summary>
     /// The cache beside the machine's configuration (cache/pub): packages/ (versions and advisories, never pubspecs),
@@ -273,13 +279,26 @@ public sealed class PubMetadata(
     private async Task<PubPackage?> FetchAsync(string name, PubPackage? cached, CancellationToken token)
     {
         PubPackage? package = null;
-        if (await _registry.ListingAsync(name, token).ConfigureAwait(false) is { } listing)
+        var read = await AskAsync(
+                RegistryCalls.Versions,
+                name,
+                () => _registry.ListingAsync(name, token),
+                found => found?.Versions.Count
+            )
+            .ConfigureAwait(false);
+        if (read is { } listing)
         {
             var advisories = listing.AdvisoriesUpdated switch
             {
                 "" => [],
                 var updated when updated == cached?.Listing.AdvisoriesUpdated => cached.Advisories,
-                _ => await _registry.AdvisoriesAsync(name, token).ConfigureAwait(false),
+                _ => await AskAsync(
+                        RegistryCalls.Vulnerabilities,
+                        name,
+                        () => _registry.AdvisoriesAsync(name, token),
+                        found => found.Count
+                    )
+                    .ConfigureAwait(false),
             };
             package = new(listing, advisories);
         }
@@ -287,6 +306,9 @@ public sealed class PubMetadata(
         cache.SaveDocument(location, "packages", name, package is null ? "" : Serialize(package), Now);
         return package;
     }
+
+    private Task<T> AskAsync<T>(string kind, string query, Func<Task<T>> request, Func<T, int?> items) =>
+        RegistryCalls.AskAsync(calls, PackageTools.PubProviderName, kind, query, request, items);
 
     /// <summary>What <paramref name="read"/> makes of a cached document; null when it is damaged.</summary>
     private static T? Parsed<T>(string json, Func<JsonElement, T> read)

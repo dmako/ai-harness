@@ -90,44 +90,12 @@ public sealed partial class TelemetryStore(HarnessDatabase database, TimeProvide
         database.WithTransaction(
             (c, t) =>
             {
-                Execute(
-                    c,
-                    t,
-                    "INSERT INTO provider_calls(at,provider,capability,query,items,response_bytes,duration_ms,error,timeout,result) VALUES($at,$provider,$capability,$query,$items,$bytes,$ms,$error,$timeout,$result)",
-                    ("$at", Stamp(e.At)),
-                    ("$provider", e.Provider),
-                    ("$capability", e.Capability),
-                    ("$query", Safe(e.Query, 200)),
-                    ("$items", e.Items),
-                    ("$bytes", e.Bytes),
-                    ("$ms", e.DurationMs),
-                    ("$error", e.Error.Length > 0 ? Safe(e.Error, 1000) : DBNull.Value),
-                    ("$timeout", e.Timeout),
-                    ("$result", e.Result)
-                );
+                InsertProviderCall(c, t, e);
                 var id = Identity(c, t);
-                Execute(
-                    c,
-                    t,
-                    """
-                    INSERT INTO provider_call_days(provider,kind,day,result,calls,items,response_bytes,duration_ms,last_at)
-                    VALUES($provider,$kind,$day,$result,1,$items,$bytes,$ms,$at)
-                    ON CONFLICT(provider,kind,day,result) DO UPDATE SET
-                        calls=calls+1, items=items+excluded.items, response_bytes=response_bytes+excluded.response_bytes,
-                        duration_ms=duration_ms+excluded.duration_ms, last_at=MAX(last_at, excluded.last_at)
-                    """,
-                    ("$provider", e.Provider),
-                    ("$kind", e.Capability),
-                    ("$day", Day(e.At)),
-                    ("$result", e.Result),
-                    ("$items", e.Items),
-                    ("$bytes", e.Bytes),
-                    ("$ms", e.DurationMs),
-                    ("$at", Stamp(e.At))
-                );
+                CountProviderCalls(c, t, [e]);
                 if (id % 100 is 0)
                 {
-                    TrimProviderCalls(c, t, e.Provider, id, e.At);
+                    TrimProviderCalls(c, t, e.Provider, e.At, ProviderCallResults.IsRegistry(e.Capability));
                 }
 
                 return 0;
@@ -135,8 +103,97 @@ public sealed partial class TelemetryStore(HarnessDatabase database, TimeProvide
             token
         );
 
+    /// <summary>
+    /// Records what one package lookup asked registries (TASK-0321) in one transaction: every call counts in its day,
+    /// and of each provider only as many calls are kept whole as <see cref="RegistryCallsKept"/> would leave.
+    /// </summary>
+    public void RecordProviders(IReadOnlyCollection<ProviderObservation> calls, CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(calls);
+        database.WithTransaction(
+            (c, t) =>
+            {
+                foreach (var provider in calls.GroupBy(call => call.Provider, StringComparer.Ordinal))
+                {
+                    foreach (var call in provider.TakeLast(RegistryCallsKept))
+                    {
+                        token.ThrowIfCancellationRequested();
+                        InsertProviderCall(c, t, call);
+                    }
+
+                    foreach (var same in provider.GroupBy(call => (call.Capability, Day(call.At), call.Result)))
+                    {
+                        CountProviderCalls(c, t, [.. same]);
+                    }
+
+                    TrimProviderCalls(c, t, provider.Key, provider.Max(call => call.At), registry: true);
+                }
+
+                return 0;
+            },
+            token
+        );
+    }
+
+    private static void InsertProviderCall(SqliteConnection c, SqliteTransaction t, ProviderObservation e) =>
+        Execute(
+            c,
+            t,
+            "INSERT INTO provider_calls(at,provider,capability,query,items,response_bytes,duration_ms,error,timeout,result) VALUES($at,$provider,$capability,$query,$items,$bytes,$ms,$error,$timeout,$result)",
+            ("$at", Stamp(e.At)),
+            ("$provider", e.Provider),
+            ("$capability", e.Capability),
+            ("$query", Safe(e.Query, 200)),
+            ("$items", e.Items),
+            ("$bytes", e.Bytes),
+            ("$ms", e.DurationMs),
+            ("$error", e.Error.Length > 0 ? Safe(e.Error, 1000) : DBNull.Value),
+            ("$timeout", e.Timeout),
+            ("$result", e.Result)
+        );
+
+    /// <summary>Counts calls of one provider, query type, day and result.</summary>
+    private static void CountProviderCalls(
+        SqliteConnection c,
+        SqliteTransaction t,
+        IReadOnlyList<ProviderObservation> same
+    ) =>
+        Execute(
+            c,
+            t,
+            """
+            INSERT INTO provider_call_days(provider,kind,day,result,calls,items,response_bytes,duration_ms,last_at)
+            VALUES($provider,$kind,$day,$result,$calls,$items,$bytes,$ms,$at)
+            ON CONFLICT(provider,kind,day,result) DO UPDATE SET
+                calls=calls+excluded.calls, items=items+excluded.items,
+                response_bytes=response_bytes+excluded.response_bytes,
+                duration_ms=duration_ms+excluded.duration_ms, last_at=MAX(last_at, excluded.last_at)
+            """,
+            ("$provider", same[0].Provider),
+            ("$kind", same[0].Capability),
+            ("$day", Day(same[0].At)),
+            ("$result", same[0].Result),
+            ("$calls", same.Count),
+            ("$items", same.Sum(e => (long)e.Items)),
+            ("$bytes", same.Sum(e => (long)e.Bytes)),
+            ("$ms", same.Sum(e => e.DurationMs)),
+            ("$at", Stamp(same.Max(e => e.At)))
+        );
+
     /// <summary>The kept raw calls of each provider, apart from the others' (TASK-0265).</summary>
     internal const int ProviderCallsKept = 2000;
+
+    /// <summary>
+    /// The kept raw calls of harness's own registry lookups for each ecosystem (TASK-0321): one refresh may ask about
+    /// hundreds of packages, so they are bounded apart from the provider's other calls and push none of them out.
+    /// </summary>
+    internal const int RegistryCallsKept = 500;
+
+    /// <summary>The raw calls kept of all providers together.</summary>
+    private const int AllProviderCallsKept = 50000;
+
+    /// <summary>The condition that leaves harness's own registry lookups out: they say nothing of the provider.</summary>
+    internal const string NotRegistry = "capability NOT LIKE '" + ProviderCallResults.Registry + "%'";
 
     /// <summary>Daily aggregates are kept this long, past the longest report window.</summary>
     internal const int ProviderDaysKept = 400;
@@ -145,28 +202,38 @@ public sealed partial class TelemetryStore(HarnessDatabase database, TimeProvide
         at.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     /// <summary>
-    /// Keeps the last <see cref="ProviderCallsKept"/> calls of this provider, so a busy provider does not push out
+    /// Keeps the last <see cref="ProviderCallsKept"/> calls of this provider (or the last
+    /// <see cref="RegistryCallsKept"/> registry lookups under its name), so a busy provider does not push out
     /// the others' history; a bound for all providers together stays, and the daily counts outlive both.
     /// </summary>
     private static void TrimProviderCalls(
         SqliteConnection c,
         SqliteTransaction t,
         string provider,
-        long id,
-        DateTimeOffset at
+        DateTimeOffset at,
+        bool registry
     )
     {
         Execute(
             c,
             t,
             """
-            DELETE FROM provider_calls WHERE provider=$provider AND id <
-                (SELECT id FROM provider_calls WHERE provider=$provider ORDER BY id DESC LIMIT 1 OFFSET $kept)
+            DELETE FROM provider_calls WHERE provider=$provider AND (capability LIKE $lookups)=$registry AND id <
+                (SELECT id FROM provider_calls WHERE provider=$provider AND (capability LIKE $lookups)=$registry
+                 ORDER BY id DESC LIMIT 1 OFFSET $kept)
             """,
             ("$provider", provider),
-            ("$kept", ProviderCallsKept - 1)
+            ("$lookups", ProviderCallResults.Registry + "%"),
+            ("$registry", registry),
+            ("$kept", (registry ? RegistryCallsKept : ProviderCallsKept) - 1)
         );
-        Execute(c, t, "DELETE FROM provider_calls WHERE id <= $id", ("$id", id - 50000));
+        // counted in rows rather than ids, so lookups already trimmed do not shorten the others' history
+        Execute(
+            c,
+            t,
+            "DELETE FROM provider_calls WHERE id < (SELECT id FROM provider_calls ORDER BY id DESC LIMIT 1 OFFSET $kept)",
+            ("$kept", AllProviderCallsKept - 1)
+        );
         Execute(c, t, "DELETE FROM provider_call_days WHERE day < $day", ("$day", Day(at.AddDays(-ProviderDaysKept))));
     }
 

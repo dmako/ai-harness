@@ -282,7 +282,7 @@ public sealed partial class HarnessStateSession
                 SELECT COUNT(*) FILTER (WHERE result <> 'skipped'), COUNT(error) FILTER (WHERE result <> 'skipped'),
                     AVG(duration_ms) FILTER (WHERE result <> 'skipped'), AVG(response_bytes) FILTER (WHERE result <> 'skipped'),
                     MAX(at) FILTER (WHERE result <> 'skipped'), COUNT(*) FILTER (WHERE result = 'skipped')
-                FROM provider_calls WHERE provider=$provider AND at >= $since
+                FROM provider_calls WHERE provider=$provider AND at >= $since AND capability NOT LIKE 'harness:registry.%'
                 """;
             command.Parameters.AddWithValue("$provider", provider);
             command.Parameters.AddWithValue(

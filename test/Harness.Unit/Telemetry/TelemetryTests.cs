@@ -131,7 +131,13 @@ public sealed class TelemetryTests
         store.Metrics(Now.AddDays(-1)).Tools.Should().NotContain(t => t.Tool == "old");
         Sql(
             db,
-            "INSERT INTO provider_calls(id,at,provider,capability,query,items,response_bytes,duration_ms) VALUES(1,'2026-10-20T00:00:00Z','old','code.symbol_search','',0,0,0),(50099,'2026-10-20T00:00:00Z','new','code.symbol_search','',0,0,0)"
+            """
+            INSERT INTO provider_calls(id,at,provider,capability,query,items,response_bytes,duration_ms)
+            VALUES(1,'2026-10-20T00:00:00Z','old','code.symbol_search','',0,0,0);
+            WITH RECURSIVE ids(id) AS (SELECT 100 UNION ALL SELECT id+1 FROM ids WHERE id < 50099)
+            INSERT INTO provider_calls(id,at,provider,capability,query,items,response_bytes,duration_ms)
+            SELECT id,'2026-10-20T00:00:00Z','new','code.symbol_search','',0,0,0 FROM ids
+            """
         );
         store.RecordProvider(new(Now, "fixture", "code.symbol_search", "", 0, 0, 0, false), Token);
         store.Metrics(Now.AddDays(-1)).Providers.Should().NotContain(p => p.Provider == "old");

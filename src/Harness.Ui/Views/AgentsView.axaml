@@ -174,7 +174,8 @@
                         <Border Classes="pill" IsVisible="{Binding HasPack}"><TextBlock Text="{Binding PackTag}" /></Border>
                         <TextBlock Classes="muted small" Text="{Binding Summary}" VerticalAlignment="Center" />
                       </WrapPanel>
-                      <SelectableTextBlock Classes="mono small muted" Text="{Binding Info.Command}" TextWrapping="Wrap" />
+                      <SelectableTextBlock Classes="mono small muted" Text="{Binding Info.Command}" IsVisible="{Binding HasCommand}" TextWrapping="Wrap" />
+                      <TextBlock Name="Ecosystems" Classes="small" Text="{Binding EcosystemsLine}" IsVisible="{Binding IsPackages}" TextWrapping="Wrap" />
                       <TextBlock Classes="small" Text="{Binding OnlyLine}" IsVisible="{Binding HasOnly}" TextWrapping="Wrap" />
                       <TextBlock Classes="muted small" Text="{Binding Quiet}" IsVisible="{Binding HasQuiet}" TextWrapping="Wrap" />
                       <Border Name="ProviderDegraded" Classes="callout" IsVisible="{Binding IsDegraded}">
@@ -218,6 +219,7 @@
                                     <DataTemplate x:DataType="vm:ProviderKindRow">
                                       <StackPanel Spacing="1">
                                         <WrapPanel ItemSpacing="8">
+                                          <TextBlock Classes="small" FontWeight="SemiBold" Text="{Binding Ecosystem}" IsVisible="{Binding HasEcosystem}" />
                                           <TextBlock Classes="mono small" Text="{Binding Name}" />
                                           <TextBlock Classes="small" Text="{Binding CallsText}" />
                                           <TextBlock Classes="muted small" Text="{Binding Last}" />
@@ -238,6 +240,7 @@
                                     <DataTemplate x:DataType="vm:ProviderKindRow">
                                       <StackPanel Spacing="1">
                                         <WrapPanel ItemSpacing="8">
+                                          <TextBlock Classes="small" FontWeight="SemiBold" Text="{Binding Ecosystem}" IsVisible="{Binding HasEcosystem}" />
                                           <TextBlock Classes="mono small" Text="{Binding Name}" />
                                           <TextBlock Classes="small" Text="{Binding CallsText}" />
                                           <TextBlock Classes="muted small" Text="{Binding Last}" />
@@ -285,6 +288,8 @@
                                       <StackPanel Spacing="1">
                                         <WrapPanel ItemSpacing="8">
                                           <TextBlock Classes="muted small" Text="{Binding When}" />
+                                          <TextBlock Classes="small" FontWeight="SemiBold" Text="{Binding Ecosystem}" IsVisible="{Binding HasEcosystem}" />
+                                          <TextBlock Classes="muted small" Text="harness:" IsVisible="{Binding IsOwn}" />
                                           <TextBlock Classes="mono small" Text="{Binding Kind}" />
                                           <TextBlock Classes="small" Classes.error="{Binding Bad}" Text="{Binding Outcome}" />
                                         </WrapPanel>

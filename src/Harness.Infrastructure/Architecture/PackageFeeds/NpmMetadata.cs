@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Harness.Core.Architecture;
+using Harness.Core.Providers;
 using Harness.Infrastructure.Configuration;
 
 namespace Harness.Infrastructure.Architecture.PackageFeeds;
@@ -21,7 +22,8 @@ public sealed class NpmMetadata(
     NpmMetadataCache cache,
     HttpClient? http = null,
     Func<DateTimeOffset>? clock = null,
-    Func<NpmCredential, HttpClient>? certificateClients = null
+    Func<NpmCredential, HttpClient>? certificateClients = null,
+    RegistryCalls? calls = null
 )
 {
     /// <summary>Package names per bulk advisories request.</summary>
@@ -39,8 +41,12 @@ public sealed class NpmMetadata(
     /// <summary>The protocol requests go through.</summary>
     public NpmRegistry Registry => _registry;
 
-    public static NpmMetadata For(string globalConfigurationPath, HttpClient? http = null) =>
-        new(NpmMetadataCache.For(globalConfigurationPath), http);
+    /// <param name="calls">Counts the requests of a lookup harness makes itself; null for nobody.</param>
+    public static NpmMetadata For(
+        string globalConfigurationPath,
+        HttpClient? http = null,
+        RegistryCalls? calls = null
+    ) => new(NpmMetadataCache.For(globalConfigurationPath), http, calls: calls);
 
     /// <summary>Whether this process must not read npm registries (HARNESS_NPM_OFFLINE=1): the cache alone.</summary>
     public static bool Offline =>
@@ -299,8 +305,15 @@ public sealed class NpmMetadata(
         {
             return await Shared("packument " + registry + " " + name + " " + Trust(settings, registry), async () =>
                 {
-                    var packument = await _registry
-                        .PackumentAsync(settings, registry, name, token)
+                    var packument = await RegistryCalls
+                        .AskAsync(
+                            calls,
+                            PackageTools.NpmProviderName,
+                            RegistryCalls.Versions,
+                            name,
+                            () => _registry.PackumentAsync(settings, registry, name, token),
+                            found => found?.Versions.Count
+                        )
                         .ConfigureAwait(false);
                     cache.SavePackument(
                         registry,
@@ -365,12 +378,20 @@ public sealed class NpmMetadata(
             NpmAdvisories answer;
             try
             {
-                answer = await _registry
-                    .AdvisoriesAsync(
-                        settings,
-                        registry,
-                        chunk.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
-                        token
+                answer = await RegistryCalls
+                    .AskAsync(
+                        calls,
+                        PackageTools.NpmProviderName,
+                        RegistryCalls.Vulnerabilities,
+                        chunk.Length is 1 ? chunk[0].Key : $"{chunk[0].Key} and {chunk.Length - 1} more",
+                        () =>
+                            _registry.AdvisoriesAsync(
+                                settings,
+                                registry,
+                                chunk.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
+                                token
+                            ),
+                        found => found.Offered ? found.Packages.Sum(package => package.Value.Count) : null
                     )
                     .ConfigureAwait(false);
             }

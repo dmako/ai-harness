@@ -359,6 +359,15 @@ internal sealed partial class UiReadService
             .Select(p =>
             {
                 var view = ProviderView(p.Key, p.Value, languages);
+                if (PackageTools.Find(p.Key) is { } package && PackageTools.BuiltIn(configuration.Providers, package))
+                {
+                    // harness ui shows the built-in package providers as one Packages card (TASK-0321)
+                    view["ecosystem"] = package.Display;
+                    if (configuration.Providers.GetValueOrDefault(p.Key) is not { Only.Length: > 0 })
+                    {
+                        view.Remove("only");
+                    }
+                }
                 if (degraded.TryGetValue(p.Key, out var failing))
                 {
                     view["degraded"] = new JsonObject

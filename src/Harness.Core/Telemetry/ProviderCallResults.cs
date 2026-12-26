@@ -25,10 +25,18 @@ public static partial class ProviderCallResults
     /// <summary>The prefix of the query types of the calls harness makes itself.</summary>
     public const string Internal = "harness:";
 
+    /// <summary>
+    /// The prefix of the query types of harness's own package registry lookups (TASK-0321), recorded under the
+    /// ecosystem's provider name. They say nothing of how that provider serves agents: only its statistics show them.
+    /// </summary>
+    public const string Registry = Internal + "registry.";
+
     /// <summary>Every result, in the order the statistics show them.</summary>
     public static IReadOnlyList<string> All { get; } = [Items, Truncated, Ok, Empty, NotFound, Error, Timeout, Skipped];
 
     public static bool IsInternal(string kind) => kind.StartsWith(Internal, StringComparison.Ordinal);
+
+    public static bool IsRegistry(string kind) => kind.StartsWith(Registry, StringComparison.Ordinal);
 
     /// <summary>
     /// How a call turned out. A call answered with text and no items (a package's info or a type's definition,

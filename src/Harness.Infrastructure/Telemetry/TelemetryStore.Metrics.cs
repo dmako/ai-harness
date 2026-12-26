@@ -106,7 +106,9 @@ public sealed partial class TelemetryStore
             )
             .ToDictionary(r => (Text(r[0]), Text(r[1])), r => Rate(Int(r[3]), Int(r[2])));
         report.Providers = Query(
-                "SELECT provider,capability,duration_ms,items,error IS NOT NULL,timeout,at FROM provider_calls WHERE at >= $from AND result <> 'skipped' ORDER BY at",
+                "SELECT provider,capability,duration_ms,items,error IS NOT NULL,timeout,at FROM provider_calls WHERE at >= $from AND result <> 'skipped' AND "
+                    + NotRegistry
+                    + " ORDER BY at",
                 ("$from", from)
             )
             .GroupBy(r => (Provider: Text(r[0]), Capability: Text(r[1])))
@@ -213,7 +215,9 @@ public sealed partial class TelemetryStore
         }
 
         return Query(
-                "SELECT provider,capability,at,duration_ms,error IS NOT NULL OR timeout=1 FROM provider_calls WHERE at >= $from AND result <> 'skipped' ORDER BY id",
+                "SELECT provider,capability,at,duration_ms,error IS NOT NULL OR timeout=1 FROM provider_calls WHERE at >= $from AND result <> 'skipped' AND "
+                    + NotRegistry
+                    + " ORDER BY id",
                 ("$from", Stamp(since))
             )
             .GroupBy(r => (Provider: Text(r[0]), Capability: Text(r[1])))

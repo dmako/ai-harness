@@ -55,6 +55,7 @@ public static class InventoryLookup
     /// <param name="root">The repository's root: NuGet settings and each npm package folder are read below it.</param>
     /// <param name="nugetUserFile">The user's NuGet.Config: null for this system's, empty for none.</param>
     /// <param name="http">The client every ecosystem is read through: null for each one's own.</param>
+    /// <param name="calls">Counts the requests made to registries; null for nobody.</param>
     public static async Task<PackageLookup> LookupAsync(
         string root,
         PackageInventory inventory,
@@ -65,7 +66,8 @@ public static class InventoryLookup
         PackageLookupMode npmMode,
         PackageLookupMode pubMode,
         CancellationToken token,
-        HttpClient? http = null
+        HttpClient? http = null,
+        RegistryCalls? calls = null
     )
     {
         ArgumentNullException.ThrowIfNull(inventory);
@@ -83,7 +85,7 @@ public static class InventoryLookup
         if (nuget.Length > 0)
         {
             var lookup = await PackageMetadata
-                .For(globalConfigurationPath, http)
+                .For(globalConfigurationPath, http, calls)
                 .LookupAsync(NuGetSettings.Load(root, nugetUserFile), nuget, nugetMode, token)
                 .ConfigureAwait(false);
             Merge(lookup, statuses, problems, notes);
@@ -100,7 +102,7 @@ public static class InventoryLookup
                     group => Folder(root, group.First().Manifest),
                     StringComparer.Ordinal
                 );
-            var metadata = NpmMetadata.For(globalConfigurationPath, http);
+            var metadata = NpmMetadata.For(globalConfigurationPath, http, calls);
             Dictionary<string, NpmSettings> settings = new(StringComparer.Ordinal);
             foreach (
                 var group in npm.GroupBy(
@@ -132,7 +134,7 @@ public static class InventoryLookup
         if (pub.Length > 0)
         {
             var lookup = await PubMetadata
-                .For(globalConfigurationPath, http)
+                .For(globalConfigurationPath, http, calls)
                 .LookupAsync(pub, pubMode, token)
                 .ConfigureAwait(false);
             Merge(lookup, statuses, problems, notes);

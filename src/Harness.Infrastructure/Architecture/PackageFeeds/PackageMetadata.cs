@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Harness.Core.Architecture;
+using Harness.Core.Providers;
 using Harness.Infrastructure.Configuration;
 
 namespace Harness.Infrastructure.Architecture.PackageFeeds;
@@ -35,7 +36,8 @@ public sealed record PackageLookup(
 public sealed class PackageMetadata(
     PackageMetadataCache cache,
     HttpClient? http = null,
-    Func<DateTimeOffset>? clock = null
+    Func<DateTimeOffset>? clock = null,
+    RegistryCalls? calls = null
 )
 {
     /// <summary>How long a cached answer counts as fresh.</summary>
@@ -54,8 +56,12 @@ public sealed class PackageMetadata(
     /// <summary>The feed requests go through (the built-in NuGet provider's too).</summary>
     internal NuGetFeed Feed => _feed;
 
-    public static PackageMetadata For(string globalConfigurationPath, HttpClient? http = null) =>
-        new(PackageMetadataCache.For(globalConfigurationPath), http);
+    /// <param name="calls">Counts the requests of a lookup harness makes itself; null for nobody.</param>
+    public static PackageMetadata For(
+        string globalConfigurationPath,
+        HttpClient? http = null,
+        RegistryCalls? calls = null
+    ) => new(PackageMetadataCache.For(globalConfigurationPath), http, calls: calls);
 
     /// <summary>Whether this process must not read package sources (HARNESS_NUGET_OFFLINE=1): the cache alone.</summary>
     public static bool Offline =>
@@ -251,7 +257,12 @@ public sealed class PackageMetadata(
         }
 
         var service = await Shared("service " + source.Location, () =>
-                _feed.ServiceAsync(source.Location, credential, token)
+                AskAsync(
+                    RegistryCalls.Source,
+                    PackageSourceProblem.Shown(source.Key),
+                    () => _feed.ServiceAsync(source.Location, credential, token),
+                    _ => 0
+                )
             )
             .ConfigureAwait(false);
         Save(source, service);
@@ -273,29 +284,47 @@ public sealed class PackageMetadata(
             return cached is not null && Usable(cached.Fetched, mode) ? cached.Pages : [];
         }
 
-        return await Shared("vulnerabilities " + source.Location, async () =>
-            {
-                var pages = await _feed
-                    .VulnerabilityIndexAsync(service.Vulnerabilities, credential, token)
-                    .ConfigureAwait(false);
-                foreach (var page in pages)
-                {
-                    var known = cached?.Pages.FirstOrDefault(old => old.Name == page.Name);
-                    if (known is null || known.Updated != page.Updated || !cache.HasPage(source.Location, page.Name))
-                    {
-                        cache.SavePage(
-                            source.Location,
-                            page.Name,
-                            await _feed.TextAsync(page.Location, credential, token).ConfigureAwait(false)
-                        );
-                    }
-                }
-
-                cache.SaveVulnerabilities(source.Location, new(Now, pages));
-                return pages;
-            })
+        return await Shared("vulnerabilities " + source.Location, () =>
+                AskAsync(
+                    RegistryCalls.Vulnerabilities,
+                    PackageSourceProblem.Shown(source.Key),
+                    () => ReadVulnerabilitiesAsync(source, service, credential, cached, token),
+                    _ => 0
+                )
+            )
             .ConfigureAwait(false);
     }
+
+    private async Task<IReadOnlyList<VulnerabilityPage>> ReadVulnerabilitiesAsync(
+        NuGetSource source,
+        NuGetService service,
+        NuGetCredential? credential,
+        CachedVulnerabilities? cached,
+        CancellationToken token
+    )
+    {
+        var pages = await _feed
+            .VulnerabilityIndexAsync(service.Vulnerabilities, credential, token)
+            .ConfigureAwait(false);
+        foreach (var page in pages)
+        {
+            var known = cached?.Pages.FirstOrDefault(old => old.Name == page.Name);
+            if (known is null || known.Updated != page.Updated || !cache.HasPage(source.Location, page.Name))
+            {
+                cache.SavePage(
+                    source.Location,
+                    page.Name,
+                    await _feed.TextAsync(page.Location, credential, token).ConfigureAwait(false)
+                );
+            }
+        }
+
+        cache.SaveVulnerabilities(source.Location, new(Now, pages));
+        return pages;
+    }
+
+    private Task<T> AskAsync<T>(string kind, string query, Func<Task<T>> request, Func<T, int?> items) =>
+        RegistryCalls.AskAsync(calls, PackageTools.ProviderName, kind, query, request, items);
 
     private async Task<PackageStatus?> StatusAsync(
         NuGetSettings settings,
@@ -389,8 +418,12 @@ public sealed class PackageMetadata(
 
         return await Shared("versions " + source.Location + " " + name.ToLowerInvariant(), async () =>
             {
-                var list = await _feed
-                    .VersionsAsync(service.BaseAddress, name, credential, token)
+                var list = await AskAsync(
+                        RegistryCalls.Versions,
+                        name,
+                        () => _feed.VersionsAsync(service.BaseAddress, name, credential, token),
+                        found => found?.Count
+                    )
                     .ConfigureAwait(false);
                 CachedVersions read = new(Now, list is not null, list ?? []);
                 cache.SaveVersions(source.Location, name, read);

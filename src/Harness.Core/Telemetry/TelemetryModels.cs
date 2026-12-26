@@ -301,11 +301,18 @@ public sealed record ProviderObservation(
     string Error = "",
     bool Truncated = false,
     bool Text = false,
-    bool Skipped = false
+    bool Skipped = false,
+    bool Missing = false
 )
 {
-    /// <summary>How the call turned out (<see cref="ProviderCallResults"/>).</summary>
-    public string Result => ProviderCallResults.Classify(Capability, Items, Truncated, Timeout, Error, Text, Skipped);
+    /// <summary>
+    /// How the call turned out (<see cref="ProviderCallResults"/>): empty when what was asked about is
+    /// <see cref="Missing"/> there, as a package a registry does not have.
+    /// </summary>
+    public string Result =>
+        Missing
+            ? ProviderCallResults.Empty
+            : ProviderCallResults.Classify(Capability, Items, Truncated, Timeout, Error, Text, Skipped);
 }
 
 public sealed record ContextUnitObservation(

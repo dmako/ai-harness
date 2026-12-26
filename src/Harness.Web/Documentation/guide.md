@@ -291,6 +291,20 @@ flight or next; and what needs a person, most urgent first. Then:
   the others' history; durations and recent calls come from each provider's
   last 2,000 calls, and the fold says when those reach back less than the
   window. A disabled provider has no card.
+
+  **Packages** (badge *built-in*) is one card for the package providers that
+  are part of harness: NuGet, npm and pub, those that serve this project. Its
+  statistics name the ecosystem of each query type and each call. The agents'
+  questions are their `package_api` calls. The calls harness makes itself are
+  the registry requests of its own lookups (Architecture › Packages and the
+  update tasks made there): `registry.versions` (a package's versions),
+  `registry.vulnerabilities` (known vulnerabilities) and `registry.source` (a
+  NuGet source's index), each with its outcome, duration and error. An answer
+  from the package cache asks no registry and is no call. Of these lookups the
+  last 500 per ecosystem are kept whole. They do not count in the card's
+  failure rate or its degraded state. An ecosystem turned off
+  (`[providers.npm] enabled = false`) is left out of the card, and a provider
+  of your own named `nuget`, `npm` or `pub` keeps its own card.
 - **Health:** the checks `harness doctor` runs; a check harness can fix
   itself has Fix it, and a stale index has Sync now.
 

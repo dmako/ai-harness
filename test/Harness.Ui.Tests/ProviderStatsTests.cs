@@ -307,6 +307,181 @@ public sealed class ProviderStatsTests
             window.Close();
         });
 
+    private const string PackageProviders = """
+        {"languages":["csharp","typescript"],
+         "providers":[
+           {"name":"graph","type":"harness","command":"graph","enabled":true,"only":["code.callers"],"capabilities":null},
+           {"name":"npm","type":"builtin","ecosystem":"npm","command":"","enabled":true,
+            "capabilities":[{"capability":"package.info","declared":true,"metrics":{"calls":1,"errors":1,"error_rate":1}},
+                            {"capability":"package.search","declared":true}]},
+           {"name":"nuget","type":"builtin","ecosystem":"NuGet","command":"","enabled":true,"only":["package.info","package.types"],
+            "degraded":{"calls":4,"failures":4,"error":"feed: unreachable","error_count":4,"last_at":"2026-12-21T10:00:00Z"},
+            "capabilities":[{"capability":"package.info","declared":true,"metrics":{"calls":3,"errors":0,"error_rate":0}},
+                            {"capability":"package.types","declared":true}]},
+           {"name":"pub","type":"builtin","ecosystem":"pub","command":"","enabled":false,"inactive":"disabled"},
+           {"name":"roslyn-backed-mcp","type":"mcp","command":"dnx","enabled":true,"capabilities":null}],
+         "architecture":[]}
+        """;
+
+    private static string PackageStats =>
+        $$"""
+            {"provider":"npm,nuget","days":30,"results":["items","truncated","ok","empty","not_found","error","timeout","skipped"],
+             "kinds":[
+               {"provider":"nuget","kind":"package.info","internal":false,"calls":3,"results":{"ok":3},"average_items":0,"average_bytes":2048,"median_ms":80,"p95_ms":300,"sampled":3,"last":"{{Day(
+                0
+            )}}T10:00:00Z"},
+               {"provider":"npm","kind":"package.info","internal":false,"calls":1,"results":{"timeout":1},"average_items":0,"average_bytes":0,"median_ms":60000,"p95_ms":60000,"sampled":1,"last":"{{Day(
+                1
+            )}}T10:00:00Z"},
+               {"provider":"nuget","kind":"harness:registry.versions","internal":true,"calls":212,"results":{"items":209,"empty":3},"average_items":41.5,"average_bytes":0,"median_ms":45,"p95_ms":210,"sampled":212,"last":"{{Day(
+                0
+            )}}T09:00:00Z"},
+               {"provider":"npm","kind":"harness:registry.vulnerabilities","internal":true,"calls":1,"results":{"error":1},"average_items":0,"average_bytes":0,"median_ms":90,"p95_ms":90,"sampled":1,"last":"{{Day(
+                0
+            )}}T09:00:00Z"}],
+             "series":[
+               {"provider":"nuget","day":"{{Day(0)}}","kind":"package.info","result":"ok","calls":3},
+               {"provider":"npm","day":"{{Day(1)}}","kind":"package.info","result":"timeout","calls":1},
+               {"provider":"nuget","day":"{{Day(
+                0
+            )}}","kind":"harness:registry.versions","result":"items","calls":209},
+               {"provider":"nuget","day":"{{Day(
+                0
+            )}}","kind":"harness:registry.versions","result":"empty","calls":3},
+               {"provider":"npm","day":"{{Day(
+                0
+            )}}","kind":"harness:registry.vulnerabilities","result":"error","calls":1}],
+             "recent":[
+               {"provider":"nuget","at":"{{Day(
+                0
+            )}}T10:00:00Z","kind":"package.info","query":"Serilog","result":"ok","items":0,"duration_ms":80,"error":null},
+               {"provider":"npm","at":"{{Day(
+                0
+            )}}T09:00:00Z","kind":"harness:registry.vulnerabilities","query":"a-package-with-quite-a-long-name-to-wrap and 41 more","result":"error","items":0,"duration_ms":90,"error":"unreachable, registry.internal.example.test:443 answered 503 Service Unavailable"},
+               {"provider":"nuget","at":"{{Day(
+                0
+            )}}T09:00:00Z","kind":"harness:registry.versions","query":"Newtonsoft.Json","result":"items","items":84,"duration_ms":45,"error":null}],
+             "sampled_since":"{{Day(29)}}T08:00:00Z"}
+            """;
+
+    private static async Task<(Window Window, FixtureApi Api, ToolsSection Tools)> OpenPackagesAsync(
+        string stats,
+        int width = 1280,
+        int height = 800
+    )
+    {
+        var api = Api(stats);
+        api.Answers[Root + "/providers"] = PackageProviders;
+        var (window, _, model) = await Ui.OpenMainAsync(
+            width,
+            height,
+            api: api,
+            address: "#/p/prj_fixture/agents/tools"
+        );
+        await Ui.UntilAsync(() => model.Page is ProjectPage { Body: AgentsViewModel { Tools.HasContent: true } });
+        var tools = ((AgentsViewModel)((ProjectPage)model.Page!).Body!).Tools;
+        var card = tools.Used.Single(c => c.IsPackages);
+        card.StatsOpen = true;
+        await Ui.UntilAsync(() => !card.Stats.HasNote || card.Stats.Note != "Loading…");
+        Ui.Settle();
+        return (window, api, tools);
+    }
+
+    /// <summary>
+    /// The built-in package providers are one Packages card (TASK-0321): built-in, naming its ecosystems, its numbers
+    /// those of all of them and each row, chart choice and call naming its own.
+    /// </summary>
+    [Fact]
+    public Task TheBuiltInPackageProvidersAreOneCardWhoseStatisticsNameTheEcosystem() =>
+        Ui.RunAsync(async () =>
+        {
+            var (window, api, tools) = await OpenPackagesAsync(PackageStats);
+
+            tools
+                .Used.Select(c => (c.Info.Name, c.Kind))
+                .Should()
+                .Equal(("graph", "provider protocol"), ("Packages", "built-in"), ("roslyn-backed-mcp", "MCP"));
+            tools.Idle.Select(i => (i.Info.Name, i.Kind, i.Reason)).Should().Equal(("pub", "built-in", "disabled"));
+            var card = tools.Used[1];
+            card.EcosystemsLine.Should().EndWith(": npm, NuGet");
+            card.OnlyLine.Should().Be("NuGet limited to package.info, package.types");
+            card.Summary.Should().Be("4 calls · 25% failed");
+            card.Quiet.Should().Be("Not called in 30 days: package.search, package.types");
+            card.DegradedText.Should().StartWith("NuGet: 4 of 4 calls").And.NotContain("npm");
+            card.CanIndex.Should().BeFalse();
+
+            api.GetsWithQuery.Should().Contain(Root + "/provider-stats?provider=npm%2Cnuget&days=30");
+            var stats = card.Stats;
+            stats
+                .AgentKinds.Select(k => (k.Ecosystem, k.Name, k.CallsText, k.ResultsLine, k.Timing))
+                .Should()
+                .Equal(
+                    ("NuGet", "package.info", "3 calls", "3 ok", "median 80 ms · p95 300 ms"),
+                    ("npm", "package.info", "1 call", "1 timeout", "median 60 s · p95 60 s")
+                );
+            stats
+                .HarnessKinds.Select(k => (k.Ecosystem, k.Name, k.ResultsLine, k.Size))
+                .Should()
+                .Equal(
+                    ("NuGet", "registry.versions", "209 with items · 3 empty", "41.5 items on average"),
+                    ("npm", "registry.vulnerabilities", "1 error", "0 items on average")
+                );
+            stats
+                .Filters.Select(f => f.Label)
+                .Should()
+                .Equal(
+                    "All query types",
+                    "NuGet · package.info",
+                    "npm · package.info",
+                    "NuGet · harness: registry.versions",
+                    "npm · harness: registry.vulnerabilities"
+                );
+            stats.Bars[^1].Calls.Should().Be(216);
+            stats.Filter = stats.Filters[2];
+            (stats.Bars[^1].Calls, stats.Bars[^2].Calls).Should().Be((0, 1), "NuGet's calls of the type are not npm's");
+            stats
+                .Recent.Select(c => (c.Ecosystem, c.IsOwn, c.Kind, c.Query, c.Bad, c.HasError))
+                .Should()
+                .Equal(
+                    ("NuGet", false, "package.info", "Serilog", false, false),
+                    (
+                        "npm",
+                        true,
+                        "registry.vulnerabilities",
+                        "a-package-with-quite-a-long-name-to-wrap and 41 more",
+                        true,
+                        true
+                    ),
+                    ("NuGet", true, "registry.versions", "Newtonsoft.Json", false, false)
+                );
+            var texts = window
+                .GetVisualDescendants()
+                .OfType<TextBlock>()
+                .Where(t => t.IsEffectivelyVisible)
+                .Select(t => t.Text)
+                .ToArray();
+            texts.Should().Contain(["Packages", "built-in", card.EcosystemsLine, "Calls harness makes itself"]);
+            texts.Should().NotContain("nuget");
+            window.Close();
+        });
+
+    [Fact]
+    public Task ThePackagesCardWithoutCallsSaysSo() =>
+        Ui.RunAsync(async () =>
+        {
+            var (window, _, tools) = await OpenPackagesAsync(Empty);
+
+            var stats = tools.Used.Single(c => c.IsPackages).Stats;
+            (stats.Note, stats.Failed, stats.HasCalls).Should().Be(("Not called in 30 days.", false, false));
+            window.Close();
+        });
+
+    [Fact]
+    public Task ThePackagesCardPassesTheUiChecks() =>
+        Ui.RunAsync(() =>
+            UiChecks.AssertAsync(async (width, height) => (await OpenPackagesAsync(PackageStats, width, height)).Window)
+        );
+
     [Fact]
     public Task StatisticsPassTheUiChecks() =>
         Ui.RunAsync(() =>

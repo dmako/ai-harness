@@ -284,6 +284,8 @@ public sealed partial class ProviderCard(ProviderInfo info, int days, UiServices
     [
         nameof(Info),
         nameof(Kind),
+        nameof(HasCommand),
+        nameof(EcosystemsLine),
         nameof(HasPack),
         nameof(PackTag),
         nameof(HasOnly),
@@ -304,7 +306,7 @@ public sealed partial class ProviderCard(ProviderInfo info, int days, UiServices
     public string Key => KeyOf(Info, days);
 
     public static string KeyOf(ProviderInfo info, int days) =>
-        $"{info.Name}\u0001{days.ToString(CultureInfo.InvariantCulture)}";
+        $"{PackagesCard.Asked(info)}\u0001{days.ToString(CultureInfo.InvariantCulture)}";
 
     /// <summary>
     /// A reload's copy of the provider: the card stays (its Statistics and index folds open or closed as they were)
@@ -324,11 +326,49 @@ public sealed partial class ProviderCard(ProviderInfo info, int days, UiServices
         }
     }
 
-    public string Kind => Info.Type is "harness" ? "provider protocol" : "MCP";
+    public string Kind => KindOf(Info);
+
+    /// <summary>What a provider is: part of harness, or a server of its own speaking either protocol.</summary>
+    internal static string KindOf(ProviderInfo info) =>
+        info.Type switch
+        {
+            "harness" => "provider protocol",
+            "builtin" => "built-in",
+            _ => "MCP",
+        };
+
+    /// <summary>The Packages card: the built-in package providers together (TASK-0321).</summary>
+    public bool IsPackages => Info.Members.Count > 0;
+
+    /// <summary>The ecosystems the Packages card covers.</summary>
+    public string EcosystemsLine =>
+        "Package information for agents (package_api) and for Architecture › Packages: "
+        + string.Join(", ", Info.Members.Select(PackagesCard.EcosystemOf));
+
+    public bool HasCommand => Info.Command is { Length: > 0 };
     public bool HasPack => Info.Pack is { Length: > 0 };
     public string PackTag => "pack " + Info.Pack;
-    public bool HasOnly => Info.Only.Count > 0;
-    public string OnlyLine => "Limited to " + string.Join(", ", Info.Only.Select(Short));
+    public bool HasOnly => OnlyLine.Length > 0;
+
+    public string OnlyLine
+    {
+        get
+        {
+            if (IsPackages)
+            {
+                return string.Join(
+                    "; ",
+                    Info.Members.Where(m => m.Only.Count > 0)
+                        .Select(m => $"{PackagesCard.EcosystemOf(m)} limited to {Limits(m)}")
+                );
+            }
+
+            return Info.Only.Count > 0 ? "Limited to " + Limits(Info) : "";
+        }
+    }
+
+    private static string Limits(ProviderInfo info) => string.Join(", ", info.Only.Select(Short));
+
     public bool IsShared => Info.Shared;
 
     private IEnumerable<ProviderCapability> Called => (Info.Capabilities ?? []).Where(c => c.Metrics is not null);
@@ -372,7 +412,8 @@ public sealed partial class ProviderCard(ProviderInfo info, int days, UiServices
     public bool HasQuiet => Quiet is not null;
 
     /// <summary>Its calls by query type and result over the window (TASK-0265), asked when Statistics opens.</summary>
-    public ProviderStatsViewModel Stats { get; } = new(services, projectId, info.Name, days);
+    public ProviderStatsViewModel Stats { get; } =
+        new(services, projectId, PackagesCard.Asked(info), days, PackagesCard.Ecosystems(info));
 
     [ObservableProperty]
     public partial bool StatsOpen { get; set; }
@@ -388,7 +429,7 @@ public sealed partial class ProviderCard(ProviderInfo info, int days, UiServices
     public bool HasCheck => Info.Check is { Level: not "ok" };
 
     /// <summary>Most of its calls in the last 24 h failed (TASK-0267): the state, then the dominant error.</summary>
-    public bool IsDegraded => Info.Degraded is not null;
+    public bool IsDegraded => DegradedText.Length > 0;
 
     /// <summary>Its server is older than its newest release (codebase-memory-mcp, TASK-0279): the version and where to get it.</summary>
     public bool HasUpdate => Info.Update is not null;
@@ -398,9 +439,19 @@ public sealed partial class ProviderCard(ProviderInfo info, int days, UiServices
     public string UpdateFix => Info.Update?.Fix ?? "";
 
     public string DegradedText =>
-        Info.Degraded is { } d
+        IsPackages
+            ? string.Join(
+                "\n",
+                Info.Members.Where(m => m.Degraded is not null)
+                    .Select(m => $"{PackagesCard.EcosystemOf(m)}: {Failing(m.Degraded)}")
+            )
+            : Failing(Info.Degraded);
+
+    private static string Failing(ProviderDegraded? degraded) =>
+        degraded is { } d
             ? $"{d.Failures} of {d.Calls} calls in the last 24 h failed. Most often: {d.Error} ({d.ErrorCount}x, last {d.LastAt})"
             : "";
+
     public bool CanIndex => (Info.Capabilities ?? []).Any(c => c.Capability is "project.overview");
 
     /// <summary>While loading, or what instead of an overview ("It returned no overview.", the error).</summary>
@@ -502,6 +553,70 @@ public sealed partial class ProviderCard(ProviderInfo info, int days, UiServices
         capability.StartsWith("code.", StringComparison.Ordinal) ? capability[5..] : capability;
 }
 
+/// <summary>
+/// The one card of the built-in package providers serving the project (TASK-0321): they are parts of harness that
+/// differ only in the ecosystem they read, and are recorded and configured apart.
+/// </summary>
+internal static class PackagesCard
+{
+    /// <summary>The providers with a card, the built-in package providers merged into one in the first one's place.</summary>
+    public static IEnumerable<ProviderInfo> Merge(IEnumerable<ProviderInfo> providers)
+    {
+        var all = providers.ToArray();
+        var members = all.Where(IsPackages).ToArray();
+        return all.Where(p => !IsPackages(p) || ReferenceEquals(p, members[0]))
+            .Select(p => IsPackages(p) ? Card(members) : p);
+    }
+
+    /// <summary>The name its statistics are asked by: every package provider's for the Packages card.</summary>
+    public static string Asked(ProviderInfo info) =>
+        info.Members.Count > 0 ? string.Join(",", info.Members.Select(m => m.Name)) : info.Name;
+
+    public static string EcosystemOf(ProviderInfo info) => info.Ecosystem ?? info.Name;
+
+    /// <summary>The ecosystems by provider name; null for any other card.</summary>
+    public static IReadOnlyDictionary<string, string>? Ecosystems(ProviderInfo info) =>
+        info.Members.Count > 0 ? info.Members.ToDictionary(m => m.Name, EcosystemOf, StringComparer.Ordinal) : null;
+
+    private static bool IsPackages(ProviderInfo info) => info is { Type: "builtin", Ecosystem.Length: > 0 };
+
+    private static ProviderInfo Card(IReadOnlyList<ProviderInfo> members) =>
+        new()
+        {
+            Name = "Packages",
+            Type = "builtin",
+            Enabled = true,
+            Members = members,
+            Capabilities =
+            [
+                .. members
+                    .SelectMany(m => m.Capabilities ?? [])
+                    .GroupBy(c => c.Capability, StringComparer.Ordinal)
+                    .Select(Capability),
+            ],
+        };
+
+    /// <summary>A capability with its calls in every ecosystem; it has metrics once one of them was called.</summary>
+    private static ProviderCapability Capability(IGrouping<string, ProviderCapability> same)
+    {
+        var called = same.Select(c => c.Metrics).OfType<CapabilityMetrics>().ToArray();
+        var calls = called.Sum(m => m.Calls);
+        return new()
+        {
+            Capability = same.Key,
+            Declared = same.Any(c => c.Declared),
+            Metrics = calls is 0
+                ? null
+                : new()
+                {
+                    Calls = calls,
+                    Errors = called.Sum(m => m.Errors),
+                    ErrorRate = called.Sum(m => m.Calls * m.ErrorRate) / calls,
+                },
+        };
+    }
+}
+
 /// <summary>A provider not used here: why (disabled, or serving other languages).</summary>
 public sealed record IdleProvider(ProviderInfo Info)
 {
@@ -511,7 +626,7 @@ public sealed record IdleProvider(ProviderInfo Info)
 
     public override int GetHashCode() => Info.Name.GetHashCode(StringComparison.Ordinal);
 
-    public string Kind => Info.Type is "harness" ? "provider protocol" : "MCP";
+    public string Kind => ProviderCard.KindOf(Info);
     public string Reason =>
         !Info.Enabled ? "disabled" : (Info.Inactive ?? "").Replace("not used here: ", "", StringComparison.Ordinal);
     public string Languages => string.Join(", ", Info.Languages);
@@ -552,7 +667,7 @@ public sealed partial class ToolsSection(UiServices services, string projectId)
         // a provider's card stays across reloads, its folds (Statistics, what it has indexed) as they were
         Lists.Sync(
             Used,
-            providers.Where(p => p.Enabled && p.Inactive is null),
+            PackagesCard.Merge(providers.Where(p => p.Enabled && p.Inactive is null)),
             p => ProviderCard.KeyOf(p, days),
             c => c.Key,
             p => new ProviderCard(p, days, services, ProjectId!),
