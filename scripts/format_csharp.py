@@ -17,6 +17,8 @@ def main():
     files = sorted({name for name in names if name and (ROOT / name).is_file()})
     # Batches stay below Windows command-line limits and touch only C# sources;
     # ignored build outputs, binary assets, and build/config XML are excluded.
+    # A check reports every batch with a difference; formatting stops at the first failure.
+    failed = 0
     for index in range(0, len(files), 40):
         options = ['--no-msbuild-check'] if args.check else ['--no-msbuild-check', '--no-cache']
         result = subprocess.run(
@@ -25,7 +27,11 @@ def main():
             cwd=ROOT,
         )
         if result.returncode:
-            return result.returncode
+            if not args.check:
+                return result.returncode
+            failed = result.returncode
+    if failed:
+        return failed
     print(f'{"Checked" if args.check else "Formatted"} {len(files)} C# files.')
     return 0
 
