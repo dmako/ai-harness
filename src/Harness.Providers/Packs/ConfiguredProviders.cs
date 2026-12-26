@@ -31,7 +31,8 @@ public static class ConfiguredProviders
         bool builtInSearch = false,
         ProviderWorkspaces? workspaces = null,
         SearchToolset? searchTools = null,
-        Func<string, ProviderConfiguration, IProvider>? packages = null
+        Func<string, ProviderConfiguration, IProvider>? packages = null,
+        ProjectNameMemo? projectNames = null
     )
     {
         ArgumentNullException.ThrowIfNull(providers);
@@ -80,7 +81,8 @@ public static class ConfiguredProviders
                             environment,
                             notIndexed: notIndexed,
                             observations: observations,
-                            workspaces: workspaces
+                            workspaces: workspaces,
+                            projectNames: projectNames
                         ),
                         SearchTools.ProviderType => new RgFdProvider(
                             pair.Key,

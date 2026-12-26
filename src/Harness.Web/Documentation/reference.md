@@ -208,9 +208,16 @@ and generated Dart files (`*.g.dart`, `*.freezed.dart`, `*.config.dart`,
   says the same while it is off. A sync that
   hears it does not know the repository remembers that and does not start
   it again for this repository (the sync still says why it is skipped)
-  until a repository is indexed in its index directory (`CBM_CACHE_DIR`, or
+  until this repository is indexed in its index directory (`CBM_CACHE_DIR`, or
   `~/.cache/codebase-memory-mcp`), its configuration changes, or a day has
-  passed.
+  passed; an index made under a name of its own (`index_repository`'s `name`)
+  is noticed by the next agent session's search or after that day. The name
+  of an indexed repository is remembered and checked in each new session, so
+  its first search does not wait for the list of all projects. Its own
+  watcher (`auto_watch`) often indexes a commit at the same moment as the
+  sync: the sync then takes part in that run or waits for it, asks again when
+  files changed during the run, and after 30 s leaves the refresh *pending*
+  for the next sync.
 - **roslyn-backed-mcp** starts `dnx Darylmcd.RoslynMcp@5.5.0 --yes`
   (the .NET 10 SDK is the only prerequisite; the first start downloads the
   package, from the feeds of the project's NuGet configuration). To use a globally installed tool instead

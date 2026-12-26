@@ -34,8 +34,26 @@ empty answers.
   resolve and refresh mappings, and the names of the files in the directory that
   `resolve.index` names, SQLite sidecars and temporary files left out: indexing a
   repository adds a file there) and for a day at most, for indexes made through
-  channels harness cannot see. A successful resolve forgets it. MCP sessions and
-  doctor do not use the memo.
+  channels harness cannot see. With `resolve.index_names = "root"` the files are
+  named after the repositories' paths, and only one that can be this repository's
+  counts, not another repository's new index (TASK-0323). A successful resolve
+  forgets it. MCP sessions and doctor do not use the memo.
+- With `resolve.check` the project name found is remembered as well (TASK-0323,
+  `ProjectNameMemo`, one file per provider and repository under
+  `<global config dir>/providers/projects`), by syncs, MCP sessions and harness ui.
+  It is never trusted as it is: each process first asks the check call about it,
+  which answers with the project's root. When that is not this repository's root,
+  the project is unknown or the server has no such call, the name is forgotten and
+  looked up in the list again. When a question's error matches `resolve.unknown`
+  (the index went away while the session ran), the project is looked up again and
+  the question asked once more.
+- A refresh whose error matches `refresh.busy` (another index run is in the way)
+  is asked again every 2 s, and one whose error matches `refresh.retry` (it was
+  aborted) at most twice more; neither once the refresh has taken 30 s
+  (`GenericMcpProvider.RefreshBound`). Such an answer is recorded as `skipped`.
+  A refresh still in the way of another run then ends `pending`: the sync is no
+  failure, but `sync_state.providers_stale` stays set, so the next sync refreshes
+  the index even when no file changed. One still aborted fails.
 - A pack's `env` is added to the server's environment (`{root}` filled in). Its
   `load` mapping runs one tool before the first question of each server process
   and gives the named value of its answer to every mapping as `{load}`; `{solution}`
@@ -148,10 +166,31 @@ to untrusted identity` error: a failed start's health and a failed call's
 The codebase-memory pack supports codebase-memory-mcp 0.11 to 0.13 (earlier
 versions through its `chain` fallbacks) and is tested with 0.12.1 and 0.13.0
 (TASK-0279): 0.13.0 answers every tool the pack calls in 0.12.1's shapes and
-rebuilds each index in full once after upgrading. Its refresh passes
-`index_worktree = true` (0.13 and later; earlier versions ignore it), so
-codebase-memory's own `ignore_worktrees` setting does not skip a worktree index
-harness refreshes. `CodebaseMemoryRelease` says when the installed version (the
+rebuilds each index in full once after upgrading. In a linked worktree its refresh
+passes `index_worktree = true` (`worktree_args`; 0.13 and later, earlier versions
+ignore it), so codebase-memory's own `ignore_worktrees` setting does not skip a
+worktree index harness refreshes.
+
+Who gets in the way of a refresh (TASK-0323): codebase-memory's own watcher
+(`auto_watch`), which starts to index a commit's changes within its poll interval,
+as the sync does. Its server runs one index job per project; a call with the same
+options joins the job under way and answers with its result, one with others is
+refused with "another index operation for this project is active with different
+options" (`application_index_args_equal` in its `src/daemon/application.c`, in
+0.11 to 0.13). harness passed `index_worktree = true` everywhere, which the watcher
+does not, and so was refused; in the main worktree it now passes nothing the
+watcher does not. Two syncs pass the same options and never refuse each other. A
+job that began before the sync is as good as its own: a run during which files
+change is aborted (`aborted_previous_preserved`, "semantic inputs changed" in its
+log) and the index before it stays, so a run that succeeds holds the files as they
+are at its end. In a linked worktree the options still differ and the refresh
+waits for the watcher's run.
+
+`list_projects` takes long in 0.13.0 (measured: 2 s with one project, 3 to 4 s with
+nine), and an error about an unknown project as long, since it lists them;
+`index_status` about one project takes about 30 ms.
+
+`CodebaseMemoryRelease` says when the installed version (the
 one its running server reported in `serverInfo`, else what `--version` prints) is
 older than its newest release, never below 0.13.0: the release is read like
 harness's own (`UpdateChecker`, kept in `codebase-memory-release.json` for a day),

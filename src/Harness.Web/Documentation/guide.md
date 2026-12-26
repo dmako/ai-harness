@@ -310,7 +310,7 @@ flight or next; and what needs a person, most urgent first. Then:
 
 A project that is not synced (never synced, HEAD moved or the branch changed
 since the last sync, the last sync failed, or a provider's index refresh
-failed in it) shows a notice on its page with the reason and **Sync now**,
+failed or was still pending in it) shows a notice on its page with the reason and **Sync now**,
 which runs `harness sync` for it. The notice says while the sync runs and
 goes once the project is synced; a failed sync leaves the error, the end of
 its output and what to do. The same sync is **Sync** in the context menu

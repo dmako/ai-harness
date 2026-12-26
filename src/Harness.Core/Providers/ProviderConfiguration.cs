@@ -189,7 +189,19 @@ public sealed record RefreshMapping
 {
     public string Tool { get; set; } = "";
     public Dictionary<string, JsonElement> Args { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>Arguments added in a linked worktree (TASK-0323), where <see cref="Args"/> alone would not do.</summary>
+    public Dictionary<string, JsonElement> WorktreeArgs { get; set; } = new(StringComparer.Ordinal);
     public string Skip { get; set; } = "";
+
+    /// <summary>
+    /// A pattern of the error that says another index operation is in the way (TASK-0323): the refresh is asked again
+    /// until it is over, for a limited time, then left to the next sync.
+    /// </summary>
+    public string Busy { get; set; } = "";
+
+    /// <summary>A pattern of the error of a refresh that gave up and may be asked again, a few times (TASK-0323).</summary>
+    public string Retry { get; set; } = "";
 
     /// <summary>
     /// File names (globs such as <c>*.csproj</c>) a sync's changes must touch for the refresh to run; none runs it
@@ -280,6 +292,9 @@ public sealed record MutationsMapping
 
 public sealed record ResolveMapping
 {
+    /// <summary>The value of <see cref="IndexNames"/> for files named after their repositories' paths.</summary>
+    public const string NamedByRoot = "root";
+
     public string Tool { get; set; } = "";
     public Dictionary<string, JsonElement> Args { get; set; } = new(StringComparer.Ordinal);
     public string Items { get; set; } = "";
@@ -293,4 +308,30 @@ public sealed record ResolveMapping
     /// asks again a provider that answered it does not know the repository.
     /// </summary>
     public string[] Index { get; set; } = [];
+
+    /// <summary>
+    /// <c>root</c>: the files there are named after the paths of their repositories (<c>C-repos-app.db</c>), so only
+    /// one that can be this repository's makes a sync ask again (TASK-0323). Empty: any file does.
+    /// </summary>
+    public string IndexNames { get; set; } = "";
+
+    /// <summary>
+    /// How a name found before is checked in a new process, so that it is remembered instead of looked up in the whole
+    /// list every time (TASK-0323). Without it no name is remembered.
+    /// </summary>
+    public ResolveCheck? Check { get; set; }
+
+    /// <summary>
+    /// A pattern of the error that says the project is not in the index: its index was removed or made again under
+    /// another name, so the project is found again and the question asked once more (TASK-0323).
+    /// </summary>
+    public string Unknown { get; set; } = "";
+}
+
+/// <summary>A call about one <c>{project}</c>, and where its answer says the project's root.</summary>
+public sealed record ResolveCheck
+{
+    public string Tool { get; set; } = "";
+    public Dictionary<string, JsonElement> Args { get; set; } = new(StringComparer.Ordinal);
+    public string Match { get; set; } = "";
 }

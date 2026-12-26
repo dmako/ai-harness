@@ -272,12 +272,25 @@ internal static class ConfigurationValidation
                     && !string.IsNullOrWhiteSpace(resolve.Value),
                 $"{key}.resolve: tool, match and value are required"
             );
+            Require(
+                resolve.IndexNames is "" or ResolveMapping.NamedByRoot,
+                $"{key}.resolve.index_names must be \"{ResolveMapping.NamedByRoot}\" or left out"
+            );
+            Require(
+                resolve.Check is null
+                    || !string.IsNullOrWhiteSpace(resolve.Check.Tool)
+                        && !string.IsNullOrWhiteSpace(resolve.Check.Match),
+                $"{key}.resolve.check: tool and match are required"
+            );
+            CheckRegex(resolve.Unknown, $"{key}.resolve.unknown");
         }
 
         if (provider.Refresh is { } refresh)
         {
             Require(!string.IsNullOrWhiteSpace(refresh.Tool), $"{key}.refresh.tool is required");
             CheckRegex(refresh.Skip, $"{key}.refresh.skip");
+            CheckRegex(refresh.Busy, $"{key}.refresh.busy");
+            CheckRegex(refresh.Retry, $"{key}.refresh.retry");
         }
 
         Require(

@@ -200,4 +200,8 @@ public sealed record ProviderHealth(
 
 public sealed record RefreshRequest(bool Full = false, IReadOnlyList<string>? Changed = null);
 
-public sealed record RefreshResult(bool Skipped = false, string Detail = "");
+/// <summary>
+/// How a refresh ended: done, <paramref name="Skipped"/> as there is nothing to refresh, or <paramref name="Pending"/>
+/// (TASK-0323): another index operation was in the way for too long, and the next sync refreshes the index.
+/// </summary>
+public sealed record RefreshResult(bool Skipped = false, string Detail = "", bool Pending = false);

@@ -29,9 +29,9 @@ public partial class GenericMcpProvider
     private readonly Dictionary<string, CapabilityMapping> _walks;
     private readonly Dictionary<string, string?> _environment;
     private readonly NotIndexedMemo? _notIndexed;
+    private readonly TimeProvider _clock;
     private readonly SemaphoreSlim _loadGate = new(1, 1);
     private Loaded? _loaded;
-    private string _project = "";
 
     /// <summary>A walk asks for this many answers per hop; more would only be cut by the walk's own limit.</summary>
     private const int WalkLimit = 200;
@@ -55,6 +55,8 @@ public partial class GenericMcpProvider
         _configuration = configuration;
         _factory = factory;
         _notIndexed = notIndexed;
+        _clock = timeProvider ?? TimeProvider.System;
+        _unknownProject = Pattern(configuration.Resolve?.Unknown ?? "");
         _root = Path.GetFullPath(root);
         _canonicalRoot = Canonical(_root);
         _linked = linkedWorktree ?? IsLinked(_root);
@@ -110,6 +112,9 @@ public partial class GenericMcpProvider
     /// <summary>Where loads, slow calls and failures about a limit are recorded (TASK-0243); none when null.</summary>
     public ProviderObservations? Observations { get; init; }
 
+    /// <summary>Where the project names found are remembered (TASK-0323); each process asks for them when null.</summary>
+    public ProjectNameMemo? ProjectNames { get; init; }
+
     private Action<ProviderResult, ProviderRequest>? _callObserver;
 
     public void SetCallObserver(Action<ProviderResult, ProviderRequest>? observer) =>
@@ -117,9 +122,15 @@ public partial class GenericMcpProvider
 
     /// <summary>
     /// A call harness makes itself, reported to the call observer as <c>harness:</c><paramref name="kind"/> with
-    /// <paramref name="query"/> (TASK-0265): its duration, answer size and failure.
+    /// <paramref name="query"/> (TASK-0265): its duration, answer size and failure. An error that is
+    /// <paramref name="passing"/>, nothing being broken, counts as skipped (TASK-0323).
     /// </summary>
-    private async Task<CallToolResult> ReportedAsync(string kind, string query, Task<CallToolResult> call)
+    private async Task<CallToolResult> ReportedAsync(
+        string kind,
+        string query,
+        Task<CallToolResult> call,
+        Func<CallToolResult, bool>? passing = null
+    )
     {
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         try
@@ -133,7 +144,8 @@ public partial class GenericMcpProvider
                 result.IsError is true ? text : "",
                 false,
                 Encoding.UTF8.GetByteCount(text),
-                held: Held(result)
+                held: Held(result),
+                skipped: result.IsError is true && passing?.Invoke(result) is true
             );
             return result;
         }
@@ -153,7 +165,8 @@ public partial class GenericMcpProvider
         int bytes,
         IReadOnlyList<ProviderItem>? items = null,
         bool truncated = false,
-        TimeSpan held = default
+        TimeSpan held = default,
+        bool skipped = false
     )
     {
         if (Volatile.Read(ref _callObserver) is not { } observer)
@@ -175,6 +188,7 @@ public partial class GenericMcpProvider
                     Held = held,
                     Bytes = bytes,
                     TimedOut = timedOut,
+                    Skipped = skipped,
                     Error = error.Length > 0 ? new InvalidOperationException(error) : null,
                 },
                 new ProviderRequest(capability, query)
@@ -187,13 +201,18 @@ public partial class GenericMcpProvider
     }
 
     /// <summary>A tool call, its duration and failure recorded when <see cref="ProviderObservations.Worth"/>.</summary>
-    private async Task<CallToolResult> ObservedAsync(string tool, Task<CallToolResult> call)
+    private async Task<CallToolResult> ObservedAsync(
+        string tool,
+        Task<CallToolResult> call,
+        Func<CallToolResult, bool>? passing = null
+    )
     {
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         try
         {
             var result = await call.ConfigureAwait(false);
-            Observe(tool, started, result.IsError is true ? McpMapping.Text(result) : "", false, Held(result));
+            var failed = result.IsError is true && passing?.Invoke(result) is not true;
+            Observe(tool, started, failed ? McpMapping.Text(result) : "", false, Held(result));
             return result;
         }
         catch (Exception error) when (error is not OperationCanceledException)
@@ -235,7 +254,8 @@ public partial class GenericMcpProvider
         bool? linkedWorktree = null,
         NotIndexedMemo? notIndexed = null,
         ProviderObservations? observations = null,
-        ProviderWorkspaces? workspaces = null
+        ProviderWorkspaces? workspaces = null,
+        ProjectNameMemo? projectNames = null
     ) =>
         configuration.Refresh is null
             ? new GenericMcpProvider(
@@ -252,6 +272,7 @@ public partial class GenericMcpProvider
             {
                 Observations = observations,
                 Workspaces = workspaces,
+                ProjectNames = projectNames,
             }
             : new Refreshing(
                 name,
@@ -267,6 +288,7 @@ public partial class GenericMcpProvider
             {
                 Observations = observations,
                 Workspaces = workspaces,
+                ProjectNames = projectNames,
             };
 
     public IReadOnlyList<CapabilityInfo> Capabilities() =>
@@ -387,6 +409,14 @@ public partial class GenericMcpProvider
             return await WalkAsync(request, walk, cancellationToken).ConfigureAwait(false);
         }
 
+        var result = await AskAsync(request, false, cancellationToken).ConfigureAwait(false);
+        if (!ProjectIsUnknown(result))
+        {
+            return result;
+        }
+
+        // Its index was removed, renamed or made again since the project was resolved: found again, asked once more.
+        ForgetProject();
         return await AskAsync(request, false, cancellationToken).ConfigureAwait(false);
     }
 
@@ -1210,199 +1240,6 @@ public partial class GenericMcpProvider
             values["abs_path"] = absolute;
         }
         return values;
-    }
-
-    private async Task<string> ResolveProjectAsync(CancellationToken cancellationToken)
-    {
-        var cached = Volatile.Read(ref _project);
-        if (cached.Length > 0)
-        {
-            return cached;
-        }
-
-        var mapping = _configuration.Resolve!;
-        // A remembered 'not known' spares starting the provider only to hear it again (TASK-0103).
-        var fingerprint = _notIndexed is null ? "" : NotIndexedMemo.Fingerprint(Identity(), IndexDirectory());
-        if (_notIndexed?.Recall(Name, _canonicalRoot, fingerprint) is { } remembered)
-        {
-            var since = remembered.At.ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture);
-            var note =
-                $"{remembered.Message} (answered {since}; asked again once its index or configuration changes, or after a day)";
-            throw new ProviderNotIndexedException(note, Failure("", note, remembered.Fix));
-        }
-
-        var result = await ReportedAsync(
-                "project.resolve",
-                _root,
-                _supervisor.CallToolAsync(
-                    mapping.Tool,
-                    McpMapping.Arguments(mapping.Args, new Dictionary<string, string> { ["root"] = _root }),
-                    cancellationToken
-                )
-            )
-            .ConfigureAwait(false);
-        if (result.IsError is true)
-        {
-            throw McpMapping.ToolError(Name, mapping.Tool, result);
-        }
-
-        var entries = McpMapping.Collect(McpMapping.Body(result), mapping.Items).Entries;
-        foreach (var entry in entries)
-        {
-            var root = McpMapping.String(entry.Field(mapping.Match));
-            var value = McpMapping.String(entry.Field(mapping.Value));
-            // The provider may record another spelling of the same path (C:/ for c:\ on Windows).
-            if (
-                root.Length > 0
-                && value.Length > 0
-                && string.Equals(Canonical(root), _canonicalRoot, PathIdentity.Comparison)
-            )
-            {
-                Volatile.Write(ref _project, value);
-                _notIndexed?.Forget(Name, _canonicalRoot);
-                return value;
-            }
-        }
-        var message = _linked
-            ? $"this worktree is not indexed by {Name} ({_root}); live providers answered"
-            : $"this repository is not known to {Name} ({_root})";
-        var worktreeFix = _configuration.IndexWorktrees
-            ? "run 'harness sync' here to index it"
-            : $"to index worktrees too, set providers.{Name}.index_worktrees = true and run 'harness sync' here";
-        var fix = _linked ? worktreeFix : mapping.Fix.Replace("{root}", _root, StringComparison.Ordinal);
-        _notIndexed?.Remember(Name, _canonicalRoot, fingerprint, message, fix);
-        throw new ProviderNotIndexedException(message, Failure("", message, fix));
-    }
-
-    /// <summary>What decides whether the provider can know this repository: how it starts and how it is asked.</summary>
-    private string Identity()
-    {
-        var text = new StringBuilder()
-            .Append(_configuration.Command)
-            .Append('\n')
-            .AppendJoin('\u001f', _configuration.Args)
-            .Append('\n')
-            .Append(_configuration.Dir)
-            .Append('\n')
-            .Append(_configuration.IndexWorktrees)
-            .Append('\n');
-        if (_configuration.Resolve is { } resolve)
-        {
-            text.Append(resolve.Tool).Append('\n').Append(resolve.Items).Append('\n').Append(resolve.Match);
-            text.Append('\n').Append(resolve.Value).Append('\n').AppendJoin('\u001f', resolve.Index).Append('\n');
-            Arguments(text, resolve.Args);
-        }
-
-        if (_configuration.Refresh is { } refresh)
-        {
-            text.Append(refresh.Tool).Append('\n').Append(refresh.Skip).Append('\n');
-            Arguments(text, refresh.Args);
-        }
-
-        return text.ToString();
-
-        static void Arguments(StringBuilder text, Dictionary<string, JsonElement> args)
-        {
-            foreach (var pair in args.OrderBy(pair => pair.Key, StringComparer.Ordinal))
-            {
-                text.Append(pair.Key).Append('=').Append(pair.Value.GetRawText()).Append('\n');
-            }
-        }
-    }
-
-    /// <summary>The first configured index directory that is set (<c>$NAME</c> an environment variable, <c>~</c> home).</summary>
-    private string? IndexDirectory()
-    {
-        foreach (var entry in _configuration.Resolve?.Index ?? [])
-        {
-            var value = entry.StartsWith('$', StringComparison.Ordinal) ? Variable(entry[1..]) : entry;
-            if (string.IsNullOrWhiteSpace(value))
-            {
-                continue;
-            }
-
-            if (value == "~" || value.StartsWith("~/", StringComparison.Ordinal))
-            {
-                var home = Variable("HOME") is { Length: > 0 } set
-                    ? set
-                    : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-                value = Path.Combine(home, value.Length > 2 ? value[2..] : "");
-            }
-
-            return Path.GetFullPath(value);
-        }
-
-        return null;
-    }
-
-    private string? Variable(string name) =>
-        _environment.TryGetValue(name, out var value) && value is not null
-            ? value
-            : Environment.GetEnvironmentVariable(name);
-
-    protected async Task<RefreshResult> RefreshCoreAsync(RefreshRequest request, CancellationToken cancellationToken)
-    {
-        if (_configuration.Resolve is not null)
-        {
-            try
-            {
-                _ = await ResolveProjectAsync(cancellationToken).ConfigureAwait(false);
-            }
-            catch (ProviderNotIndexedException error) when (!(_linked && _configuration.IndexWorktrees))
-            {
-                return new(true, error.Message);
-            }
-            catch (ProviderNotIndexedException)
-            { /* Explicit worktree indexing is allowed to create its index. */
-            }
-        }
-        var mapping = _configuration.Refresh!;
-        if (await WorkspaceRefreshAsync(mapping, request, cancellationToken).ConfigureAwait(false) is { } reloaded)
-        {
-            return reloaded;
-        }
-
-        var arguments = mapping.Args.ToDictionary(
-            pair => pair.Key,
-            pair =>
-                pair.Value.ValueKind is JsonValueKind.String
-                    ? pair.Value.GetString() switch
-                    {
-                        "{full}" => (object?)request.Full,
-                        "{changed}" => request.Changed?.ToArray() ?? [],
-                        { } value => value.Replace("{root}", _root, StringComparison.Ordinal),
-                        _ => pair.Value.Clone(),
-                    }
-                    : pair.Value.Clone(),
-            StringComparer.Ordinal
-        );
-        var result = await ObservedAsync(
-                mapping.Tool,
-                ReportedAsync(
-                    "index.refresh",
-                    request.Full ? "full" : string.Join(" ", request.Changed?.Take(5) ?? []),
-                    _supervisor.CallToolAsync(mapping.Tool, arguments, cancellationToken)
-                )
-            )
-            .ConfigureAwait(false);
-        var text = McpMapping.Text(result);
-        if (Pattern(mapping.Skip)?.IsMatch(text) is true)
-        {
-            return new(true, McpMapping.FirstLine(text));
-        }
-
-        if (result.IsError is true)
-        {
-            throw McpMapping.ToolError(Name, mapping.Tool, result);
-        }
-
-        var detail = McpMapping.FirstLine(text);
-        return new(
-            false,
-            mapping.Tool
-                + ": "
-                + (Encoding.UTF8.GetByteCount(detail) > 160 ? McpMapping.Utf8Prefix(detail, 157, "...") : detail)
-        );
     }
 
     /// <summary>

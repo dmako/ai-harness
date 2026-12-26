@@ -39,16 +39,35 @@ items = "projects"
 match = "root_path"
 value = "name"
 fix = "index it with codebase-memory's index_repository tool (repo_path={root})"
-# Its indexes, one file per repository: a sync that heard 'not known' asks
-# again only when a file is added or removed here (or after a day).
+# Its indexes, one file per repository, named after its path: a sync that
+# heard 'not known' asks again only when this repository's file is added or
+# removed here (or after a day).
 index = ["$CBM_CACHE_DIR", "~/.cache/codebase-memory-mcp"]
+index_names = "root"
+unknown = "project not found"
 
-# index_worktree (0.13 and later; earlier versions ignore it): refresh a
-# linked worktree's index even with codebase-memory's ignore_worktrees on,
-# since harness only refreshes an index someone already made.
+# list_projects takes 3 to 4 s, so the name found is remembered; a new
+# process checks it with index_status (about 30 ms), which says the
+# project's root, and lists the projects again when it is another or gone.
+[resolve.check]
+tool = "index_status"
+args = { project = "{project}", format = "json" }
+match = "root_path"
+
+# codebase-memory's own watcher (auto_watch) indexes the same changes at
+# the same moment. index_repository with the options its run has joins that
+# run and answers with its result, one with other options is refused
+# (busy): so index_worktree is passed in linked worktrees only. There (0.13
+# and later; earlier versions ignore it) it refreshes the worktree's index
+# even with codebase-memory's ignore_worktrees on, since harness only
+# refreshes an index someone already made. A run during which files change
+# is aborted, the index before it stays (retry).
 [refresh]
 tool = "index_repository"
-args = { repo_path = "{root}", index_worktree = true }
+args = { repo_path = "{root}" }
+worktree_args = { index_worktree = true }
+busy = "another index operation for this project is active"
+retry = "aborted_previous_preserved"
 
 # 0.11 and later: rows of [qualified name, label, file, "start-end", rank];
 # then the results of earlier versions (a version that has no rows moves

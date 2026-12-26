@@ -78,8 +78,8 @@ public static class SyncFreshness
 
     /// <summary>
     /// Why the index may be out of date although HEAD has not moved since the last recorded sync: a later sync failed
-    /// before it could record its state (<paramref name="lastStatus"/> failed), or a provider's refresh failed in the
-    /// last one (<see cref="SyncState.ProvidersStale"/>). "" when neither.
+    /// before it could record its state (<paramref name="lastStatus"/> failed), or a provider's refresh failed or was
+    /// pending in the last one (<see cref="SyncState.ProvidersStale"/>). "" when neither.
     /// </summary>
     public static string Failure(SyncState? state, string lastStatus, string lastError) =>
         (state, lastStatus) switch
@@ -88,7 +88,7 @@ public static class SyncFreshness
                 + (FirstLine(lastError) is { Length: > 0 } error ? ": " + error : "")
                 + "; indexed results may be out of date (run 'harness sync')",
             ({ ProvidersStale: true }, _) =>
-                "a provider's index refresh failed in the last sync; indexed results may be out of date (run 'harness sync')",
+                "a provider's index refresh failed in the last sync or was still pending; indexed results may be out of date (run 'harness sync')",
             _ => "",
         };
 

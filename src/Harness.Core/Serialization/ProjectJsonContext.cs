@@ -124,6 +124,7 @@ namespace Harness.Core.Serialization;
 [JsonSerializable(typeof(Harness.Core.Providers.RefreshRequest))]
 [JsonSerializable(typeof(Harness.Core.Providers.RefreshResult))]
 [JsonSerializable(typeof(Harness.Core.Providers.ResolveMapping))]
+[JsonSerializable(typeof(Harness.Core.Providers.ResolveCheck))]
 [JsonSerializable(typeof(Harness.Core.Reports.ActivityItem))]
 [JsonSerializable(typeof(Harness.Core.Reports.KnowledgeUsage))]
 [JsonSerializable(typeof(Harness.Core.Reports.LocalReport))]

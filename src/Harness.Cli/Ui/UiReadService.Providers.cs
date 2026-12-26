@@ -22,6 +22,9 @@ namespace Harness.Cli.Ui;
 
 internal sealed partial class UiReadService
 {
+    private Harness.Providers.Mcp.ProjectNameMemo ProjectNames() =>
+        new(Harness.Providers.Mcp.ProjectNameMemo.DirectoryFor(lifecycle.GlobalConfigurationPath));
+
     private async Task<JsonNode?> HealthAsync(JsonObject project, UiReadRequest request, CancellationToken token)
     {
         RequirePresent(project);
@@ -42,7 +45,8 @@ internal sealed partial class UiReadService
                     lifecycle,
                     inspection.Location.Root,
                     inspection.Location.Configuration.Value
-                )
+                ),
+                projectNames: ProjectNames()
             );
             foreach (var provider in providers.Providers())
             {
@@ -253,7 +257,8 @@ internal sealed partial class UiReadService
         await using var registry = ConfiguredProviders.Build(
             location.Configuration.Value.Providers,
             root,
-            new ProviderProcessFactory()
+            new ProviderProcessFactory(),
+            projectNames: ProjectNames()
         );
         // at the deadline the overview answers with the providers that did, naming the others in its errors
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
