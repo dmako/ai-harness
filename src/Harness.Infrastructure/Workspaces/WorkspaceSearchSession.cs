@@ -32,33 +32,31 @@ public sealed partial class WorkspaceSearchSession(
         }
 
         return _registries
-            .GetOrAdd(
-                (member.Root, deep),
-                _ =>
-                    new(
-                        () =>
+            .GetOrAdd((member.Root, deep), _ =>
+                new(
+                    () =>
+                    {
+                        var registry = build(member, deep);
+                        lock (_gate)
                         {
-                            var registry = build(member, deep);
-                            lock (_gate)
+                            if (_disposed)
                             {
-                                if (_disposed)
+                                if (registry is IAsyncDisposable disposable)
                                 {
-                                    if (registry is IAsyncDisposable disposable)
-                                    {
-                                        Observe(disposable.DisposeAsync().AsTask());
-                                    }
+                                    Observe(disposable.DisposeAsync().AsTask());
+                                }
 
-                                    throw new ObjectDisposedException(nameof(WorkspaceSearchSession));
-                                }
-                                if (registry is IAsyncDisposable owned)
-                                {
-                                    _owned.Add(owned);
-                                }
+                                throw new ObjectDisposedException(nameof(WorkspaceSearchSession));
                             }
-                            return registry;
-                        },
-                        LazyThreadSafetyMode.ExecutionAndPublication
-                    )
+                            if (registry is IAsyncDisposable owned)
+                            {
+                                _owned.Add(owned);
+                            }
+                        }
+                        return registry;
+                    },
+                    LazyThreadSafetyMode.ExecutionAndPublication
+                )
             )
             .Value;
     }

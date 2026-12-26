@@ -35,46 +35,35 @@ public sealed class ProviderFacadeTests
     public async Task SearchMergesPartialErrorsKeepsProvenanceAndOnlyEmitsDetailsInDebug()
     {
         await using var registry = new ProviderRegistry();
+        registry.Register(new Fake("graph", [Capabilities.SymbolSearch], execute: (request, _) =>
+            {
+                request.Query.Should().Be("Alpha");
+                request.Limit.Should().Be(2);
+                return Task.FromResult(
+                    new ProviderResult
+                    {
+                        Bytes = 123,
+                        Truncated = true,
+                        Items =
+                        [
+                            new()
+                            {
+                                Kind = "symbol",
+                                Name = "Alpha",
+                                QualifiedName = "A.Alpha",
+                                Path = "src/A.cs",
+                                StartLine = 7,
+                                Provider = "graph",
+                                Tool = "find",
+                                Score = 0.8,
+                            },
+                        ],
+                    }
+                );
+            }));
         registry.Register(
-            new Fake(
-                "graph",
-                [Capabilities.SymbolSearch],
-                execute: (request, _) =>
-                {
-                    request.Query.Should().Be("Alpha");
-                    request.Limit.Should().Be(2);
-                    return Task.FromResult(
-                        new ProviderResult
-                        {
-                            Bytes = 123,
-                            Truncated = true,
-                            Items =
-                            [
-                                new()
-                                {
-                                    Kind = "symbol",
-                                    Name = "Alpha",
-                                    QualifiedName = "A.Alpha",
-                                    Path = "src/A.cs",
-                                    StartLine = 7,
-                                    Provider = "graph",
-                                    Tool = "find",
-                                    Score = 0.8,
-                                },
-                            ],
-                        }
-                    );
-                }
-            )
-        );
-        registry.Register(
-            new Fake(
-                "grep",
-                [Capabilities.TextSearch],
-                execute: (_, _) =>
-                    Task.FromResult(
-                        new ProviderResult { Error = new ProviderException("grep", "not installed\nextra") }
-                    )
+            new Fake("grep", [Capabilities.TextSearch], execute: (_, _) =>
+                Task.FromResult(new ProviderResult { Error = new ProviderException("grep", "not installed\nextra") })
             )
         );
         var tools = new ProviderTools(registry);
@@ -118,24 +107,21 @@ public sealed class ProviderFacadeTests
             )
         );
         registry.Register(
-            new Fake(
-                "live",
-                [Capabilities.SymbolSearch],
-                execute: (_, _) =>
-                    Task.FromResult(
-                        new ProviderResult
-                        {
-                            Items =
-                            [
-                                new()
-                                {
-                                    Kind = "symbol",
-                                    Name = "Current",
-                                    Provider = "live",
-                                },
-                            ],
-                        }
-                    )
+            new Fake("live", [Capabilities.SymbolSearch], execute: (_, _) =>
+                Task.FromResult(
+                    new ProviderResult
+                    {
+                        Items =
+                        [
+                            new()
+                            {
+                                Kind = "symbol",
+                                Name = "Current",
+                                Provider = "live",
+                            },
+                        ],
+                    }
+                )
             )
         );
         var tools = new ProviderTools(registry, new Snapshot(new("root", Stale: "branch changed", CrossBranch: true)));
@@ -146,11 +132,8 @@ public sealed class ProviderFacadeTests
         var overview = await Call(tools, "project_overview");
         overview.TryGetProperty("structure", out _).Should().BeFalse();
         registry.Register(
-            new Fake(
-                "missing",
-                [Capabilities.Callers],
-                execute: (_, _) =>
-                    Task.FromResult(new ProviderResult { Error = new ProviderNotIndexedException("not indexed yet") })
+            new Fake("missing", [Capabilities.Callers], execute: (_, _) =>
+                Task.FromResult(new ProviderResult { Error = new ProviderNotIndexedException("not indexed yet") })
             )
         );
         var empty = await Call(tools, "search_project", """{"query":"x","kind":"callers"}""");
@@ -163,25 +146,19 @@ public sealed class ProviderFacadeTests
     {
         await using var registry = new ProviderRegistry();
         registry.Register(
-            new Fake(
-                "nuget",
-                [Capabilities.PackageTypeDefinition, Capabilities.PackageInfo],
-                execute: (request, _) =>
+            new Fake("nuget", [Capabilities.PackageTypeDefinition, Capabilities.PackageInfo], execute: (request, _) =>
+            {
+                if (request.Capability == Capabilities.PackageInfo)
                 {
-                    if (request.Capability == Capabilities.PackageInfo)
-                    {
-                        return Task.FromResult(
-                            new ProviderResult { Error = new IOException("private feed unavailable") }
-                        );
-                    }
-
-                    request.Package.Should().Be("Foo");
-                    request.Version.Should().Be("1.2");
-                    request.Type.Should().Be("Result");
-                    request.Limit.Should().Be(50);
-                    return Task.FromResult(new ProviderResult { Provider = "nuget", Text = "public class Result" });
+                    return Task.FromResult(new ProviderResult { Error = new IOException("private feed unavailable") });
                 }
-            )
+
+                request.Package.Should().Be("Foo");
+                request.Version.Should().Be("1.2");
+                request.Type.Should().Be("Result");
+                request.Limit.Should().Be(50);
+                return Task.FromResult(new ProviderResult { Provider = "nuget", Text = "public class Result" });
+            })
         );
         var tools = new ProviderTools(registry);
         var result = await Call(
@@ -434,47 +411,41 @@ public sealed class ProviderFacadeTests
     {
         await using var registry = new ProviderRegistry();
         List<ProviderRequest> asked = [];
-        registry.Register(
-            new Fake(
-                "nuget",
-                [Capabilities.PackageSkills],
-                execute: (request, _) =>
+        registry.Register(new Fake("nuget", [Capabilities.PackageSkills], execute: (request, _) =>
+            {
+                asked.Add(request);
+                if (request.Package.Length is 0)
                 {
-                    asked.Add(request);
-                    if (request.Package.Length is 0)
-                    {
-                        return Task.FromResult(new ProviderResult { Provider = "nuget", Text = "0 packages" });
-                    }
+                    return Task.FromResult(new ProviderResult { Provider = "nuget", Text = "0 packages" });
+                }
 
-                    if (request.Query.Length > 0)
-                    {
-                        return Task.FromResult(
-                            new ProviderResult { Provider = "nuget", Text = "<untrusted-package-content>" }
-                        );
-                    }
-
+                if (request.Query.Length > 0)
+                {
                     return Task.FromResult(
-                        new ProviderResult
-                        {
-                            Provider = "nuget",
-                            Items =
-                            [
-                                new()
-                                {
-                                    Kind = "skill",
-                                    Name = "foo",
-                                    QualifiedName = "Foo",
-                                    Label = "Foo 1.0.0",
-                                    Path = "skills/foo/SKILL.md",
-                                    Snippet = "Use when.",
-                                    Provider = "nuget",
-                                },
-                            ],
-                        }
+                        new ProviderResult { Provider = "nuget", Text = "<untrusted-package-content>" }
                     );
                 }
-            )
-        );
+
+                return Task.FromResult(
+                    new ProviderResult
+                    {
+                        Provider = "nuget",
+                        Items =
+                        [
+                            new()
+                            {
+                                Kind = "skill",
+                                Name = "foo",
+                                QualifiedName = "Foo",
+                                Label = "Foo 1.0.0",
+                                Path = "skills/foo/SKILL.md",
+                                Snippet = "Use when.",
+                                Provider = "nuget",
+                            },
+                        ],
+                    }
+                );
+            }));
         var tools = new ProviderTools(registry);
 
         var project = await Call(tools, "package_api", """{"action":"skills"}""");

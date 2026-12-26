@@ -73,7 +73,9 @@ public sealed partial class TelemetryStore
                     ProviderCallResults.IsInternal(group.Key),
                     calls,
                     results,
-                    calls is 0 ? 0 : Math.Round((double)group.Sum(r => Long(r[4])) / calls, 1, MidpointRounding.AwayFromZero),
+                    calls is 0
+                        ? 0
+                        : Math.Round((double)group.Sum(r => Long(r[4])) / calls, 1, MidpointRounding.AwayFromZero),
                     calls is 0 ? 0 : group.Sum(r => Long(r[5])) / calls,
                     Percentile(taken, 50),
                     Percentile(taken, 95),
@@ -102,7 +104,9 @@ public sealed partial class TelemetryStore
                 r[6] as string
             ))
             .ToList();
-        var oldest = Query("SELECT MIN(at) FROM provider_calls WHERE provider=$provider", ("$provider", provider))[0][0] as string;
+        var oldest =
+            Query("SELECT MIN(at) FROM provider_calls WHERE provider=$provider", ("$provider", provider))[0][0]
+            as string;
         return new(kinds, days, calls, oldest);
     }
 }

@@ -24,10 +24,8 @@ public static class ProviderRouting
     )
     {
         var entries = registrations.ToArray();
-        var timeout = entries.Aggregate(
-            TimeSpan.FromSeconds(30),
-            (current, entry) =>
-                entry.Timeout + TimeSpan.FromSeconds(1) > current ? entry.Timeout + TimeSpan.FromSeconds(1) : current
+        var timeout = entries.Aggregate(TimeSpan.FromSeconds(30), (current, entry) =>
+            entry.Timeout + TimeSpan.FromSeconds(1) > current ? entry.Timeout + TimeSpan.FromSeconds(1) : current
         );
         var registry = new ProviderRegistry(timeout);
         registry.SetPathFilter(new NestedWorktreeFilter(root).Skip);

@@ -19,8 +19,9 @@ internal sealed record BuildInformation(
         var metadata = assembly
             .GetCustomAttributes<AssemblyMetadataAttribute>()
             .ToDictionary(attribute => attribute.Key, attribute => attribute.Value, StringComparer.Ordinal);
-        var version =
-            assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
+        var version = assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()
+            ?.InformationalVersion.Split('+')[0]
             ?? "dev";
         var os = (OperatingSystem.IsWindows(), OperatingSystem.IsMacOS()) switch
         {

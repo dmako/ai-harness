@@ -63,30 +63,26 @@ public sealed partial class SystemReader
             && !file.Contains("node_modules/", StringComparison.Ordinal)
         )
         {
-            Each(
-                member,
-                file,
-                (line, text) =>
+            Each(member, file, (line, text) =>
+            {
+                foreach (var match in Topic.Matches(text).Select(match => match.Groups))
                 {
-                    foreach (var match in Topic.Matches(text).Select(match => match.Groups))
-                    {
-                        foreach (
-                            var link in _links.Values.Where(link =>
-                                link.From == member.Id
-                                && link.Style is "messaging"
-                                && !link.What.Contains("topic " + match[1].Value, StringComparer.Ordinal)
-                            )
+                    foreach (
+                        var link in _links.Values.Where(link =>
+                            link.From == member.Id
+                            && link.Style is "messaging"
+                            && !link.What.Contains("topic " + match[1].Value, StringComparer.Ordinal)
                         )
+                    )
+                    {
+                        link.What.Add("topic " + match[1].Value);
+                        if (link.Evidence.Count < 8)
                         {
-                            link.What.Add("topic " + match[1].Value);
-                            if (link.Evidence.Count < 8)
-                            {
-                                link.Evidence.Add(Place(member.Id, At(file, line)));
-                            }
+                            link.Evidence.Add(Place(member.Id, At(file, line)));
                         }
                     }
                 }
-            );
+            });
         }
     }
 
@@ -99,21 +95,17 @@ public sealed partial class SystemReader
             return;
         }
 
-        Walk(
-            document.RootElement,
-            [],
-            (keys, value) =>
+        Walk(document.RootElement, [], (keys, value) =>
+        {
+            if (keys.Length >= 2 && keys[0].Equals("ConnectionStrings", StringComparison.OrdinalIgnoreCase))
             {
-                if (keys.Length >= 2 && keys[0].Equals("ConnectionStrings", StringComparison.OrdinalIgnoreCase))
-                {
-                    ConnectionString(member, file, text, keys[^1], value);
-                }
-                else
-                {
-                    ServiceAddress(member, file, text, keys, value);
-                }
+                ConnectionString(member, file, text, keys[^1], value);
             }
-        );
+            else
+            {
+                ServiceAddress(member, file, text, keys, value);
+            }
+        });
     }
 
     /// <summary>A file that is not JSON says nothing about the member, so it is skipped.</summary>
@@ -132,11 +124,9 @@ public sealed partial class SystemReader
     /// <summary>Where the setting is written: the first line naming its key and holding match, else the file.</summary>
     private static string SettingPlace(string file, string text, string key, string match)
     {
-        var index = Array.FindIndex(
-            AnalysisRepository.Lines(text),
-            line =>
-                line.Contains('"' + key + '"', StringComparison.Ordinal)
-                && (match.Length is 0 || line.Contains(match, StringComparison.Ordinal))
+        var index = Array.FindIndex(AnalysisRepository.Lines(text), line =>
+            line.Contains('"' + key + '"', StringComparison.Ordinal)
+            && (match.Length is 0 || line.Contains(match, StringComparison.Ordinal))
         );
         return index < 0 ? file : At(file, index + 1);
     }
@@ -210,61 +200,56 @@ public sealed partial class SystemReader
         return (external, null);
     }
 
-    private void Environment(SystemMember member, string file) =>
-        Each(
-            member,
-            file,
-            (line, text) =>
+    private void Environment(SystemMember member, string file) => Each(member, file, (line, text) =>
+        {
+            var match = EnvironmentUrl.Match(text);
+            if (!match.Success || Plumbing.IsMatch(Norm(match.Groups[1].Value)))
             {
-                var match = EnvironmentUrl.Match(text);
-                if (!match.Success || Plumbing.IsMatch(Norm(match.Groups[1].Value)))
-                {
-                    return;
-                }
+                return;
+            }
 
-                var key = match.Groups[1].Value;
-                var value = match.Groups[2].Value;
-                var host = First(UrlHost, value);
-                if (host.Length is 0)
-                {
-                    return;
-                }
+            var key = match.Groups[1].Value;
+            var value = match.Groups[2].Value;
+            var host = First(UrlHost, value);
+            if (host.Length is 0)
+            {
+                return;
+            }
 
-                var lower = (key + " " + value).ToLowerInvariant();
-                if (
-                    lower.Contains("mqtt", StringComparison.Ordinal)
-                    || value.StartsWith("ws", StringComparison.Ordinal)
-                        && lower.Contains("broker", StringComparison.Ordinal)
-                )
-                {
-                    Node(new("broker:mqtt", "MQTT", "broker", Detail: key));
-                    Link(
-                        new(member.Id, "broker:mqtt", "messaging")
-                        {
-                            What = [key],
-                            Evidence = [Place(member.Id, At(file, line))],
-                        }
-                    );
-                    return;
-                }
-                var label = host.Split('.')[0];
-                var target = MatchMember(label);
-                var basis = target is null ? null : "host";
-                if (target is null)
-                {
-                    target = "ext:" + Token(label);
-                    Node(new(target, label, "external", Detail: key));
-                }
+            var lower = (key + " " + value).ToLowerInvariant();
+            if (
+                lower.Contains("mqtt", StringComparison.Ordinal)
+                || value.StartsWith("ws", StringComparison.Ordinal)
+                    && lower.Contains("broker", StringComparison.Ordinal)
+            )
+            {
+                Node(new("broker:mqtt", "MQTT", "broker", Detail: key));
                 Link(
-                    new(member.Id, target, "http")
+                    new(member.Id, "broker:mqtt", "messaging")
                     {
                         What = [key],
                         Evidence = [Place(member.Id, At(file, line))],
-                        Basis = basis,
                     }
                 );
+                return;
             }
-        );
+            var label = host.Split('.')[0];
+            var target = MatchMember(label);
+            var basis = target is null ? null : "host";
+            if (target is null)
+            {
+                target = "ext:" + Token(label);
+                Node(new(target, label, "external", Detail: key));
+            }
+            Link(
+                new(member.Id, target, "http")
+                {
+                    What = [key],
+                    Evidence = [Place(member.Id, At(file, line))],
+                    Basis = basis,
+                }
+            );
+        });
 
     private void Messaging(SystemMember member, string file)
     {

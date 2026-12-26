@@ -122,7 +122,9 @@ public sealed class CliTests
                 },
                 TestContext.Current.CancellationToken
             )
-        ).Should().Be(1);
+        )
+            .Should()
+            .Be(1);
         output.ToString().Should().BeEmpty();
         error.ToString().Should().NotBeEmpty();
     }
@@ -151,7 +153,9 @@ public sealed class CliTests
                 },
                 TestContext.Current.CancellationToken
             )
-        ).Should().Be(0);
+        )
+            .Should()
+            .Be(0);
         state.Disposals.Should().Be(1);
         state.Shared.Should().BeTrue();
         output.ToString().Should().BeEmpty();

@@ -13,12 +13,14 @@ namespace Harness.Ui.Controls;
 /// </summary>
 public sealed class AppLink : Button
 {
-    public static readonly StyledProperty<string?> HrefProperty = AvaloniaProperty.Register<AppLink, string?>(nameof(Href));
-
-    public static readonly RoutedEvent<NavigateEventArgs> NavigateEvent = RoutedEvent.Register<AppLink, NavigateEventArgs>(
-        "Navigate",
-        RoutingStrategies.Bubble
+    public static readonly StyledProperty<string?> HrefProperty = AvaloniaProperty.Register<AppLink, string?>(
+        nameof(Href)
     );
+
+    public static readonly RoutedEvent<NavigateEventArgs> NavigateEvent = RoutedEvent.Register<
+        AppLink,
+        NavigateEventArgs
+    >("Navigate", RoutingStrategies.Bubble);
 
     /// <summary>A command its context menu offers after Open in new tab and Copy link (a sidebar row's Sync).</summary>
     public static readonly StyledProperty<ICommand?> MenuCommandProperty = AvaloniaProperty.Register<

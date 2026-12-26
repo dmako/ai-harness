@@ -35,14 +35,23 @@ public sealed class ProviderWorkspaceStateTests : IDisposable
     {
         var store = new ProviderWorkspaces(_directory);
         var root = Path.Combine(_directory, "repo");
-        store.Write("roslyn-backed-mcp", root, Loaded() with { Stale = true, Errors = 2, Detail = "run dotnet restore" });
+        store.Write(
+            "roslyn-backed-mcp",
+            root,
+            Loaded() with
+            {
+                Stale = true,
+                Errors = 2,
+                Detail = "run dotnet restore",
+            }
+        );
 
         var read = store.Read("roslyn-backed-mcp", OperatingSystem.IsWindows() ? root.ToUpperInvariant() : root);
 
-        read.Should().BeEquivalentTo(
-            Loaded() with { Stale = true, Errors = 2, Detail = "run dotnet restore" },
-            options => options.Excluding(workspace => workspace.At)
-        );
+        read.Should()
+            .BeEquivalentTo(Loaded() with { Stale = true, Errors = 2, Detail = "run dotnet restore" }, options =>
+                options.Excluding(workspace => workspace.At)
+            );
         store.Read("other", root).Should().BeNull();
         store.Read("roslyn-backed-mcp", Path.Combine(_directory, "elsewhere")).Should().BeNull();
     }
@@ -98,9 +107,11 @@ public sealed class ProviderWorkspaceStateTests : IDisposable
         var view = Show(Loaded(verdict) with { Errors = 3, Detail = hint });
         view.State.Should().Be(verdict);
         view.Level.Should().Be(level);
-        view.Detail.Should().Be(
-            $"App.slnx loaded in 8.3 s but {verdict}, 21 projects, 3 workspace errors" + (hint.Length > 0 ? ": " + hint : "")
-        );
+        view.Detail.Should()
+            .Be(
+                $"App.slnx loaded in 8.3 s but {verdict}, 21 projects, 3 workspace errors"
+                    + (hint.Length > 0 ? ": " + hint : "")
+            );
         var check = view.Health();
         check.Level.Should().Be(level);
         check.Fix.Should().Be(fix);

@@ -11,8 +11,7 @@ public sealed class DesignSystemTests
 {
     private static string Asset(string name)
     {
-        using var stream =
-            typeof(UiRoutes).Assembly.GetManifestResourceStream("Harness.Web.Assets/" + name)
+        using var stream = typeof(UiRoutes).Assembly.GetManifestResourceStream("Harness.Web.Assets/" + name)
             ?? throw new InvalidOperationException(name + " is not embedded");
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd();

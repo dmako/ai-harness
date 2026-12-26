@@ -172,8 +172,7 @@ public static class HarnessMcpServer
         CouplingTools? couplingTools = null
     )
     {
-        var tool =
-            Tools.FirstOrDefault(tool => tool.Name == parameters.Name)
+        var tool = Tools.FirstOrDefault(tool => tool.Name == parameters.Name)
             ?? throw new McpProtocolException(
                 $"unknown tool {HarnessJson.Serialize(parameters.Name)}",
                 McpErrorCode.InvalidParams

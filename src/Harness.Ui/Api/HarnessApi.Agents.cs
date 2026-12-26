@@ -6,25 +6,57 @@ namespace Harness.Ui.Api;
 public sealed partial class HarnessApi
 {
     public Task<ProvidersAnswer> ProvidersAsync(string projectId, int days, CancellationToken token) =>
-        GetAsync(Project(projectId, "providers?days=" + days.ToString(CultureInfo.InvariantCulture)), UiJsonContext.Default.ProvidersAnswer, token);
-
-    public Task<ProviderStatsAnswer> ProviderStatsAsync(string projectId, string provider, int days, CancellationToken token) =>
         GetAsync(
-            Project(projectId, "provider-stats?provider=" + Uri.EscapeDataString(provider) + "&days=" + days.ToString(CultureInfo.InvariantCulture)),
+            Project(projectId, "providers?days=" + days.ToString(CultureInfo.InvariantCulture)),
+            UiJsonContext.Default.ProvidersAnswer,
+            token
+        );
+
+    public Task<ProviderStatsAnswer> ProviderStatsAsync(
+        string projectId,
+        string provider,
+        int days,
+        CancellationToken token
+    ) =>
+        GetAsync(
+            Project(
+                projectId,
+                "provider-stats?provider="
+                    + Uri.EscapeDataString(provider)
+                    + "&days="
+                    + days.ToString(CultureInfo.InvariantCulture)
+            ),
             UiJsonContext.Default.ProviderStatsAnswer,
             token
         );
 
     public Task<ProjectScm> ProjectScmAsync(string projectId, int days, CancellationToken token) =>
-        GetAsync(Project(projectId, "scm?days=" + days.ToString(CultureInfo.InvariantCulture)), UiJsonContext.Default.ProjectScm, token);
+        GetAsync(
+            Project(projectId, "scm?days=" + days.ToString(CultureInfo.InvariantCulture)),
+            UiJsonContext.Default.ProjectScm,
+            token
+        );
 
     /// <summary>Chooses the connection this project uses on this machine ("" automatic); the card without its use.</summary>
     public async Task<ProjectScm> ChooseScmAsync(string projectId, string name, CancellationToken token) =>
-        Read(await PostAsync(Project(projectId, "scm/choice"), new ScmChoice { Name = name }, UiJsonContext.Default.ScmChoice, token), UiJsonContext.Default.ProjectScm);
+        Read(
+            await PostAsync(
+                Project(projectId, "scm/choice"),
+                new ScmChoice { Name = name },
+                UiJsonContext.Default.ScmChoice,
+                token
+            ),
+            UiJsonContext.Default.ProjectScm
+        );
 
     public async Task<ProjectScmTest> TestProjectScmAsync(string projectId, CancellationToken token) =>
         Read(
-            await PostAsync(Project(projectId, "scm/test"), Nothing, UiJsonContext.Default.DictionaryStringString, token),
+            await PostAsync(
+                Project(projectId, "scm/test"),
+                Nothing,
+                UiJsonContext.Default.DictionaryStringString,
+                token
+            ),
             UiJsonContext.Default.ProjectScmTestAnswer
         ).Test;
 

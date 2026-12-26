@@ -156,7 +156,8 @@ internal sealed class UnixProviderProcess : IProviderProcess
             var fields = stat[(stat.LastIndexOf(')', StringComparison.Ordinal) + 2)..].Split(' ');
             return fields.Length > 2 && int.TryParse(fields[2], out var group) ? group : -1;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentOutOfRangeException)
+        catch (Exception error)
+            when (error is IOException or UnauthorizedAccessException or ArgumentOutOfRangeException)
         {
             return -1;
         }

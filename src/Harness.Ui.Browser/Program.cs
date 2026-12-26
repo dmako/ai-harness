@@ -21,6 +21,7 @@ internal static partial class Program
 {
     [JSExport]
     internal static void OpenFind() => Dispatcher.UIThread.Post(MainView.RequestFind);
+
     /// <summary>The browser HttpClient handler's switch for a streamed response body.</summary>
     private static readonly HttpRequestOptionsKey<bool> StreamingResponse = new("WebAssemblyEnableStreamingResponse");
 
@@ -61,7 +62,8 @@ internal static partial class Program
 
     /// <summary>How many visuals the UI is made of now (a page's cost to lay out, for the per-page timing).</summary>
     private static int Visuals() =>
-        Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.ISingleViewApplicationLifetime { MainView: { } view }
+        Application.Current?.ApplicationLifetime
+            is Avalonia.Controls.ApplicationLifetimes.ISingleViewApplicationLifetime { MainView: { } view }
             ? Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(view).Count()
             : 0;
 }

@@ -73,7 +73,12 @@ public sealed class UiServerTests : IDisposable
             var start = _starter.Starts.Should().ContainSingle().Subject;
             start.File.Should().Be(Harness);
             start.Arguments.Should().Equal("ui", "--no-open", "--addr", "127.0.0.1:17477");
-            status.Should().Equal("Connecting to harness ui at http://127.0.0.1:17477…", "Starting harness ui at http://127.0.0.1:17477…");
+            status
+                .Should()
+                .Equal(
+                    "Connecting to harness ui at http://127.0.0.1:17477…",
+                    "Starting harness ui at http://127.0.0.1:17477…"
+                );
             process = (FakeProcess)server.Started!;
             process.Stopped.Should().BeFalse();
         }
@@ -87,9 +92,15 @@ public sealed class UiServerTests : IDisposable
         var onPath = Path.Combine(bin, Path.GetFileName(Harness));
         await File.WriteAllTextAsync(onPath, "", TestContext.Current.CancellationToken);
 
-        UiServer.Locate(Path.Combine(_app, "elsewhere"), "missing" + Path.PathSeparator + bin, OperatingSystem.IsWindows()).Should().Be(onPath);
+        UiServer
+            .Locate(Path.Combine(_app, "elsewhere"), "missing" + Path.PathSeparator + bin, OperatingSystem.IsWindows())
+            .Should()
+            .Be(onPath);
         await File.WriteAllTextAsync(Harness, "", TestContext.Current.CancellationToken);
-        UiServer.Locate(_app, bin, OperatingSystem.IsWindows()).Should().Be(Harness, "the one beside the app comes first");
+        UiServer
+            .Locate(_app, bin, OperatingSystem.IsWindows())
+            .Should()
+            .Be(Harness, "the one beside the app comes first");
         UiServer.Locate(Path.Combine(_app, "elsewhere"), "", OperatingSystem.IsWindows()).Should().BeNull();
     }
 
@@ -100,7 +111,10 @@ public sealed class UiServerTests : IDisposable
 
         var failure = await Assert.ThrowsAsync<UiServerException>(() => ConnectAsync(server));
 
-        failure.Message.Should().Contain("No harness ui answers at http://127.0.0.1:17477").And.Contain("not found")
+        failure
+            .Message.Should()
+            .Contain("No harness ui answers at http://127.0.0.1:17477")
+            .And.Contain("not found")
             .And.Contain("harness ui --no-open --addr 127.0.0.1:17477");
         _starter.Starts.Should().BeEmpty();
     }
@@ -114,8 +128,12 @@ public sealed class UiServerTests : IDisposable
 
         var failure = await Assert.ThrowsAsync<UiServerException>(() => ConnectAsync(server));
 
-        failure.Message.Should().Contain("exited with code 3").And.Contain("http://127.0.0.1:17477")
-            .And.Contain($"Command: {Harness} ui --no-open --addr 127.0.0.1:17477").And.Contain("error: address already in use");
+        failure
+            .Message.Should()
+            .Contain("exited with code 3")
+            .And.Contain("http://127.0.0.1:17477")
+            .And.Contain($"Command: {Harness} ui --no-open --addr 127.0.0.1:17477")
+            .And.Contain("error: address already in use");
         server.Started.Should().BeNull();
     }
 
@@ -128,8 +146,11 @@ public sealed class UiServerTests : IDisposable
 
         var failure = await Assert.ThrowsAsync<UiServerException>(() => ConnectAsync(server));
 
-        failure.Message.Should().Contain("did not answer at http://127.0.0.1:17477 within 60 s")
-            .And.Contain($"Command: {Harness} ui --no-open --addr 127.0.0.1:17477").And.Contain("still starting");
+        failure
+            .Message.Should()
+            .Contain("did not answer at http://127.0.0.1:17477 within 60 s")
+            .And.Contain($"Command: {Harness} ui --no-open --addr 127.0.0.1:17477")
+            .And.Contain("still starting");
         _clock.Now.Should().BeCloseTo(TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(1));
         _starter.Processes.Should().ContainSingle().Which.Stopped.Should().BeTrue();
         server.Started.Should().BeNull();
@@ -169,10 +190,12 @@ public sealed class UiServerTests : IDisposable
 
         _clock.Now.Should().Be(TimeSpan.FromSeconds(20));
         _api.Requests.Should().ContainSingle("a probe that gives up makes a busy server start over");
-        status.Should().Equal(
-            "Connecting to harness ui at http://127.0.0.1:17477…",
-            "Something listens at http://127.0.0.1:17477 but has not answered yet. Waiting up to 60 s…"
-        );
+        status
+            .Should()
+            .Equal(
+                "Connecting to harness ui at http://127.0.0.1:17477…",
+                "Something listens at http://127.0.0.1:17477 but has not answered yet. Waiting up to 60 s…"
+            );
         _starter.Starts.Should().BeEmpty();
     }
 
@@ -266,11 +289,14 @@ public sealed class UiServerTests : IDisposable
         await File.WriteAllTextAsync(Harness, "", TestContext.Current.CancellationToken);
         using var server = Server();
 
-        var failure = await Assert.ThrowsAsync<UiServerException>(
-            () => server.ConnectAsync(new Uri("http://10.1.2.3:17477"), null, TestContext.Current.CancellationToken)
+        var failure = await Assert.ThrowsAsync<UiServerException>(() =>
+            server.ConnectAsync(new Uri("http://10.1.2.3:17477"), null, TestContext.Current.CancellationToken)
         );
 
-        failure.Message.Should().Contain("No harness ui answers at http://10.1.2.3:17477").And.Contain("not on this computer");
+        failure
+            .Message.Should()
+            .Contain("No harness ui answers at http://10.1.2.3:17477")
+            .And.Contain("not on this computer");
         _starter.Starts.Should().BeEmpty();
         UiServer.IsLoopback(new Uri("http://localhost:17477")).Should().BeTrue();
         UiServer.IsLoopback(new Uri("http://[::1]:17477")).Should().BeTrue();
@@ -278,112 +304,123 @@ public sealed class UiServerTests : IDisposable
     }
 
     [Fact]
-    public Task TheWindowShowsWhatItIsDoingThenWhyItCouldNotConnect() => Ui.RunAsync(async () =>
-    {
-        using var http = new HttpClient(new FixtureApi()) { BaseAddress = Ui.Server };
-        var gate = new TaskCompletionSource();
-        var startup = new UiStartup
+    public Task TheWindowShowsWhatItIsDoingThenWhyItCouldNotConnect() =>
+        Ui.RunAsync(async () =>
         {
-            Api = new Api.HarnessApi(http),
-            Host = new ViewModels.UiHostContext { Server = Ui.Server },
-            Connect = async (status, _) =>
+            using var http = new HttpClient(new FixtureApi()) { BaseAddress = Ui.Server };
+            var gate = new TaskCompletionSource();
+            var startup = new UiStartup
             {
-                status.Report("Starting harness ui at http://127.0.0.1:17477…");
-                await gate.Task;
-                throw new UiServerException("harness ui exited with code 3 before it answered.\nCommand: harness ui --no-open");
-            },
-        };
-        var host = new ContentControl();
-        var window = Ui.Show(host, 800, 600);
+                Api = new Api.HarnessApi(http),
+                Host = new ViewModels.UiHostContext { Server = Ui.Server },
+                Connect = async (status, _) =>
+                {
+                    status.Report("Starting harness ui at http://127.0.0.1:17477…");
+                    await gate.Task;
+                    throw new UiServerException(
+                        "harness ui exited with code 3 before it answered.\nCommand: harness ui --no-open"
+                    );
+                },
+            };
+            var host = new ContentControl();
+            var window = Ui.Show(host, 800, 600);
 
-        var shown = App.ShowAsync(startup, host);
-        await Ui.UntilAsync(() => host.Content is Panel { Children: [StartupView { Status: "Starting harness ui at http://127.0.0.1:17477…" }] });
-        gate.SetResult();
-        await shown;
+            var shown = App.ShowAsync(startup, host);
+            await Ui.UntilAsync(() =>
+                host.Content
+                    is Panel { Children: [StartupView { Status: "Starting harness ui at http://127.0.0.1:17477…" }] }
+            );
+            gate.SetResult();
+            await shown;
 
-        var view = (StartupView)((Panel)host.Content!).Children.Single();
-        view.Status.Should().Be("Could not reach harness ui.");
-        view.Error.Should().Contain("exited with code 3").And.Contain("Command: harness ui --no-open");
-        UiChecks.Check(window).Should().BeEmpty();
-        window.Close();
-    });
+            var view = (StartupView)((Panel)host.Content!).Children.Single();
+            view.Status.Should().Be("Could not reach harness ui.");
+            view.Error.Should().Contain("exited with code 3").And.Contain("Command: harness ui --no-open");
+            UiChecks.Check(window).Should().BeEmpty();
+            window.Close();
+        });
 
     [Fact]
-    public Task ReadyWaitsForTheFirstViewsSections() => Ui.RunAsync(async () =>
-    {
-        var api = new FixtureApi();
-        api.Delays["/api/activity"] = TimeSpan.FromMilliseconds(400);
-        using var http = new HttpClient(api) { BaseAddress = Ui.Server };
-        var told = new List<string?>();
-        ViewModels.MainViewModel? model = null;
-        bool? activityLoading = null;
-        var startup = new UiStartup
+    public Task ReadyWaitsForTheFirstViewsSections() =>
+        Ui.RunAsync(async () =>
         {
-            Api = new Api.HarnessApi(http),
-            Host = new ViewModels.UiHostContext { Server = Ui.Server },
-            Ready = error =>
+            var api = new FixtureApi();
+            api.Delays["/api/activity"] = TimeSpan.FromMilliseconds(400);
+            using var http = new HttpClient(api) { BaseAddress = Ui.Server };
+            var told = new List<string?>();
+            ViewModels.MainViewModel? model = null;
+            bool? activityLoading = null;
+            var startup = new UiStartup
             {
-                told.Add(error);
-                activityLoading = (model?.Page as ViewModels.HomePage)?.Activity?.Loading;
-            },
-        };
-        var host = new ContentControl();
-        var window = Ui.Show(host, 1280, 800);
+                Api = new Api.HarnessApi(http),
+                Host = new ViewModels.UiHostContext { Server = Ui.Server },
+                Ready = error =>
+                {
+                    told.Add(error);
+                    activityLoading = (model?.Page as ViewModels.HomePage)?.Activity?.Loading;
+                },
+            };
+            var host = new ContentControl();
+            var window = Ui.Show(host, 1280, 800);
 
-        var shown = App.ShowAsync(startup, host);
-        model = (ViewModels.MainViewModel)((MainView)host.Content!).DataContext!;
-        await shown;
+            var shown = App.ShowAsync(startup, host);
+            model = (ViewModels.MainViewModel)((MainView)host.Content!).DataContext!;
+            await shown;
 
-        told.Should().ContainSingle("told once").Which.Should().BeNull("without an error");
-        activityLoading.Should().BeFalse("the Home's activity had loaded when the page was told");
-        window.Close();
-    });
-
-    [Fact]
-    public Task ReadyDoesNotWaitForASlowSectionPastTheCap() => Ui.RunAsync(async () =>
-    {
-        var api = new FixtureApi();
-        api.Delays["/api/activity"] = UiStartup.ReadyCap + TimeSpan.FromSeconds(5);
-        using var http = new HttpClient(api) { BaseAddress = Ui.Server };
-        var told = new List<string?>();
-        var startup = new UiStartup
-        {
-            Api = new Api.HarnessApi(http),
-            Host = new ViewModels.UiHostContext { Server = Ui.Server },
-            Ready = told.Add,
-        };
-        var host = new ContentControl();
-        var window = Ui.Show(host, 1280, 800);
-
-        var waited = System.Diagnostics.Stopwatch.StartNew();
-        await App.ShowAsync(startup, host);
-
-        told.Should().ContainSingle().Which.Should().BeNull();
-        waited.Elapsed.Should().BeLessThan(UiStartup.ReadyCap + TimeSpan.FromSeconds(2), "a slow section shows its own loading line");
-        window.Close();
-    });
+            told.Should().ContainSingle("told once").Which.Should().BeNull("without an error");
+            activityLoading.Should().BeFalse("the Home's activity had loaded when the page was told");
+            window.Close();
+        });
 
     [Fact]
-    public Task ReadySaysWhyTheFirstLoadFailed() => Ui.RunAsync(async () =>
-    {
-        var api = new FixtureApi();
-        api.Failures["/api/projects"] = HttpStatusCode.InternalServerError;
-        using var http = new HttpClient(api) { BaseAddress = Ui.Server };
-        var told = new List<string?>();
-        var startup = new UiStartup
+    public Task ReadyDoesNotWaitForASlowSectionPastTheCap() =>
+        Ui.RunAsync(async () =>
         {
-            Api = new Api.HarnessApi(http),
-            Host = new ViewModels.UiHostContext { Server = Ui.Server },
-            Ready = told.Add,
-        };
-        var host = new ContentControl();
-        var window = Ui.Show(host, 1280, 800);
+            var api = new FixtureApi();
+            api.Delays["/api/activity"] = UiStartup.ReadyCap + TimeSpan.FromSeconds(5);
+            using var http = new HttpClient(api) { BaseAddress = Ui.Server };
+            var told = new List<string?>();
+            var startup = new UiStartup
+            {
+                Api = new Api.HarnessApi(http),
+                Host = new ViewModels.UiHostContext { Server = Ui.Server },
+                Ready = told.Add,
+            };
+            var host = new ContentControl();
+            var window = Ui.Show(host, 1280, 800);
 
-        await App.ShowAsync(startup, host);
+            var waited = System.Diagnostics.Stopwatch.StartNew();
+            await App.ShowAsync(startup, host);
 
-        told.Should().ContainSingle().Which.Should().Contain("fixture failure 500");
-        window.Close();
-    });
+            told.Should().ContainSingle().Which.Should().BeNull();
+            waited
+                .Elapsed.Should()
+                .BeLessThan(UiStartup.ReadyCap + TimeSpan.FromSeconds(2), "a slow section shows its own loading line");
+            window.Close();
+        });
+
+    [Fact]
+    public Task ReadySaysWhyTheFirstLoadFailed() =>
+        Ui.RunAsync(async () =>
+        {
+            var api = new FixtureApi();
+            api.Failures["/api/projects"] = HttpStatusCode.InternalServerError;
+            using var http = new HttpClient(api) { BaseAddress = Ui.Server };
+            var told = new List<string?>();
+            var startup = new UiStartup
+            {
+                Api = new Api.HarnessApi(http),
+                Host = new ViewModels.UiHostContext { Server = Ui.Server },
+                Ready = told.Add,
+            };
+            var host = new ContentControl();
+            var window = Ui.Show(host, 1280, 800);
+
+            await App.ShowAsync(startup, host);
+
+            told.Should().ContainSingle().Which.Should().Contain("fixture failure 500");
+            window.Close();
+        });
 
     private static HttpResponseMessage Version() =>
         new(HttpStatusCode.OK)
@@ -408,7 +445,12 @@ public sealed class UiServerTests : IDisposable
     /// </summary>
     private static Task ConnectAsync(UiServer server, List<string>? status = null) =>
         Task.Run(
-            () => server.ConnectAsync(Local, status is null ? null : new Inline(status), TestContext.Current.CancellationToken),
+            () =>
+                server.ConnectAsync(
+                    Local,
+                    status is null ? null : new Inline(status),
+                    TestContext.Current.CancellationToken
+                ),
             TestContext.Current.CancellationToken
         );
 
@@ -429,7 +471,10 @@ public sealed class UiServerTests : IDisposable
         public Func<HttpResponseMessage>? Answer { get; set; }
         public List<string> Requests { get; } = [];
 
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken
+        )
         {
             lock (Requests)
             {
@@ -507,7 +552,11 @@ public sealed class UiServerTests : IDisposable
             _ = api;
             Starts.Add((file, arguments));
             OnStart?.Invoke();
-            var process = new FakeProcess(Exit?.Lines ?? Lines) { Exited = ExitsWhen ?? (() => Exit is not null), ExitCode = Exit?.Code ?? 0 };
+            var process = new FakeProcess(Exit?.Lines ?? Lines)
+            {
+                Exited = ExitsWhen ?? (() => Exit is not null),
+                ExitCode = Exit?.Code ?? 0,
+            };
             Processes.Add(process);
             return process;
         }
@@ -518,7 +567,9 @@ public sealed class UiServerTests : IDisposable
         public required Func<bool> Exited { get; init; }
         public bool HasExited => Exited();
         public int ExitCode { get; init; }
+
         public IReadOnlyList<string> ReadLastLines() => lines;
+
         public bool Stopped { get; private set; }
 
         public void Stop() => Stopped = true;

@@ -83,10 +83,9 @@ internal sealed partial class UiReadService
     private static JsonNode? TranscriptTail(TaskStore tasks, UiReadRequest request, CancellationToken token)
     {
         var (client, sessionId) = (request.Value("client"), request.Value("sid"));
-        var session =
-            tasks
-                .Sessions(request.Value("tid"), token)
-                .FirstOrDefault(s => s.Client == client && s.SessionId == sessionId)
+        var session = tasks
+            .Sessions(request.Value("tid"), token)
+            .FirstOrDefault(s => s.Client == client && s.SessionId == sessionId)
             ?? throw new UiRequestException(404, "no such session on this task");
         JsonArray entries = [];
         var path = session.TranscriptPath;

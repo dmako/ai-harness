@@ -7,7 +7,8 @@ namespace Harness.Ui.Api;
 /// </summary>
 public sealed partial class HarnessApi
 {
-    public Task<MachineInfo> MachineAsync(CancellationToken token) => GetAsync("api/machine", UiJsonContext.Default.MachineInfo, token);
+    public Task<MachineInfo> MachineAsync(CancellationToken token) =>
+        GetAsync("api/machine", UiJsonContext.Default.MachineInfo, token);
 
     /// <summary>The update state; refresh: the user asked, so GitHub is asked now rather than the day's answer kept.</summary>
     public Task<UpdateInfo> UpdateAsync(CancellationToken token, bool refresh = false) =>
@@ -15,17 +16,25 @@ public sealed partial class HarnessApi
 
     /// <summary>Installs the newest release over the running harness; it is used after a restart.</summary>
     public async Task<UpdateApplied> ApplyUpdateAsync(CancellationToken token) =>
-        Read(await PostAsync("api/update/apply", Nothing, UiJsonContext.Default.DictionaryStringString, token), UiJsonContext.Default.UpdateApplied);
+        Read(
+            await PostAsync("api/update/apply", Nothing, UiJsonContext.Default.DictionaryStringString, token),
+            UiJsonContext.Default.UpdateApplied
+        );
 
     public Task<BoardDefaultsAnswer> BoardDefaultsAsync(CancellationToken token) =>
         GetAsync("api/board-defaults", UiJsonContext.Default.BoardDefaultsAnswer, token);
 
     public async Task<BoardDefaults> SetBoardDefaultsAsync(BoardDefaultsChange change, CancellationToken token) =>
-        Read(await PostAsync("api/board-defaults", change, UiJsonContext.Default.BoardDefaultsChange, token), UiJsonContext.Default.BoardDefaultsAnswer)
-            .Defaults;
+        Read(
+            await PostAsync("api/board-defaults", change, UiJsonContext.Default.BoardDefaultsChange, token),
+            UiJsonContext.Default.BoardDefaultsAnswer
+        ).Defaults;
 
     public async Task<TelemetryState> SetTelemetryAsync(TelemetryChange change, CancellationToken token) =>
-        Read(await PostAsync("api/telemetry", change, UiJsonContext.Default.TelemetryChange, token), UiJsonContext.Default.TelemetryAnswer).Telemetry;
+        Read(
+            await PostAsync("api/telemetry", change, UiJsonContext.Default.TelemetryChange, token),
+            UiJsonContext.Default.TelemetryAnswer
+        ).Telemetry;
 
     public Task<ScmList> ScmAsync(CancellationToken token) => GetAsync("api/scm", UiJsonContext.Default.ScmList, token);
 
@@ -39,21 +48,43 @@ public sealed partial class HarnessApi
         );
 
     public Task RemoveScmAsync(string name, CancellationToken token) =>
-        PostAsync($"api/scm/{Uri.EscapeDataString(name)}/remove", Nothing, UiJsonContext.Default.DictionaryStringString, token);
+        PostAsync(
+            $"api/scm/{Uri.EscapeDataString(name)}/remove",
+            Nothing,
+            UiJsonContext.Default.DictionaryStringString,
+            token
+        );
 
     /// <summary>Tests a saved connection by name, or the form's values as typed (aliases are not tested).</summary>
     public async Task<ScmTest> TestScmAsync(ScmForm form, CancellationToken token) =>
         Read(
-            await PostAsync("api/scm/test", new ScmForm { Name = form.Name, Type = form.Type, Address = form.Address, Token = form.Token }, UiJsonContext.Default.ScmForm, token),
+            await PostAsync(
+                "api/scm/test",
+                new ScmForm
+                {
+                    Name = form.Name,
+                    Type = form.Type,
+                    Address = form.Address,
+                    Token = form.Token,
+                },
+                UiJsonContext.Default.ScmForm,
+                token
+            ),
             UiJsonContext.Default.ScmTestAnswer
         ).Test;
 
-    public Task<ToolList> ToolsAsync(CancellationToken token) => GetAsync("api/tools", UiJsonContext.Default.ToolList, token);
+    public Task<ToolList> ToolsAsync(CancellationToken token) =>
+        GetAsync("api/tools", UiJsonContext.Default.ToolList, token);
 
     /// <summary>Sets a detected tool up: a provider in the global config, a client's harness MCP server.</summary>
     public async Task<ToolSetupAnswer> SetUpToolAsync(string name, CancellationToken token) =>
         Read(
-            await PostAsync($"api/tools/{Uri.EscapeDataString(name)}/setup", Nothing, UiJsonContext.Default.DictionaryStringString, token),
+            await PostAsync(
+                $"api/tools/{Uri.EscapeDataString(name)}/setup",
+                Nothing,
+                UiJsonContext.Default.DictionaryStringString,
+                token
+            ),
             UiJsonContext.Default.ToolSetupAnswer
         );
 

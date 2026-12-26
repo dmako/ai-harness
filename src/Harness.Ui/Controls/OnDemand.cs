@@ -16,29 +16,43 @@ namespace Harness.Ui.Controls;
 public sealed class OnDemand : AvaloniaObject
 {
     /// <summary>What the part shows once it is shown: the data its template is built for.</summary>
-    public static readonly AttachedProperty<object?> ContentProperty =
-        AvaloniaProperty.RegisterAttached<OnDemand, ContentControl, object?>("Content");
+    public static readonly AttachedProperty<object?> ContentProperty = AvaloniaProperty.RegisterAttached<
+        OnDemand,
+        ContentControl,
+        object?
+    >("Content");
 
     /// <summary>The part's controls, built for <see cref="ContentProperty"/> when it is shown.</summary>
-    public static readonly AttachedProperty<IDataTemplate?> TemplateProperty =
-        AvaloniaProperty.RegisterAttached<OnDemand, ContentControl, IDataTemplate?>("Template");
+    public static readonly AttachedProperty<IDataTemplate?> TemplateProperty = AvaloniaProperty.RegisterAttached<
+        OnDemand,
+        ContentControl,
+        IDataTemplate?
+    >("Template");
 
     /// <summary>Whether the part is shown, for a ContentControl that is not an Expander.</summary>
-    public static readonly AttachedProperty<bool> ShownProperty =
-        AvaloniaProperty.RegisterAttached<OnDemand, ContentControl, bool>("Shown");
+    public static readonly AttachedProperty<bool> ShownProperty = AvaloniaProperty.RegisterAttached<
+        OnDemand,
+        ContentControl,
+        bool
+    >("Shown");
 
     // set once the control is given a template: an Expander without one keeps the content written inside it
-    private static readonly AttachedProperty<bool> UsedProperty =
-        AvaloniaProperty.RegisterAttached<OnDemand, ContentControl, bool>("Used");
+    private static readonly AttachedProperty<bool> UsedProperty = AvaloniaProperty.RegisterAttached<
+        OnDemand,
+        ContentControl,
+        bool
+    >("Used");
 
     static OnDemand()
     {
-        TemplateProperty.Changed.AddClassHandler<ContentControl>((control, _) =>
-        {
-            control.SetValue(UsedProperty, true);
-            control.Content = null;
-            Update(control);
-        });
+        TemplateProperty.Changed.AddClassHandler<ContentControl>(
+            (control, _) =>
+            {
+                control.SetValue(UsedProperty, true);
+                control.Content = null;
+                Update(control);
+            }
+        );
         ContentProperty.Changed.AddClassHandler<ContentControl>((control, _) => Update(control));
         ShownProperty.Changed.AddClassHandler<ContentControl>((control, _) => Update(control));
         Expander.IsExpandedProperty.Changed.AddClassHandler<Expander>((expander, _) => Update(expander));
@@ -52,7 +66,8 @@ public sealed class OnDemand : AvaloniaObject
 
     public static IDataTemplate? GetTemplate(ContentControl control) => control.GetValue(TemplateProperty);
 
-    public static void SetTemplate(ContentControl control, IDataTemplate? value) => control.SetValue(TemplateProperty, value);
+    public static void SetTemplate(ContentControl control, IDataTemplate? value) =>
+        control.SetValue(TemplateProperty, value);
 
     public static bool GetShown(ContentControl control) => control.GetValue(ShownProperty);
 

@@ -190,9 +190,8 @@ internal static class GoDates
                         _ => names.AbbreviatedDayNames,
                     };
                     var remains = rest.ToString();
-                    var found = Array.FindIndex(
-                        list,
-                        name => remains.StartsWith(name, StringComparison.OrdinalIgnoreCase)
+                    var found = Array.FindIndex(list, name =>
+                        remains.StartsWith(name, StringComparison.OrdinalIgnoreCase)
                     );
                     if (found < 0)
                     {

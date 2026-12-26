@@ -176,8 +176,7 @@ internal sealed partial class UiReadService
         }
 
         var store = ScmStore;
-        var entry =
-            store.Find(match.Endpoint.Name)
+        var entry = store.Find(match.Endpoint.Name)
             ?? throw new UiRequestException(400, $"No SCM is named '{match.Endpoint.Name}'.");
         var outcomes = await ScmDoctor.TestAllAsync(store, [entry], null, token).ConfigureAwait(false);
         var check = await ScmDoctor.ProjectCheckAsync(resolution, outcomes, null, token).ConfigureAwait(false);

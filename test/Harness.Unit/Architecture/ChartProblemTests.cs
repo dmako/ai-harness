@@ -34,14 +34,13 @@ public sealed class ChartProblemTests
         return fixture;
     }
 
-    private static string Web(string container, string name = "web") =>
-        $$$"""
-            apiVersion: apps/v1
-            kind: Deployment
-            metadata: {name: {{{name}}}}
-            spec: {template: {metadata: {labels: {app: {{{name}}}}}, spec: {containers: [{name: web, {{{container}}}}]} } }
+    private static string Web(string container, string name = "web") => $$$"""
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata: {name: {{{name}}}}
+        spec: {template: {metadata: {labels: {app: {{{name}}}}}, spec: {containers: [{name: web, {{{container}}}}]} } }
 
-            """;
+        """;
 
     private const string Ingress = """
         apiVersion: networking.k8s.io/v1

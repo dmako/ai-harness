@@ -112,7 +112,10 @@ public sealed class RealRoslynComplexityTests
         repository.Write("src/Samples.cs", Samples);
         await using var provider = GenericMcpProvider.Build(
             Name,
-            ConfigurationLoader.PackDefaults(Name)! with { Shared = false },
+            ConfigurationLoader.PackDefaults(Name)! with
+            {
+                Shared = false,
+            },
             repository.Root,
             new ProviderProcessFactory()
         );
@@ -125,16 +128,24 @@ public sealed class RealRoslynComplexityTests
         exact.Should().NotBeNull("the warm-up loaded the workspace");
         measuring.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(30), "one file is measured well within a sync");
         var extractor = new CloneExtractor(new AnalysisRepository(repository.Root, ["src/Samples.cs"], Token));
-        var counted = extractor.Complexity().ToDictionary(member => (member.Name, member.Line), member => member.Complexity);
+        var counted = extractor
+            .Complexity()
+            .ToDictionary(member => (member.Name, member.Line), member => member.Complexity);
         var joined = new ComplexityReader(extractor)
             .Values(new Dictionary<string, ComplexityThresholds> { ["csharp"] = new(11, 21, 51) }, exact)
             .Where(value => counted.ContainsKey((value.Member.Name, value.Member.Line)))
             .ToArray();
-        joined.Should().HaveCount(counted.Count).And.OnlyContain(value => value.Measured, "every counted member is matched");
+        joined
+            .Should()
+            .HaveCount(counted.Count)
+            .And.OnlyContain(value => value.Measured, "every counted member is matched");
         joined
             .Select(value => (value.Member.Name, value.Member.Line, value.Member.Complexity))
             .Should()
-            .BeEquivalentTo(counted.Select(pair => (pair.Key.Name, pair.Key.Line, pair.Value)), "harness counts as the server does");
+            .BeEquivalentTo(
+                counted.Select(pair => (pair.Key.Name, pair.Key.Line, pair.Value)),
+                "harness counts as the server does"
+            );
         exact.Should().Contain(member => member.Name == "Router.Map" && member.Complexity == 5);
     }
 }

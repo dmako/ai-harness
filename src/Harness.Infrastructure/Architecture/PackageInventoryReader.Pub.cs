@@ -76,12 +76,11 @@ public sealed partial class PackageInventoryReader
     /// </summary>
     private static Dictionary<string, string> Elsewhere(PubLockFile? lockFile, IEnumerable<PubDependency> overrides)
     {
-        var named =
-            lockFile?.Packages.SelectMany(package =>
-                new[] { package.Key, package.Value.Name }.Select(name =>
-                    (Name: name, PubSource(package.Value.Source, package.Value.Url).Source)
-                )
+        var named = lockFile?.Packages.SelectMany(package =>
+            new[] { package.Key, package.Value.Name }.Select(name =>
+                (Name: name, PubSource(package.Value.Source, package.Value.Url).Source)
             )
+        )
             ?? overrides.Select(package => (package.Name, PubSource(package.Source, package.Url).Source));
         return named
             .Where(package => package.Source is not PackageSources.Registry)

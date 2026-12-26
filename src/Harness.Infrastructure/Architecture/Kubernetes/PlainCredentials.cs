@@ -234,11 +234,9 @@ internal static partial class PlainCredentials
 
             block = -1;
             if (
-                Array.Exists(
-                    small,
-                    one =>
-                        line.Contains(one.Key, StringComparison.Ordinal)
-                        && line.Contains(one.Value.Trim(), StringComparison.Ordinal)
+                Array.Exists(small, one =>
+                    line.Contains(one.Key, StringComparison.Ordinal)
+                    && line.Contains(one.Value.Trim(), StringComparison.Ordinal)
                 )
             )
             {
@@ -257,14 +255,12 @@ internal static partial class PlainCredentials
             }
 
             line = Form()
-                .Replace(
-                    line,
-                    match =>
-                        match.Groups["value"] is { Success: true } group
-                            ? match.Value[..(group.Index - match.Index)]
-                                + Hidden
-                                + match.Value[(group.Index - match.Index + group.Length)..]
-                            : Hidden
+                .Replace(line, match =>
+                    match.Groups["value"] is { Success: true } group
+                        ? match.Value[..(group.Index - match.Index)]
+                            + Hidden
+                            + match.Value[(group.Index - match.Index + group.Length)..]
+                        : Hidden
                 );
             if (Entry().Match(line) is not { Success: true } entry)
             {

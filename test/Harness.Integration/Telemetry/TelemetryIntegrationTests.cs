@@ -40,26 +40,23 @@ public sealed class TelemetryIntegrationTests
         var location = await fixture.Lifecycle.LocateAsync(fixture.Root, cancellationToken: Token);
         await using var registry = new ProviderRegistry();
         registry.Register(
-            new ProviderRegistryTests.Fake(
-                "fixture",
-                [Capabilities.SymbolSearch],
-                execute: (_, _) =>
-                    Task.FromResult(
-                        new ProviderResult
-                        {
-                            Items =
-                            [
-                                new()
-                                {
-                                    Provider = "fixture",
-                                    Name = "Caller",
-                                    Path = "a.cs",
-                                    StartLine = 1,
-                                    EndLine = 7,
-                                },
-                            ],
-                        }
-                    )
+            new ProviderRegistryTests.Fake("fixture", [Capabilities.SymbolSearch], execute: (_, _) =>
+                Task.FromResult(
+                    new ProviderResult
+                    {
+                        Items =
+                        [
+                            new()
+                            {
+                                Provider = "fixture",
+                                Name = "Caller",
+                                Path = "a.cs",
+                                StartLine = 1,
+                                EndLine = 7,
+                            },
+                        ],
+                    }
+                )
             )
         );
         await using (var recorder = new TelemetryRecorder(fixture.DatabasePath, version: _ => "fixture-1"))

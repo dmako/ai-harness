@@ -47,8 +47,7 @@ internal static partial class ComplexityCounter
                 continue;
             }
 
-            var owner =
-                member.Owner
+            var owner = member.Owner
                 ?? types
                     .Where(span => span.Start < member.Name && member.Name < span.End)
                     .MaxBy(span => span.Start)

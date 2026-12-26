@@ -281,8 +281,8 @@ internal sealed class UiAgents(string models = "") : IAsyncDisposable
     public JsonObject Log(JsonObject project, string key, long after)
     {
         var directory = Folder(project, key);
-        var state =
-            AgentHostFiles.ReadState(directory, key) ?? throw new UiRequestException(404, "no agent session " + key);
+        var state = AgentHostFiles.ReadState(directory, key)
+            ?? throw new UiRequestException(404, "no agent session " + key);
         var alive = AgentHostFiles.Alive(state);
         IReadOnlyList<JsonObject> events;
         if (alive && Track(UiProjectCatalog.Text(project, "id"), directory, key).Host is var host)
@@ -317,8 +317,8 @@ internal sealed class UiAgents(string models = "") : IAsyncDisposable
     public async Task CommandAsync(JsonObject project, string key, JsonObject command, CancellationToken token)
     {
         var directory = Folder(project, key);
-        var state =
-            AgentHostFiles.ReadState(directory, key) ?? throw new UiRequestException(404, "no agent session " + key);
+        var state = AgentHostFiles.ReadState(directory, key)
+            ?? throw new UiRequestException(404, "no agent session " + key);
         if (!AgentHostFiles.Alive(state))
         {
             throw new UiRequestException(409, "the agent session has ended; resume it to go on");
@@ -420,13 +420,10 @@ internal sealed class UiAgents(string models = "") : IAsyncDisposable
     /// </summary>
     private (Host Host, Task Connected) Track(string project, string directory, string key)
     {
-        var host = _hosts.GetOrAdd(
-            key,
-            name => new Host(project, directory, name)
-            {
-                Drained = AgentHostFiles.Events(directory, name).Select(AgentHostFiles.Sequence).DefaultIfEmpty().Max(),
-            }
-        );
+        var host = _hosts.GetOrAdd(key, name => new Host(project, directory, name)
+        {
+            Drained = AgentHostFiles.Events(directory, name).Select(AgentHostFiles.Sequence).DefaultIfEmpty().Max(),
+        });
         lock (host.Gate)
         {
             if (host.Client is null && !host.Connecting)

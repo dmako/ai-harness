@@ -349,12 +349,10 @@ public sealed partial class CloneExtractor
     private static partial Regex GoTypeName { get; }
 
     private static string QualifyGoType(string path, string type, HashSet<string> types) =>
-        GoTypeName.Replace(
-            type,
-            match =>
-                types.Contains(match.Value) && (match.Index is 0 || type[match.Index - 1] is not '.')
-                    ? Directory(path) + "." + match.Value
-                    : match.Value
+        GoTypeName.Replace(type, match =>
+            types.Contains(match.Value) && (match.Index is 0 || type[match.Index - 1] is not '.')
+                ? Directory(path) + "." + match.Value
+                : match.Value
         );
 
     private sealed record GoBodyForms(

@@ -567,13 +567,12 @@ public sealed class DeploymentViewTests
             question.Title.Should().Be("Ask other hosts too?");
             question.Message.Should().Contain("• mirror.example.org (new): base 2.x");
             api.Failures.Clear();
-            api.Reply = (_, _) =>
-                """
-                    {"report":{"dependencies":[
-                        {"name":"cache","range":"^18.0.0","state":"missing","parent":"","problem":{"kind":"auth","reason":"it asks for a login.","fix":"Put the chart into charts/."}}],
-                      "downloads":[],"failures":[]},
-                     "downloaded":["base 2.1.0"],"contacted":["charts.example.com","files.example.net"],"notes":[]}
-                    """;
+            api.Reply = (_, _) => """
+                {"report":{"dependencies":[
+                    {"name":"cache","range":"^18.0.0","state":"missing","parent":"","problem":{"kind":"auth","reason":"it asks for a login.","fix":"Put the chart into charts/."}}],
+                  "downloads":[],"failures":[]},
+                 "downloaded":["base 2.1.0"],"contacted":["charts.example.com","files.example.net"],"notes":[]}
+                """;
             var draws = Draws(api);
             question.AcceptCommand.Execute(null);
             await asking;

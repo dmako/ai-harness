@@ -98,8 +98,7 @@ public sealed partial record GitRepository(string Root, string GitDir, string Co
             {
                 throw new IOException("Too many Git directory symbolic links.");
             }
-            var target =
-                directory.ResolveLinkTarget(true)?.FullName
+            var target = directory.ResolveLinkTarget(true)?.FullName
                 ?? throw new IOException("Cannot resolve Git directory link.");
             // A link target may itself contain a symlinked parent, such as macOS /var.
             resolved = PhysicalDirectory(target, remainingLinks - 1);

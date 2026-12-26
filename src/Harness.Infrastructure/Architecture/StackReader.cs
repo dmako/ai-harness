@@ -148,8 +148,7 @@ public sealed partial class StackReader(AnalysisRepository repository, Ecosystem
             host = 1;
         }
 
-        var at =
-            evaluated.PropertyLocations.GetValueOrDefault("TargetFrameworks")
+        var at = evaluated.PropertyLocations.GetValueOrDefault("TargetFrameworks")
             ?? evaluated.PropertyLocations.GetValueOrDefault("TargetFramework", "");
         targets.AddRange(evaluated.Frameworks.Select(framework => new DotnetTarget(framework, at, host)));
         foreach (var package in evaluated.Packages)
@@ -326,13 +325,11 @@ public sealed partial class StackReader(AnalysisRepository repository, Ecosystem
                     continue;
                 }
 
-                var tag = EnvironmentVariable.Replace(
-                    from.Groups[1].Value,
-                    match =>
-                        arguments.GetValueOrDefault(
-                            match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Value,
-                            ""
-                        )
+                var tag = EnvironmentVariable.Replace(from.Groups[1].Value, match =>
+                    arguments.GetValueOrDefault(
+                        match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Value,
+                        ""
+                    )
                 );
                 var version = Number.Match(tag).Value;
                 if (version.Length > 0)
@@ -442,9 +439,8 @@ public sealed partial class StackReader(AnalysisRepository repository, Ecosystem
 
     private string LineOf(string file, string needle)
     {
-        var index = Array.FindIndex(
-            AnalysisRepository.Lines(repository.Read(file)),
-            line => line.Contains(needle, StringComparison.Ordinal)
+        var index = Array.FindIndex(AnalysisRepository.Lines(repository.Read(file)), line =>
+            line.Contains(needle, StringComparison.Ordinal)
         );
         return index < 0 ? file : file + ":" + (index + 1).ToString(CultureInfo.InvariantCulture);
     }

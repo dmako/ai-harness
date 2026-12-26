@@ -7,8 +7,7 @@ namespace Harness.Ui.Controls;
 public static class Converters
 {
     /// <summary>true (reloading) dims content to 0.6 opacity, as app.js's .busy does.</summary>
-    public static IValueConverter Dimmed { get; } =
-        new FuncValueConverter<bool, double>(busy => busy ? 0.6 : 1.0);
+    public static IValueConverter Dimmed { get; } = new FuncValueConverter<bool, double>(busy => busy ? 0.6 : 1.0);
 
     /// <summary>A workspace's short name to its page's address.</summary>
     public static IValueConverter WorkspaceHref { get; } =
@@ -19,7 +18,9 @@ public static class Converters
 
     /// <summary>true is semibold (the current one of a list), false normal.</summary>
     public static IValueConverter Bold { get; } =
-        new FuncValueConverter<bool, Avalonia.Media.FontWeight>(on => on ? Avalonia.Media.FontWeight.SemiBold : Avalonia.Media.FontWeight.Normal);
+        new FuncValueConverter<bool, Avalonia.Media.FontWeight>(on =>
+            on ? Avalonia.Media.FontWeight.SemiBold : Avalonia.Media.FontWeight.Normal
+        );
 
     /// <summary>Whether the value's text is the parameter's (a style class for one state, one page).</summary>
     public static IValueConverter Is { get; } = new EqualsConverter();
@@ -39,7 +40,7 @@ public static class Converters
         public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
             throw new NotSupportedException();
     }
-    
+
     private sealed class UppercaseConverter : IValueConverter
     {
         public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)

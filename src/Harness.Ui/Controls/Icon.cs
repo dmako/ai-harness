@@ -14,15 +14,16 @@ namespace Harness.Ui.Controls;
 /// </summary>
 public sealed class Icon : Control
 {
-    public static readonly StyledProperty<string?> KindProperty = AvaloniaProperty.Register<Icon, string?>(nameof(Kind));
+    public static readonly StyledProperty<string?> KindProperty = AvaloniaProperty.Register<Icon, string?>(
+        nameof(Kind)
+    );
 
     public static readonly StyledProperty<double> SizeProperty = AvaloniaProperty.Register<Icon, double>(
         nameof(Size),
         16
     );
 
-    public static readonly StyledProperty<IBrush?> ForegroundProperty =
-        TextElement.ForegroundProperty.AddOwner<Icon>();
+    public static readonly StyledProperty<IBrush?> ForegroundProperty = TextElement.ForegroundProperty.AddOwner<Icon>();
 
     static Icon()
     {

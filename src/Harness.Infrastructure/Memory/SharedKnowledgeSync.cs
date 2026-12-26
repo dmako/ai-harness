@@ -101,8 +101,7 @@ public static class SharedKnowledgeSync
         _ = store.Get(id, cancellationToken);
         var path = PathIn(worktreeRoot);
         var file = Readable(path);
-        var entry =
-            file.Memories.FirstOrDefault(entry => store.Latest(entry.Id, cancellationToken)?.Id == id)
+        var entry = file.Memories.FirstOrDefault(entry => store.Latest(entry.Id, cancellationToken)?.Id == id)
             ?? throw new InvalidOperationException($"{id} is not shared with the project");
         Write(store, path, file.Memories.Where(other => other.Id != entry.Id), cancellationToken);
         store.MarkShared(id, shared: false, by, cancellationToken);

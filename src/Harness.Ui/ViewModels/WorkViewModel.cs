@@ -12,18 +12,52 @@ namespace Harness.Ui.ViewModels;
 /// <summary>The task states and how the page names and draws them (app.js TASK_STATUSES, STATUS_ICON).</summary>
 public static class TaskStates
 {
-    public static readonly IReadOnlyList<string> All = ["ready", "claimed", "in_progress", "review", "blocked", "backlog", "done", "deferred"];
+    public static readonly IReadOnlyList<string> All =
+    [
+        "ready",
+        "claimed",
+        "in_progress",
+        "review",
+        "blocked",
+        "backlog",
+        "done",
+        "deferred",
+    ];
 
     /// <summary>What the Tasks list shows at first: what can be worked on or needs a person.</summary>
     public static readonly IReadOnlyList<string> Open = ["ready", "claimed", "in_progress", "review", "blocked"];
 
-    public static readonly IReadOnlyList<string> Types = ["feature", "bug", "chore", "spike", "docs", "test", "process"];
+    public static readonly IReadOnlyList<string> Types =
+    [
+        "feature",
+        "bug",
+        "chore",
+        "spike",
+        "docs",
+        "test",
+        "process",
+    ];
     public static readonly IReadOnlyList<string> Priorities = ["low", "medium", "high", "critical"];
 
     /// <summary>The 16 blueprint colours, in the order harness gives them out.</summary>
     public static readonly IReadOnlyList<string> Colors =
     [
-        "teal", "orange", "blue", "rose", "green", "violet", "amber", "cyan", "pink", "lime", "indigo", "red", "fuchsia", "yellow", "slate", "purple",
+        "teal",
+        "orange",
+        "blue",
+        "rose",
+        "green",
+        "violet",
+        "amber",
+        "cyan",
+        "pink",
+        "lime",
+        "indigo",
+        "red",
+        "fuchsia",
+        "yellow",
+        "slate",
+        "purple",
     ];
 
     public static string Words(string status) => status.Replace('_', ' ');
@@ -39,7 +73,12 @@ public static class TaskStates
     {
         if (
             claim?.LeaseUntil is not { } until
-            || !DateTimeOffset.TryParse(until, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var end)
+            || !DateTimeOffset.TryParse(
+                until,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal,
+                out var end
+            )
         )
         {
             return ("", "");
@@ -49,15 +88,17 @@ public static class TaskStates
         {
             return ("lease expired", "bad");
         }
-        var text = left < 90
-            ? $"{Math.Round(left, MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture)} min left"
-            : $"{Math.Round(left / 60, MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture)} h left";
+        var text =
+            left < 90
+                ? $"{Math.Round(left, MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture)} min left"
+                : $"{Math.Round(left / 60, MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture)} h left";
         return (text, left < 60 ? "warn" : "");
     }
 }
 
 /// <summary>A chip that filters (a status, a blueprint state, a proposal status): its words, count and whether it is on.</summary>
-public sealed partial class FilterChip(string key, string label, int count, Action<FilterChip> changed) : ObservableObject
+public sealed partial class FilterChip(string key, string label, int count, Action<FilterChip> changed)
+    : ObservableObject
 {
     public string Key { get; } = key;
 
@@ -116,7 +157,8 @@ public sealed record TaskRow(
     public bool HasClaim => Claim is { Length: > 0 };
     public bool ClaimBad => ClaimLevel is "bad";
     public bool ClaimWarn => ClaimLevel is "warn";
-    public string EditTip => Editable ? $"Edit {Id}" : "Only a ready or backlog task can be edited: once claimed, its definition is fixed";
+    public string EditTip =>
+        Editable ? $"Edit {Id}" : "Only a ready or backlog task can be edited: once claimed, its definition is fixed";
     public string AccessibleName => $"{Id} {Title}, {StatusWords}, {Priority} priority";
 }
 
@@ -256,6 +298,7 @@ public sealed partial class BlueprintCard(BlueprintInfo info) : ObservableObject
             OnPropertyChanged(name);
         }
     }
+
     public string Id => Info.Id;
     public bool HasBlueprint => Id is not "—";
 
@@ -293,7 +336,9 @@ public sealed partial class BlueprintCard(BlueprintInfo info) : ObservableObject
             {
                 return N("done") > 0 ? ("done", "done") : ("deferred", "deferred");
             }
-            return N("done") + N("claimed") + N("in_progress") + N("review") > 0 ? ("active", "in progress") : ("todo", "not started");
+            return N("done") + N("claimed") + N("in_progress") + N("review") > 0
+                ? ("active", "in progress")
+                : ("todo", "not started");
         }
     }
 
@@ -327,7 +372,11 @@ public sealed partial class BlueprintCard(BlueprintInfo info) : ObservableObject
     public bool HasGoal => Info.Goal is { Length: > 0 };
 
     public IReadOnlyList<StateCount> Counts =>
-        [.. new[] { "ready", "in_progress", "review", "blocked", "backlog", "deferred" }.Where(s => Info.Tasks.GetValueOrDefault(s) > 0).Select(s => new StateCount(s, Info.Tasks[s]))];
+        [
+            .. new[] { "ready", "in_progress", "review", "blocked", "backlog", "deferred" }
+                .Where(s => Info.Tasks.GetValueOrDefault(s) > 0)
+                .Select(s => new StateCount(s, Info.Tasks[s])),
+        ];
 
     public bool HasExit => Info.Exit.Count > 0;
     public string ExitHead => $"Done when · {Info.Exit.Count}";
@@ -424,9 +473,13 @@ public sealed partial class WorkViewModel : ObservableObject, IDisposable
                 ("blueprints", "Blueprints", 0),
                 ("tasks", "Tasks", 0),
                 ("inbox", "Inbox", _project.Live.WorkProposals),
-            }.Select(t =>
-                new TabItem(t.Item1, t.Item2, Route.ProjectHref(_id, "work", t.Item1), t.Item3, t.Item1 == Section)
-            )
+            }.Select(t => new TabItem(
+                t.Item1,
+                t.Item2,
+                Route.ProjectHref(_id, "work", t.Item1),
+                t.Item3,
+                t.Item1 == Section
+            ))
         );
     }
 
@@ -468,8 +521,19 @@ public sealed partial class WorkPlan : SectionViewModel, Controls.IHoverIntent
         : base("", projectId, ["tasks"])
     {
         _services = services;
-        StatusChips = [.. TaskStates.All.Select(s => new FilterChip(s, TaskStates.Words(s), 0, StatusToggled) { On = _statuses.Contains(s) })];
-        CardChips = [.. new[] { ("open", "Open"), ("done", "Done"), ("deferred", "Deferred"), ("all", "All") }.Select(c => new FilterChip(c.Item1, c.Item2, 0, CardFilterChosen))];
+        StatusChips =
+        [
+            .. TaskStates.All.Select(s => new FilterChip(s, TaskStates.Words(s), 0, StatusToggled)
+            {
+                On = _statuses.Contains(s),
+            }),
+        ];
+        CardChips =
+        [
+            .. new[] { ("open", "Open"), ("done", "Done"), ("deferred", "Deferred"), ("all", "All") }.Select(
+                c => new FilterChip(c.Item1, c.Item2, 0, CardFilterChosen)
+            ),
+        ];
     }
 
     /// <summary>The task the address names (#/…/work/TASK-1): shown whatever the filters, its dialog opened.</summary>
@@ -488,6 +552,7 @@ public sealed partial class WorkPlan : SectionViewModel, Controls.IHoverIntent
             _ = OpenTaskAsync(id);
         }
     }
+
     public ObservableCollection<BarPart> Parts { get; } = [];
     public ObservableCollection<StuckItem> Stuck { get; } = [];
     public ObservableCollection<BlueprintCard> Cards { get; } = [];
@@ -591,7 +656,13 @@ public sealed partial class WorkPlan : SectionViewModel, Controls.IHoverIntent
         _tasks = (await tasks).Tasks;
         _blueprints = blueprints?.Blueprints ?? [];
         // the blueprints in the author's order, then those only tasks name, then "—" for tasks without one
-        _order = [.. _blueprints.Select(b => b.Id).Concat(_tasks.Select(t => t.Blueprint ?? "—")).Distinct(StringComparer.Ordinal)];
+        _order =
+        [
+            .. _blueprints
+                .Select(b => b.Id)
+                .Concat(_tasks.Select(t => t.Blueprint ?? "—"))
+                .Distinct(StringComparer.Ordinal),
+        ];
         Draw();
         if (Linked is { } linked && _tasks.Any(t => t.Id == linked))
         {
@@ -619,7 +690,10 @@ public sealed partial class WorkPlan : SectionViewModel, Controls.IHoverIntent
             ("backlog", "backlog", ["backlog"], "Axis", "status-backlog"),
             ("deferred", "deferred", ["deferred"], "Grid", "status-deferred"),
         ];
-        var counted = parts.Select(p => (p, n: all.Count(t => p.Statuses.Contains(t.Status)))).Where(x => x.n > 0).ToArray();
+        var counted = parts
+            .Select(p => (p, n: all.Count(t => p.Statuses.Contains(t.Status))))
+            .Where(x => x.n > 0)
+            .ToArray();
         Segments = [.. counted.Select(x => new BarSegment(x.p.Brush, x.n))];
         Lists.Sync(Parts, counted.Select(x => new BarPart(x.p.Label, x.n, x.p.Brush, x.p.Icon)));
         DrawStuck();
@@ -627,9 +701,10 @@ public sealed partial class WorkPlan : SectionViewModel, Controls.IHoverIntent
         Lists.Sync(
             BlueprintChoices,
             new[] { new Choice("", "all blueprints") }.Concat(
-                _order.Select(m =>
-                    new Choice(m, _blueprints.FirstOrDefault(b => b.Id == m)?.Title is { Length: > 0 } title ? $"{m} · {title}" : m)
-                )
+                _order.Select(m => new Choice(
+                    m,
+                    _blueprints.FirstOrDefault(b => b.Id == m)?.Title is { Length: > 0 } title ? $"{m} · {title}" : m
+                ))
             )
         );
         if (BlueprintChoices.All(c => c.Value != BlueprintFilter))
@@ -655,7 +730,15 @@ public sealed partial class WorkPlan : SectionViewModel, Controls.IHoverIntent
             var href = Route.ProjectHref(ProjectId!, "work", t.Id);
             if (t.Status is "blocked")
             {
-                items.Add(new("warn", t.Id, t.Title, "blocked: " + (t.BlockedReason is { Length: > 0 } r ? r : "no reason given"), href));
+                items.Add(
+                    new(
+                        "warn",
+                        t.Id,
+                        t.Title,
+                        "blocked: " + (t.BlockedReason is { Length: > 0 } r ? r : "no reason given"),
+                        href
+                    )
+                );
             }
             var (left, level) = TaskStates.Lease(t.Claim);
             if (t.Claim is { } claim && level.Length > 0)
@@ -664,10 +747,20 @@ public sealed partial class WorkPlan : SectionViewModel, Controls.IHoverIntent
             }
             if (t.Status is "done")
             {
-                var failed = t.Acceptance.Count(c => c.Result is "fail") + (t.Completion?.Checks.Count(c => c.Result is "fail") ?? 0);
+                var failed =
+                    t.Acceptance.Count(c => c.Result is "fail")
+                    + (t.Completion?.Checks.Count(c => c.Result is "fail") ?? 0);
                 if (failed > 0)
                 {
-                    items.Add(new("warn", t.Id, t.Title, $"done with {failed} failed {(failed is 1 ? "criterion or check" : "criteria or checks")}", href));
+                    items.Add(
+                        new(
+                            "warn",
+                            t.Id,
+                            t.Title,
+                            $"done with {failed} failed {(failed is 1 ? "criterion or check" : "criteria or checks")}",
+                            href
+                        )
+                    );
                 }
             }
         }
@@ -732,7 +825,9 @@ public sealed partial class WorkPlan : SectionViewModel, Controls.IHoverIntent
     private void DrawTasks()
     {
         var shown = _tasks.Where(t => _statuses.Contains(t.Status) && InFilter(t)).ToArray();
-        var deferred = _statuses.Contains("deferred") ? [] : _tasks.Where(t => t.Status is "deferred" && InFilter(t)).ToArray();
+        var deferred = _statuses.Contains("deferred")
+            ? []
+            : _tasks.Where(t => t.Status is "deferred" && InFilter(t)).ToArray();
         if (shown.Length is 0 && deferred.Length is 0)
         {
             ShowNoTasks();
@@ -767,9 +862,10 @@ public sealed partial class WorkPlan : SectionViewModel, Controls.IHoverIntent
     private void ShowNoTasks()
     {
         var done = _tasks.Count(t => t.Status is "done");
-        TasksEmpty = _tasks.Count > 0 && done == _tasks.Count
-            ? $"No open tasks: all {_tasks.Count} are done."
-            : "No tasks match.";
+        TasksEmpty =
+            _tasks.Count > 0 && done == _tasks.Count
+                ? $"No open tasks: all {_tasks.Count} are done."
+                : "No tasks match.";
         OffersDone = !_statuses.Contains("done") && done > 0;
         Lists.Sync(Groups, []);
         Lists.Sync(Targets, []);
@@ -899,7 +995,9 @@ public sealed partial class WorkPlan : SectionViewModel, Controls.IHoverIntent
 
     /// <summary>A task row pointed at (TASK-0019): its sessions are read ahead of a click; its task is here already.</summary>
     public IDisposable? Intend(object? parameter) =>
-        parameter is string id && ProjectId is { } project ? _services.TaskDetails.Prefetch(project, id, plan: !HasContent) : null;
+        parameter is string id && ProjectId is { } project
+            ? _services.TaskDetails.Prefetch(project, id, plan: !HasContent)
+            : null;
 
     [RelayCommand]
     private async Task OpenTaskAsync(string id)
@@ -918,7 +1016,8 @@ public sealed partial class WorkPlan : SectionViewModel, Controls.IHoverIntent
     }
 
     [RelayCommand]
-    private Task NewTaskAsync(string? blueprint) => TaskFormDialog.NewAsync(_services, ProjectId!, _blueprints, _tasks, blueprint is "—" ? "" : blueprint ?? "");
+    private Task NewTaskAsync(string? blueprint) =>
+        TaskFormDialog.NewAsync(_services, ProjectId!, _blueprints, _tasks, blueprint is "—" ? "" : blueprint ?? "");
 
     [RelayCommand]
     private Task EditTaskAsync(string id) =>
@@ -927,13 +1026,15 @@ public sealed partial class WorkPlan : SectionViewModel, Controls.IHoverIntent
             : Task.CompletedTask;
 
     [RelayCommand]
-    private async Task DeleteTaskAsync(string id) => await TaskDialog.DeleteAsync(_services, ProjectId!, _tasks.FirstOrDefault(t => t.Id == id)?.Title ?? id, id);
+    private async Task DeleteTaskAsync(string id) =>
+        await TaskDialog.DeleteAsync(_services, ProjectId!, _tasks.FirstOrDefault(t => t.Id == id)?.Title ?? id, id);
 
     [RelayCommand]
     private Task NewBlueprintAsync() => BlueprintFormDialog.NewAsync(_services, ProjectId!);
 
     [RelayCommand]
-    private Task EditBlueprintAsync(BlueprintCard card) => BlueprintFormDialog.EditAsync(_services, ProjectId!, card.Info);
+    private Task EditBlueprintAsync(BlueprintCard card) =>
+        BlueprintFormDialog.EditAsync(_services, ProjectId!, card.Info);
 
     [RelayCommand]
     private Task RemoveBlueprintAsync(BlueprintCard card) =>

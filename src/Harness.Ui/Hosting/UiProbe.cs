@@ -108,12 +108,15 @@ public sealed class UiProbe(HttpMessageHandler handler) : IDisposable
             var body = await response.Content.ReadAsStringAsync(token);
             return IsHarness(response, body) ? UiServerProbe.Harness : UiServerProbe.Foreign;
         }
-        catch (OperationCanceledException exception) when (!token.IsCancellationRequested && exception.InnerException is TimeoutException)
+        catch (OperationCanceledException exception)
+            when (!token.IsCancellationRequested && exception.InnerException is TimeoutException)
         {
             // the handler's ConnectTimeout
             return UiServerProbe.Nothing;
         }
-        catch (HttpRequestException exception) when (exception.HttpRequestError is HttpRequestError.ConnectionError or HttpRequestError.NameResolutionError)
+        catch (HttpRequestException exception)
+            when (exception.HttpRequestError is HttpRequestError.ConnectionError or HttpRequestError.NameResolutionError
+            )
         {
             return UiServerProbe.Nothing;
         }

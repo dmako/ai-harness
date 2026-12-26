@@ -15,8 +15,10 @@ public sealed partial class AgentSessionsViewModel : ObservableObject, IDisposab
     private readonly string _task;
     private readonly CancellationTokenSource _closed = new();
     private readonly CancellationToken _token;
-    private IReadOnlyDictionary<string, IReadOnlyList<AgentMode>> _modes =
-        new Dictionary<string, IReadOnlyList<AgentMode>>(StringComparer.Ordinal);
+    private IReadOnlyDictionary<string, IReadOnlyList<AgentMode>> _modes = new Dictionary<
+        string,
+        IReadOnlyList<AgentMode>
+    >(StringComparer.Ordinal);
     private AgentModels _catalog = new();
 
     public AgentSessionsViewModel(UiServices services, string project, string task)
@@ -48,26 +50,35 @@ public sealed partial class AgentSessionsViewModel : ObservableObject, IDisposab
 
     /// <summary>At least one client is installed: the start form is enabled.</summary>
     public bool CanStartAgents => Unavailable is null;
+
     private bool CanStart() => CanStartAgents && Client is not null;
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(OtherModelVisible))]
     public partial Choice? Model { get; set; }
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ModeDescription))]
     public partial AgentMode? Mode { get; set; }
+
     [ObservableProperty]
     public partial string OtherModel { get; set; } = "";
+
     [ObservableProperty]
     public partial string Prompt { get; set; }
+
     [ObservableProperty]
     public partial string? Error { get; private set; }
+
     [ObservableProperty]
     public partial string? ModelNote { get; private set; }
+
     [ObservableProperty]
     public partial bool FormOpen { get; set; }
 
     public bool OtherModelVisible => Model?.Value is " other";
     public string ModeDescription => Mode is { } mode ? Describe(mode) : "";
+
     private static string Describe(AgentMode mode) => (mode.Unsafe ? "Unsafe: " : "") + mode.Description;
 
     partial void OnClientChanged(Choice? value)
@@ -137,7 +148,9 @@ public sealed partial class AgentSessionsViewModel : ObservableObject, IDisposab
         var previous = keep ? Model?.Value : null;
         _catalog.Clients.TryGetValue(Client?.Value ?? "", out var catalog);
         var choices = new List<Choice> { new("", catalog?.Default is { } d ? $"Default ({d.Label})" : "Default") };
-        choices.AddRange((catalog?.Models ?? []).Select(m => new Choice(m.Id, m.Label + (m.Source is "seen" ? " (seen)" : ""))));
+        choices.AddRange(
+            (catalog?.Models ?? []).Select(m => new Choice(m.Id, m.Label + (m.Source is "seen" ? " (seen)" : "")))
+        );
         choices.Add(new Choice(" other", "Other…"));
         Lists.Sync(Models, choices);
         Model = Models.FirstOrDefault(m => m.Value == previous) ?? Models[0];
@@ -162,7 +175,9 @@ public sealed partial class AgentSessionsViewModel : ObservableObject, IDisposab
                 await Task.Delay(TimeSpan.FromSeconds(3), _token);
             }
         }
-        catch (OperationCanceledException) when (_closed.IsCancellationRequested) { /* Dialog closed. */ }
+        catch (OperationCanceledException) when (_closed.IsCancellationRequested)
+        { /* Dialog closed. */
+        }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
             ModelNote = "The model list is not available.";
@@ -180,19 +195,30 @@ public sealed partial class AgentSessionsViewModel : ObservableObject, IDisposab
         try
         {
             Error = null;
-            await _services.Api.StartAgentAsync(_project, _task, new AgentStart
-            {
-                Client = client.Value, Prompt = Prompt, Mode = Mode?.Id ?? "",
-                Model = OtherModelVisible ? OtherModel.Trim() : Model?.Value ?? "",
-            }, _token);
+            await _services.Api.StartAgentAsync(
+                _project,
+                _task,
+                new AgentStart
+                {
+                    Client = client.Value,
+                    Prompt = Prompt,
+                    Mode = Mode?.Id ?? "",
+                    Model = OtherModelVisible ? OtherModel.Trim() : Model?.Value ?? "",
+                },
+                _token
+            );
             started = true;
             FormOpen = false;
             SetSessions(await _services.Api.TaskSessionsAsync(_project, _task, _token));
         }
-        catch (OperationCanceledException) when (_closed.IsCancellationRequested) { /* Dialog closed. */ }
+        catch (OperationCanceledException) when (_closed.IsCancellationRequested)
+        { /* Dialog closed. */
+        }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
-            Error = started ? "Agent started, but its sessions could not be refreshed: " + exception.Message : exception.Message;
+            Error = started
+                ? "Agent started, but its sessions could not be refreshed: " + exception.Message
+                : exception.Message;
         }
     }
 
@@ -235,7 +261,8 @@ public sealed partial class AgentPanel : ObservableObject, IDisposable
         _sessionId = host.SessionId;
         _refresh = refresh;
         Key = host.Key;
-        Heading = $"{Agents.Client(host.Client)} · host {host.Key[..Math.Min(8, host.Key.Length)]}"
+        Heading =
+            $"{Agents.Client(host.Client)} · host {host.Key[..Math.Min(8, host.Key.Length)]}"
             + (host.PermissionMode.Length > 0 ? $" · {host.PermissionMode} mode" : "")
             + (host.ModelUnlisted ? $" · asked for {host.RequestedModel} (not in the model list)" : "");
         Status = host.Status;
@@ -254,19 +281,24 @@ public sealed partial class AgentPanel : ObservableObject, IDisposable
     public string Key { get; }
     public string Heading { get; }
     public ObservableCollection<AgentLogRow> Entries { get; } = [];
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanSend))]
     [NotifyPropertyChangedFor(nameof(CanStop))]
     public partial string Status { get; private set; }
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanSend))]
     [NotifyPropertyChangedFor(nameof(CanStop))]
     [NotifyPropertyChangedFor(nameof(CanResume))]
     public partial bool Alive { get; private set; }
+
     [ObservableProperty]
     public partial string Message { get; set; } = "";
+
     [ObservableProperty]
     public partial string? Error { get; private set; }
+
     [ObservableProperty]
     public partial string ResumePrompt { get; set; } = "Go on.";
     public bool CanSend => Alive && Status is not "running";
@@ -343,7 +375,9 @@ public sealed partial class AgentPanel : ObservableObject, IDisposable
             }
             Error = null;
         }
-        catch (OperationCanceledException) when (_closed.IsCancellationRequested) { /* Dialog closed. */ }
+        catch (OperationCanceledException) when (_closed.IsCancellationRequested)
+        { /* Dialog closed. */
+        }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
             Error = exception.Message;
@@ -400,6 +434,7 @@ public sealed partial class AgentPanel : ObservableObject, IDisposable
 
     [RelayCommand]
     private Task<bool> StopAsync() => CommandAsync("stop", new AgentCommand());
+
     [RelayCommand]
     private Task<bool> CloseAsync() => CommandAsync("close", new AgentCommand());
 
@@ -408,14 +443,23 @@ public sealed partial class AgentPanel : ObservableObject, IDisposable
     {
         try
         {
-            await _services.Api.StartAgentAsync(_project, _task, new AgentStart
-            {
-                Client = _client, Prompt = ResumePrompt, Resume = _sessionId,
-            }, _token);
+            await _services.Api.StartAgentAsync(
+                _project,
+                _task,
+                new AgentStart
+                {
+                    Client = _client,
+                    Prompt = ResumePrompt,
+                    Resume = _sessionId,
+                },
+                _token
+            );
             await _refresh();
             Error = null;
         }
-        catch (OperationCanceledException) when (_closed.IsCancellationRequested) { /* Dialog closed. */ }
+        catch (OperationCanceledException) when (_closed.IsCancellationRequested)
+        { /* Dialog closed. */
+        }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
             Error = exception.Message;
@@ -455,6 +499,7 @@ public sealed partial class AgentPanel : ObservableObject, IDisposable
 public sealed partial class AgentLogRow : ObservableObject
 {
     private readonly AgentPanel _panel;
+
     public AgentLogRow(AgentPanel panel, AgentEvent item)
     {
         _panel = panel;
@@ -473,6 +518,7 @@ public sealed partial class AgentLogRow : ObservableObject
 
     public string? Id { get; }
     public string Text { get; }
+
     private static string TurnText(AgentEvent item)
     {
         var label = item.Status switch
@@ -483,21 +529,33 @@ public sealed partial class AgentLogRow : ObservableObject
             null => "Turn",
             _ => item.Status,
         };
-        return label + (item.DurationMs > 0 ? " · " + Agents.Duration(item.DurationMs) : "")
-            + (item.CostUsd is { } cost ? " · $" + cost.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " API-equivalent (session so far)" : "")
+        return label
+            + (item.DurationMs > 0 ? " · " + Agents.Duration(item.DurationMs) : "")
+            + (
+                item.CostUsd is { } cost
+                    ? " · $"
+                        + cost.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)
+                        + " API-equivalent (session so far)"
+                    : ""
+            )
             + (item.Error is { Length: > 0 } error ? ": " + error : "");
     }
+
     [ObservableProperty]
     public partial bool IsApproval { get; private set; }
+
     [ObservableProperty]
     public partial string? Answer { get; private set; }
+
     public void Answered(bool allow)
     {
         IsApproval = false;
         Answer = allow ? "allowed" : "denied";
     }
+
     [RelayCommand]
     private Task<bool> AllowAsync() => _panel.CommandAsync("approve", new AgentCommand { Id = Id, Allow = true });
+
     [RelayCommand]
     private Task<bool> DenyAsync() => _panel.CommandAsync("approve", new AgentCommand { Id = Id, Allow = false });
 }

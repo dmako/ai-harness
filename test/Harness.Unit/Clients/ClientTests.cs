@@ -134,26 +134,16 @@ public sealed class ClientTests
     public async Task WizardReviewsCancelsAndAppliesRemovalsBeforeInstalls()
     {
         List<string> applied = [];
-        var install = new SetupItem(
-            "new",
-            "where",
-            false,
-            _ =>
-            {
-                applied.Add("install");
-                return Task.FromResult(0);
-            }
-        );
-        var remove = new SetupItem(
-            "old",
-            "where",
-            true,
-            _ =>
-            {
-                applied.Add("remove");
-                return Task.FromResult(0);
-            }
-        );
+        var install = new SetupItem("new", "where", false, _ =>
+        {
+            applied.Add("install");
+            return Task.FromResult(0);
+        });
+        var remove = new SetupItem("old", "where", true, _ =>
+        {
+            applied.Add("remove");
+            return Task.FromResult(0);
+        });
         var wizard = new SetupWizard("setup", [new("MCP", "note", [install, remove])]);
         wizard.Handle(" ");
         wizard.Handle("down");

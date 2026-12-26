@@ -78,8 +78,7 @@ public sealed partial class PubRegistry(HttpClient http, string location = PubRe
     /// <summary>The advisories of a package that name affected versions; withdrawn ones are left out.</summary>
     public async Task<IReadOnlyList<PackageAdvisory>> AdvisoriesAsync(string name, CancellationToken token)
     {
-        using var document =
-            await ReadAsync(PackagePath(name) + "/advisories", token).ConfigureAwait(false)
+        using var document = await ReadAsync(PackagePath(name) + "/advisories", token).ConfigureAwait(false)
             ?? throw new PackageSourceException("invalid", "the advisories it announces are missing");
         return ParseAdvisories(document.RootElement, name);
     }

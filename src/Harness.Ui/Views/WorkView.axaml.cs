@@ -72,7 +72,10 @@ public sealed partial class WorkView : UserControl
             return;
         }
         // a click on a control inside the handle (an arrow, Edit, Delete) is that control's, never a drag
-        var handle = source.GetSelfAndVisualAncestors().OfType<Control>().FirstOrDefault(c => c.Classes.Contains("drag-task") || c.Classes.Contains("drag-blueprint"));
+        var handle = source
+            .GetSelfAndVisualAncestors()
+            .OfType<Control>()
+            .FirstOrDefault(c => c.Classes.Contains("drag-task") || c.Classes.Contains("drag-blueprint"));
         var inner = source.GetSelfAndVisualAncestors().OfType<Button>().FirstOrDefault();
         if (handle is null || (inner is not null && inner.Classes.Contains("icon")))
         {
@@ -86,9 +89,16 @@ public sealed partial class WorkView : UserControl
             TaskGroup group when group.Movable => group,
             _ => null,
         };
-        _from = _dragged is TaskRow
-            ? IdOf(handle.GetVisualAncestors().OfType<Control>().FirstOrDefault(c => c.Classes.Contains("drop-blueprint"))?.DataContext)
-            : null;
+        _from =
+            _dragged is TaskRow
+                ? IdOf(
+                    handle
+                        .GetVisualAncestors()
+                        .OfType<Control>()
+                        .FirstOrDefault(c => c.Classes.Contains("drop-blueprint"))
+                        ?.DataContext
+                )
+                : null;
         _start = e.GetPosition(this);
         _dragging = false;
     }
@@ -182,7 +192,12 @@ public sealed partial class WorkView : UserControl
     /// <summary>Marks the target (or none) with a bar on the side the blueprint lands; one target at a time.</summary>
     private void Mark(Control? target, bool after)
     {
-        if (target is not null && target == _marked && AdornerLayer.GetAdorner(target) is DropMarker marker && marker.After == after)
+        if (
+            target is not null
+            && target == _marked
+            && AdornerLayer.GetAdorner(target) is DropMarker marker
+            && marker.After == after
+        )
         {
             return;
         }

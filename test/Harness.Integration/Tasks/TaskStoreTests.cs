@@ -227,7 +227,11 @@ public sealed class TaskStoreTests
     public void AReadOnlyDatabaseWithStaleTasksIsReadAsItIsWithoutWriting()
     {
         using var s = new State();
-        s.Store.Import([Definition("T-1"), Definition("T-2"), Definition("T-3", "T-2")], "fixture", cancellationToken: Token);
+        s.Store.Import(
+            [Definition("T-1"), Definition("T-2"), Definition("T-3", "T-2")],
+            "fixture",
+            cancellationToken: Token
+        );
         SeedExpired(s.Database);
         var before = Snapshot(s.Database);
         using (var readOnly = HarnessDatabase.OpenReadOnly(s.Database.Path))
@@ -534,8 +538,28 @@ public sealed class TaskStoreTests
 
         // a task first naming a blueprint starts it, first; one naming a known blueprint moves nothing
         var origin = new TaskOrigin("human", "cli", "manual");
-        s.Store.Create(new() { Title = "Started", Blueprint = "M8", Acceptance = ["ok"] }, "T", origin, Token);
-        s.Store.Create(new() { Title = "Known", Blueprint = "M2", Acceptance = ["ok"] }, "T", origin, Token);
+        s.Store.Create(
+            new()
+            {
+                Title = "Started",
+                Blueprint = "M8",
+                Acceptance = ["ok"],
+            },
+            "T",
+            origin,
+            Token
+        );
+        s.Store.Create(
+            new()
+            {
+                Title = "Known",
+                Blueprint = "M2",
+                Acceptance = ["ok"],
+            },
+            "T",
+            origin,
+            Token
+        );
         Listed().Should().Be("M8@0 M4@1 M1 M2 M3");
 
         // re-describing a blueprint, also one only tasks named, keeps its place

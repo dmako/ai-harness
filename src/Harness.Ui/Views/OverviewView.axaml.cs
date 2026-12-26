@@ -31,7 +31,12 @@ public sealed partial class OverviewView : UserControl
         SeeActivity.Click += (_, _) => ActivitySection.BringIntoView();
         // a ring and its legend row light up together, from either side (app.js rings(): .ringcard[data-hl])
         Rings.HoveredChanged += (_, e) => Highlight(e.Ring);
-        RingLegend.AddHandler(PointerMovedEvent, (_, e) => Highlight(LegendRow(e.Source)), RoutingStrategies.Bubble, handledEventsToo: true);
+        RingLegend.AddHandler(
+            PointerMovedEvent,
+            (_, e) => Highlight(LegendRow(e.Source)),
+            RoutingStrategies.Bubble,
+            handledEventsToo: true
+        );
         RingLegend.PointerExited += (_, _) => Highlight(-1);
         // a row a live reload replaced comes back as dim as its neighbours; a ring that went away is not highlighted
         RingLegend.ContainerPrepared += (_, e) => Dim(e.Container, e.Index);
@@ -74,7 +79,10 @@ public sealed partial class OverviewView : UserControl
     /// <summary>A legend row steps back, as its ring does, while another ring is highlighted.</summary>
     private void Dim(Control row, int index)
     {
-        row.Transitions ??= [new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromSeconds(0.15) }];
+        row.Transitions ??=
+        [
+            new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromSeconds(0.15) },
+        ];
         row.Opacity = _highlight >= 0 && index != _highlight ? Controls.Rings.Faded : 1;
     }
 
@@ -117,7 +125,12 @@ public sealed partial class OverviewView : UserControl
         }
     }
 
-    private static void Place(Grid grid, string columns, string rows, params (Control Child, int Row, int Column, int Span)[] cells)
+    private static void Place(
+        Grid grid,
+        string columns,
+        string rows,
+        params (Control Child, int Row, int Column, int Span)[] cells
+    )
     {
         grid.ColumnDefinitions = ColumnDefinitions.Parse(columns);
         grid.RowDefinitions = RowDefinitions.Parse(rows);

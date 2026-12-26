@@ -15,7 +15,9 @@ namespace Harness.Ui.Controls;
 /// </summary>
 public sealed partial class MarkdownBlock : StackPanel
 {
-    public static readonly StyledProperty<string?> SourceProperty = AvaloniaProperty.Register<MarkdownBlock, string?>(nameof(Source));
+    public static readonly StyledProperty<string?> SourceProperty = AvaloniaProperty.Register<MarkdownBlock, string?>(
+        nameof(Source)
+    );
 
     public MarkdownBlock() => Spacing = 10;
 
@@ -41,7 +43,7 @@ public sealed partial class MarkdownBlock : StackPanel
     {
         var lines = source.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
         var blocks = new List<Control>();
-        for (var i = 0; i < lines.Length;)
+        for (var i = 0; i < lines.Length; )
         {
             var line = lines[i];
             if (line.TrimStart().StartsWith("```", StringComparison.Ordinal))
@@ -63,7 +65,10 @@ public sealed partial class MarkdownBlock : StackPanel
             {
                 var ordered = OrderedPattern().IsMatch(line);
                 var items = new List<string>();
-                while (i < lines.Length && (ItemPattern().IsMatch(lines[i]) || (ContinuationPattern().IsMatch(lines[i]) && items.Count > 0)))
+                while (
+                    i < lines.Length
+                    && (ItemPattern().IsMatch(lines[i]) || (ContinuationPattern().IsMatch(lines[i]) && items.Count > 0))
+                )
                 {
                     if (ItemPattern().IsMatch(lines[i]))
                     {
@@ -134,7 +139,12 @@ public sealed partial class MarkdownBlock : StackPanel
             {
                 HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
                 VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
-                Content = new SelectableTextBlock { Text = code, Classes = { "mono" }, TextWrapping = TextWrapping.NoWrap },
+                Content = new SelectableTextBlock
+                {
+                    Text = code,
+                    Classes = { "mono" },
+                    TextWrapping = TextWrapping.NoWrap,
+                },
             },
         };
 
@@ -165,7 +175,10 @@ public sealed partial class MarkdownBlock : StackPanel
         static string[] Cells(string row) => row.Trim().Trim('|').Split('|').Select(c => c.Trim()).ToArray();
         var body = rows.Where((row, k) => k is not 1 || !SeparatorPattern().IsMatch(row)).Select(Cells).ToArray();
         var columns = body.Max(r => r.Length);
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions(string.Join(",", Enumerable.Repeat("Auto", columns))) };
+        var grid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions(string.Join(",", Enumerable.Repeat("Auto", columns))),
+        };
         for (var r = 0; r < body.Length; r++)
         {
             grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
@@ -233,13 +246,24 @@ public sealed partial class MarkdownBlock : StackPanel
     {
         if (url.StartsWith('#', StringComparison.Ordinal))
         {
-            var link = new AppLink { Classes = { "link", "inline" }, Href = "#/docs/" + Uri.EscapeDataString(url[1..]), Content = text };
+            var link = new AppLink
+            {
+                Classes = { "link", "inline" },
+                Href = "#/docs/" + Uri.EscapeDataString(url[1..]),
+                Content = text,
+            };
             Avalonia.Automation.AutomationProperties.SetName(link, text);
             return new InlineUIContainer(link);
         }
         if (url.StartsWith("http://", StringComparison.Ordinal) || url.StartsWith("https://", StringComparison.Ordinal))
         {
-            var link = new HyperlinkButton { Classes = { "inline" }, NavigateUri = new Uri(url), Content = text, Padding = new Thickness(0) };
+            var link = new HyperlinkButton
+            {
+                Classes = { "inline" },
+                NavigateUri = new Uri(url),
+                Content = text,
+                Padding = new Thickness(0),
+            };
             Avalonia.Automation.AutomationProperties.SetName(link, text);
             return new InlineUIContainer(link);
         }

@@ -128,9 +128,7 @@ public sealed class PubMetadataTests : IDisposable
         _pub.Requests.Should().BeEmpty();
 
         // read again, the advisories stay while the listing gives the same time of their last change
-        (await Lookup(PackageLookupMode.Network, packages))
-            .Packages.Should()
-            .BeEquivalentTo(first.Packages);
+        (await Lookup(PackageLookupMode.Network, packages)).Packages.Should().BeEquivalentTo(first.Packages);
         _pub.Urls.Should().BeEquivalentTo(Api + "kit", Api + "absent");
 
         _now += TimeSpan.FromDays(8);

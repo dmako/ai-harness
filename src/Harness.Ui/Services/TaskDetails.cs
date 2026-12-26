@@ -40,7 +40,8 @@ public sealed class TaskDetails : IDisposable
     public int Reads { get; private set; }
 
     /// <summary>The project's tasks and blueprints: kept ones while fresh, else read now.</summary>
-    public Task<TaskPlan> PlanAsync(string projectId) => _plans.Get(projectId, PlanFetch(projectId), prefetch: false).Task;
+    public Task<TaskPlan> PlanAsync(string projectId) =>
+        _plans.Get(projectId, PlanFetch(projectId), prefetch: false).Task;
 
     /// <summary>The task's agent sessions: kept ones while fresh, else read now.</summary>
     public Task<TaskSessions> SessionsAsync(string projectId, string taskId) =>
@@ -188,7 +189,9 @@ public sealed class TaskDetails : IDisposable
         // a failed or cancelled read is not kept: the dialog shows the error, the next open reads again
         private async Task SettleAsync(string key, Entry<T> entry)
         {
-            await ((Task)entry.Task).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
+            await ((Task)entry.Task).ConfigureAwait(
+                ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext
+            );
             entry.Cancel.Dispose();
             if (!entry.Task.IsCompletedSuccessfully && _entries.TryGetValue(key, out var current) && current == entry)
             {

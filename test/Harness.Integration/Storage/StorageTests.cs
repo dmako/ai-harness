@@ -346,44 +346,30 @@ public sealed class StorageTests
     {
         using var directory = new TestDirectory();
         using var database = Open(directory.DatabasePath);
-        WriteTransaction(
-            database,
-            (connection, transaction) =>
-            {
-                Execute(connection, "INSERT INTO diagnostics VALUES ('committed', 'yes', 'now')", transaction);
-                return 0;
-            }
-        );
+        WriteTransaction(database, (connection, transaction) =>
+        {
+            Execute(connection, "INSERT INTO diagnostics VALUES ('committed', 'yes', 'now')", transaction);
+            return 0;
+        });
         FluentActions
-            .Invoking(() =>
-                WriteTransaction<int>(
-                    database,
-                    (connection, transaction) =>
-                    {
-                        Execute(connection, "DELETE FROM diagnostics", transaction);
-                        throw new InvalidOperationException("rollback");
-                    }
-                )
-            )
+            .Invoking(() => WriteTransaction<int>(database, (connection, transaction) =>
+                {
+                    Execute(connection, "DELETE FROM diagnostics", transaction);
+                    throw new InvalidOperationException("rollback");
+                }))
             .Should()
             .ThrowExactly<InvalidOperationException>();
         database.GetDiagnostic("committed").Should().Be("yes");
         FluentActions
-            .Invoking(() =>
-                ReadTransaction(
-                    database,
-                    (connection, transaction) =>
-                    {
-                        Execute(connection, "DELETE FROM diagnostics", transaction);
-                        return 0;
-                    }
-                )
-            )
+            .Invoking(() => ReadTransaction(database, (connection, transaction) =>
+                {
+                    Execute(connection, "DELETE FROM diagnostics", transaction);
+                    return 0;
+                }))
             .Should()
             .ThrowExactly<SqliteException>();
-        ReadTransaction(
-                database,
-                (connection, transaction) => Scalar(connection, "SELECT value FROM diagnostics", transaction)
+        ReadTransaction(database, (connection, transaction) =>
+                Scalar(connection, "SELECT value FROM diagnostics", transaction)
             )
             .Should()
             .Be("yes");
@@ -525,13 +511,11 @@ public sealed class StorageTests
                 directory.DatabasePath,
                 new StorageOptions { BusyTimeout = TimeSpan.FromSeconds(1) }
             );
-            ReadTransaction(
-                    current,
-                    (connection, transaction) =>
-                        Convert.ToInt32(
-                            Scalar(connection, "SELECT MAX(version) FROM schema_migrations", transaction),
-                            CultureInfo.InvariantCulture
-                        )
+            ReadTransaction(current, (connection, transaction) =>
+                    Convert.ToInt32(
+                        Scalar(connection, "SELECT MAX(version) FROM schema_migrations", transaction),
+                        CultureInfo.InvariantCulture
+                    )
                 )
                 .Should()
                 .Be(30);
@@ -589,21 +573,18 @@ public sealed class StorageTests
         using var directory = new TestDirectory();
         using (var old = Open(directory.DatabasePath, new StorageOptions(), MigrationCatalog.All.Take(24).ToArray()))
         {
-            WriteTransaction(
-                old,
-                (connection, transaction) =>
-                {
-                    Execute(
-                        connection,
-                        """
-                        INSERT INTO blueprints(id,title,ordinal,updated_at) VALUES
-                          ('M2','Two',1,'2026-01-01T00:00:00Z'),('M1','One',0,'2026-01-01T00:00:00Z'),('M3','Three',2,'2026-01-01T00:00:00Z')
-                        """,
-                        transaction
-                    );
-                    return 0;
-                }
-            );
+            WriteTransaction(old, (connection, transaction) =>
+            {
+                Execute(
+                    connection,
+                    """
+                    INSERT INTO blueprints(id,title,ordinal,updated_at) VALUES
+                      ('M2','Two',1,'2026-01-01T00:00:00Z'),('M1','One',0,'2026-01-01T00:00:00Z'),('M3','Three',2,'2026-01-01T00:00:00Z')
+                    """,
+                    transaction
+                );
+                return 0;
+            });
         }
 
         using var database = Open(directory.DatabasePath);

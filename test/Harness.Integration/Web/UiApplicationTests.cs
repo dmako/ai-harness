@@ -105,16 +105,15 @@ public sealed class UiApplicationTests
         return fixture;
     }
 
-    private static string Application(string name, int wave, string source) =>
-        $$"""
-            apiVersion: argoproj.io/v1alpha1
-            kind: Application
-            metadata: {name: {{name}}, annotations: {argocd.argoproj.io/sync-wave: "{{wave}}"} }
-            spec:
-              project: default
-              source: {{source}}
-              destination: {server: https://kubernetes.default.svc, namespace: {{name}} }
-            """;
+    private static string Application(string name, int wave, string source) => $$"""
+        apiVersion: argoproj.io/v1alpha1
+        kind: Application
+        metadata: {name: {{name}}, annotations: {argocd.argoproj.io/sync-wave: "{{wave}}"} }
+        spec:
+          project: default
+          source: {{source}}
+          destination: {server: https://kubernetes.default.svc, namespace: {{name}} }
+        """;
 
     [Fact]
     public async Task ApplicationsAreDrawnOnlyAfterAnAgreedDownloadAndNoValueOrLoginGetsOut()

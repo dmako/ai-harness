@@ -42,11 +42,7 @@ public sealed partial class ProviderObservations(string directory)
 
     /// <summary>The observations directory next to the global config: providers/observed.</summary>
     public static string DirectoryFor(string globalConfigurationPath) =>
-        Path.Combine(
-            Path.GetDirectoryName(Path.GetFullPath(globalConfigurationPath))!,
-            "providers",
-            "observed"
-        );
+        Path.Combine(Path.GetDirectoryName(Path.GetFullPath(globalConfigurationPath))!, "providers", "observed");
 
     /// <summary>Whether a call is worth keeping: a load, a slow call, or a failure about a limit.</summary>
     public static bool Worth(ProviderObservedCall call, bool load)
@@ -101,8 +97,7 @@ public sealed partial class ProviderObservations(string directory)
             );
             return Parse(stream);
         }
-        catch (Exception error)
-            when (error is IOException or UnauthorizedAccessException or FileNotFoundException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or FileNotFoundException)
         {
             return [];
         }

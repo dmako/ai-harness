@@ -82,10 +82,9 @@ internal sealed partial class UiReadService
                         {
                             var resolved = Workspaces.Resolve([id]);
                             var member = resolved.Count > 0 ? resolved[0] : null;
-                            var state =
-                                projects
-                                    .FirstOrDefault(p => UiProjectCatalog.Text(p, "id") == id)
-                                    ?["live"]?["state"]?.GetValue<string>()
+                            var state = projects
+                                .FirstOrDefault(p => UiProjectCatalog.Text(p, "id") == id)
+                                ?["live"]?["state"]?.GetValue<string>()
                                 ?? "unknown";
                             JsonObject row = new()
                             {
@@ -141,9 +140,10 @@ internal sealed partial class UiReadService
         var days = int.TryParse(request.Parameter("days"), out var number) && number is > 0 and <= 90 ? number : 7;
         var limit = int.TryParse(request.Parameter("limit"), out number) && number is > 0 and <= 200 ? number : 40;
         var now = DateTimeOffset.UtcNow;
-        var offset = int.TryParse(request.Parameter("utc_offset"), out number) && number is >= -14 * 60 and <= 14 * 60
-            ? TimeSpan.FromMinutes(number)
-            : TimeZoneInfo.Local.GetUtcOffset(now);
+        var offset =
+            int.TryParse(request.Parameter("utc_offset"), out number) && number is >= -14 * 60 and <= 14 * 60
+                ? TimeSpan.FromMinutes(number)
+                : TimeZoneInfo.Local.GetUtcOffset(now);
         List<JsonObject> items = [];
         IReadOnlyList<ActivityDayTotal>? totals = null;
         var truncated = false;

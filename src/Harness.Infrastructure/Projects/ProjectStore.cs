@@ -88,11 +88,7 @@ public static class ProjectStore
                 )
                 {
                     // The same place spelled in another case (c:\ for C:\): not a move, only the spelling is fixed.
-                    project = project with
-                    {
-                        Root = repository.StateRoot,
-                        DatabasePath = database.Path,
-                    };
+                    project = project with { Root = repository.StateRoot, DatabasePath = database.Path };
                     Execute(
                         connection,
                         transaction,

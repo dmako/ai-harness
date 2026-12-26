@@ -39,7 +39,9 @@ public abstract class Chart : Control
         {
             return Brushes.Transparent;
         }
-        return this.TryFindResource(key, ActualThemeVariant, out var value) && value is IBrush brush ? brush : Brushes.Gray;
+        return this.TryFindResource(key, ActualThemeVariant, out var value) && value is IBrush brush
+            ? brush
+            : Brushes.Gray;
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -80,7 +82,9 @@ public sealed class Rings : Chart, ICustomHitTest
     );
 
     /// <summary>Fill the arcs from nothing the first time there are values (the page decides once per project).</summary>
-    public static readonly StyledProperty<bool> AnimateProperty = AvaloniaProperty.Register<Rings, bool>(nameof(Animate));
+    public static readonly StyledProperty<bool> AnimateProperty = AvaloniaProperty.Register<Rings, bool>(
+        nameof(Animate)
+    );
 
     /// <summary>How far the fill has come, in seconds of <see cref="FillTime"/> (animated; at its end when idle).</summary>
     public static readonly StyledProperty<double> FillProperty = AvaloniaProperty.Register<Rings, double>(
@@ -603,7 +607,10 @@ public sealed class Swatch : Chart
         "Accent"
     );
 
-    public static readonly StyledProperty<double> SizeProperty = AvaloniaProperty.Register<Swatch, double>(nameof(Size), 10);
+    public static readonly StyledProperty<double> SizeProperty = AvaloniaProperty.Register<Swatch, double>(
+        nameof(Size),
+        10
+    );
 
     static Swatch()
     {
@@ -714,13 +721,22 @@ public sealed class StackBar : Chart
 /// <summary>A progress meter (app.js meter()): a track, filled as far as <see cref="Value"/> (0 to 1).</summary>
 public sealed class Meter : Chart
 {
-    public static readonly StyledProperty<double> ValueProperty = AvaloniaProperty.Register<Meter, double>(nameof(Value));
+    public static readonly StyledProperty<double> ValueProperty = AvaloniaProperty.Register<Meter, double>(
+        nameof(Value)
+    );
 
-    public static readonly StyledProperty<string> BrushKeyProperty = AvaloniaProperty.Register<Meter, string>(nameof(BrushKey), "Good");
+    public static readonly StyledProperty<string> BrushKeyProperty = AvaloniaProperty.Register<Meter, string>(
+        nameof(BrushKey),
+        "Good"
+    );
 
     static Meter() => AffectsRender<Meter>(ValueProperty, BrushKeyProperty);
 
-    public string BrushKey { get => GetValue(BrushKeyProperty); set => SetValue(BrushKeyProperty, value); }
+    public string BrushKey
+    {
+        get => GetValue(BrushKeyProperty);
+        set => SetValue(BrushKeyProperty, value);
+    }
 
     public double Value
     {
@@ -751,9 +767,18 @@ public sealed record HotspotPoint(string Name, int Commits, int Complexity, bool
 /// <summary>What the complexity charts share: the level of a complexity against the thresholds, and drawn text.</summary>
 public abstract class ThresholdChart : Chart
 {
-    public static readonly StyledProperty<int> NoteProperty = AvaloniaProperty.Register<ThresholdChart, int>(nameof(Note), 11);
-    public static readonly StyledProperty<int> WarnProperty = AvaloniaProperty.Register<ThresholdChart, int>(nameof(Warn), 21);
-    public static readonly StyledProperty<int> ProblemProperty = AvaloniaProperty.Register<ThresholdChart, int>(nameof(Problem), 51);
+    public static readonly StyledProperty<int> NoteProperty = AvaloniaProperty.Register<ThresholdChart, int>(
+        nameof(Note),
+        11
+    );
+    public static readonly StyledProperty<int> WarnProperty = AvaloniaProperty.Register<ThresholdChart, int>(
+        nameof(Warn),
+        21
+    );
+    public static readonly StyledProperty<int> ProblemProperty = AvaloniaProperty.Register<ThresholdChart, int>(
+        nameof(Problem),
+        51
+    );
 
     static ThresholdChart() => AffectsRender<ThresholdChart>(NoteProperty, WarnProperty, ProblemProperty);
 
@@ -789,7 +814,14 @@ public abstract class ThresholdChart : Chart
         return complexity >= Note ? "Accent" : "Axis";
     }
 
-    protected void Text(DrawingContext context, string text, Point at, string brush, bool right = false, bool center = false)
+    protected void Text(
+        DrawingContext context,
+        string text,
+        Point at,
+        string brush,
+        bool right = false,
+        bool center = false
+    )
     {
         var formatted = new FormattedText(
             text,
@@ -819,9 +851,15 @@ public abstract class ThresholdChart : Chart
 /// </summary>
 public sealed class ComplexityChart : ThresholdChart
 {
-    public static readonly StyledProperty<IReadOnlyList<ComplexityBar>?> BinsProperty = AvaloniaProperty.Register<ComplexityChart, IReadOnlyList<ComplexityBar>?>(nameof(Bins));
+    public static readonly StyledProperty<IReadOnlyList<ComplexityBar>?> BinsProperty = AvaloniaProperty.Register<
+        ComplexityChart,
+        IReadOnlyList<ComplexityBar>?
+    >(nameof(Bins));
 
-    public static readonly StyledProperty<int> BinWidthProperty = AvaloniaProperty.Register<ComplexityChart, int>(nameof(BinWidth), 5);
+    public static readonly StyledProperty<int> BinWidthProperty = AvaloniaProperty.Register<ComplexityChart, int>(
+        nameof(BinWidth),
+        5
+    );
 
     private const double Band = 30;
     private const double Plot = 120;
@@ -844,7 +882,11 @@ public sealed class ComplexityChart : ThresholdChart
     protected override Size MeasureOverride(Size availableSize) =>
         new(double.IsInfinity(availableSize.Width) ? 720 : availableSize.Width, Band + Plot + AxisHeight);
 
-    internal static IReadOnlyList<ComplexityBar> DisplayBins(IReadOnlyList<ComplexityBar> bins, int binWidth, int problem)
+    internal static IReadOnlyList<ComplexityBar> DisplayBins(
+        IReadOnlyList<ComplexityBar> bins,
+        int binWidth,
+        int problem
+    )
     {
         var width = Math.Max(1, binWidth);
         var target = (int)Math.Ceiling(Math.Max(0, problem) * 1.2 / width);
@@ -875,32 +917,58 @@ public sealed class ComplexityChart : ThresholdChart
         var width = Bounds.Width;
         var bw = width / bins.Count;
         var top = Math.Max(1, bins.Max(b => b.Count));
-        double Y(int count) => Band + Plot - (count > 0 ? Math.Max(2, Math.Sqrt(count / (double)top) * (Plot - 14)) : 0);
+        double Y(int count) =>
+            Band + Plot - (count > 0 ? Math.Max(2, Math.Sqrt(count / (double)top) * (Plot - 14)) : 0);
         var every = Math.Max(1, (int)Math.Ceiling(bins.Count / 12.0));
         for (var i = 0; i < bins.Count; i++)
         {
             var bin = bins[i];
             var y = Y(bin.Count);
-            context.FillRectangle(Brush(Level(bin.From)), new Rect((i * bw) + 1, y, Math.Max(bw - 2, 1), Band + Plot - y));
+            context.FillRectangle(
+                Brush(Level(bin.From)),
+                new Rect((i * bw) + 1, y, Math.Max(bw - 2, 1), Band + Plot - y)
+            );
             if (bin.Count > 0)
             {
-                Text(context, bin.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), new Point((i * bw) + (bw / 2), y - 2), "Ink2", center: true);
+                Text(
+                    context,
+                    bin.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    new Point((i * bw) + (bw / 2), y - 2),
+                    "Ink2",
+                    center: true
+                );
             }
             if (i % every == 0)
             {
-                Text(context, bin.From.ToString(System.Globalization.CultureInfo.InvariantCulture), new Point((i * bw) + 2, Band + Plot + AxisHeight), "Muted");
+                Text(
+                    context,
+                    bin.From.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    new Point((i * bw) + 2, Band + Plot + AxisHeight),
+                    "Muted"
+                );
             }
         }
         var row = 0;
         var lastEnd = double.NegativeInfinity;
-        foreach (var (value, name, brush) in new[] { (Note, "note", "Accent"), (Warn, "warning", "Warning"), (Problem, "problem", "Critical") })
+        foreach (
+            var (value, name, brush) in new[]
+            {
+                (Note, "note", "Accent"),
+                (Warn, "warning", "Warning"),
+                (Problem, "problem", "Critical"),
+            }
+        )
         {
             if ((value - 1) / (double)BinWidth >= bins.Count)
             {
                 continue;
             }
             var x = (value - 1) / (double)BinWidth * bw;
-            context.DrawLine(new Pen(Brush(brush), 1.2, new DashStyle([4, 3], 0)), new Point(x, Band - 2), new Point(x, Band + Plot));
+            context.DrawLine(
+                new Pen(Brush(brush), 1.2, new DashStyle([4, 3], 0)),
+                new Point(x, Band - 2),
+                new Point(x, Band + Plot)
+            );
             var label = $"{name} {value}";
             row = x < lastEnd ? row + 1 : 0;
             lastEnd = x + (label.Length * 6.2) + 6;
@@ -919,7 +987,10 @@ public sealed class HotspotChart : ThresholdChart
     internal const string WarningBandBrush = "Warning";
     internal const double WarningBandOpacity = 0.08;
 
-    public static readonly StyledProperty<IReadOnlyList<HotspotPoint>?> PointsProperty = AvaloniaProperty.Register<HotspotChart, IReadOnlyList<HotspotPoint>?>(nameof(Points));
+    public static readonly StyledProperty<IReadOnlyList<HotspotPoint>?> PointsProperty = AvaloniaProperty.Register<
+        HotspotChart,
+        IReadOnlyList<HotspotPoint>?
+    >(nameof(Points));
 
     private const double L = 34;
     private const double B = 26;
@@ -934,7 +1005,8 @@ public sealed class HotspotChart : ThresholdChart
         set => SetValue(PointsProperty, value);
     }
 
-    protected override Size MeasureOverride(Size availableSize) => new(double.IsInfinity(availableSize.Width) ? 640 : availableSize.Width, 220);
+    protected override Size MeasureOverride(Size availableSize) =>
+        new(double.IsInfinity(availableSize.Width) ? 640 : availableSize.Width, 220);
 
     public override void Render(DrawingContext context)
     {
@@ -952,7 +1024,11 @@ public sealed class HotspotChart : ThresholdChart
         {
             context.FillRectangle(Brush(WarningBandBrush), new Rect(L, T, w - L - R, Math.Max(0, Y(Warn) - T)));
         }
-        context.DrawLine(new Pen(Brush("Warning"), 1, new DashStyle([4, 3], 0)), new Point(L, Y(Warn)), new Point(w - R, Y(Warn)));
+        context.DrawLine(
+            new Pen(Brush("Warning"), 1, new DashStyle([4, 3], 0)),
+            new Point(L, Y(Warn)),
+            new Point(w - R, Y(Warn))
+        );
         Text(context, $"warning {Warn}", new Point(w - R - 4, Y(Warn) - 3), "Muted", right: true);
         var axis = new Pen(Brush("Axis"), 1);
         context.DrawLine(axis, new Point(L, h - B), new Point(w - R, h - B));
@@ -964,8 +1040,13 @@ public sealed class HotspotChart : ThresholdChart
             var radius = p.Named ? 6 : 4.5;
             using (context.PushOpacity(0.75))
             {
-                context.DrawEllipse(Brush(Level(p.Complexity)), new Pen(Brush("Surface"), 1.5),
-                    new Point(X(p.Commits), Y(p.Complexity)), radius, radius);
+                context.DrawEllipse(
+                    Brush(Level(p.Complexity)),
+                    new Pen(Brush("Surface"), 1.5),
+                    new Point(X(p.Commits), Y(p.Complexity)),
+                    radius,
+                    radius
+                );
             }
         }
         foreach (var p in points.Where(p => p.Named))

@@ -12,44 +12,29 @@ internal static partial class HelmFunctions
         table.AddMust("append", "aa", (frame, given) => New([.. List("push", given[0]), given[1]], frame));
         table.AddMust("push", "aa", (frame, given) => New([.. List("push", given[0]), given[1]], frame));
         table.AddMust("prepend", "aa", (frame, given) => New([given[1], .. List("prepend", given[0])], frame));
-        table.Add(
-            "concat",
-            "a*",
-            (frame, given) =>
-                given.Length is 0 || !given.SelectMany(one => List("concat", one)).Any()
-                    ? GoTypedList.None()
-                    : New(given.SelectMany(one => List("concat", one)), frame)
+        table.Add("concat", "a*", (frame, given) =>
+            given.Length is 0 || !given.SelectMany(one => List("concat", one)).Any()
+                ? GoTypedList.None()
+                : New(given.SelectMany(one => List("concat", one)), frame)
         );
         table.AddMust("first", "a", (_, given) => List("first", given[0]) is [var first, ..] ? first : null);
         table.AddMust("last", "a", (_, given) => List("last", given[0]) is [.., var last] ? last : null);
-        table.AddMust(
-            "rest",
-            "a",
-            (frame, given) =>
-                List("rest", given[0]) is { Count: > 0 } list ? New(list.Skip(1), frame) : GoTypedList.None()
+        table.AddMust("rest", "a", (frame, given) =>
+            List("rest", given[0]) is { Count: > 0 } list ? New(list.Skip(1), frame) : GoTypedList.None()
         );
-        table.AddMust(
-            "initial",
-            "a",
-            (frame, given) =>
-                List("initial", given[0]) is { Count: > 0 } list ? New(list.SkipLast(1), frame) : GoTypedList.None()
+        table.AddMust("initial", "a", (frame, given) =>
+            List("initial", given[0]) is { Count: > 0 } list ? New(list.SkipLast(1), frame) : GoTypedList.None()
         );
         table.AddMust("reverse", "a", (frame, given) => New(Enumerable.Reverse(List("reverse", given[0])), frame));
-        table.AddMust(
-            "compact",
-            "a",
-            (frame, given) => New(List("compact", given[0]).Where(item => !GoTypes.Empty(item)), frame)
+        table.AddMust("compact", "a", (frame, given) =>
+            New(List("compact", given[0]).Where(item => !GoTypes.Empty(item)), frame)
         );
         table.AddMust("uniq", "a", (frame, given) => Unique(List("uniq", given[0]), frame));
-        table.AddMust(
-            "without",
-            "aa*",
-            (frame, given) => New(List("without", given[0]).Where(item => !Holds(given.Skip(1), item, frame)), frame)
+        table.AddMust("without", "aa*", (frame, given) =>
+            New(List("without", given[0]).Where(item => !Holds(given.Skip(1), item, frame)), frame)
         );
-        table.AddMust(
-            "has",
-            "aa",
-            (frame, given) => given[1] is not null && Holds(List("has", given[1]), given[0], frame)
+        table.AddMust("has", "aa", (frame, given) =>
+            given[1] is not null && Holds(List("has", given[1]), given[0], frame)
         );
         table.AddMust("slice", "aa*", (frame, given) => Slice(given, frame));
         table.AddMust("chunk", "ia", (frame, given) => Chunks(given.Int(0), List("chunk", given[1]), frame));
@@ -148,38 +133,28 @@ internal static partial class HelmFunctions
         table.Add("set", "msa", (frame, given) => Set(given.Map(0), given.Str(1), given[2], frame));
         table.Add("unset", "ms", (_, given) => Unset(given.Map(0), given.Str(1)));
         table.Add("hasKey", "ms", (_, given) => given.Map(0).ContainsKey(given.Str(1)));
-        table.Add(
-            "pluck",
-            "sm*",
-            (frame, given) =>
-                New(
-                    given
-                        .Skip(1)
-                        .Cast<Dictionary<string, object?>>()
-                        .Where(one => one.ContainsKey(given.Str(0)))
-                        .Select(one => one[given.Str(0)]),
-                    frame
-                )
+        table.Add("pluck", "sm*", (frame, given) =>
+            New(
+                given
+                    .Skip(1)
+                    .Cast<Dictionary<string, object?>>()
+                    .Where(one => one.ContainsKey(given.Str(0)))
+                    .Select(one => one[given.Str(0)]),
+                frame
+            )
         );
-        table.Add(
-            "keys",
-            "m*",
-            (_, given) => GoTypedList.Strings(given.Cast<Dictionary<string, object?>>().SelectMany(GoJson.Keys))
+        table.Add("keys", "m*", (_, given) =>
+            GoTypedList.Strings(given.Cast<Dictionary<string, object?>>().SelectMany(GoJson.Keys))
         );
-        table.Add(
-            "values",
-            "m",
-            (frame, given) => New(GoJson.Keys(given.Map(0)).Select(key => given.Map(0)[key]), frame)
+        table.Add("values", "m", (frame, given) =>
+            New(GoJson.Keys(given.Map(0)).Select(key => given.Map(0)[key]), frame)
         );
         table.Add("pick", "ms*", (frame, given) => Chosen(given, frame, picks: true));
         table.Add("omit", "ms*", (frame, given) => Chosen(given, frame, picks: false));
         table.AddMust("merge", "mm*", (frame, given) => Merged(given, frame, overwrite: false));
         table.AddMust("mergeOverwrite", "mm*", (frame, given) => Merged(given, frame, overwrite: true));
-        table.AddMust(
-            "deepCopy",
-            "a",
-            (frame, given) =>
-                Copy(given[0] ?? throw Bad("reflect: call of reflect.Value.Type on zero Value"), frame.Budget)
+        table.AddMust("deepCopy", "a", (frame, given) =>
+            Copy(given[0] ?? throw Bad("reflect: call of reflect.Value.Type on zero Value"), frame.Budget)
         );
         table.Add("dig", "a*", (_, given) => Dig(given));
     }
@@ -365,20 +340,15 @@ internal static partial class HelmFunctions
         table.Add("ternary", "aab", (_, given) => given[2] is true ? given[0] : given[1]);
         table.Add("typeOf", "a", (frame, given) => TypeOf(given[0], frame));
         table.Add("typeIs", "sa", (frame, given) => TypeOf(given[1], frame).Equals(given[0]));
-        table.Add(
-            "typeIsLike",
-            "sa",
-            (frame, given) =>
-                TypeOf(given[1], frame).Equals(given[0])
-                || TypeOf(given[1], frame).Equals("*" + given[0], StringComparison.Ordinal)
+        table.Add("typeIsLike", "sa", (frame, given) =>
+            TypeOf(given[1], frame).Equals(given[0])
+            || TypeOf(given[1], frame).Equals("*" + given[0], StringComparison.Ordinal)
         );
         table.Add("kindOf", "a", (_, given) => GoTypes.Kind(given[0]));
         table.Add("kindIs", "sa", (_, given) => GoTypes.Kind(given[1]).Equals(given[0]));
         table.Add("deepEqual", "aa", (frame, given) => GoTypes.Same(given[0], given[1], frame.Budget));
-        table.Add(
-            "semver",
-            "s",
-            (_, given) => GoSemver.Parse(given.Str(0)) ?? throw HelmException.Unknown("the text is no semantic version")
+        table.Add("semver", "s", (_, given) =>
+            GoSemver.Parse(given.Str(0)) ?? throw HelmException.Unknown("the text is no semantic version")
         );
         table.Add("semverCompare", "ss", (_, given) => InRange(given.Str(0), given.Str(1)));
     }
@@ -399,56 +369,39 @@ internal static partial class HelmFunctions
     private static void AddDates(Dictionary<string, HelmFunction> table)
     {
         table.Add("now", "", (frame, _) => Now("now", frame));
-        table.Add(
-            "ago",
-            "a",
-            (frame, given) => GoDates.Duration((Now("ago", frame).Moment - Moment(given[0], "ago", frame)).Ticks * 100)
+        table.Add("ago", "a", (frame, given) =>
+            GoDates.Duration((Now("ago", frame).Moment - Moment(given[0], "ago", frame)).Ticks * 100)
         );
         table.Add("date", "sa", (frame, given) => GoDates.Format(Moment(given[1], "date", frame), given.Str(0)));
         table.Add("htmlDate", "a", (frame, given) => GoDates.Format(Moment(given[0], "htmlDate", frame), "2006-01-02"));
-        table.Add(
-            "htmlDateInZone",
-            "as",
-            (frame, given) =>
-                Zoned(given.Str(1), GoDates.Format(Moment(given[0], "htmlDateInZone", frame), "2006-01-02"))
+        table.Add("htmlDateInZone", "as", (frame, given) =>
+            Zoned(given.Str(1), GoDates.Format(Moment(given[0], "htmlDateInZone", frame), "2006-01-02"))
         );
         foreach (var name in new[] { "dateInZone", "date_in_zone" })
         {
-            table.Add(
-                name,
-                "sas",
-                (frame, given) => Zoned(given.Str(2), GoDates.Format(Moment(given[1], name, frame), given.Str(0)))
+            table.Add(name, "sas", (frame, given) =>
+                Zoned(given.Str(2), GoDates.Format(Moment(given[1], name, frame), given.Str(0)))
             );
         }
 
         foreach (var name in new[] { "dateModify", "date_modify", "mustDateModify", "must_date_modify" })
         {
-            table.Add(
-                name,
-                "st",
-                (_, given) =>
-                    Shifted((GoTime)given[1]!, given.Str(0), name.StartsWith("must", StringComparison.Ordinal))
+            table.Add(name, "st", (_, given) =>
+                Shifted((GoTime)given[1]!, given.Str(0), name.StartsWith("must", StringComparison.Ordinal))
             );
         }
 
-        table.Add(
-            "toDate",
-            "ss",
-            (_, given) => new GoTime(GoDates.Parse(given.Str(0), given.Str(1)) ?? DateTime.MinValue)
+        table.Add("toDate", "ss", (_, given) =>
+            new GoTime(GoDates.Parse(given.Str(0), given.Str(1)) ?? DateTime.MinValue)
         );
-        table.Add(
-            "mustToDate",
-            "ss",
-            (_, given) =>
-                new GoTime(
-                    GoDates.Parse(given.Str(0), given.Str(1))
-                        ?? throw HelmException.Unknown("the text does not fit the layout of the date")
-                )
+        table.Add("mustToDate", "ss", (_, given) =>
+            new GoTime(
+                GoDates.Parse(given.Str(0), given.Str(1))
+                    ?? throw HelmException.Unknown("the text does not fit the layout of the date")
+            )
         );
-        table.Add(
-            "unixEpoch",
-            "t",
-            (_, given) => GoTime.Seconds(((GoTime)given[0]!).Moment).ToString(CultureInfo.InvariantCulture)
+        table.Add("unixEpoch", "t", (_, given) =>
+            GoTime.Seconds(((GoTime)given[0]!).Moment).ToString(CultureInfo.InvariantCulture)
         );
         table.Add("duration", "a", (_, given) => GoDates.Duration(Seconds(given[0])));
         table.Add("durationRound", "a", (frame, given) => GoDates.Round(Rounded(given[0], frame)));

@@ -8,9 +8,9 @@ using Harness.Core.Tasks;
 using Harness.Infrastructure.Agents;
 using Harness.Infrastructure.Storage;
 using Harness.Infrastructure.Tasks;
-using Harness.Ui.Api;
 using Harness.Integration.Providers;
 using Harness.Integration.Sync;
+using Harness.Ui.Api;
 using Xunit;
 
 namespace Harness.Integration.Web;
@@ -60,11 +60,8 @@ public sealed class UiAgentTests
                 project + "/agents/" + key + "/approve",
                 new() { ["id"] = Text(approval, "id"), ["allow"] = true }
             );
-            var answered = await LogAsync(
-                server.Client,
-                project,
-                key,
-                e => Is(e, "text") && Text(e, "text") == "allowed notes.txt"
+            var answered = await LogAsync(server.Client, project, key, e =>
+                Is(e, "text") && Text(e, "text") == "allowed notes.txt"
             );
             answered.Should().Contain(e => Is(e, "answered") && Text(e, "id") == Text(approval, "id"));
             (await events.WaitAsync(key, e => Is(e, "answered"))).Should().NotBeNull();
@@ -169,7 +166,10 @@ public sealed class UiAgentTests
                 .AsArray()
                 .OfType<JsonObject>()
                 .ToDictionary(c => c["client"]!.GetValue<string>(), c => c);
-            clients["claude-code"]["available"]!.GetValue<bool>().Should().BeTrue("HARNESS_CLAUDE_COMMAND names the fake");
+            clients["claude-code"]["available"]!
+                .GetValue<bool>()
+                .Should()
+                .BeTrue("HARNESS_CLAUDE_COMMAND names the fake");
             clients["codex"]["available"]!.GetValue<bool>().Should().BeFalse();
             clients["codex"]["hint"]!.GetValue<string>().Should().Contain("HARNESS_CODEX_COMMAND");
             (await Read(server.Client, project + "/agent-models"))["clients"]!["codex"]!["available"]!
@@ -234,7 +234,13 @@ public sealed class UiAgentTests
             .Be(transcript);
 
         var tail = await Read(server.Client, project + "/tasks/TASK-0001/sessions/claude-code/" + Session + "/tail");
-        var typedTail = await new HarnessApi(server.Client).TranscriptTailAsync(id, "TASK-0001", "claude-code", Session, Token);
+        var typedTail = await new HarnessApi(server.Client).TranscriptTailAsync(
+            id,
+            "TASK-0001",
+            "claude-code",
+            Session,
+            Token
+        );
         typedTail.Resume.Should().Be("claude --resume " + Session);
         typedTail.Entries.Select(e => e.Kind).Should().Equal("user", "tool", "text");
         tail["resume"]!.GetValue<string>().Should().Be("claude --resume " + Session);

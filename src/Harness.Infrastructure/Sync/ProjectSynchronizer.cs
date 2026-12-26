@@ -134,8 +134,7 @@ public sealed class ProjectSynchronizer(
                 .ConfigureAwait(false);
         }
 
-        var state =
-            run?.State
+        var state = run?.State
             ?? SyncStore.LoadState(database, worktree)
             ?? throw new InvalidDataException("load sync state: no recorded state");
         return new(location, registration, previous, removed, covered, run, state)

@@ -110,16 +110,13 @@ public sealed class ProviderRoutingTests
         using var root = new Root();
         await using var registry = ProviderRouting.Build(
             [
-                new(
-                    "missing",
-                    "mcp",
-                    () =>
-                        new Fake(
-                            "missing",
-                            [Capabilities.TextSearch],
-                            (_, _) => throw new ProviderException("missing", "cannot start", hint: "install server"),
-                            health: "unavailable"
-                        )
+                new("missing", "mcp", () =>
+                    new Fake(
+                        "missing",
+                        [Capabilities.TextSearch],
+                        (_, _) => throw new ProviderException("missing", "cannot start", hint: "install server"),
+                        health: "unavailable"
+                    )
                 ),
                 new("ready", "mcp", () => new Fake("ready", [Capabilities.TextSearch])),
             ],

@@ -37,15 +37,27 @@ public sealed class PathCasingTests
 
         build.Solutions.Should().ContainSingle().Which.Projects.Should().Equal("App/App.csproj", "Lib/Lib.csproj");
         build.Solutions[0].Missing.Should().BeNull();
-        build.Projects.Select(unit => unit.Path).Should().Equal(["App/App.csproj", "Lib/Lib.csproj"], "one project, one spelling");
+        build
+            .Projects.Select(unit => unit.Path)
+            .Should()
+            .Equal(["App/App.csproj", "Lib/Lib.csproj"], "one project, one spelling");
         var app = build.Projects.Single(unit => unit.Path == "App/App.csproj");
         app.Solutions.Should().Equal("App.slnx");
         app.References.Should().Equal("Lib/Lib.csproj");
         app.ReferenceLocations!.Keys.Should().Equal("Lib/Lib.csproj");
         app.UnresolvedReferences.Should().BeNull();
 
-        architecture.Findings.Should().NotContain(finding => finding.Kind == "no-solution" || finding.Kind == "missing-project" || finding.Kind == "unresolved-reference");
-        architecture.Projects.Single(project => project.Path == "App/App.csproj").References.Should().Equal("Lib/Lib.csproj");
+        architecture
+            .Findings.Should()
+            .NotContain(finding =>
+                finding.Kind == "no-solution"
+                || finding.Kind == "missing-project"
+                || finding.Kind == "unresolved-reference"
+            );
+        architecture
+            .Projects.Single(project => project.Path == "App/App.csproj")
+            .References.Should()
+            .Equal("Lib/Lib.csproj");
     }
 
     [Fact]
@@ -56,8 +68,14 @@ public sealed class PathCasingTests
 
         build.Solutions.Should().ContainSingle().Which.Missing.Should().Equal("app/app.csproj");
         build.Projects.Single(unit => unit.Path == "App/App.csproj").Solutions.Should().BeEmpty();
-        architecture.Findings.Should().Contain(finding => finding.Kind == "no-solution" && finding.Project == "App/App.csproj");
-        architecture.Findings.Should().Contain(finding => finding.Kind == "missing-project" && finding.Evidence!.Contains("App.slnx"));
-        architecture.Findings.Should().Contain(finding => finding.Kind == "missing-project" && finding.Project == "App/App.csproj");
+        architecture
+            .Findings.Should()
+            .Contain(finding => finding.Kind == "no-solution" && finding.Project == "App/App.csproj");
+        architecture
+            .Findings.Should()
+            .Contain(finding => finding.Kind == "missing-project" && finding.Evidence!.Contains("App.slnx"));
+        architecture
+            .Findings.Should()
+            .Contain(finding => finding.Kind == "missing-project" && finding.Project == "App/App.csproj");
     }
 }

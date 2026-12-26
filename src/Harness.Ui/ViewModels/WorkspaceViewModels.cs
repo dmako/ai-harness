@@ -37,7 +37,12 @@ public sealed class WorkspaceContext(UiServices services, WorkspaceInfo workspac
 
     /// <summary>The members a finding's task can go to.</summary>
     public IReadOnlyList<MemberChoice> Choices() =>
-        [.. Workspace.Members.Select(m => new MemberChoice(m.ProjectId, m.Title is { Length: > 0 } t ? t : m.Project ?? m.ProjectId))];
+        [
+            .. Workspace.Members.Select(m => new MemberChoice(
+                m.ProjectId,
+                m.Title is { Length: > 0 } t ? t : m.Project ?? m.ProjectId
+            )),
+        ];
 
     /// <summary>Triage of a finding between the members.</summary>
     public Task PostAsync(string action, FindingAction body, CancellationToken token) =>
@@ -79,7 +84,9 @@ public sealed class MemberTile(ProjectInfo project) : ObservableObject
                 l.KnowledgeWaiting > 0 ? $"{l.KnowledgeWaiting} knowledge" : null,
                 l.WorkProposals > 0 ? $"{l.WorkProposals} tasks" : null,
                 l.ChecksFailed > 0 ? $"{l.ChecksFailed} failing" : null,
-            }.OfType<string>().ToArray();
+            }
+                .OfType<string>()
+                .ToArray();
             return parts.Length > 0 ? string.Join(" · ", parts) : "waiting";
         }
     }
@@ -132,7 +139,10 @@ public sealed partial class WorkspaceOverviewViewModel : ObservableObject, IDisp
 
     public void Update()
     {
-        var sorted = _context.Members.OrderByDescending(p => p.Waiting).ThenBy(p => p.DisplayName, StringComparer.OrdinalIgnoreCase).ToArray();
+        var sorted = _context
+            .Members.OrderByDescending(p => p.Waiting)
+            .ThenBy(p => p.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
         Lists.Sync(
             Tiles,
             sorted.Take(Cap),
@@ -213,10 +223,16 @@ public sealed partial class GlanceSection(WorkspaceContext context)
         }
         var rows = fnd?.Rows ?? [];
         var issues = (iss?.Issues ?? []).Where(x => x.Kind is not ("local-copy" or "duplicate")).ToArray();
-        int Count(string level) => rows.Sum(r => r.Levels.GetValueOrDefault(level)) + issues.Count(x => x.Level == level);
+        int Count(string level) =>
+            rows.Sum(r => r.Levels.GetValueOrDefault(level)) + issues.Count(x => x.Level == level);
         var (p, w, n) = (Count("problem"), Count("warn"), Count("info"));
         var worst = rows.Where(r => r.Kind is "member").OrderByDescending(Rollup.Severity).FirstOrDefault();
-        var words = new[] { p > 0 ? Shell.Plural(p, "problem") : null, w > 0 ? Shell.Plural(w, "warning") : null, n > 0 ? Shell.Plural(n, "note") : null }
+        var words = new[]
+        {
+            p > 0 ? Shell.Plural(p, "problem") : null,
+            w > 0 ? Shell.Plural(w, "warning") : null,
+            n > 0 ? Shell.Plural(n, "note") : null,
+        }
             .OfType<string>()
             .ToArray();
         if (words.Length is 0)
@@ -254,7 +270,8 @@ public sealed partial class GlanceSection(WorkspaceContext context)
             Libraries(libs.Length),
             outside.Length > 0 ? Shell.Plural(outside.Length, "outside system") : null,
         }.OfType<string>();
-        var badges = services.Concat(libs)
+        var badges = services
+            .Concat(libs)
             .Select(n => n.MemberId is { } id && stk?.Stacks.GetValueOrDefault(id)?.Badge is { } b ? b : null)
             .OfType<string>()
             .GroupBy(b => b)
@@ -272,10 +289,21 @@ public sealed partial class GlanceSection(WorkspaceContext context)
         var calls = sys.Links.Where(l => l.Style is "grpc" or "http").ToArray();
         foreach (var n in services)
         {
-            var callers = calls.Where(l => l.To == n.Id && services.Any(x => x.Id == l.From)).Select(l => l.From).Distinct().Count();
+            var callers = calls
+                .Where(l => l.To == n.Id && services.Any(x => x.Id == l.From))
+                .Select(l => l.From)
+                .Distinct()
+                .Count();
             if (services.Length > 2 && callers == services.Length - 1)
             {
-                lines.Add(new GlanceLine("⇣", $"Every other service calls {n.Name}", "· it is the one they cannot run without", Arch));
+                lines.Add(
+                    new GlanceLine(
+                        "⇣",
+                        $"Every other service calls {n.Name}",
+                        "· it is the one they cannot run without",
+                        Arch
+                    )
+                );
             }
         }
         if (sys.Smells.FirstOrDefault(x => x.Kind is "sync-cycle") is { } cycle)
@@ -290,7 +318,8 @@ public sealed partial class GlanceSection(WorkspaceContext context)
             lines.Add(
                 new GlanceLine(
                     "⛁",
-                    $"{Shell.Plural(dbs.Length, "database")} in the code" + (tenant > 0 ? $", {tenant} of them per tenant" : ""),
+                    $"{Shell.Plural(dbs.Length, "database")} in the code"
+                        + (tenant > 0 ? $", {tenant} of them per tenant" : ""),
                     shared > 0 ? $"· {shared} shared between services" : "· each owned by one service",
                     Arch
                 )
@@ -375,13 +404,21 @@ public sealed partial class GlanceSection(WorkspaceContext context)
         }
         foreach (var r in stk.Rows.Where(x => x.Kind is "runtime" && x.Differ))
         {
-            lines.Add(new GlanceLine("↺", $"{r.Name} versions differ", "· " + string.Join(", ", r.Versions.Values.SelectMany(v => v).Distinct()), VersionsHref));
+            lines.Add(
+                new GlanceLine(
+                    "↺",
+                    $"{r.Name} versions differ",
+                    "· " + string.Join(", ", r.Versions.Values.SelectMany(v => v).Distinct()),
+                    VersionsHref
+                )
+            );
         }
     }
 }
 
 /// <summary>A member in Members (app.js membersManage row): chosen or not, its state, what waits, when synced and used.</summary>
-public sealed partial class MemberRow(WorkspaceMember member, ProjectInfo? project, string path, string? stack) : ObservableObject
+public sealed partial class MemberRow(WorkspaceMember member, ProjectInfo? project, string path, string? stack)
+    : ObservableObject
 {
     private static readonly string[] Derived =
     [
@@ -432,7 +469,8 @@ public sealed partial class MemberRow(WorkspaceMember member, ProjectInfo? proje
     public string Waiting => Project is { Waiting: > 0 } p ? p.Waiting.ToString(CultureInfo.InvariantCulture) : "—";
     public string Synced => Project?.Live.SyncedAt is { Length: > 0 } at ? Shell.Ago(at) : "never";
     public string Used => Project?.LastMcp is { Length: > 0 } at ? Shell.Ago(at) : "N/A";
-    public string Context => Project is { Live.ContextAnswers30d: > 0 } p ? Overview.Pct(p.Live.ContextHitRate30d) : "N/A";
+    public string Context =>
+        Project is { Live.ContextAnswers30d: > 0 } p ? Overview.Pct(p.Live.ContextHitRate30d) : "N/A";
     public string Path { get; private set; } = path;
     public string FullPath => Member.Root ?? "";
 
@@ -477,7 +515,8 @@ public sealed partial class WorkspaceMembersViewModel : ObservableObject
     public bool CanAdd => OtherProjects().Count > 0;
     public bool IsEmpty => Rows.Count is 0;
 
-    private IReadOnlyList<ProjectInfo> OtherProjects() => [.. _context.Projects.Where(p => _context.Workspace.Members.All(m => m.ProjectId != p.Id))];
+    private IReadOnlyList<ProjectInfo> OtherProjects() =>
+        [.. _context.Projects.Where(p => _context.Workspace.Members.All(m => m.ProjectId != p.Id))];
 
     partial void OnQueryChanged(string value) => Draw();
 
@@ -541,7 +580,8 @@ public sealed partial class WorkspaceMembersViewModel : ObservableObject
             row.PropertyChanged -= Changed;
         }
         var q = Query.Trim();
-        var members = _context.Workspace.Members.Select(m =>
+        var members = _context
+            .Workspace.Members.Select(m =>
             {
                 var p = _context.Projects.FirstOrDefault(x => x.Id == m.ProjectId);
                 var root = (m.Root ?? "").Replace('\\', '/');
@@ -685,7 +725,8 @@ public sealed partial class WorkspaceMembersViewModel : ObservableObject
 /// <summary>The words workspace writes share.</summary>
 public static partial class WorkspaceText
 {
-    public const string Note = "Only the machine's workspace list (workspaces.json) changes; no project's .harness state is touched.";
+    public const string Note =
+        "Only the machine's workspace list (workspaces.json) changes; no project's .harness state is touched.";
 
     /// <summary>
     /// What a change to workspace <paramref name="name"/>'s members changes: the workspace list, and where its
@@ -694,10 +735,19 @@ public static partial class WorkspaceText
     public static LiveChange Members(string name) => new() { Workspaces = true, Levels = ["workspace:" + name] };
 
     /// <summary>A short name from a display name (app.js slug): lower case, '.', '_' and '-' kept, the rest a '-'.</summary>
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase", Justification = "Short names are lower case.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Globalization",
+        "CA1308:Normalize strings to uppercase",
+        Justification = "Short names are lower case."
+    )]
     public static string Slug(string title)
     {
-        var plain = new string([.. title.ToLowerInvariant().Normalize(NormalizationForm.FormKD).Where(c => CharUnicodeInfo.GetUnicodeCategory(c) is not UnicodeCategory.NonSpacingMark)]);
+        var plain = new string([
+            .. title
+                .ToLowerInvariant()
+                .Normalize(NormalizationForm.FormKD)
+                .Where(c => CharUnicodeInfo.GetUnicodeCategory(c) is not UnicodeCategory.NonSpacingMark),
+        ]);
         var slug = NotShort().Replace(plain, "-").Trim('-');
         return slug.Length > 64 ? slug[..64] : slug;
     }
@@ -766,7 +816,14 @@ public sealed partial class ProjectPicker : ObservableObject
     partial void OnQueryChanged(string value)
     {
         var q = value.Trim();
-        Lists.Sync(Rows, _all.Where(r => q.Length is 0 || r.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || r.Root.Contains(q, StringComparison.OrdinalIgnoreCase)));
+        Lists.Sync(
+            Rows,
+            _all.Where(r =>
+                q.Length is 0
+                || r.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || r.Root.Contains(q, StringComparison.OrdinalIgnoreCase)
+            )
+        );
         OnPropertyChanged(nameof(IsEmpty));
     }
 
@@ -801,7 +858,10 @@ public sealed partial class ProjectPicker : ObservableObject
             {
                 row.Chosen = true;
             }
-            FolderMessage = rows.Length > 0 ? $"✓ {Shell.Plural(rows.Length, "project")} under {found.Folder} chosen" : $"No registered project under {found.Folder}.";
+            FolderMessage =
+                rows.Length > 0
+                    ? $"✓ {Shell.Plural(rows.Length, "project")} under {found.Folder} chosen"
+                    : $"No registered project under {found.Folder}.";
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
@@ -821,7 +881,11 @@ public sealed partial class WorkspaceFormDialog : FormDialog<string>
     private bool _edited;
     private bool _following;
 
-    public WorkspaceFormDialog(UiServices services, IReadOnlyList<ProjectInfo> projects, IReadOnlyList<WorkspaceInfo> workspaces)
+    public WorkspaceFormDialog(
+        UiServices services,
+        IReadOnlyList<ProjectInfo> projects,
+        IReadOnlyList<WorkspaceInfo> workspaces
+    )
     {
         _services = services;
         _workspaces = workspaces;
@@ -867,14 +931,19 @@ public sealed partial class WorkspaceFormDialog : FormDialog<string>
         {
             return $"A workspace {name} exists already.";
         }
-        return WorkspaceText.IsShortName(name) ? null : "Short name: lower-case letters, digits, '.', '_' or '-', starting with a letter or digit.";
+        return WorkspaceText.IsShortName(name)
+            ? null
+            : "Short name: lower-case letters, digits, '.', '_' or '-', starting with a letter or digit.";
     }
 
     protected override string? Review()
     {
         var chosen = Picker.Chosen;
         var text = new StringBuilder();
-        text.Append(Title2.Length > 0 ? Title2 : ShortName.Trim()).Append("  (workspace:").Append(ShortName.Trim()).AppendLine(")");
+        text.Append(Title2.Length > 0 ? Title2 : ShortName.Trim())
+            .Append("  (workspace:")
+            .Append(ShortName.Trim())
+            .AppendLine(")");
         if (chosen.Count is 0)
         {
             text.AppendLine("No projects yet: add them later on the workspace's Members.");
@@ -893,7 +962,15 @@ public sealed partial class WorkspaceFormDialog : FormDialog<string>
     protected override async Task<string> SendAsync(CancellationToken token)
     {
         var name = ShortName.Trim();
-        await _services.Api.CreateWorkspaceAsync(new WorkspaceCreate { Name = name, Title = Title2, ProjectIds = [.. Picker.Chosen.Select(p => p.Id)] }, token);
+        await _services.Api.CreateWorkspaceAsync(
+            new WorkspaceCreate
+            {
+                Name = name,
+                Title = Title2,
+                ProjectIds = [.. Picker.Chosen.Select(p => p.Id)],
+            },
+            token
+        );
         _services.Toasts.Show("Workspace created");
         _services.Host.Navigation.Go(Route.WorkspaceHref(name));
         _services.Live.Refresh(WorkspaceText.Members(name));
@@ -902,7 +979,11 @@ public sealed partial class WorkspaceFormDialog : FormDialog<string>
 }
 
 /// <summary>Projects added to a workspace (app.js addProjectsWizard): choose, then review.</summary>
-public sealed partial class AddProjectsDialog(UiServices services, WorkspaceInfo workspace, IReadOnlyList<ProjectInfo> others) : FormDialog<bool>
+public sealed partial class AddProjectsDialog(
+    UiServices services,
+    WorkspaceInfo workspace,
+    IReadOnlyList<ProjectInfo> others
+) : FormDialog<bool>
 {
     public ProjectPicker Picker { get; } = new(services, others);
 

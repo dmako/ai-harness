@@ -35,9 +35,11 @@ public sealed class DependencyModel
             Uses[e.From].Add(e);
             UsedBy[e.To].Add(e);
         }
-        Foundation = ids.Length <= 12
-            ? []
-            : ids.Where(id => UsedBy[id].Count >= Math.Max(3, (int)Math.Ceiling(ids.Length * 0.6))).ToHashSet(StringComparer.Ordinal);
+        Foundation =
+            ids.Length <= 12
+                ? []
+                : ids.Where(id => UsedBy[id].Count >= Math.Max(3, (int)Math.Ceiling(ids.Length * 0.6)))
+                    .ToHashSet(StringComparer.Ordinal);
         Library = nodes.Where(n => n.Library).Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
         Drawn = [.. Edges.Where(e => !Foundation.Contains(e.To))];
         Cycles = Strong(ids);
@@ -156,7 +158,8 @@ public sealed class DependencyModel
     private Dictionary<string, int> Depths(string[] rest, Dictionary<string, int> comp)
     {
         var col = rest.ToDictionary(id => id, _ => 0, StringComparer.Ordinal);
-        var lifts = Drawn.Where(e => comp[e.From] != comp[e.To] && !Foundation.Contains(e.From))
+        var lifts = Drawn
+            .Where(e => comp[e.From] != comp[e.To] && !Foundation.Contains(e.From))
             .Where(e => col.ContainsKey(e.From) && col.ContainsKey(e.To))
             .ToArray();
         for (var round = 0; round < rest.Length; round++)
@@ -241,7 +244,8 @@ public sealed class DependencyModel
     /// <summary>Where a member's neighbours sit on average; its own place when it has none.</summary>
     private double Pull(string id, Dictionary<string, double> row)
     {
-        var nb = Uses[id].Select(e => e.To)
+        var nb = Uses[id]
+            .Select(e => e.To)
             .Concat(UsedBy[id].Select(e => e.From))
             .Where(x => row.ContainsKey(x) && x != id)
             .ToArray();
@@ -278,15 +282,22 @@ public sealed class DependencyModel
 /// </summary>
 public sealed class DependencyMap : Panel
 {
-    public static readonly StyledProperty<DependencyModel?> ModelProperty = AvaloniaProperty.Register<DependencyMap, DependencyModel?>(nameof(Model));
+    public static readonly StyledProperty<DependencyModel?> ModelProperty = AvaloniaProperty.Register<
+        DependencyMap,
+        DependencyModel?
+    >(nameof(Model));
 
     public static readonly StyledProperty<string?> FocusedProperty = AvaloniaProperty.Register<DependencyMap, string?>(
         nameof(Focused),
         defaultBindingMode: Avalonia.Data.BindingMode.TwoWay
     );
 
-    public static readonly StyledProperty<bool> IndirectProperty = AvaloniaProperty.Register<DependencyMap, bool>(nameof(Indirect));
-    public static readonly StyledProperty<string?> FilterProperty = AvaloniaProperty.Register<DependencyMap, string?>(nameof(Filter));
+    public static readonly StyledProperty<bool> IndirectProperty = AvaloniaProperty.Register<DependencyMap, bool>(
+        nameof(Indirect)
+    );
+    public static readonly StyledProperty<string?> FilterProperty = AvaloniaProperty.Register<DependencyMap, string?>(
+        nameof(Filter)
+    );
 
     public const double NodeWidth = 172;
     public const double NodeHeight = 46;
@@ -302,7 +313,9 @@ public sealed class DependencyMap : Panel
     private readonly Dictionary<DepEdge, (int Side, int N)> _lane = [];
     private readonly Dictionary<DepEdge, (int K, int N)> _elbow = [];
     private readonly HashSet<string> _bus = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, (double Jx, Dictionary<string, double> Track)> _rail = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (double Jx, Dictionary<string, double> Track)> _rail = new(
+        StringComparer.Ordinal
+    );
     private readonly Lines _lines;
     private Size _size;
 
@@ -359,7 +372,11 @@ public sealed class DependencyMap : Panel
         {
             Build();
         }
-        else if (change.Property == FocusedProperty || change.Property == IndirectProperty || change.Property == FilterProperty)
+        else if (
+            change.Property == FocusedProperty
+            || change.Property == IndirectProperty
+            || change.Property == FilterProperty
+        )
         {
             Mark();
         }
@@ -387,14 +404,33 @@ public sealed class DependencyMap : Panel
         Layout(m);
         foreach (var id in m.Columns.SelectMany(c => c))
         {
-            var sub = (m.Library.Contains(id) ? "library · " : "")
+            var sub =
+                (m.Library.Contains(id) ? "library · " : "")
                 + string.Join(
                     " · ",
-                    new[] { m.Uses[id].Count > 0 ? $"uses {m.Uses[id].Count}" : null, m.UsedBy[id].Count > 0 ? $"used by {m.UsedBy[id].Count}" : null }.OfType<string>()
+                    new[]
+                    {
+                        m.Uses[id].Count > 0 ? $"uses {m.Uses[id].Count}" : null,
+                        m.UsedBy[id].Count > 0 ? $"used by {m.UsedBy[id].Count}" : null,
+                    }.OfType<string>()
                 );
             var text = new StackPanel { Spacing = 1 };
-            text.Children.Add(new TextBlock { Text = m.Label(id), FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
-            text.Children.Add(new TextBlock { Text = sub.Length > 0 ? sub : "uses none here", Classes = { "small" }, TextTrimming = TextTrimming.CharacterEllipsis });
+            text.Children.Add(
+                new TextBlock
+                {
+                    Text = m.Label(id),
+                    FontWeight = FontWeight.SemiBold,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                }
+            );
+            text.Children.Add(
+                new TextBlock
+                {
+                    Text = sub.Length > 0 ? sub : "uses none here",
+                    Classes = { "small" },
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                }
+            );
             var button = new Button
             {
                 Content = text,
@@ -509,7 +545,8 @@ public sealed class DependencyMap : Panel
     private int PlaceLanes(DepEdge[] placed, Dictionary<string, double> xOf, Dictionary<string, int> layerOf)
     {
         int Gap(DepEdge e) => Math.Abs(layerOf[e.From] - layerOf[e.To]);
-        var skips = placed.Where(e => Math.Abs(xOf[e.From] - xOf[e.To]) < 0.5 && Gap(e) > 1)
+        var skips = placed
+            .Where(e => Math.Abs(xOf[e.From] - xOf[e.To]) < 0.5 && Gap(e) > 1)
             .OrderByDescending(Gap)
             .ToArray();
         for (var i = 0; i < skips.Length; i++)
@@ -522,7 +559,8 @@ public sealed class DependencyMap : Panel
     /// <summary>Other edges skipping layers get elbows, spread by where they come from across their target.</summary>
     private void PlaceElbows(DepEdge[] placed, Dictionary<string, double> xOf, Dictionary<string, int> layerOf)
     {
-        var into = placed.Where(e => !_lane.ContainsKey(e) && Math.Abs(layerOf[e.From] - layerOf[e.To]) >= 2)
+        var into = placed
+            .Where(e => !_lane.ContainsKey(e) && Math.Abs(layerOf[e.From] - layerOf[e.To]) >= 2)
             .GroupBy(e => e.To, StringComparer.Ordinal);
         foreach (var es in into)
         {
@@ -537,7 +575,9 @@ public sealed class DependencyMap : Panel
     /// <summary>A member used from above by three or more gets a bus.</summary>
     private void PlaceBuses(DepEdge[] placed, Dictionary<string, int> layerOf)
     {
-        foreach (var g in placed.Where(e => layerOf[e.From] > layerOf[e.To]).GroupBy(e => e.To).Where(g => g.Count() >= 3))
+        foreach (
+            var g in placed.Where(e => layerOf[e.From] > layerOf[e.To]).GroupBy(e => e.To).Where(g => g.Count() >= 3)
+        )
         {
             _bus.Add(g.Key);
         }
@@ -547,11 +587,15 @@ public sealed class DependencyMap : Panel
     private void PlaceRails(DependencyModel m, string[] ids, Dictionary<string, double> xOf, double px)
     {
         var railIds = _bus.Where(m.Library.Contains).ToArray();
-        var gridRight = ids.Where(id => !railIds.Contains(id)).Select(id => _pos[id].X + NodeWidth).DefaultIfEmpty(px).Max();
+        var gridRight = ids.Where(id => !railIds.Contains(id))
+            .Select(id => _pos[id].X + NodeWidth)
+            .DefaultIfEmpty(px)
+            .Max();
         for (var i = 0; i < railIds.Length; i++)
         {
             var id = railIds[i];
-            var from = m.Drawn.Where(e => e.To == id && _pos.ContainsKey(e.From))
+            var from = m
+                .Drawn.Where(e => e.To == id && _pos.ContainsKey(e.From))
                 .Select(e => e.From)
                 .OrderBy(u => _pos[u].Y)
                 .ThenBy(u => xOf[u])
@@ -678,7 +722,9 @@ public sealed class DependencyMap : Panel
         }
         var d = ly > ay ? 10 : -10;
         return (
-            I($"M {a.X + NodeWidth} {ay} L {bx - 10} {ay} Q {bx} {ay} {bx} {ay + d} L {bx} {ly - d} Q {bx} {ly} {bx + 10} {ly} L {bx + 16} {ly}"),
+            I(
+                $"M {a.X + NodeWidth} {ay} L {bx - 10} {ay} Q {bx} {ay} {bx} {ay + d} L {bx} {ly - d} Q {bx} {ly} {bx + 10} {ly} L {bx + 16} {ly}"
+            ),
             end,
             new Vector(1, 0)
         );
@@ -692,7 +738,11 @@ public sealed class DependencyMap : Panel
         var end = new Point(bx, b.Y);
         if (bx > a.X + NodeWidth)
         {
-            return (I($"M {a.X + NodeWidth} {y} L {bx - 10} {y} Q {bx} {y} {bx} {y + 10} L {bx} {b.Y}"), end, new Vector(0, 1));
+            return (
+                I($"M {a.X + NodeWidth} {y} L {bx - 10} {y} Q {bx} {y} {bx} {y + 10} L {bx} {b.Y}"),
+                end,
+                new Vector(0, 1)
+            );
         }
         if (bx < a.X)
         {
@@ -709,7 +759,11 @@ public sealed class DependencyMap : Panel
         var y = b.Y + (NodeHeight / 2) + (spread * 5);
         if (x < b.X - 12)
         {
-            return (I($"M {x} {a.Y + NodeHeight} L {x} {y - 10} Q {x} {y} {x + 10} {y} L {b.X} {y}"), new Point(b.X, y), new Vector(1, 0));
+            return (
+                I($"M {x} {a.Y + NodeHeight} L {x} {y - 10} Q {x} {y} {x + 10} {y} L {b.X} {y}"),
+                new Point(b.X, y),
+                new Vector(1, 0)
+            );
         }
         var bx = b.X + (NodeWidth / 2);
         return (
@@ -734,7 +788,9 @@ public sealed class DependencyMap : Panel
         var rr = 10 * side;
         var dir = by > ay ? 1 : -1;
         return (
-            I($"M {ax} {ay} L {x - rr} {ay} Q {x} {ay} {x} {ay + (dir * 10)} L {x} {by - (dir * 10)} Q {x} {by} {x - rr} {by} L {bx} {by}"),
+            I(
+                $"M {ax} {ay} L {x - rr} {ay} Q {x} {ay} {x} {ay + (dir * 10)} L {x} {by - (dir * 10)} Q {x} {by} {x - rr} {by} L {bx} {by}"
+            ),
             new Point(bx, by),
             new Vector(-side, 0)
         );
@@ -758,7 +814,11 @@ public sealed class DependencyMap : Panel
         var x2 = b.X + (NodeWidth / 2);
         var y2 = down ? b.Y : b.Y + NodeHeight;
         var dd = down ? Gl / 2 : -Gl / 2;
-        return (I($"M {x1} {y1} C {x1} {y1 + dd}, {x2} {y2 - dd}, {x2} {y2}"), new Point(x2, y2), new Vector(0, down ? 1 : -1));
+        return (
+            I($"M {x1} {y1} C {x1} {y1 + dd}, {x2} {y2 - dd}, {x2} {y2}"),
+            new Point(x2, y2),
+            new Vector(0, down ? 1 : -1)
+        );
     }
 
     private void DrawLines(DrawingContext context)
@@ -767,7 +827,8 @@ public sealed class DependencyMap : Panel
         {
             return;
         }
-        var edges = m.Drawn.Where(e => _pos.ContainsKey(e.From) && _pos.ContainsKey(e.To))
+        var edges = m
+            .Drawn.Where(e => _pos.ContainsKey(e.From) && _pos.ContainsKey(e.To))
             .Select(e => (Edge: e, Class: EdgeClass(e)))
             .OrderBy(x => x.Class is "uses" or "usedby" ? 1 : 0)
             .ToArray();
@@ -797,7 +858,8 @@ public sealed class DependencyMap : Panel
                 Arrow(context, brush, new Point(b.X, ly), new Vector(1, 0), 9, (Cable / 2) + 4);
                 continue;
             }
-            var ys = m.Drawn.Where(e => e.To == id && _pos.ContainsKey(e.From) && _pos[e.From].Y < b.Y)
+            var ys = m
+                .Drawn.Where(e => e.To == id && _pos.ContainsKey(e.From) && _pos[e.From].Y < b.Y)
                 .Select(e => _pos[e.From].Y + (NodeHeight / 2))
                 .Order()
                 .ToArray();
@@ -809,7 +871,14 @@ public sealed class DependencyMap : Panel
         }
     }
 
-    private static void Arrow(DrawingContext context, IBrush brush, Point tip, Vector direction, double length, double half = 4)
+    private static void Arrow(
+        DrawingContext context,
+        IBrush brush,
+        Point tip,
+        Vector direction,
+        double length,
+        double half = 4
+    )
     {
         var back = new Point(tip.X - (direction.X * length), tip.Y - (direction.Y * length));
         var normal = new Vector(-direction.Y, direction.X) * half;
@@ -832,7 +901,8 @@ public sealed class DependencyMap : Panel
             "usedby" => "CConvention",
             _ => "Axis",
         };
-        var brush = this.TryFindResource(key, ActualThemeVariant, out var value) && value is IBrush b ? b : Brushes.Gray;
+        var brush =
+            this.TryFindResource(key, ActualThemeVariant, out var value) && value is IBrush b ? b : Brushes.Gray;
         return cls is "dim" && brush is ISolidColorBrush solid ? new SolidColorBrush(solid.Color, 0.25) : brush;
     }
 

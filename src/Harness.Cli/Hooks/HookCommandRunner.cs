@@ -23,31 +23,27 @@ internal sealed class HookCommandRunner(TextWriter output, CliErrorOutput error,
     private readonly ClientPaths _paths = ClientPaths.Current();
 
     public Task<int> RunAsync(string verb, HookOptions settings, CancellationToken token) =>
-        GuardAsync(
-            "hooks " + verb,
-            async () =>
+        GuardAsync("hooks " + verb, async () =>
+        {
+            var defaultKind = verb is "status" ? "all" : "git";
+            var kinds = Kinds(settings.Kind.Length is 0 ? defaultKind : settings.Kind);
+            var code = 0;
+            foreach (var kind in kinds)
             {
-                var defaultKind = verb is "status" ? "all" : "git";
-                var kinds = Kinds(settings.Kind.Length is 0 ? defaultKind : settings.Kind);
-                var code = 0;
-                foreach (var kind in kinds)
+                var result = await GuardAsync("hooks " + verb + " (" + kind + ")", () =>
+                    kind is "git" ? GitAsync(verb, settings, token) : ClientAsync(verb, kind, settings, token)
+                );
+                if (result is not 0)
                 {
-                    var result = await GuardAsync(
-                        "hooks " + verb + " (" + kind + ")",
-                        () => kind is "git" ? GitAsync(verb, settings, token) : ClientAsync(verb, kind, settings, token)
-                    );
-                    if (result is not 0)
-                    {
-                        code = result;
-                    }
+                    code = result;
                 }
-                if (settings.DryRun)
-                {
-                    await output.WriteLineAsync("\nDry run: nothing was written.", CancellationToken.None);
-                }
-                return code;
             }
-        );
+            if (settings.DryRun)
+            {
+                await output.WriteLineAsync("\nDry run: nothing was written.", CancellationToken.None);
+            }
+            return code;
+        });
 
     private static string[] Kinds(string kind)
     {
@@ -186,55 +182,50 @@ internal sealed class HookCommandRunner(TextWriter output, CliErrorOutput error,
     }
 
     public Task<int> CompletionAsync(string verb, CompletionSettings settings, CancellationToken token) =>
-        GuardAsync(
-            "completion",
-            async () =>
+        GuardAsync("completion", async () =>
+        {
+            var manager = new CompletionManager(_paths.Home);
+            if (verb is "status")
             {
-                var manager = new CompletionManager(_paths.Home);
-                if (verb is "status")
+                foreach (var shell in await manager.OfferedAsync(token))
                 {
-                    foreach (var shell in await manager.OfferedAsync(token))
-                    {
-                        var path = await manager.TargetAsync(shell, token);
-                        var state = CompletionManager.Installed(shell, path) ? "installed" : "not installed";
-                        await output.WriteLineAsync(
-                            $"{shell, -5} {state, -14} {path}"
-                                + (shell == CompletionManager.Detect() ? " (your shell)" : ""),
-                            CancellationToken.None
-                        );
-                    }
-                    return 0;
+                    var path = await manager.TargetAsync(shell, token);
+                    var state = CompletionManager.Installed(shell, path) ? "installed" : "not installed";
+                    await output.WriteLineAsync(
+                        $"{shell, -5} {state, -14} {path}"
+                            + (shell == CompletionManager.Detect() ? " (your shell)" : ""),
+                        CancellationToken.None
+                    );
                 }
-                var chosen = settings.Shell.Length > 0 ? settings.Shell : CompletionManager.Detect();
-                if (chosen.Length is 0)
-                {
-                    throw new ArgumentException("cannot tell the shell from $SHELL; pass --shell zsh|bash|fish|pwsh");
-                }
-                var target = await manager.TargetAsync(chosen, token);
-                var change = CompletionManager.Set(chosen, target, verb is "install");
-                var message = (change.Writes, chosen, verb) switch
-                {
-                    (false, _, "install") => "already installed",
-                    (false, _, _) => "not installed",
-                    (true, "fish", "install") => "wrote " + target,
-                    (true, "fish", _) => "removed " + target,
-                    (true, _, "install") => "added a block to " + target,
-                    _ => "removed the block from " + target,
-                };
-                await output.WriteLineAsync(chosen + ": " + message, CancellationToken.None);
                 return 0;
             }
-        );
+            var chosen = settings.Shell.Length > 0 ? settings.Shell : CompletionManager.Detect();
+            if (chosen.Length is 0)
+            {
+                throw new ArgumentException("cannot tell the shell from $SHELL; pass --shell zsh|bash|fish|pwsh");
+            }
+            var target = await manager.TargetAsync(chosen, token);
+            var change = CompletionManager.Set(chosen, target, verb is "install");
+            var message = (change.Writes, chosen, verb) switch
+            {
+                (false, _, "install") => "already installed",
+                (false, _, _) => "not installed",
+                (true, "fish", "install") => "wrote " + target,
+                (true, "fish", _) => "removed " + target,
+                (true, _, "install") => "added a block to " + target,
+                _ => "removed the block from " + target,
+            };
+            await output.WriteLineAsync(chosen + ": " + message, CancellationToken.None);
+            return 0;
+        });
 
     public Task<int> ChooseAsync(HookOptions settings, CancellationToken token) =>
-        GuardAsync(
-            "hooks",
-            async () =>
-                await terminal.RunAsync(
-                    new SetupWizard("harness hooks", [await HookStepAsync(settings.Project, token, settings.Scope)]),
-                    output,
-                    token
-                )
+        GuardAsync("hooks", async () =>
+            await terminal.RunAsync(
+                new SetupWizard("harness hooks", [await HookStepAsync(settings.Project, token, settings.Scope)]),
+                output,
+                token
+            )
         );
 
     public async Task<SetupStep> HookStepAsync(string directory, CancellationToken token, string scope = "user")
@@ -251,12 +242,8 @@ internal sealed class HookCommandRunner(TextWriter output, CliErrorOutput error,
             root = repository.Root;
             var hooks = await GitHooks.ForAsync(repository, token);
             items.Add(
-                new(
-                    "Git sync",
-                    hooks.DirectoryPath,
-                    hooks.Status().All(c => c.Action is "unchanged"),
-                    install =>
-                        RunAsync(install ? "install" : "uninstall", new() { Kind = "git", Project = directory }, token)
+                new("Git sync", hooks.DirectoryPath, hooks.Status().All(c => c.Action is "unchanged"), install =>
+                    RunAsync(install ? "install" : "uninstall", new() { Kind = "git", Project = directory }, token)
                 )
             );
         }
@@ -305,11 +292,8 @@ internal sealed class HookCommandRunner(TextWriter output, CliErrorOutput error,
             var path = await manager.TargetAsync(shell, token);
             var selected = shell;
             items.Add(
-                new(
-                    shell,
-                    path,
-                    CompletionManager.Installed(shell, path),
-                    install => CompletionAsync(install ? "install" : "uninstall", new() { Shell = selected }, token)
+                new(shell, path, CompletionManager.Installed(shell, path), install =>
+                    CompletionAsync(install ? "install" : "uninstall", new() { Shell = selected }, token)
                 )
             );
         }

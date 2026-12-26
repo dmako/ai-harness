@@ -105,12 +105,10 @@ public sealed partial class ClientConfiguration(ClientPaths paths)
 
     private static string Expand(string command, string home)
     {
-        var expanded = Variables.Replace(
-            command,
-            match =>
-                Environment.GetEnvironmentVariable(match.Groups[1].Value) is { Length: > 0 } value
-                    ? value
-                    : match.Groups[2].Value
+        var expanded = Variables.Replace(command, match =>
+            Environment.GetEnvironmentVariable(match.Groups[1].Value) is { Length: > 0 } value
+                ? value
+                : match.Groups[2].Value
         );
         return expanded.StartsWith("~/", StringComparison.Ordinal) ? Path.Combine(home, expanded[2..]) : expanded;
     }

@@ -204,7 +204,11 @@ internal sealed class UpdateCommand(
         List<string> lines = [];
         foreach (var group in groups)
         {
-            foreach (var item in (group["items"] as System.Text.Json.Nodes.JsonArray ?? []).OfType<System.Text.Json.Nodes.JsonObject>())
+            foreach (
+                var item in (
+                    group["items"] as System.Text.Json.Nodes.JsonArray ?? []
+                ).OfType<System.Text.Json.Nodes.JsonObject>()
+            )
             {
                 var state = item["state"]?.GetValue<string>() ?? "";
                 var line = $"{item["target"]?.GetValue<string>()}: {item["detail"]?.GetValue<string>()}";

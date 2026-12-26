@@ -26,7 +26,11 @@ public sealed record ResultKey(string Result, string Brush, string Label)
     public static IReadOnlyList<ResultKey> Ordered(IEnumerable<string> results)
     {
         var present = results.ToHashSet(StringComparer.Ordinal);
-        return [.. Known.Where(k => present.Contains(k.Result)), .. present.Where(r => Known.All(k => k.Result != r)).Order(StringComparer.Ordinal).Select(Of)];
+        return
+        [
+            .. Known.Where(k => present.Contains(k.Result)),
+            .. present.Where(r => Known.All(k => k.Result != r)).Order(StringComparer.Ordinal).Select(Of),
+        ];
     }
 
     public bool Bad => Result is "error" or "timeout" or "not_found";
@@ -41,7 +45,10 @@ public sealed record ProviderKindRow(ProviderKindStat Stat)
     public string ResultsLine =>
         string.Join(
             " · ",
-            ResultKey.Ordered(Stat.Results.Keys).Where(k => Stat.Results.GetValueOrDefault(k.Result) > 0).Select(k => $"{Stat.Results[k.Result]} {k.Label}")
+            ResultKey
+                .Ordered(Stat.Results.Keys)
+                .Where(k => Stat.Results.GetValueOrDefault(k.Result) > 0)
+                .Select(k => $"{Stat.Results[k.Result]} {k.Label}")
         );
 
     public string Timing =>
@@ -67,7 +74,9 @@ public sealed record ProviderCallRow(ProviderCall Call)
     public string Kind => ProviderStatsViewModel.KindName(Call.Kind);
     public string Query => Call.Query.Length > 0 ? Call.Query : "—";
     public ResultKey Key => ResultKey.Of(Call.Result);
-    public string Outcome => $"{Key.Label} · {ProviderStatsViewModel.Ms(Call.DurationMs)}" + (Call.Items > 0 ? $" · {Shell.Plural(Call.Items, "item")}" : "");
+    public string Outcome =>
+        $"{Key.Label} · {ProviderStatsViewModel.Ms(Call.DurationMs)}"
+        + (Call.Items > 0 ? $" · {Shell.Plural(Call.Items, "item")}" : "");
     public bool Bad => Key.Bad;
     public bool HasError => Call.Error is { Length: > 0 };
 }
@@ -83,7 +92,8 @@ public sealed record KindFilter(string Kind, string Label)
 /// card: per query type its calls, results, durations and last call; the agents' questions apart from the calls harness
 /// makes itself; calls per day stacked by result, for one query type or all; the recent calls. Loaded when opened.
 /// </summary>
-public sealed partial class ProviderStatsViewModel(UiServices services, string projectId, string provider, int days) : ObservableObject
+public sealed partial class ProviderStatsViewModel(UiServices services, string projectId, string provider, int days)
+    : ObservableObject
 {
     private const string Internal = "harness:";
     private ProviderStatsAnswer? _answer;
@@ -146,10 +156,14 @@ public sealed partial class ProviderStatsViewModel(UiServices services, string p
     }
 
     public static string Ms(long ms) =>
-        ms >= 10_000 ? (ms / 1000.0).ToString("0.#", CultureInfo.InvariantCulture) + " s" : ms.ToString(CultureInfo.InvariantCulture) + " ms";
+        ms >= 10_000
+            ? (ms / 1000.0).ToString("0.#", CultureInfo.InvariantCulture) + " s"
+            : ms.ToString(CultureInfo.InvariantCulture) + " ms";
 
     public static string Bytes(long bytes) =>
-        bytes >= 1024 ? (bytes / 1024.0).ToString("0.#", CultureInfo.InvariantCulture) + " KB" : bytes.ToString(CultureInfo.InvariantCulture) + " B";
+        bytes >= 1024
+            ? (bytes / 1024.0).ToString("0.#", CultureInfo.InvariantCulture) + " KB"
+            : bytes.ToString(CultureInfo.InvariantCulture) + " B";
 
     /// <summary>Asks for the statistics once; a failure says why and is asked again on the next opening.</summary>
     public async Task LoadAsync()
@@ -189,7 +203,12 @@ public sealed partial class ProviderStatsViewModel(UiServices services, string p
         Sampled =
             HasCalls
             && answer.SampledSince is { } since
-            && DateTimeOffset.TryParse(since, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var oldest)
+            && DateTimeOffset.TryParse(
+                since,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal,
+                out var oldest
+            )
             && oldest > start.AddDays(1)
                 ? $"Durations and recent calls come from the calls kept since {oldest.ToLocalTime():MMM d}; the counts cover the whole {answer.Days} days."
                 : null;
@@ -215,7 +234,9 @@ public sealed partial class ProviderStatsViewModel(UiServices services, string p
         var series = answer.Series.Where(s => kind.Length is 0 || s.Kind == kind).ToArray();
         var order = ResultKey.Ordered(answer.Results.Concat(series.Select(s => s.Result)));
         var today = DateTime.UtcNow.Date;
-        var byDay = series.GroupBy(s => s.Day, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal);
+        var byDay = series
+            .GroupBy(s => s.Day, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal);
         var bars = new List<StackedDay>();
         for (var day = today.AddDays(1 - answer.Days); day <= today; day = day.AddDays(1))
         {
@@ -224,10 +245,20 @@ public sealed partial class ProviderStatsViewModel(UiServices services, string p
             var segments = order
                 .Select(r => new DaySegment(r.Brush, counts.Where(c => c.Result == r.Result).Sum(c => c.Calls)))
                 .ToArray();
-            var parts = order.Zip(segments).Where(p => p.Second.Calls > 0).Select(p => $"{p.Second.Calls} {p.First.Label}");
+            var parts = order
+                .Zip(segments)
+                .Where(p => p.Second.Calls > 0)
+                .Select(p => $"{p.Second.Calls} {p.First.Label}");
             var total = segments.Sum(s => s.Calls);
             var label = day.ToString("MMM d", CultureInfo.InvariantCulture);
-            bars.Add(new StackedDay(segments, total is 0 ? $"{label}: no calls" : $"{label}: {Shell.Plural(total, "call")} ({string.Join(", ", parts)})"));
+            bars.Add(
+                new StackedDay(
+                    segments,
+                    total is 0
+                        ? $"{label}: no calls"
+                        : $"{label}: {Shell.Plural(total, "call")} ({string.Join(", ", parts)})"
+                )
+            );
         }
 
         Bars = bars;

@@ -53,19 +53,13 @@ public static class HarnessJson
         JsonSerializer.Deserialize(json, TypeInfo<T>(options));
 
     private static JsonSerializerOptions Options(JsonSerializerOptions? options) =>
-        OptionsCache.GetValue(
-            options ?? Defaults,
-            original =>
-            {
-                var copy = new JsonSerializerOptions(original)
-                {
-                    TypeInfoResolver = original.TypeInfoResolver ?? Resolver,
-                };
-                copy.Converters.Insert(0, new WireValueConverter());
-                copy.MakeReadOnly();
-                return copy;
-            }
-        );
+        OptionsCache.GetValue(options ?? Defaults, original =>
+        {
+            var copy = new JsonSerializerOptions(original) { TypeInfoResolver = original.TypeInfoResolver ?? Resolver };
+            copy.Converters.Insert(0, new WireValueConverter());
+            copy.MakeReadOnly();
+            return copy;
+        });
 
     private sealed class GeneratedResolver : IJsonTypeInfoResolver
     {

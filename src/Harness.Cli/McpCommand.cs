@@ -85,27 +85,23 @@ internal sealed class McpCommand(
         };
         await using var workspace = new WorkspaceTools(
             session,
-            membership => new WorkspaceSearchSession(
-                membership,
-                providers,
-                (member, deep) =>
-                {
-                    var configuration = ConfigurationLoader.LoadFiles(
-                        lifecycle.GlobalConfigurationPath,
-                        ConfigurationPaths.ProjectPath(member.Root)
-                    );
-                    return ConfiguredProviders.Build(
-                        configuration.Value.Providers,
-                        member.Root,
-                        new ProviderProcessFactory(),
-                        light: !deep,
-                        detectedLanguages: deep ? ProviderRouting.DetectLanguages(member.Root) : null,
-                        builtInSearch: true,
-                        observations: observations,
-                        packages: BuiltInPackages.Factory(lifecycle, member.Root, configuration.Value)
-                    );
-                }
-            ),
+            membership => new WorkspaceSearchSession(membership, providers, (member, deep) =>
+            {
+                var configuration = ConfigurationLoader.LoadFiles(
+                    lifecycle.GlobalConfigurationPath,
+                    ConfigurationPaths.ProjectPath(member.Root)
+                );
+                return ConfiguredProviders.Build(
+                    configuration.Value.Providers,
+                    member.Root,
+                    new ProviderProcessFactory(),
+                    light: !deep,
+                    detectedLanguages: deep ? ProviderRouting.DetectLanguages(member.Root) : null,
+                    builtInSearch: true,
+                    observations: observations,
+                    packages: BuiltInPackages.Factory(lifecycle, member.Root, configuration.Value)
+                );
+            }),
             providers,
             session
         );

@@ -45,7 +45,12 @@ public sealed class UiFixtureShapeTests
         await PostAsync(
             server,
             "/api/workspaces",
-            new JsonObject { ["name"] = "main", ["title"] = "Main workspace", ["project_ids"] = new JsonArray(id) }
+            new JsonObject
+            {
+                ["name"] = "main",
+                ["title"] = "Main workspace",
+                ["project_ids"] = new JsonArray(id),
+            }
         );
         await KnowledgeAsync(server);
         await MachineAsync(server);
@@ -58,9 +63,11 @@ public sealed class UiFixtureShapeTests
         {
             var route = "/" + Path.GetRelativePath(FixtureFolder, file).Replace('\\', '/')[..^".json".Length];
             // {id} is the project, {task} a task of it; a route that needs a query gets one
-            var path = route.Replace("{id}", id, StringComparison.Ordinal).Replace("{task}", "TASK-0001", StringComparison.Ordinal)
-                    .Replace("{slug}", "guide", StringComparison.Ordinal)
-                + Queries.GetValueOrDefault(route, "");
+            var path =
+                route
+                    .Replace("{id}", id, StringComparison.Ordinal)
+                    .Replace("{task}", "TASK-0001", StringComparison.Ordinal)
+                    .Replace("{slug}", "guide", StringComparison.Ordinal) + Queries.GetValueOrDefault(route, "");
             var answer = await server.Client.GetStringAsync(path, Token);
             var served = Paths(JsonNode.Parse(answer));
             problems.AddRange(
@@ -74,9 +81,9 @@ public sealed class UiFixtureShapeTests
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 await File.WriteAllTextAsync(
                     target,
-                    JsonNode.Parse(answer.Replace(id, "prj_fixture", StringComparison.Ordinal))!.ToJsonString(
-                        new System.Text.Json.JsonSerializerOptions { WriteIndented = true }
-                    ),
+                    JsonNode
+                        .Parse(answer.Replace(id, "prj_fixture", StringComparison.Ordinal))!
+                        .ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }),
                     Token
                 );
             }
@@ -90,21 +97,41 @@ public sealed class UiFixtureShapeTests
     /// </summary>
     internal static async Task CodeAsync(SyncFixture fixture)
     {
-        fixture.Write("Fixture.slnx", "<Solution>\n  <Project Path=\"src/Fixture.Core/Fixture.Core.csproj\" />\n  <Project Path=\"src/Fixture.App/Fixture.App.csproj\" />\n  <Project Path=\"test/Fixture.Tests/Fixture.Tests.csproj\" />\n</Solution>\n");
-        fixture.Write("src/Fixture.Core/Fixture.Core.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>\n  <ItemGroup><PackageReference Include=\"Newtonsoft.Json\" Version=\"13.0.1\" /></ItemGroup>\n</Project>\n");
-        fixture.Write("src/Fixture.App/Fixture.App.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>\n  <ItemGroup><ProjectReference Include=\"../Fixture.Core/Fixture.Core.csproj\" /></ItemGroup>\n</Project>\n");
-        fixture.Write("test/Fixture.Tests/Fixture.Tests.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>\n  <ItemGroup><ProjectReference Include=\"../../src/Fixture.App/Fixture.App.csproj\" /></ItemGroup>\n</Project>\n");
+        fixture.Write(
+            "Fixture.slnx",
+            "<Solution>\n  <Project Path=\"src/Fixture.Core/Fixture.Core.csproj\" />\n  <Project Path=\"src/Fixture.App/Fixture.App.csproj\" />\n  <Project Path=\"test/Fixture.Tests/Fixture.Tests.csproj\" />\n</Solution>\n"
+        );
+        fixture.Write(
+            "src/Fixture.Core/Fixture.Core.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>\n  <ItemGroup><PackageReference Include=\"Newtonsoft.Json\" Version=\"13.0.1\" /></ItemGroup>\n</Project>\n"
+        );
+        fixture.Write(
+            "src/Fixture.App/Fixture.App.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>\n  <ItemGroup><ProjectReference Include=\"../Fixture.Core/Fixture.Core.csproj\" /></ItemGroup>\n</Project>\n"
+        );
+        fixture.Write(
+            "test/Fixture.Tests/Fixture.Tests.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>\n  <ItemGroup><ProjectReference Include=\"../../src/Fixture.App/Fixture.App.csproj\" /></ItemGroup>\n</Project>\n"
+        );
         fixture.Write("src/Fixture.Core/Rules.cs", Rules(4));
-        fixture.Write("src/Fixture.App/Program.cs", "namespace Fixture.App;\n\npublic static class Program\n{\n    public static int Main(string[] args) => Fixture.Core.Rules.Grade(args.Length);\n}\n");
+        fixture.Write(
+            "src/Fixture.App/Program.cs",
+            "namespace Fixture.App;\n\npublic static class Program\n{\n    public static int Main(string[] args) => Fixture.Core.Rules.Grade(args.Length);\n}\n"
+        );
         await fixture.CommitAsync("a small solution");
         fixture.Write("src/Fixture.Core/Rules.cs", Rules(14));
-        fixture.Write("src/Fixture.App/Program.cs", "namespace Fixture.App;\n\npublic static class Program\n{\n    public static int Main(string[] args) => Fixture.Core.Rules.Grade(args.Length + 1);\n}\n");
+        fixture.Write(
+            "src/Fixture.App/Program.cs",
+            "namespace Fixture.App;\n\npublic static class Program\n{\n    public static int Main(string[] args) => Fixture.Core.Rules.Grade(args.Length + 1);\n}\n"
+        );
         await fixture.CommitAsync("more rules");
     }
 
     private static string Rules(int branches)
     {
-        var body = string.Concat(Enumerable.Range(1, branches).Select(i => $"        if (score == {i}) {{ return {i * 10}; }}\n"));
+        var body = string.Concat(
+            Enumerable.Range(1, branches).Select(i => $"        if (score == {i}) {{ return {i * 10}; }}\n")
+        );
         return $"namespace Fixture.Core;\n\npublic static class Rules\n{{\n    public static int Grade(int score)\n    {{\n{body}        return 0;\n    }}\n}}\n";
     }
 
@@ -140,7 +167,8 @@ public sealed class UiFixtureShapeTests
         ["/api/knowledge"] = "?level=user",
         ["/api/search"] = "?q=fixture",
         ["/api/projects/{id}/applies"] = "?scope=project",
-        ["/api/projects/{id}/memories"] = "?type=goal,constraint,decision,convention,warning,fact,open_question&limit=500&levels=1&inactive=1",
+        ["/api/projects/{id}/memories"] =
+            "?type=goal,constraint,decision,convention,warning,fact,open_question&limit=500&levels=1&inactive=1",
     };
 
     /// <summary>Knowledge at the wider levels: one for all the user's projects and one for the workspace.</summary>
@@ -149,12 +177,23 @@ public sealed class UiFixtureShapeTests
         await PostAsync(
             server,
             "/api/knowledge/memories",
-            new JsonObject { ["level"] = "user", ["type"] = "convention", ["content"] = "Write commit messages as one line", ["source_ref"] = "review" }
+            new JsonObject
+            {
+                ["level"] = "user",
+                ["type"] = "convention",
+                ["content"] = "Write commit messages as one line",
+                ["source_ref"] = "review",
+            }
         );
         await PostAsync(
             server,
             "/api/knowledge/memories",
-            new JsonObject { ["level"] = "workspace:main", ["type"] = "decision", ["content"] = "The workspace ships together" }
+            new JsonObject
+            {
+                ["level"] = "workspace:main",
+                ["type"] = "decision",
+                ["content"] = "The workspace ships together",
+            }
         );
     }
 
@@ -249,7 +288,14 @@ public sealed class UiFixtureShapeTests
         var tasks = new TaskStore(database);
         tasks.ImportBlueprints(
             [
-                new("BP-009", "V13 Features and bugfixes", "Ship v13", ["Released", "Documented"], "- one\n- two", Color: "yellow"),
+                new(
+                    "BP-009",
+                    "V13 Features and bugfixes",
+                    "Ship v13",
+                    ["Released", "Documented"],
+                    "- one\n- two",
+                    Color: "yellow"
+                ),
                 new("BP-008", "V12", Color: "lime"),
             ],
             "test",
@@ -293,7 +339,15 @@ public sealed class UiFixtureShapeTests
         tasks.Claim("TASK-0003", new("claude-code"), cancellationToken: Token);
         // a task waiting on another, and a proposal of each kind for the Inbox
         tasks.Import(
-            [new TaskDefinition { Id = "TASK-0004", Title = "Waits", Blueprint = "BP-009", DependsOn = ["TASK-0001"] }],
+            [
+                new TaskDefinition
+                {
+                    Id = "TASK-0004",
+                    Title = "Waits",
+                    Blueprint = "BP-009",
+                    DependsOn = ["TASK-0001"],
+                },
+            ],
             "test",
             cancellationToken: Token
         );
@@ -311,7 +365,13 @@ public sealed class UiFixtureShapeTests
             "agent:test",
             Token
         );
-        tasks.ProposeBlueprint("", new("", "Proposed blueprint", "Its goal", ["Done when shipped"], "a note"), "why", "agent:test", Token);
+        tasks.ProposeBlueprint(
+            "",
+            new("", "Proposed blueprint", "Its goal", ["Done when shipped"], "a note"),
+            "why",
+            "agent:test",
+            Token
+        );
         // knowledge: one stated by the author, one an agent recorded for a path, one corrected, and a proposal
         // resembling the first
         var memories = new MemoryStore(database);
@@ -335,9 +395,23 @@ public sealed class UiFixtureShapeTests
             Token
         );
         var old = memories.Put(new() { Type = "warning", Content = "The old warning" }, Token).Memory!;
-        memories.Supersede(old.Id, new() { Type = "warning", Content = "The corrected warning", SupersedeReason = "clearer" }, Token);
+        memories.Supersede(
+            old.Id,
+            new()
+            {
+                Type = "warning",
+                Content = "The corrected warning",
+                SupersedeReason = "clearer",
+            },
+            Token
+        );
         memories.Propose(
-            new("decision", "Live updates use Server-Sent Events, not WebSocket", Source: new("agent", "src/LiveUpdates.cs", "agent:test"), Rationale: "seen in the code"),
+            new(
+                "decision",
+                "Live updates use Server-Sent Events, not WebSocket",
+                Source: new("agent", "src/LiveUpdates.cs", "agent:test"),
+                Rationale: "seen in the code"
+            ),
             Token
         );
         new FindingStore(database).Propose(

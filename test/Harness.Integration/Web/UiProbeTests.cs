@@ -36,7 +36,8 @@ public sealed class UiProbeTests
         using var handler = UiProbe.CreateHandler();
         using var client = new HttpClient(handler, disposeHandler: false) { BaseAddress = address };
 
-        JsonNode.Parse(await client.GetStringAsync(UiProbe.Endpoint, Token))!
+        JsonNode
+            .Parse(await client.GetStringAsync(UiProbe.Endpoint, Token))!
             .ToJsonString()
             .Should()
             .Be("""{"app":"harness ui","version":"1.2"}""");

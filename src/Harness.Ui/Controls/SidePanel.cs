@@ -14,25 +14,39 @@ public sealed class SidePanel : AvaloniaObject
     /// <summary>Narrower than this, the panel goes under the map.</summary>
     public const double Narrow = 720;
 
-    public static readonly AttachedProperty<bool> FollowsProperty = AvaloniaProperty.RegisterAttached<SidePanel, Grid, bool>("Follows");
+    public static readonly AttachedProperty<bool> FollowsProperty = AvaloniaProperty.RegisterAttached<
+        SidePanel,
+        Grid,
+        bool
+    >("Follows");
 
     /// <summary>The space between the map and the panel beside it.</summary>
-    public static readonly AttachedProperty<double> GapProperty = AvaloniaProperty.RegisterAttached<SidePanel, Grid, double>("Gap");
+    public static readonly AttachedProperty<double> GapProperty = AvaloniaProperty.RegisterAttached<
+        SidePanel,
+        Grid,
+        double
+    >("Gap");
 
-    private static readonly AttachedProperty<double> WideProperty = AvaloniaProperty.RegisterAttached<SidePanel, Control, double>("Wide", double.NaN);
+    private static readonly AttachedProperty<double> WideProperty = AvaloniaProperty.RegisterAttached<
+        SidePanel,
+        Control,
+        double
+    >("Wide", double.NaN);
 
     static SidePanel() =>
-        FollowsProperty.Changed.AddClassHandler<Grid>((grid, e) =>
-        {
-            if (e.NewValue is true)
+        FollowsProperty.Changed.AddClassHandler<Grid>(
+            (grid, e) =>
             {
-                grid.SizeChanged += Place;
+                if (e.NewValue is true)
+                {
+                    grid.SizeChanged += Place;
+                }
+                else
+                {
+                    grid.SizeChanged -= Place;
+                }
             }
-            else
-            {
-                grid.SizeChanged -= Place;
-            }
-        });
+        );
 
     private SidePanel() { }
 

@@ -307,8 +307,8 @@ public static class FindingsTools
                 e = e[(colon + 2)..];
             }
 
-            var file =
-                e.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Split(':')[0] ?? "";
+            var file = e.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Split(':')[0]
+                ?? "";
             return Under(file);
         });
     }

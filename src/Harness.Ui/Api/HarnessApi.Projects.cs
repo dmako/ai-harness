@@ -18,5 +18,4 @@ public sealed partial class HarnessApi
     /// <summary>The workspaces at once, waiting for no project's state.</summary>
     public async Task<IReadOnlyList<WorkspaceInfo>> KnownWorkspacesAsync(CancellationToken token) =>
         (await GetAsync("api/workspaces?wait=0", UiJsonContext.Default.WorkspaceList, token)).Workspaces;
-
 }

@@ -322,68 +322,65 @@ public sealed class CloneEvidenceTests
         findings.Should().Contain(finding => finding.Kind == "duplicate");
         await using var registry = new ProviderRegistry();
         registry.Register(
-            new Providers.ProviderRegistryTests.Fake(
-                "pairs",
-                [Capabilities.ArchDuplicates],
-                execute: (_, _) =>
-                    Task.FromResult(
-                        new ProviderResult
-                        {
-                            Items =
-                            [
-                                new()
-                                {
-                                    Path = "src/a.cs",
-                                    Name = "Read",
-                                    Related = new("Read", "src/b.cs"),
-                                    Provider = "pairs",
-                                    Tool = "fixture",
-                                    Confidence = 0.95,
-                                },
-                                new()
-                                {
-                                    Path = "src/b.cs",
-                                    Name = "Read",
-                                    Related = new("Read", "src/a.cs"),
-                                    Provider = "pairs",
-                                    Tool = "fixture",
-                                    Confidence = 0.95,
-                                },
-                                new()
-                                {
-                                    Path = "src/a.cs",
-                                    Name = "Read",
-                                    Related = new("Read", "src/c.cs"),
-                                    Provider = "pairs",
-                                    Tool = "fixture",
-                                    Confidence = 0.95,
-                                },
-                                new()
-                                {
-                                    Path = "src/a.py",
-                                    Name = "read",
-                                    Related = new("read", "src/b.py"),
-                                    Provider = "pairs",
-                                    Tool = "fixture",
-                                    Confidence = 0.95,
-                                },
-                                new()
-                                {
-                                    Path = "test/a.cs",
-                                    Name = "Read",
-                                    Related = new("Read", "test/b.cs"),
-                                    Provider = "pairs",
-                                },
-                                new()
-                                {
-                                    Path = "src/a.g.cs",
-                                    Name = "Read",
-                                    Related = new("Read", "src/b.cs"),
-                                    Provider = "pairs",
-                                },
-                            ],
-                        }
-                    )
+            new Providers.ProviderRegistryTests.Fake("pairs", [Capabilities.ArchDuplicates], execute: (_, _) =>
+                Task.FromResult(
+                    new ProviderResult
+                    {
+                        Items =
+                        [
+                            new()
+                            {
+                                Path = "src/a.cs",
+                                Name = "Read",
+                                Related = new("Read", "src/b.cs"),
+                                Provider = "pairs",
+                                Tool = "fixture",
+                                Confidence = 0.95,
+                            },
+                            new()
+                            {
+                                Path = "src/b.cs",
+                                Name = "Read",
+                                Related = new("Read", "src/a.cs"),
+                                Provider = "pairs",
+                                Tool = "fixture",
+                                Confidence = 0.95,
+                            },
+                            new()
+                            {
+                                Path = "src/a.cs",
+                                Name = "Read",
+                                Related = new("Read", "src/c.cs"),
+                                Provider = "pairs",
+                                Tool = "fixture",
+                                Confidence = 0.95,
+                            },
+                            new()
+                            {
+                                Path = "src/a.py",
+                                Name = "read",
+                                Related = new("read", "src/b.py"),
+                                Provider = "pairs",
+                                Tool = "fixture",
+                                Confidence = 0.95,
+                            },
+                            new()
+                            {
+                                Path = "test/a.cs",
+                                Name = "Read",
+                                Related = new("Read", "test/b.cs"),
+                                Provider = "pairs",
+                            },
+                            new()
+                            {
+                                Path = "src/a.g.cs",
+                                Name = "Read",
+                                Related = new("Read", "src/b.cs"),
+                                Provider = "pairs",
+                            },
+                        ],
+                    }
+                )
             )
         );
         var pairs = await RepeatedCodeReader.ProviderDuplicatesAsync(registry, Token);

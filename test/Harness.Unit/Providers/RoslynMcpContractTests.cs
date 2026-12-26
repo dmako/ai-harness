@@ -164,7 +164,9 @@ public sealed class RoslynMcpContractTests
             }
         }
 
-        Pack.Capabilities["code.impact"].Walk.Should().Be("code.callers", "impact walks the callers, not impact_analysis");
+        Pack.Capabilities["code.impact"]
+            .Walk.Should()
+            .Be("code.callers", "impact walks the callers, not impact_analysis");
     }
 
     [Fact]
@@ -192,7 +194,10 @@ public sealed class RoslynMcpContractTests
     }
 
     [Theory]
-    [InlineData("""{"error":true,"category":"Timeout","message":"The Request timer expired"}""", "The Request timer expired")]
+    [InlineData(
+        """{"error":true,"category":"Timeout","message":"The Request timer expired"}""",
+        "The Request timer expired"
+    )]
     [InlineData("""{"error":"no such workspace"}""", "no such workspace")]
     [InlineData("""{"error":{"message":"nested"}}""", "nested")]
     public void AToolErrorSaysTheServersMessageWhetherErrorIsTheMessageOrOnlyAFlag(string answer, string message)
@@ -203,7 +208,10 @@ public sealed class RoslynMcpContractTests
             Content = [new ModelContextProtocol.Protocol.TextContentBlock { Text = answer }],
         };
 
-        Harness.Providers.Mcp.McpMapping.ToolError("roslyn-backed-mcp", "workspace_load", result).Detail.Should().Be(message);
+        Harness
+            .Providers.Mcp.McpMapping.ToolError("roslyn-backed-mcp", "workspace_load", result)
+            .Detail.Should()
+            .Be(message);
     }
 
     [Fact]
@@ -225,27 +233,29 @@ public sealed class RoslynMcpContractTests
         var complexity = Pack.Complexity!;
         complexity.Tool.Should().Be("get_complexity_metrics");
         complexity.Args["workspaceId"].GetString().Should().Be("{load}");
-        complexity.Args["limit"].GetInt32().Should().Be(complexity.Limit, "a full answer is split at the limit it asks");
+        complexity
+            .Args["limit"]
+            .GetInt32()
+            .Should()
+            .Be(complexity.Limit, "a full answer is split at the limit it asks");
         complexity.Limit.Should().Be(1000, "5.5.0 (as 5.4.1) refuses a limit above 1000 and has no paging");
         complexity.Files.Should().Be("filePaths");
         complexity.Batch.Should().BeInRange(1, 40);
         Answers(complexity.Tool)
             .Should()
-            .Contain(
-                [
-                    complexity.Items,
-                    .. new[]
-                    {
-                        complexity.Path,
-                        complexity.Line,
-                        complexity.Name,
-                        complexity.Type,
-                        complexity.Kind,
-                        complexity.Value,
-                        complexity.Maintainability,
-                    }.Select(field => complexity.Items + "." + field),
-                ]
-            );
+            .Contain([
+                complexity.Items,
+                .. new[]
+                {
+                    complexity.Path,
+                    complexity.Line,
+                    complexity.Name,
+                    complexity.Type,
+                    complexity.Kind,
+                    complexity.Value,
+                    complexity.Maintainability,
+                }.Select(field => complexity.Items + "." + field),
+            ]);
     }
 
     [Fact]

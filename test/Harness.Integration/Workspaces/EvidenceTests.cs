@@ -30,15 +30,11 @@ public sealed class EvidenceTests
         WorkspaceMember[] members = [fixture.Members[0], fixture.Members[1], missing];
         var built = 0;
         await using var current = new ProviderRegistry();
-        await using var search = new WorkspaceSearchSession(
-            new(members[0], members),
-            current,
-            (_, _) =>
-            {
-                built++;
-                return new ProviderRegistry();
-            }
-        );
+        await using var search = new WorkspaceSearchSession(new(members[0], members), current, (_, _) =>
+        {
+            built++;
+            return new ProviderRegistry();
+        });
         var adoption = await search.AdoptionAsync("alpha", Token);
         built.Should().Be(0);
         adoption.Consumers.Should().ContainSingle().Which.Project.Should().Be("beta");

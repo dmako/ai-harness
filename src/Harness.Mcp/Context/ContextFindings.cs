@@ -159,9 +159,9 @@ internal static partial class ContextFindings
         }
 
         return files
-                .Where(file => file.StartsWith(area + "/", StringComparison.Ordinal))
-                .Order(StringComparer.Ordinal)
-                .FirstOrDefault()
+            .Where(file => file.StartsWith(area + "/", StringComparison.Ordinal))
+            .Order(StringComparer.Ordinal)
+            .FirstOrDefault()
             ?? "";
     }
 
@@ -185,8 +185,8 @@ internal static partial class ContextFindings
 
             evidence = evidence[(member.Length + 2)..];
         }
-        var file =
-            evidence.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Split(':')[0] ?? "";
+        var file = evidence.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Split(':')[0]
+            ?? "";
         return Path.GetExtension(file).Length > 0 ? file : "";
     }
 }

@@ -14,33 +14,29 @@ internal sealed partial class ScmCommandRunner
         GuardAsync("alias list", () => WriteAliasesAsync(settings));
 
     public Task<int> AliasAddAsync(ScmAliasSettings settings, CancellationToken token) =>
-        GuardAsync(
-            "alias add",
-            () => EditAliasesAsync(settings, aliases => ScmAliasEdits.Add(aliases, settings.Alias), "Added", token)
+        GuardAsync("alias add", () =>
+            EditAliasesAsync(settings, aliases => ScmAliasEdits.Add(aliases, settings.Alias), "Added", token)
         );
 
     public Task<int> AliasSetAsync(ScmAliasSettings settings, CancellationToken token) =>
-        GuardAsync(
-            "alias set",
-            () =>
-                EditAliasesAsync(
-                    settings,
-                    aliases => ScmAliasEdits.Replace(aliases, settings.Alias, settings.Replacement),
-                    "Replaced",
-                    token
-                )
+        GuardAsync("alias set", () =>
+            EditAliasesAsync(
+                settings,
+                aliases => ScmAliasEdits.Replace(aliases, settings.Alias, settings.Replacement),
+                "Replaced",
+                token
+            )
         );
 
     public Task<int> AliasRemoveAsync(ScmAliasSettings settings, CancellationToken token) =>
-        GuardAsync(
-            "alias remove",
-            () => EditAliasesAsync(settings, aliases => ScmAliasEdits.Remove(aliases, settings.Alias), "Removed", token)
+        GuardAsync("alias remove", () =>
+            EditAliasesAsync(settings, aliases => ScmAliasEdits.Remove(aliases, settings.Alias), "Removed", token)
         );
 
     private async Task<int> WriteAliasesAsync(ScmNameSettings settings)
     {
-        var entry =
-            Store.Find(settings.Name) ?? throw new ScmConfigurationException($"No SCM is named '{settings.Name}'.");
+        var entry = Store.Find(settings.Name)
+            ?? throw new ScmConfigurationException($"No SCM is named '{settings.Name}'.");
         return await WriteAliasListAsync(settings, entry, null).ConfigureAwait(false);
     }
 

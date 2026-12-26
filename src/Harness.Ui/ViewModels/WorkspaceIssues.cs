@@ -11,9 +11,12 @@ namespace Harness.Ui.ViewModels;
 public static class Rollup
 {
     public static int Severity(RollupRow r) =>
-        (r.Levels.GetValueOrDefault("problem") * 10000) + (r.Levels.GetValueOrDefault("warn") * 100) + r.Levels.GetValueOrDefault("info");
+        (r.Levels.GetValueOrDefault("problem") * 10000)
+        + (r.Levels.GetValueOrDefault("warn") * 100)
+        + r.Levels.GetValueOrDefault("info");
 
-    public static int Total(RollupRow r) => r.Levels.GetValueOrDefault("problem") + r.Levels.GetValueOrDefault("warn") + r.Levels.GetValueOrDefault("info");
+    public static int Total(RollupRow r) =>
+        r.Levels.GetValueOrDefault("problem") + r.Levels.GetValueOrDefault("warn") + r.Levels.GetValueOrDefault("info");
 }
 
 /// <summary>A row of the findings rollup (app.js findingsRollup row): a member or what lies between them, and its open findings.</summary>
@@ -44,7 +47,11 @@ public sealed record RollupLine(RollupRow Row, string Href, int Most)
     public string Marks =>
         string.Join(
             " · ",
-            new[] { Row.Review > 0 ? $"{Row.Review} back for review" : null, Row.ByDesign > 0 ? $"{Row.ByDesign} by design" : null }.OfType<string>()
+            new[]
+            {
+                Row.Review > 0 ? $"{Row.Review} back for review" : null,
+                Row.ByDesign > 0 ? $"{Row.ByDesign} by design" : null,
+            }.OfType<string>()
         );
 
     public bool HasMarks => Marks.Length > 0;
@@ -55,7 +62,8 @@ public sealed record RollupLine(RollupRow Row, string Href, int Most)
 /// The findings rollup (app.js findingsRollup): the open findings per member, the worst first, then between them (the
 /// services' calls, the code repeated across them), as each one's last sync recorded them.
 /// </summary>
-public sealed partial class RollupSection(WorkspaceContext context) : SectionViewModel("Findings", null, ["sync", "findings", "levels"])
+public sealed partial class RollupSection(WorkspaceContext context)
+    : SectionViewModel("Findings", null, ["sync", "findings", "levels"])
 {
     public ObservableCollection<RollupLine> Members { get; } = [];
     public ObservableCollection<RollupLine> Between { get; } = [];
@@ -90,7 +98,11 @@ public static class IssueKinds
     public static readonly IReadOnlyList<(string Kind, string Label, string Why)> All =
     [
         ("cycle", "Cycles", "Projects that use each other's packages can't be changed or released on their own."),
-        ("local-copy", "Local copies", "Projects keeping their own copy of something a project they already use provides: the copies drift."),
+        (
+            "local-copy",
+            "Local copies",
+            "Projects keeping their own copy of something a project they already use provides: the copies drift."
+        ),
         ("duplicate", "Duplicates", "The same code in several projects, to be fixed and changed in each."),
         ("version-drift", "Version drift", "The same package at different versions in different projects."),
         ("hub", "Hubs", "Services many others depend on directly: their changes ripple."),
@@ -101,11 +113,16 @@ public static class IssueKinds
     public static string? Todo(string kind) =>
         kind switch
         {
-            "cycle" => "Find the dependency that points the wrong way and move what both need into a shared library, or turn the call into an event or an API call.",
-            "local-copy" => "Replace the copy with the provided type (or derive from it, if the project needs to adjust it), then delete the copy.",
-            "duplicate" => "If it is one concern, move it into a library the projects share; if the copies are meant to differ, give them distinct names.",
-            "version-drift" => "Align the versions (a central package version file helps); start with different major versions.",
-            "hub" => "Decide whether it is a shared library (then version and publish it as one) or a service (then talk to it through an API, not its packages).",
+            "cycle" =>
+                "Find the dependency that points the wrong way and move what both need into a shared library, or turn the call into an event or an API call.",
+            "local-copy" =>
+                "Replace the copy with the provided type (or derive from it, if the project needs to adjust it), then delete the copy.",
+            "duplicate" =>
+                "If it is one concern, move it into a library the projects share; if the copies are meant to differ, give them distinct names.",
+            "version-drift" =>
+                "Align the versions (a central package version file helps); start with different major versions.",
+            "hub" =>
+                "Decide whether it is a shared library (then version and publish it as one) or a service (then talk to it through an API, not its packages).",
             _ => null,
         };
 }
@@ -144,6 +161,7 @@ public sealed partial class IssueRow(DesignIssue issue) : ObservableObject
             OnPropertyChanged(name);
         }
     }
+
     public string Subject => Issue.Subject ?? Issue.Title;
     public string Summary => Issue.Summary ?? "";
     public string Icon => Findings.Icon(Issue.Level);
@@ -217,7 +235,10 @@ public sealed partial class DesignIssuesSection : SectionViewModel
 
     public bool IsEmpty => _all.Count is 0;
     public bool HasChips => Chips.Count > 1;
-    public string Okay => _only is null ? "✓ No design issues found between these projects." : "✓ Every package used by several members is at one version.";
+    public string Okay =>
+        _only is null
+            ? "✓ No design issues found between these projects."
+            : "✓ Every package used by several members is at one version.";
     public bool HasSelection => Selection is not null;
     public string? KindLabel => Selection is { } s ? IssueKinds.Label(s.Issue.Kind) : null;
     public string? Todo => Selection is { } s ? IssueKinds.Todo(s.Issue.Kind) : null;
@@ -237,7 +258,17 @@ public sealed partial class DesignIssuesSection : SectionViewModel
         Selection = row;
         Lists.Sync(Places, row.Issue.Evidence.Select(e => new IssuePlace(e)));
         Lists.Sync(Projects, row.Issue.Projects.Select(_context.Folder));
-        foreach (var name in new[] { nameof(HasSelection), nameof(KindLabel), nameof(Todo), nameof(HasTodo), nameof(HasPlaces), nameof(HasProjects) })
+        foreach (
+            var name in new[]
+            {
+                nameof(HasSelection),
+                nameof(KindLabel),
+                nameof(Todo),
+                nameof(HasTodo),
+                nameof(HasPlaces),
+                nameof(HasProjects),
+            }
+        )
         {
             OnPropertyChanged(name);
         }
@@ -245,8 +276,11 @@ public sealed partial class DesignIssuesSection : SectionViewModel
 
     protected override async Task LoadCoreAsync(CancellationToken token)
     {
-        var issues = (await _context.Services.Api.IssuesAsync(_context.Name, token)).Issues
-            .Where(x => x.Kind is not ("local-copy" or "duplicate") && (_only is null ? x.Kind is not "version-drift" : x.Kind == _only))
+        var issues = (await _context.Services.Api.IssuesAsync(_context.Name, token))
+            .Issues.Where(x =>
+                x.Kind is not ("local-copy" or "duplicate")
+                && (_only is null ? x.Kind is not "version-drift" : x.Kind == _only)
+            )
             .ToArray();
         // a row is kept by its issue (selected or not, its controls with it); only new issues get new rows
         var kept = new Dictionary<string, IssueRow>(StringComparer.Ordinal);
@@ -269,7 +303,10 @@ public sealed partial class DesignIssuesSection : SectionViewModel
         var levels = new[] { ("problem", "problem"), ("warn", "warning"), ("info", "note") };
         Counts = string.Join(
             " · ",
-            levels.Select(l => (Word: l.Item2, N: issues.Count(x => x.Level == l.Item1))).Where(x => x.N > 0).Select(x => Shell.Plural(x.N, x.Word))
+            levels
+                .Select(l => (Word: l.Item2, N: issues.Count(x => x.Level == l.Item1)))
+                .Where(x => x.N > 0)
+                .Select(x => Shell.Plural(x.N, x.Word))
         );
         // a kind's chip stays across reloads, on or off as the user left it
         _syncing = true;
@@ -301,7 +338,9 @@ public sealed partial class DesignIssuesSection : SectionViewModel
         var shown = _all.Where(r => !hidden.Contains(r.Issue.Kind)).ToArray();
         Lists.Sync(
             Groups,
-            IssueKinds.All.Select(k => new IssueGroup(k.Label, k.Why, [.. shown.Where(r => r.Issue.Kind == k.Kind)])).Where(g => g.Rows.Count > 0)
+            IssueKinds
+                .All.Select(k => new IssueGroup(k.Label, k.Why, [.. shown.Where(r => r.Issue.Kind == k.Kind)]))
+                .Where(g => g.Rows.Count > 0)
         );
         if (Selection is null || !shown.Contains(Selection))
         {
@@ -335,7 +374,11 @@ public sealed record DuplicateRow(DuplicateGroup Group, Func<string, string> Fol
     public string Copies => Group.Copies.Count.ToString(CultureInfo.InvariantCulture);
 
     public IReadOnlyList<string> Where =>
-        [.. Group.Copies.Select(c => $"{Folder(c.Project)}  {c.Path}{(c.Line > 0 ? ":" + c.Line.ToString(CultureInfo.InvariantCulture) : "")}{(c.Extends ? " · extends it" : "")}")];
+        [
+            .. Group.Copies.Select(c =>
+                $"{Folder(c.Project)}  {c.Path}{(c.Line > 0 ? ":" + c.Line.ToString(CultureInfo.InvariantCulture) : "")}{(c.Extends ? " · extends it" : "")}"
+            ),
+        ];
     public IReadOnlyList<DuplicatePlace> Places =>
         [.. Group.Copies.Select(c => new DuplicatePlace(Folder(c.Project), c))];
 
@@ -374,7 +417,8 @@ public sealed partial class SharedCodeSection : SectionViewModel
         : base("Code repeated across members", null, ["sync", "findings"])
     {
         _context = context;
-        Hint = "Code repeated in several members (identical, near copies, similar), each with where it could live once: a library that already holds a copy, else one they all use, else a new shared library.";
+        Hint =
+            "Code repeated in several members (identical, near copies, similar), each with where it could live once: a library that already holds a copy, else one they all use, else a new shared library.";
         Board = context.Board(this);
         Board.Okay = "✓ No code is copied between members (same names only, if anything: see below).";
     }
@@ -390,7 +434,8 @@ public sealed partial class SharedCodeSection : SectionViewModel
     public string AllHead => $"All code by name: {Shell.Plural(_groups.Count, "name")} in several projects";
     public bool HasRows => Rows.Count > 0;
 
-    public string Empty => _groups.Count > 0 ? "Nothing matches the filter." : "No code appears in more than one project.";
+    public string Empty =>
+        _groups.Count > 0 ? "Nothing matches the filter." : "No code appears in more than one project.";
 
     partial void OnQueryChanged(string value) => Draw();
 
@@ -403,7 +448,12 @@ public sealed partial class SharedCodeSection : SectionViewModel
         {
             foreach (var (verdict, label) in Verdicts)
             {
-                Chips.Add(new FilterChip(verdict, label, 0, _ => Draw()) { On = verdict is "identical" or "near copy" or "similar" });
+                Chips.Add(
+                    new FilterChip(verdict, label, 0, _ => Draw())
+                    {
+                        On = verdict is "identical" or "near copy" or "similar",
+                    }
+                );
             }
         }
         foreach (var chip in Chips)
@@ -421,9 +471,14 @@ public sealed partial class SharedCodeSection : SectionViewModel
         var q = Query.Trim();
         Lists.Sync(
             Rows,
-            _groups.Where(g =>
+            _groups
+                .Where(g =>
                     show.Contains(g.Verdict)
-                    && (q.Length is 0 || g.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || g.Copies.Any(c => c.Project.Contains(q, StringComparison.OrdinalIgnoreCase)))
+                    && (
+                        q.Length is 0
+                        || g.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
+                        || g.Copies.Any(c => c.Project.Contains(q, StringComparison.OrdinalIgnoreCase))
+                    )
                 )
                 .Take(150)
                 .Select(g => new DuplicateRow(g, _context.Folder))
@@ -452,7 +507,16 @@ public sealed partial class VersionCell(string text, bool behind) : ObservableOb
 }
 
 /// <summary>A row of the versions table: a group's heading, or a package (several of one owner at one version merged).</summary>
-public sealed record VersionRow(string? Group, string Name, string? More, string? Owner, IReadOnlyList<VersionCell> Cells, string Declared, bool Stale, bool Differ)
+public sealed record VersionRow(
+    string? Group,
+    string Name,
+    string? More,
+    string? Owner,
+    IReadOnlyList<VersionCell> Cells,
+    string Declared,
+    bool Stale,
+    bool Differ
+)
 {
     public bool IsGroup => Group is not null;
     public bool IsRow => Group is null;
@@ -474,7 +538,8 @@ public sealed partial class VersionsSection : SectionViewModel
         : base("Versions across the workspace", null, ["sync"])
     {
         _context = context;
-        Hint = "What each member is built on, compared. Highlighted: a member on an older version than another, or than the one its owner declares now; a newer stable version on its package source, or a known vulnerability, under the version.";
+        Hint =
+            "What each member is built on, compared. Highlighted: a member on an older version than another, or than the one its owner declares now; a newer stable version on its package source, or a known vulnerability, under the version.";
     }
 
     public ObservableCollection<string> Columns { get; } = [];
@@ -484,25 +549,39 @@ public sealed partial class VersionsSection : SectionViewModel
     protected override async Task LoadCoreAsync(CancellationToken token)
     {
         var d = await _context.Services.Api.WorkspaceStackAsync(_context.Name, token);
-        var ids = _context.Workspace.Members.Select(m => m.ProjectId)
+        var ids = _context
+            .Workspace.Members.Select(m => m.ProjectId)
             .Where(id => d.Stacks.ContainsKey(id) || d.Rows.Any(r => r.Versions.ContainsKey(id)))
             .OrderBy(_context.Label, StringComparer.OrdinalIgnoreCase)
             .ToArray();
         Lists.Sync(Columns, ids.Select(_context.Label));
-        var marks = new List<(string Id, VersionCell Cell, IReadOnlyList<string> Names, IReadOnlyList<string> Versions)>();
+        var marks =
+            new List<(string Id, VersionCell Cell, IReadOnlyList<string> Names, IReadOnlyList<string> Versions)>();
         Lists.Sync(Rows, Table(Merged(d.Rows), ids, marks));
         OnPropertyChanged(nameof(IsEmpty));
         _ = MarksAsync(marks);
     }
 
     /// <summary>One owner's packages used at the same versions are one row, under the first one's name.</summary>
-    private static List<(StackVersionRow Row, List<string> Names, string? Key)> Merged(IReadOnlyList<StackVersionRow> rows)
+    private static List<(StackVersionRow Row, List<string> Names, string? Key)> Merged(
+        IReadOnlyList<StackVersionRow> rows
+    )
     {
         var merged = new List<(StackVersionRow Row, List<string> Names, string? Key)>();
         foreach (var r in rows)
         {
             var key = r.Kind is "core"
-                ? r.Owner + "\0" + string.Join(",", r.Unmarked ?? []) + "\0" + string.Join(";", r.Versions.OrderBy(v => v.Key, StringComparer.Ordinal).Select(v => v.Key + "=" + string.Join(",", v.Value))) + "\0" + r.Published
+                ? r.Owner
+                    + "\0"
+                    + string.Join(",", r.Unmarked ?? [])
+                    + "\0"
+                    + string.Join(
+                        ";",
+                        r.Versions.OrderBy(v => v.Key, StringComparer.Ordinal)
+                            .Select(v => v.Key + "=" + string.Join(",", v.Value))
+                    )
+                    + "\0"
+                    + r.Published
                 : null;
             var prev = key is null ? default : merged.FirstOrDefault(x => x.Key == key);
             if (prev.Names is not null)
@@ -519,7 +598,8 @@ public sealed partial class VersionsSection : SectionViewModel
     private List<VersionRow> Table(
         List<(StackVersionRow Row, List<string> Names, string? Key)> merged,
         string[] ids,
-        List<(string Id, VersionCell Cell, IReadOnlyList<string> Names, IReadOnlyList<string> Versions)> marks)
+        List<(string Id, VersionCell Cell, IReadOnlyList<string> Names, IReadOnlyList<string> Versions)> marks
+    )
     {
         var rows = new List<VersionRow>();
         var last = "";
@@ -547,10 +627,12 @@ public sealed partial class VersionsSection : SectionViewModel
         StackVersionRow r,
         List<string> names,
         string[] ids,
-        List<(string Id, VersionCell Cell, IReadOnlyList<string> Names, IReadOnlyList<string> Versions)> marks)
+        List<(string Id, VersionCell Cell, IReadOnlyList<string> Names, IReadOnlyList<string> Versions)> marks
+    )
     {
         var cells = CellsOf(r, names, ids, marks);
-        var stale = r.Published is { } pub && r.Versions.Values.SelectMany(v => v).Any(v => Versions.Compare(v, pub) > 0);
+        var stale =
+            r.Published is { } pub && r.Versions.Values.SelectMany(v => v).Any(v => Versions.Compare(v, pub) > 0);
         return new VersionRow(
             null,
             names[0],
@@ -571,7 +653,8 @@ public sealed partial class VersionsSection : SectionViewModel
         StackVersionRow r,
         List<string> names,
         string[] ids,
-        List<(string Id, VersionCell Cell, IReadOnlyList<string> Names, IReadOnlyList<string> Versions)> marks)
+        List<(string Id, VersionCell Cell, IReadOnlyList<string> Names, IReadOnlyList<string> Versions)> marks
+    )
     {
         var top = r.Versions.Values.SelectMany(v => v).Order(Comparer<string>.Create(Versions.Compare)).LastOrDefault();
         var against = r.Published ?? top;
@@ -583,7 +666,10 @@ public sealed partial class VersionsSection : SectionViewModel
                 cells.Add(new VersionCell("—", false));
                 continue;
             }
-            var cell = new VersionCell(string.Join(", ", vs), against is not null && vs.Any(v => Versions.Compare(v, against) < 0));
+            var cell = new VersionCell(
+                string.Join(", ", vs),
+                against is not null && vs.Any(v => Versions.Compare(v, against) < 0)
+            );
             cells.Add(cell);
             if (r.Kind is "core" && r.Unmarked?.Contains(id) is not true)
             {
@@ -594,11 +680,16 @@ public sealed partial class VersionsSection : SectionViewModel
     }
 
     /// <summary>Each member's marks from its own package sources, asked once the table is drawn.</summary>
-    private async Task MarksAsync(IReadOnlyList<(string Id, VersionCell Cell, IReadOnlyList<string> Names, IReadOnlyList<string> Versions)> cells)
+    private async Task MarksAsync(
+        IReadOnlyList<(string Id, VersionCell Cell, IReadOnlyList<string> Names, IReadOnlyList<string> Versions)> cells
+    )
     {
         foreach (var member in cells.GroupBy(c => c.Id))
         {
-            var wanted = member.SelectMany(c => c.Names.SelectMany(n => c.Versions.Select(v => $"{n}@{v}"))).Distinct(StringComparer.Ordinal).ToArray();
+            var wanted = member
+                .SelectMany(c => c.Names.SelectMany(n => c.Versions.Select(v => $"{n}@{v}")))
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
             PackageMarks marks;
             try
             {
@@ -610,7 +701,10 @@ public sealed partial class VersionsSection : SectionViewModel
             }
             foreach (var (_, cell, names, versions) in member)
             {
-                var found = names.SelectMany(n => versions.Select(v => (Name: n, Version: v, Mark: Mark(marks, n, v)))).Where(x => x.Mark is not null).ToArray();
+                var found = names
+                    .SelectMany(n => versions.Select(v => (Name: n, Version: v, Mark: Mark(marks, n, v))))
+                    .Where(x => x.Mark is not null)
+                    .ToArray();
                 var lines = new List<string>();
                 foreach (var (name, version, mark) in found)
                 {
@@ -619,7 +713,11 @@ public sealed partial class VersionsSection : SectionViewModel
                     {
                         lines.Add($"{who}ⓘ newer stable {latest} (you use {version})");
                     }
-                    lines.AddRange(mark.Vulnerabilities.Select(v => $"{who}⚠ {v.Severity} vulnerability{(v.Fixed is { Length: > 0 } f ? $", fixed in {f}" : "")}"));
+                    lines.AddRange(
+                        mark.Vulnerabilities.Select(v =>
+                            $"{who}⚠ {v.Severity} vulnerability{(v.Fixed is { Length: > 0 } f ? $", fixed in {f}" : "")}"
+                        )
+                    );
                 }
                 cell.Severe = found.Any(x => x.Mark!.Vulnerabilities.Any(v => v.Severity is "high" or "critical"));
                 cell.Marks = lines.Count > 0 ? string.Join("\n", lines) : null;
@@ -648,7 +746,10 @@ public sealed partial class WorkspaceIssuesViewModel : ObservableObject, IDispos
     public WorkspaceIssuesViewModel(WorkspaceContext context, Route route)
     {
         _context = context;
-        Rollup = new RollupSection(context) { Hint = "Open architecture findings per member and between them, as each one's last sync recorded them." };
+        Rollup = new RollupSection(context)
+        {
+            Hint = "Open architecture findings per member and between them, as each one's last sync recorded them.",
+        };
         Issues = new DesignIssuesSection(context, null);
         Shared = new SharedCodeSection(context);
         Drift = new DesignIssuesSection(context, "version-drift");
@@ -680,9 +781,13 @@ public sealed partial class WorkspaceIssuesViewModel : ObservableObject, IDispos
         ToShared = route.Item is "shared";
         Lists.Sync(
             Sections,
-            new[] { ("findings", "Findings"), ("versions", "Version drift") }.Select(s =>
-                new TabItem(s.Item1, s.Item2, Route.WorkspaceHref(_context.Name, "issues", s.Item1 is "findings" ? null : s.Item1), 0, s.Item1 == Section)
-            )
+            new[] { ("findings", "Findings"), ("versions", "Version drift") }.Select(s => new TabItem(
+                s.Item1,
+                s.Item2,
+                Route.WorkspaceHref(_context.Name, "issues", s.Item1 is "findings" ? null : s.Item1),
+                0,
+                s.Item1 == Section
+            ))
         );
         Start();
     }

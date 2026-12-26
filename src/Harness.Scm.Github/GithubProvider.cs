@@ -242,15 +242,13 @@ internal sealed class GithubClient(ScmConnection connection, HttpMessageHandler 
         ArgumentNullException.ThrowIfNull(comment);
         var pull = await GetPullAsync(project, number, cancellationToken).ConfigureAwait(false);
         var files = await FilesAsync(project, number, cancellationToken).ConfigureAwait(false);
-        var file =
-            files.FirstOrDefault(diff => diff.NewPath == comment.FilePath)
+        var file = files.FirstOrDefault(diff => diff.NewPath == comment.FilePath)
             ?? files.FirstOrDefault(diff => diff.OldPath == comment.FilePath)
             ?? throw new ScmException(
                 ScmErrorKind.Invalid,
                 $"'{comment.FilePath}' is not changed by pull request #{number}; comment on a file in its diff."
             );
-        var line =
-            UnifiedDiff.Locate(file.Diff, comment.Line, comment.LineType)
+        var line = UnifiedDiff.Locate(file.Diff, comment.Line, comment.LineType)
             ?? throw new ScmException(
                 ScmErrorKind.Invalid,
                 $"Line {comment.Line} ({ScmNames.Name(comment.LineType)}) of '{comment.FilePath}' is not in pull request "

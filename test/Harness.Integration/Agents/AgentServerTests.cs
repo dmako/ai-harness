@@ -73,7 +73,8 @@ public sealed class AgentServerTests : IDisposable
             .BeInAscendingOrder()
             .And.OnlyHaveUniqueItems();
         (await File.ReadAllLinesAsync(Path.Combine(State, ".gitignore"), Token))
-            .Should().Contain(["*.db", "*.db-wal", "*.db-shm", "*.db.findings-inputs"])
+            .Should()
+            .Contain(["*.db", "*.db-wal", "*.db-shm", "*.db.findings-inputs"])
             .And.NotContain("*");
         await ProviderFixture.GoneAsync(ClientPid());
     }

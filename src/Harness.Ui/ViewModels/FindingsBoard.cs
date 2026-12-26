@@ -70,7 +70,12 @@ public static partial class Findings
             _ => null,
         };
 
-    public static readonly IReadOnlyList<(string Level, string Label)> Levels = [("problem", "problems"), ("warn", "warnings"), ("info", "notes")];
+    public static readonly IReadOnlyList<(string Level, string Label)> Levels =
+    [
+        ("problem", "problems"),
+        ("warn", "warnings"),
+        ("info", "notes"),
+    ];
 
     public static int Rank(string level) =>
         level switch
@@ -103,7 +108,11 @@ public static partial class Findings
     [GeneratedRegex(@"^\d.*?\(([^,)]+)", RegexOptions.None, 1000)]
     private static partial Regex InnerName();
 
-    [GeneratedRegex(@": | (?:has|is|are|repeats|follows|and \d+ more|written|takes|reach(?:es)?) ", RegexOptions.None, 1000)]
+    [GeneratedRegex(
+        @": | (?:has|is|are|repeats|follows|and \d+ more|written|takes|reach(?:es)?) ",
+        RegexOptions.None,
+        1000
+    )]
     private static partial Regex SubjectEnd();
 
     [GeneratedRegex("^(Functions?|Types?) ", RegexOptions.None, 1000)]
@@ -181,9 +190,9 @@ public sealed record FindingRow(Finding Finding, bool InGroup)
     public bool HasRule => RuleLine is not null;
     public bool HasEvidence => Finding.Evidence.Count > 0;
     public string EvidenceHead => $"Evidence ({Finding.Evidence.Count})";
-    public IReadOnlyList<string> EvidencePlaces =>
-        EvidenceText.Places(Finding.Evidence);
-    public bool CanCompare => Finding.Kind is "duplicate" or "template" or "repeated-sequence" or "shared-code"
+    public IReadOnlyList<string> EvidencePlaces => EvidenceText.Places(Finding.Evidence);
+    public bool CanCompare =>
+        Finding.Kind is "duplicate" or "template" or "repeated-sequence" or "shared-code"
         && Finding.Evidence.Count >= 2;
     public bool CanCompareThree => CanCompare && Finding.Evidence.Count >= 3;
 
@@ -208,8 +217,10 @@ public sealed record FindingRow(Finding Finding, bool InGroup)
         Finding.Mark switch
         {
             { State: "review" } m => $"Back for review: {m.ReviewReason}. It was marked by design: {m.Reason}",
-            { State: "by_design" } m => $"By design: {m.Reason}" + (m.ProposedBy is { Length: > 0 } by ? $" (proposed by {by})" : ""),
-            { State: "task" } m => $"Task {m.TaskId}" + (Finding.Status is "gone" ? ": the finding is gone, resolved." : "."),
+            { State: "by_design" } m => $"By design: {m.Reason}"
+                + (m.ProposedBy is { Length: > 0 } by ? $" (proposed by {by})" : ""),
+            { State: "task" } m => $"Task {m.TaskId}"
+                + (Finding.Status is "gone" ? ": the finding is gone, resolved." : "."),
             _ => null,
         };
 
@@ -318,6 +329,7 @@ public sealed partial class FindingGroup : ObservableObject
 
         string Label((string Level, string Label) l) => $"{findings.Count(f => f.Level == l.Level)} {l.Label}";
     }
+
     public string Level => Findings.Levels.First(l => _all.Any(f => f.Level == l.Level) || l.Level is "info").Level;
     public string Icon => Findings.Icon(Level);
     public bool IsProblem => Level is "problem";
@@ -362,7 +374,9 @@ public sealed partial class FindingGroup : ObservableObject
 
     private void Draw()
     {
-        var rows = _all.Where(f => _levels.Contains(f.Level)).Select(f => new FindingRow(f, IsGroup && SameFix is not null)).ToArray();
+        var rows = _all.Where(f => _levels.Contains(f.Level))
+            .Select(f => new FindingRow(f, IsGroup && SameFix is not null))
+            .ToArray();
         var shown = IsGroup ? rows.Take(8) : rows;
         Lists.Sync(Shown, shown);
         Lists.Sync(More, IsGroup ? rows.Skip(8) : []);
@@ -454,7 +468,17 @@ public sealed partial class FindingsBoard(
             (g, k) => g.Update(k.Findings)
         );
         Lists.Sync(Gone, _list.Where(x => x.Status is "gone"));
-        foreach (var name in new[] { nameof(HasGone), nameof(GoneHead), nameof(HasMarked), nameof(MarkedLabel), nameof(HasFindings), nameof(HasSnapshot) })
+        foreach (
+            var name in new[]
+            {
+                nameof(HasGone),
+                nameof(GoneHead),
+                nameof(HasMarked),
+                nameof(MarkedLabel),
+                nameof(HasFindings),
+                nameof(HasSnapshot),
+            }
+        )
         {
             OnPropertyChanged(name);
         }
@@ -493,7 +517,8 @@ public sealed partial class FindingsBoard(
         {
             Title = "Make it a task?",
             Sub = row.Finding.Title,
-            Message = "An ARCH task in this project with the finding's why, what could help and its evidence; the finding links to it and shows resolved once it is gone. It lives in harness, not in a backlog file.",
+            Message =
+                "An ARCH task in this project with the finding's why, what could help and its evidence; the finding links to it and shows resolved once it is gone. It lives in harness, not in a backlog file.",
             AcceptLabel = "Make a task",
         };
         if (await services.Dialogs.ConfirmAsync(confirm))
@@ -534,7 +559,9 @@ public sealed partial class FindingsBoard(
         var level = rule.Scope is { } s && MemoryTypes.IsLevel(s) ? s : null;
         try
         {
-            var memory = (await services.Api.MemoryAsync(knowledge.ProjectId, rule.Memory!, level, CancellationToken.None)).Memory;
+            var memory = (
+                await services.Api.MemoryAsync(knowledge.ProjectId, rule.Memory!, level, CancellationToken.None)
+            ).Memory;
             await (correct ? knowledge.CorrectAsync(memory) : knowledge.RetireAsync(memory));
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
@@ -583,7 +610,12 @@ public sealed partial class FindingTaskDialog : FormDialog<bool>
     private readonly FindingPost _post;
     private readonly Finding _finding;
 
-    public FindingTaskDialog(UiServices services, FindingPost post, Finding finding, IReadOnlyList<MemberChoice> members)
+    public FindingTaskDialog(
+        UiServices services,
+        FindingPost post,
+        Finding finding,
+        IReadOnlyList<MemberChoice> members
+    )
     {
         _services = services;
         _post = post;

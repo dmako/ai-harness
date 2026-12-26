@@ -21,29 +21,33 @@ public static class Links
         bool
     >("Menu", typeof(Links));
 
-    public static readonly AttachedProperty<string?> CopyProperty = AvaloniaProperty.RegisterAttached<
-        Button,
-        string?
-    >("Copy", typeof(Links));
+    public static readonly AttachedProperty<string?> CopyProperty = AvaloniaProperty.RegisterAttached<Button, string?>(
+        "Copy",
+        typeof(Links)
+    );
 
     static Links()
     {
-        MenuProperty.Changed.AddClassHandler<HyperlinkButton>((link, e) =>
-        {
-            if (e.NewValue is true)
+        MenuProperty.Changed.AddClassHandler<HyperlinkButton>(
+            (link, e) =>
             {
-                link.ContextMenu = Menu(link);
-                link.AddHandler(InputElement.PointerPressedEvent, MiddleClick, RoutingStrategies.Tunnel);
+                if (e.NewValue is true)
+                {
+                    link.ContextMenu = Menu(link);
+                    link.AddHandler(InputElement.PointerPressedEvent, MiddleClick, RoutingStrategies.Tunnel);
+                }
             }
-        });
-        CopyProperty.Changed.AddClassHandler<Button>((button, e) =>
-        {
-            button.Click -= CopyClick;
-            if (e.NewValue is string)
+        );
+        CopyProperty.Changed.AddClassHandler<Button>(
+            (button, e) =>
             {
-                button.Click += CopyClick;
+                button.Click -= CopyClick;
+                if (e.NewValue is string)
+                {
+                    button.Click += CopyClick;
+                }
             }
-        });
+        );
     }
 
     /// <summary>Opens a link in a new tab (the browser) or the default browser (desktop); tests record it.</summary>
@@ -104,8 +108,14 @@ public static class Links
         {
             var text = owner is ContentControl { Content: string content }
                 ? content
-                : string.Join(" ", owner.GetVisualDescendants().OfType<TextBlock>()
-                    .Where(t => t.IsEffectivelyVisible && !string.IsNullOrWhiteSpace(t.Text)).Select(t => t.Text));
+                : string.Join(
+                    " ",
+                    owner
+                        .GetVisualDescendants()
+                        .OfType<TextBlock>()
+                        .Where(t => t.IsEffectivelyVisible && !string.IsNullOrWhiteSpace(t.Text))
+                        .Select(t => t.Text)
+                );
             if (text.Length > 0)
             {
                 await CopyAsync(owner, text);
@@ -116,8 +126,10 @@ public static class Links
 
     private static void OpenMenuFromKeyboard(object? sender, KeyEventArgs e)
     {
-        if (sender is Control { ContextMenu: { } menu } owner
-            && (e.Key is Key.Apps || (e.Key is Key.F10 && (e.KeyModifiers & KeyModifiers.Shift) != 0)))
+        if (
+            sender is Control { ContextMenu: { } menu } owner
+            && (e.Key is Key.Apps || (e.Key is Key.F10 && (e.KeyModifiers & KeyModifiers.Shift) != 0))
+        )
         {
             menu.Open(owner);
             e.Handled = true;

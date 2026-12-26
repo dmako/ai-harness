@@ -26,6 +26,7 @@ public sealed class SharedServerHost : IDisposable
     private readonly SharedServerOptions _shared;
     private readonly SharedServerFiles _files;
     private readonly IProviderProcessFactory _processes;
+
     [System.Diagnostics.CodeAnalysis.SuppressMessage(
         "Usage",
         "CA2213:Disposable fields should be disposed",
@@ -41,6 +42,7 @@ public sealed class SharedServerHost : IDisposable
     private readonly Dictionary<string, Task<JsonObject>> _loads = new(StringComparer.Ordinal);
     private readonly List<Connection> _connections = [];
     private readonly DateTimeOffset _startedAt = DateTimeOffset.UtcNow;
+
     [System.Diagnostics.CodeAnalysis.SuppressMessage(
         "Usage",
         "CA2213:Disposable fields should be disposed",
@@ -73,7 +75,10 @@ public sealed class SharedServerHost : IDisposable
         _files = files;
         _log = log;
         _processes = processes ?? new ProviderProcessFactory();
-        _check = check ?? TimeSpan.FromTicks(Math.Clamp(_shared.Idle.Ticks / 4, TimeSpan.TicksPerSecond, 30 * TimeSpan.TicksPerSecond));
+        _check = check
+            ?? TimeSpan.FromTicks(
+                Math.Clamp(_shared.Idle.Ticks / 4, TimeSpan.TicksPerSecond, 30 * TimeSpan.TicksPerSecond)
+            );
     }
 
     public void Dispose() => _stop.Dispose();
@@ -101,7 +106,8 @@ public sealed class SharedServerHost : IDisposable
 
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _stop.Token);
         Record("starting");
-        await LogAsync($"{DateTimeOffset.UtcNow:O} serving {_shared.Provider} for {_shared.Root}").ConfigureAwait(false);
+        await LogAsync($"{DateTimeOffset.UtcNow:O} serving {_shared.Provider} for {_shared.Root}")
+            .ConfigureAwait(false);
         var accepting = AcceptAsync(linked.Token);
         try
         {
@@ -346,8 +352,14 @@ public sealed class SharedServerHost : IDisposable
                 _ = HandleAsync(connection, message);
             }
         }
-        catch (Exception error) when (error is IOException or ObjectDisposedException or JsonException
-            or OperationCanceledException or InvalidOperationException)
+        catch (Exception error)
+            when (error
+                    is IOException
+                        or ObjectDisposedException
+                        or JsonException
+                        or OperationCanceledException
+                        or InvalidOperationException
+            )
         {
             // The connection went away, sent something that is not JSON-RPC, or the broker stops.
         }
@@ -461,9 +473,13 @@ public sealed class SharedServerHost : IDisposable
                 {
                     "initialize" => Result(await InitializeAsync(message).ConfigureAwait(false)),
                     "ping" => Result(new JsonObject()),
-                    "tools/call" when _shared.LoadTool.Length > 0
-                        && message["params"]?["name"]?.GetValue<string>() == _shared.LoadTool =>
-                        await LoadAsync(connection, message).ConfigureAwait(false),
+                    "tools/call"
+                        when _shared.LoadTool.Length > 0
+                            && message["params"]?["name"]?.GetValue<string>() == _shared.LoadTool => await LoadAsync(
+                            connection,
+                            message
+                        )
+                        .ConfigureAwait(false),
                     _ => await ForwardAsync(connection, message).ConfigureAwait(false),
                 };
             }
@@ -488,7 +504,10 @@ public sealed class SharedServerHost : IDisposable
     private static JsonObject Result(JsonNode result) => new() { ["result"] = result.DeepClone() };
 
     private static JsonObject Failure(string message) =>
-        new() { ["error"] = new JsonObject { ["code"] = -32603, ["message"] = message } };
+        new()
+        {
+            ["error"] = new JsonObject { ["code"] = -32603, ["message"] = message },
+        };
 
     private Server? Current()
     {
@@ -554,7 +573,8 @@ public sealed class SharedServerHost : IDisposable
             throw new IOException("the shared server refused initialize: " + answer["error"]?.ToJsonString());
         }
 
-        await server.SendAsync(new JsonObject { ["jsonrpc"] = "2.0", ["method"] = "notifications/initialized" })
+        await server
+            .SendAsync(new JsonObject { ["jsonrpc"] = "2.0", ["method"] = "notifications/initialized" })
             .ConfigureAwait(false);
         server.StartedAt = DateTimeOffset.UtcNow;
         Replay(server);
@@ -630,8 +650,7 @@ public sealed class SharedServerHost : IDisposable
     /// <summary>A failed answer in one line: its error, else the first text of its result.</summary>
     private static string Described(JsonObject answer)
     {
-        var text =
-            answer["error"]?["message"]?.GetValue<string>()
+        var text = answer["error"]?["message"]?.GetValue<string>()
             ?? (answer["result"]?["content"] as JsonArray)?.FirstOrDefault()?["text"]?.GetValue<string>()
             ?? answer.ToJsonString();
         var line = text.Split('\n', 2)[0].Trim();
@@ -780,7 +799,11 @@ public sealed class SharedServerHost : IDisposable
                     continue;
                 }
 
-                if (message["method"] is null && message["id"] is JsonValue value && value.TryGetValue<long>(out var id))
+                if (
+                    message["method"] is null
+                    && message["id"] is JsonValue value
+                    && value.TryGetValue<long>(out var id)
+                )
                 {
                     Pending? pending;
                     lock (_gate)
@@ -804,10 +827,11 @@ public sealed class SharedServerHost : IDisposable
                 }
             }
         }
-        catch (Exception error) when (error is IOException or ObjectDisposedException or JsonException
-            or InvalidOperationException)
+        catch (Exception error)
+            when (error is IOException or ObjectDisposedException or JsonException or InvalidOperationException)
         {
-            await LogAsync($"{DateTimeOffset.UtcNow:O} reading the server failed: {error.Message}").ConfigureAwait(false);
+            await LogAsync($"{DateTimeOffset.UtcNow:O} reading the server failed: {error.Message}")
+                .ConfigureAwait(false);
         }
 
         await ServerGoneAsync(server).ConfigureAwait(false);

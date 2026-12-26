@@ -103,7 +103,10 @@ internal sealed partial class UiReadService
             return result;
         }
 
-        var loaded = ConfigurationLoader.LoadFiles(lifecycle.GlobalConfigurationPath, ConfigurationPaths.ProjectPath(root));
+        var loaded = ConfigurationLoader.LoadFiles(
+            lifecycle.GlobalConfigurationPath,
+            ConfigurationPaths.ProjectPath(root)
+        );
         if (
             RoslynProviderCheck.Find(loaded.Value.Providers) is { } found
             && RoslynProviderFix.Running(lifecycle.GlobalConfigurationPath, found.Name, "").Count > 0
@@ -126,11 +129,15 @@ internal sealed partial class UiReadService
             return result;
         }
 
-        var loaded = ConfigurationLoader.LoadFiles(lifecycle.GlobalConfigurationPath, ConfigurationPaths.ProjectPath(root));
+        var loaded = ConfigurationLoader.LoadFiles(
+            lifecycle.GlobalConfigurationPath,
+            ConfigurationPaths.ProjectPath(root)
+        );
         if (
             ProviderWorkspaceState
                 .For(loaded, root, lifecycle.GlobalConfigurationPath)
-                .FirstOrDefault(view => view.State is "failed") is { } failed
+                .FirstOrDefault(view => view.State is "failed")
+                is { } failed
             && RoslynProviderFix.Running(lifecycle.GlobalConfigurationPath, failed.Provider, root).Count > 0
         )
         {

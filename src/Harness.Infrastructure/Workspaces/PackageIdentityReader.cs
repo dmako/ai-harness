@@ -171,12 +171,10 @@ internal sealed partial class PackageIdentityReader(string root, RetrievalFileRe
     {
         for (var iteration = 0; iteration < 6; iteration++)
         {
-            var expanded = Property.Replace(
-                value,
-                match =>
-                    match.Groups[1].Value.Equals("MSBuildThisFileDirectory", StringComparison.OrdinalIgnoreCase)
-                        ? directory + Path.DirectorySeparatorChar
-                        : _properties.GetValueOrDefault(match.Groups[1].Value) ?? match.Value
+            var expanded = Property.Replace(value, match =>
+                match.Groups[1].Value.Equals("MSBuildThisFileDirectory", StringComparison.OrdinalIgnoreCase)
+                    ? directory + Path.DirectorySeparatorChar
+                    : _properties.GetValueOrDefault(match.Groups[1].Value) ?? match.Value
             );
             if (expanded == value)
             {

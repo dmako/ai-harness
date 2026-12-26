@@ -390,10 +390,9 @@ public sealed class NuGetCatalog(
             + Uri.EscapeDataString(version)
             + ".nupkg";
         var credential = settings.Credentials.GetValueOrDefault(found.Source.Key);
-        var content =
-            await PackageMetadata
-                .Shared("package " + location, () => metadata.Feed.BytesAsync(location, credential, token))
-                .ConfigureAwait(false)
+        var content = await PackageMetadata
+            .Shared("package " + location, () => metadata.Feed.BytesAsync(location, credential, token))
+            .ConfigureAwait(false)
             ?? throw new PackageNotFoundException(
                 $"{found.Source.Key} lists {id} {found.Version} but has no .nupkg for it"
             );

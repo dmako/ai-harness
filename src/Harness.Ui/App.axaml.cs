@@ -125,7 +125,11 @@ public sealed partial class App : Application
         {
             model.PropertyChanged += (_, e) =>
             {
-                if (e.PropertyName == nameof(MainViewModel.SidebarLoading) && !model.SidebarLoading && model.Error is null)
+                if (
+                    e.PropertyName == nameof(MainViewModel.SidebarLoading)
+                    && !model.SidebarLoading
+                    && model.Error is null
+                )
                 {
                     reached("names");
                 }

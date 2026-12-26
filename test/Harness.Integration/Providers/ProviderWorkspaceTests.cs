@@ -43,8 +43,7 @@ public sealed class ProviderWorkspaceTests
 
     private static string Calls(string worker) => Path.Combine(worker, "calls.log");
 
-    private static string[] Called(string worker) =>
-        File.Exists(Calls(worker)) ? File.ReadAllLines(Calls(worker)) : [];
+    private static string[] Called(string worker) => File.Exists(Calls(worker)) ? File.ReadAllLines(Calls(worker)) : [];
 
     private static ProviderFixture Worker()
     {
@@ -56,7 +55,11 @@ public sealed class ProviderWorkspaceTests
         return fixture;
     }
 
-    private static async Task<ProviderWorkspace> RecordedAsync(ProviderWorkspaces store, string root, Func<ProviderWorkspace, bool> done)
+    private static async Task<ProviderWorkspace> RecordedAsync(
+        ProviderWorkspaces store,
+        string root,
+        Func<ProviderWorkspace, bool> done
+    )
     {
         var deadline = Stopwatch.StartNew();
         while (true)
@@ -66,7 +69,9 @@ public sealed class ProviderWorkspaceTests
                 return recorded;
             }
 
-            deadline.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(30), "the workspace should have been recorded by now");
+            deadline
+                .Elapsed.Should()
+                .BeLessThan(TimeSpan.FromSeconds(30), "the workspace should have been recorded by now");
             await Task.Delay(50, Token);
         }
     }
@@ -90,29 +95,33 @@ public sealed class ProviderWorkspaceTests
         registry.Warm(Token);
         started.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(1), "a session start never waits for the load");
 
-        (await RecordedAsync(store, fixture.Root, recorded => recorded.State is "loading")).Solution.Should().Be(
-            Path.Combine(fixture.Root, "App.slnx")
-        );
+        (await RecordedAsync(store, fixture.Root, recorded => recorded.State is "loading"))
+            .Solution.Should()
+            .Be(Path.Combine(fixture.Root, "App.slnx"));
         var loaded = await RecordedAsync(store, fixture.Root, recorded => recorded.Verdict.Length > 0);
-        loaded.Should().BeEquivalentTo(
-            new ProviderWorkspace
-            {
-                State = "loaded",
-                Verdict = "restore-needed",
-                Projects = 2,
-                Errors = 1,
-                Detail = "Run dotnet restore",
-                Solution = Path.Combine(fixture.Root, "App.slnx"),
-                Workspace = "ws-1",
-                Pid = Environment.ProcessId,
-            },
-            options => options.Excluding(recorded => recorded.At).Excluding(recorded => recorded.Ms)
-        );
+        loaded
+            .Should()
+            .BeEquivalentTo(
+                new ProviderWorkspace
+                {
+                    State = "loaded",
+                    Verdict = "restore-needed",
+                    Projects = 2,
+                    Errors = 1,
+                    Detail = "Run dotnet restore",
+                    Solution = Path.Combine(fixture.Root, "App.slnx"),
+                    Workspace = "ws-1",
+                    Pid = Environment.ProcessId,
+                },
+                options => options.Excluding(recorded => recorded.At).Excluding(recorded => recorded.Ms)
+            );
         loaded.Ms.Should().BeGreaterThanOrEqualTo(1400);
 
         var question = Stopwatch.StartNew();
         var provider = registry.Providers().Single(provider => provider.Name == Name);
-        (await provider.ExecuteAsync(new(Capabilities.References, "App.Core.Service.Run"), Token)).Error.Should().BeNull();
+        (await provider.ExecuteAsync(new(Capabilities.References, "App.Core.Service.Run"), Token))
+            .Error.Should()
+            .BeNull();
         question.Elapsed.Should().BeLessThan(TimeSpan.FromMilliseconds(1400), "the workspace was loaded before it");
         // find_references twice: once for the name's overloads, once for its references.
         Called(fixture.Root)
@@ -150,9 +159,13 @@ public sealed class ProviderWorkspaceTests
         await sync.CommitAsync("project");
         var switched = (await sync.RunAsync(new() { Refreshers = [refresher] })).Files!;
         switched.BranchSwitch.Should().BeTrue();
-        switched.Providers.Should().Equal(new ProviderOutcome(Name, "refreshed", "workspace_reload: reloaded App.slnx"));
+        switched
+            .Providers.Should()
+            .Equal(new ProviderOutcome(Name, "refreshed", "workspace_reload: reloaded App.slnx"));
 
-        var reload = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(worker.Root, "workspace_reload.args"), Token))!;
+        var reload = JsonNode.Parse(
+            await File.ReadAllTextAsync(Path.Combine(worker.Root, "workspace_reload.args"), Token)
+        )!;
         reload["workspaceId"]!.GetValue<string>().Should().Be("ws-1");
         reload["verbose"]!.GetValue<bool>().Should().BeFalse();
         Called(worker.Root)
@@ -217,7 +230,9 @@ public sealed class ProviderWorkspaceTests
         var result = await ((IProviderRefresher)provider).RefreshAsync(new(false, ["App.slnx", "Other.slnx"]), Token);
 
         result.Should().Be(new RefreshResult(false, "workspace_load: loaded Other.slnx"));
-        var close = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(fixture.Root, "workspace_close.args"), Token))!;
+        var close = JsonNode.Parse(
+            await File.ReadAllTextAsync(Path.Combine(fixture.Root, "workspace_close.args"), Token)
+        )!;
         close["workspaceId"]!.GetValue<string>().Should().Be("ws-1");
         Called(fixture.Root)
             .Should()
@@ -306,10 +321,8 @@ public sealed class ProviderWorkspaceTests
 
         Loads().Should().Be(2);
         (
-            await RecordedAsync(
-                store,
-                fixture.Root,
-                recorded => recorded.State is "loaded" && recorded.Verdict.Length > 0
+            await RecordedAsync(store, fixture.Root, recorded =>
+                recorded.State is "loaded" && recorded.Verdict.Length > 0
             )
         )
             .Workspace.Should()
@@ -388,7 +401,9 @@ public sealed class ProviderWorkspaceTests
         Called(fixture.Root).Count(call => call is "workspace_load").Should().Be(1);
 
         // the question after it finds the workspace loaded
-        (await provider.ExecuteAsync(new(Capabilities.References, "App.Core.Service.Run"), Token)).Error.Should().BeNull();
+        (await provider.ExecuteAsync(new(Capabilities.References, "App.Core.Service.Run"), Token))
+            .Error.Should()
+            .BeNull();
         Called(fixture.Root).Count(call => call is "workspace_load").Should().Be(1);
     }
 
@@ -439,7 +454,9 @@ public sealed class ProviderWorkspaceTests
 
         // not shared: only a question starts it, as before
         fixture.Write("App.slnx", "<Solution />");
-        await using (var provider = GenericMcpProvider.Build(Name, Pack(fixture.Root), fixture.Root, server, workspaces: store))
+        await using (
+            var provider = GenericMcpProvider.Build(Name, Pack(fixture.Root), fixture.Root, server, workspaces: store)
+        )
         {
             ((IProviderWake)provider).Wake().Should().BeFalse();
         }

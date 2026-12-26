@@ -23,7 +23,8 @@ public sealed partial class MainViewModel
         {
             return await Services.Api.SidebarOrderAsync(token);
         }
-        catch (Exception exception) when (exception is HarnessApiException or HttpRequestException or System.Text.Json.JsonException)
+        catch (Exception exception)
+            when (exception is HarnessApiException or HttpRequestException or System.Text.Json.JsonException)
         {
             return new();
         }
@@ -52,7 +53,9 @@ public sealed partial class MainViewModel
         [
             .. SidebarOrdering
                 .Arrange(
-                    workspace.Members.Select(m => _projects.FirstOrDefault(p => p.Id == m.ProjectId)).OfType<ProjectInfo>(),
+                    workspace
+                        .Members.Select(m => _projects.FirstOrDefault(p => p.Id == m.ProjectId))
+                        .OfType<ProjectInfo>(),
                     p => p.Id,
                     p => p.DisplayName,
                     MemberOrder(workspace.Id)
@@ -128,10 +131,8 @@ public sealed partial class MainViewModel
         if (source is not null && target is null)
         {
             var name = _projects.FirstOrDefault(p => p.Id == id)?.DisplayName ?? id;
-            Services.Toasts.Show(
-                $"Removed {name} from {source.DisplayName}",
-                "Undo",
-                () => UndoLeaveAsync(source.Name, source.Id, id, sourceOrder!)
+            Services.Toasts.Show($"Removed {name} from {source.DisplayName}", "Undo", () =>
+                UndoLeaveAsync(source.Name, source.Id, id, sourceOrder!)
             );
         }
     }
@@ -148,10 +149,15 @@ public sealed partial class MainViewModel
             Services.Toasts.Fail("The project was not put back", exception.Message);
             return;
         }
-        await SaveAsync(new SidebarOrderChange
-        {
-            Members = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal) { [workspaceId] = order },
-        });
+        await SaveAsync(
+            new SidebarOrderChange
+            {
+                Members = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
+                {
+                    [workspaceId] = order,
+                },
+            }
+        );
     }
 
     private static SidebarOrderChange Change(WorkspaceInfo? target, string[] placed) =>
@@ -159,7 +165,10 @@ public sealed partial class MainViewModel
             ? new SidebarOrderChange { Projects = placed }
             : new SidebarOrderChange
             {
-                Members = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal) { [target.Id] = placed },
+                Members = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
+                {
+                    [target.Id] = placed,
+                },
             };
 
     /// <summary>

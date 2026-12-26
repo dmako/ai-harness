@@ -108,7 +108,9 @@ public sealed record Route
                     Options = query,
                 };
             case "w":
-                var (view, item) = WorkspaceMoved.TryGetValue(Seg(2), out var moved) ? moved : WorkspaceView(Seg(2), Seg(3));
+                var (view, item) = WorkspaceMoved.TryGetValue(Seg(2), out var moved)
+                    ? moved
+                    : WorkspaceView(Seg(2), Seg(3));
                 return new Route
                 {
                     Page = "workspace",

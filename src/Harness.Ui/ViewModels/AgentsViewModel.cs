@@ -56,7 +56,9 @@ public sealed record FindingItem(ReportFinding Finding)
     public bool HasTrend => Finding.Trend is { Days.Count: > 0 };
 
     public string TrendNote =>
-        HasTrend ? $"{Finding.Trend!.Days[0].Day[5..]} → {Finding.Trend.Days[^1].Day[5..]}, red: days with the problem" : "";
+        HasTrend
+            ? $"{Finding.Trend!.Days[0].Day[5..]} → {Finding.Trend.Days[^1].Day[5..]}, red: days with the problem"
+            : "";
 
     public bool HasHistory => !HasTrend && Finding.History is { Length: > 0 };
     public bool HasAction => Finding.Action is { Length: > 0 };
@@ -81,15 +83,12 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         Scm = new ScmCardSection(services, projectId);
         Hooks = new HooksSection(services, projectId);
         Servers = new SharedServerSection(services, projectId);
-        Window = new WindowPicker(
-            services.Host,
-            () =>
-            {
-                _ = Serving.LoadAsync();
-                _ = Tools.LoadAsync();
-                _ = Scm.LoadAsync();
-            }
-        );
+        Window = new WindowPicker(services.Host, () =>
+        {
+            _ = Serving.LoadAsync();
+            _ = Tools.LoadAsync();
+            _ = Scm.LoadAsync();
+        });
         Show(route);
     }
 
@@ -145,9 +144,15 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
 /// How harness serves the project's agents (app.js viewServing): the verdict, the tiles (calls, context hits, read
 /// next, knowledge, providers with problems), what to change most severe first, and the problems that stopped.
 /// </summary>
-public sealed partial class ServingSection(UiServices services, string projectId) : SectionViewModel("", projectId, ["activity", "sync", "knowledge"])
+public sealed partial class ServingSection(UiServices services, string projectId)
+    : SectionViewModel("", projectId, ["activity", "sync", "knowledge"])
 {
-    private static readonly Dictionary<string, int> Rank = new(StringComparer.Ordinal) { ["problem"] = 0, ["warn"] = 1, ["info"] = 2 };
+    private static readonly Dictionary<string, int> Rank = new(StringComparer.Ordinal)
+    {
+        ["problem"] = 0,
+        ["warn"] = 1,
+        ["info"] = 2,
+    };
 
     public ObservableCollection<Tile> Tiles { get; } = [];
     public ObservableCollection<FindingItem> Findings { get; } = [];
@@ -195,8 +200,16 @@ public sealed partial class ServingSection(UiServices services, string projectId
         var act = current.Count(f => f.Level is not "info");
         var tools = r.Metrics?.Tools ?? [];
         var calls = tools.Sum(t => t.Calls);
-        var clients = tools.SelectMany(t => t.Clients ?? []).Distinct(StringComparer.Ordinal).Select(Agents.Client).ToArray();
-        var last = tools.Select(t => t.LastAt).Where(l => l is { Length: > 0 }).Order(StringComparer.Ordinal).LastOrDefault();
+        var clients = tools
+            .SelectMany(t => t.Clients ?? [])
+            .Distinct(StringComparer.Ordinal)
+            .Select(Agents.Client)
+            .ToArray();
+        var last = tools
+            .Select(t => t.LastAt)
+            .Where(l => l is { Length: > 0 })
+            .Order(StringComparer.Ordinal)
+            .LastOrDefault();
         var hooks = r.Metrics?.Hooks?.Events ?? 0;
         VerdictOk = act is 0 && calls > 0;
         Verdict = Judge(act, calls, days);
@@ -206,7 +219,9 @@ public sealed partial class ServingSection(UiServices services, string projectId
                 new Tile(
                     "Agent calls",
                     calls > 0 ? calls.ToString(CultureInfo.InvariantCulture) : "none",
-                    calls > 0 ? $"from {string.Join(", ", clients)}; the last {Shell.Ago(last)}" : "connect an agent: harness install, then harness doctor"
+                    calls > 0
+                        ? $"from {string.Join(", ", clients)}; the last {Shell.Ago(last)}"
+                        : "connect an agent: harness install, then harness doctor"
                 ),
                 new Tile(
                     "Context hits",
@@ -215,7 +230,11 @@ public sealed partial class ServingSection(UiServices services, string projectId
                         ? $"per answer · {context.Hits} of {context.Changed} changed files over {context.Calls} answers"
                         : "scored once agents' changes are committed (harness sync)"
                 ),
-                new Tile("Read next", read is { Touched: > 0 } ? Overview.Pct(read.HitRate) : "—", ReadNote(read, hooks)),
+                new Tile(
+                    "Read next",
+                    read is { Touched: > 0 } ? Overview.Pct(read.HitRate) : "—",
+                    ReadNote(read, hooks)
+                ),
                 new Tile(
                     "Knowledge",
                     $"{r.KnowledgeReads} read",
@@ -225,7 +244,8 @@ public sealed partial class ServingSection(UiServices services, string projectId
                 Providers(current),
             ]
         );
-        FindingsHint = $"What harness finds over the last {r.Days} days that you can act on, most severe first, each with what to do.";
+        FindingsHint =
+            $"What harness finds over the last {r.Days} days that you can act on, most severe first, each with what to do.";
         Lists.Sync(Findings, current.Select(f => new FindingItem(f)));
         Lists.Sync(Resolved, stopped.Select(f => new FindingItem(f)));
         OnPropertyChanged(nameof(HasFindings));
@@ -239,7 +259,9 @@ public sealed partial class ServingSection(UiServices services, string projectId
         {
             return $"{Shell.Plural(act, "thing")} to change so harness serves your agents better: see below.";
         }
-        return calls > 0 ? "✓ Harness serves your agents; nothing to change." : $"No agent called harness in {days} days.";
+        return calls > 0
+            ? "✓ Harness serves your agents; nothing to change."
+            : $"No agent called harness in {days} days.";
     }
 
     private static string ReadNote(AfterRead? read, int hooks)
@@ -248,12 +270,15 @@ public sealed partial class ServingSection(UiServices services, string projectId
         {
             return $"of {read.Touched} files agents read or edited after an answer, {read.Hits} were in it";
         }
-        return hooks > 0 ? "nothing read after an answer yet" : "measured with the client hooks (Tools & providers → Hooks)";
+        return hooks > 0
+            ? "nothing read after an answer yet"
+            : "measured with the client hooks (Tools & providers → Hooks)";
     }
 }
 
 /// <summary>A provider used here (app.js viewProviders card): kind, pack, command, its calls, what was not called.</summary>
-public sealed partial class ProviderCard(ProviderInfo info, int days, UiServices services, string projectId) : ObservableObject
+public sealed partial class ProviderCard(ProviderInfo info, int days, UiServices services, string projectId)
+    : ObservableObject
 {
     private static readonly string[] Derived =
     [
@@ -298,6 +323,7 @@ public sealed partial class ProviderCard(ProviderInfo info, int days, UiServices
             OnPropertyChanged(name);
         }
     }
+
     public string Kind => Info.Type is "harness" ? "provider protocol" : "MCP";
     public bool HasPack => Info.Pack is { Length: > 0 };
     public string PackTag => "pack " + Info.Pack;
@@ -328,11 +354,17 @@ public sealed partial class ProviderCard(ProviderInfo info, int days, UiServices
             var caps = Info.Capabilities ?? [];
             if (caps.Count is 0)
             {
-                return Info.Type is "harness" ? "Declares its capabilities when started; none called yet." : "No capabilities.";
+                return Info.Type is "harness"
+                    ? "Declares its capabilities when started; none called yet."
+                    : "No capabilities.";
             }
             var quiet = caps.Where(c => c.Metrics is null).ToArray();
             return quiet.Length > 0
-                ? $"Not called in {days} days: " + string.Join(", ", quiet.Select(c => Short(c.Capability) + (c.Tool is { Length: > 0 } t ? $" ({t})" : "")))
+                ? $"Not called in {days} days: "
+                    + string.Join(
+                        ", ",
+                        quiet.Select(c => Short(c.Capability) + (c.Tool is { Length: > 0 } t ? $" ({t})" : ""))
+                    )
                 : null;
         }
     }
@@ -366,7 +398,9 @@ public sealed partial class ProviderCard(ProviderInfo info, int days, UiServices
     public string UpdateFix => Info.Update?.Fix ?? "";
 
     public string DegradedText =>
-        Info.Degraded is { } d ? $"{d.Failures} of {d.Calls} calls in the last 24 h failed. Most often: {d.Error} ({d.ErrorCount}x, last {d.LastAt})" : "";
+        Info.Degraded is { } d
+            ? $"{d.Failures} of {d.Calls} calls in the last 24 h failed. Most often: {d.Error} ({d.ErrorCount}x, last {d.LastAt})"
+            : "";
     public bool CanIndex => (Info.Capabilities ?? []).Any(c => c.Capability is "project.overview");
 
     /// <summary>While loading, or what instead of an overview ("It returned no overview.", the error).</summary>
@@ -412,7 +446,11 @@ public sealed partial class ProviderCard(ProviderInfo info, int days, UiServices
         {
             var a = await services.Api.ArchitectureRawAsync(projectId, CancellationToken.None);
             var notes = new List<string>();
-            if (a.TryGetProperty("stale", out var stale) && stale.ValueKind is JsonValueKind.String && stale.GetString() is { Length: > 0 } staleNote)
+            if (
+                a.TryGetProperty("stale", out var stale)
+                && stale.ValueKind is JsonValueKind.String
+                && stale.GetString() is { Length: > 0 } staleNote
+            )
             {
                 notes.Add(staleNote);
             }
@@ -422,8 +460,12 @@ public sealed partial class ProviderCard(ProviderInfo info, int days, UiServices
             }
             IndexNotes = notes;
             IndexErrors = [.. Strings(a, "errors").Where(e => e.Contains(Info.Name, StringComparison.Ordinal))];
-            if (a.TryGetProperty("structure", out var structure) && structure.ValueKind is JsonValueKind.Object && structure.TryGetProperty(Info.Name, out var mine)
-                && mine.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
+            if (
+                a.TryGetProperty("structure", out var structure)
+                && structure.ValueKind is JsonValueKind.Object
+                && structure.TryGetProperty(Info.Name, out var mine)
+                && mine.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined)
+            )
             {
                 IndexBars = ProviderOverview.Bars(mine);
                 IndexTree = ProviderOverview.Tree(mine);
@@ -451,10 +493,13 @@ public sealed partial class ProviderCard(ProviderInfo info, int days, UiServices
     private async Task FixAsync()
     {
         using var health = new HealthViewModel(services, projectId);
-        await health.FixCommand.ExecuteAsync(new CheckItem(Info.Check!.Name, Info.Check.Level, "", [], Info.Check.Fix, true, true, null));
+        await health.FixCommand.ExecuteAsync(
+            new CheckItem(Info.Check!.Name, Info.Check.Level, "", [], Info.Check.Fix, true, true, null)
+        );
     }
 
-    private static string Short(string capability) => capability.StartsWith("code.", StringComparison.Ordinal) ? capability[5..] : capability;
+    private static string Short(string capability) =>
+        capability.StartsWith("code.", StringComparison.Ordinal) ? capability[5..] : capability;
 }
 
 /// <summary>A provider not used here: why (disabled, or serving other languages).</summary>
@@ -467,7 +512,8 @@ public sealed record IdleProvider(ProviderInfo Info)
     public override int GetHashCode() => Info.Name.GetHashCode(StringComparison.Ordinal);
 
     public string Kind => Info.Type is "harness" ? "provider protocol" : "MCP";
-    public string Reason => !Info.Enabled ? "disabled" : (Info.Inactive ?? "").Replace("not used here: ", "", StringComparison.Ordinal);
+    public string Reason =>
+        !Info.Enabled ? "disabled" : (Info.Inactive ?? "").Replace("not used here: ", "", StringComparison.Ordinal);
     public string Languages => string.Join(", ", Info.Languages);
 }
 
@@ -475,7 +521,8 @@ public sealed record IdleProvider(ProviderInfo Info)
 public sealed record CoverageRow(string Capability, string Without);
 
 /// <summary>Tools &amp; providers (app.js viewProviders): the providers used here and not, and the architecture evidence.</summary>
-public sealed partial class ToolsSection(UiServices services, string projectId) : SectionViewModel("", projectId, ["sync"])
+public sealed partial class ToolsSection(UiServices services, string projectId)
+    : SectionViewModel("", projectId, ["sync"])
 {
     public ObservableCollection<ProviderCard> Used { get; } = [];
     public ObservableCollection<IdleProvider> Idle { get; } = [];
@@ -498,8 +545,10 @@ public sealed partial class ToolsSection(UiServices services, string projectId) 
         var days = services.Host.Days;
         var v = await services.Api.ProvidersAsync(ProjectId!, days, token);
         var providers = v.Providers ?? [];
-        Hint2 = $"Code providers harness routes agents' questions to, and how they answered over {days} days (project languages: "
-            + (v.Languages.Count > 0 ? string.Join(", ", v.Languages) : "none recognized") + ").";
+        Hint2 =
+            $"Code providers harness routes agents' questions to, and how they answered over {days} days (project languages: "
+            + (v.Languages.Count > 0 ? string.Join(", ", v.Languages) : "none recognized")
+            + ").";
         // a provider's card stays across reloads, its folds (Statistics, what it has indexed) as they were
         Lists.Sync(
             Used,
@@ -510,13 +559,25 @@ public sealed partial class ToolsSection(UiServices services, string projectId) 
             (c, p) => c.Update(p)
         );
         Lists.Sync(Idle, providers.Where(p => !p.Enabled || p.Inactive is not null).Select(p => new IdleProvider(p)));
-        static bool Done(ArchitectureCoverage c) => c.Providers.Count > 0 || (c.Without ?? "").Contains("nothing is missing", StringComparison.Ordinal);
-        static string Name(string capability) => capability.Replace("arch.", "", StringComparison.Ordinal).Replace('_', ' ');
-        Lists.Sync(Missing, v.Architecture.Where(c => !Done(c)).Select(c => new CoverageRow(Name(c.Capability), c.Without ?? "—")));
+        static bool Done(ArchitectureCoverage c) =>
+            c.Providers.Count > 0 || (c.Without ?? "").Contains("nothing is missing", StringComparison.Ordinal);
+        static string Name(string capability) =>
+            capability.Replace("arch.", "", StringComparison.Ordinal).Replace('_', ' ');
+        Lists.Sync(
+            Missing,
+            v.Architecture.Where(c => !Done(c)).Select(c => new CoverageRow(Name(c.Capability), c.Without ?? "—"))
+        );
         var served = v.Architecture.Where(Done).ToArray();
-        Complete = served.Length > 0
-            ? "✓ Complete: " + string.Join(", ", served.Select(c => Name(c.Capability) + (c.Providers.Count > 0 ? $" ({string.Join(", ", c.Providers)})" : "")))
-            : null;
+        Complete =
+            served.Length > 0
+                ? "✓ Complete: "
+                    + string.Join(
+                        ", ",
+                        served.Select(c =>
+                            Name(c.Capability) + (c.Providers.Count > 0 ? $" ({string.Join(", ", c.Providers)})" : "")
+                        )
+                    )
+                : null;
         foreach (var name in new[] { nameof(HasUsed), nameof(HasIdle), nameof(HasMissing), nameof(HasArchitecture) })
         {
             OnPropertyChanged(name);
@@ -534,7 +595,8 @@ public sealed record ScmPick(string Name, string Label)
 /// The project's SCM (app.js scmCard): the connection it uses and how it was chosen, a choice among the connections
 /// serving its remote (kept on this machine), a test, and how agents called the scm_ tools. Tokens never reach it.
 /// </summary>
-public sealed partial class ScmCardSection(UiServices services, string projectId) : SectionViewModel("", projectId, ["activity"])
+public sealed partial class ScmCardSection(UiServices services, string projectId)
+    : SectionViewModel("", projectId, ["activity"])
 {
     private ScmStats? _stats;
     private bool _drawing;
@@ -560,7 +622,8 @@ public sealed partial class ScmCardSection(UiServices services, string projectId
     public bool Configured => Card?.Configured is true;
     public bool NotConfigured => Card is { Configured: false };
     public bool Matched => Card?.Scm?.Status is "matched";
-    public bool HasPicker => Card is { } c && (c.Candidates.Count > 1 || c.Choice is not null || c.ConfigName is not null);
+    public bool HasPicker =>
+        Card is { } c && (c.Candidates.Count > 1 || c.Choice is not null || c.ConfigName is not null);
     public bool PickerLocked => Card?.ConfigName is not null;
     public bool CanPick => HasPicker && !PickerLocked;
 
@@ -611,7 +674,17 @@ public sealed partial class ScmCardSection(UiServices services, string projectId
             {
                 return "Testing…";
             }
-            return Test is null ? "Not tested yet." : new ScmRow(new ScmEntry { Name = "", Type = "", Address = "", LastTest = Test.Test }).TestLine;
+            return Test is null
+                ? "Not tested yet."
+                : new ScmRow(
+                    new ScmEntry
+                    {
+                        Name = "",
+                        Type = "",
+                        Address = "",
+                        LastTest = Test.Test,
+                    }
+                ).TestLine;
         }
     }
     public bool TestOk => Test?.Test.Ok is true;
@@ -621,7 +694,8 @@ public sealed partial class ScmCardSection(UiServices services, string projectId
     public bool HasProjectCheck => Test is not null;
     public bool HasProjectFix => ProjectFix is { Length: > 0 };
 
-    protected override async Task LoadCoreAsync(CancellationToken token) => Draw(await services.Api.ProjectScmAsync(ProjectId!, services.Host.Days, token));
+    protected override async Task LoadCoreAsync(CancellationToken token) =>
+        Draw(await services.Api.ProjectScmAsync(ProjectId!, services.Host.Days, token));
 
     partial void OnPickChanged(ScmPick? value)
     {
@@ -657,7 +731,11 @@ public sealed partial class ScmCardSection(UiServices services, string projectId
         try
         {
             Draw(await services.Api.ChooseScmAsync(ProjectId!, name, CancellationToken.None));
-            services.Toasts.Show(name.Length > 0 ? $"This project uses SCM {name} on this machine" : "SCM detected from the remotes again");
+            services.Toasts.Show(
+                name.Length > 0
+                    ? $"This project uses SCM {name} on this machine"
+                    : "SCM detected from the remotes again"
+            );
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
@@ -674,7 +752,12 @@ public sealed partial class ScmCardSection(UiServices services, string projectId
         Lists.Sync(
             Picks,
             new[] { new ScmPick("", "Automatic: detect it from the remotes") }.Concat(
-                card.Candidates.Select(c => new ScmPick(c.Name, c.Missing ? $"{c.Name} (no longer configured)" : $"{c.Name} · {ScmTypes.Label(c.Type ?? "")} {c.Address} · {c.Token}"))
+                card.Candidates.Select(c => new ScmPick(
+                    c.Name,
+                    c.Missing
+                        ? $"{c.Name} (no longer configured)"
+                        : $"{c.Name} · {ScmTypes.Label(c.Type ?? "")} {c.Address} · {c.Token}"
+                ))
             )
         );
         Pick = Picks.FirstOrDefault(p => p.Name == (card.Choice ?? ""));
@@ -689,9 +772,28 @@ public sealed partial class ScmCardSection(UiServices services, string projectId
         foreach (
             var name in new[]
             {
-                nameof(Configured), nameof(NotConfigured), nameof(Matched), nameof(HasPicker), nameof(PickerLocked), nameof(CanPick), nameof(PickNote),
-                nameof(TypeTag), nameof(HasType), nameof(Connection), nameof(ProjectLine), nameof(Reason), nameof(Use), nameof(HasTools), nameof(NoTools),
-                nameof(TestLine), nameof(TestOk), nameof(ProjectCheck), nameof(ProjectOk), nameof(ProjectFix), nameof(HasProjectCheck), nameof(HasProjectFix),
+                nameof(Configured),
+                nameof(NotConfigured),
+                nameof(Matched),
+                nameof(HasPicker),
+                nameof(PickerLocked),
+                nameof(CanPick),
+                nameof(PickNote),
+                nameof(TypeTag),
+                nameof(HasType),
+                nameof(Connection),
+                nameof(ProjectLine),
+                nameof(Reason),
+                nameof(Use),
+                nameof(HasTools),
+                nameof(NoTools),
+                nameof(TestLine),
+                nameof(TestOk),
+                nameof(ProjectCheck),
+                nameof(ProjectOk),
+                nameof(ProjectFix),
+                nameof(HasProjectCheck),
+                nameof(HasProjectFix),
             }
         )
         {
@@ -756,7 +858,14 @@ public sealed partial class HooksSection(UiServices services, string projectId)
             Clients,
             d.Clients.Select(c => new HookRow(
                 c,
-                c.Error ?? c.Problem ?? (c.Command is not { Length: > 0 } && !d.Clients.Any(o => o.Client == c.Client && o.Command is { Length: > 0 }) ? "harness hooks install" : "")
+                c.Error
+                    ?? c.Problem
+                    ?? (
+                        c.Command is not { Length: > 0 }
+                        && !d.Clients.Any(o => o.Client == c.Client && o.Command is { Length: > 0 })
+                            ? "harness hooks install"
+                            : ""
+                    )
             ))
         );
         var events = d.Events;

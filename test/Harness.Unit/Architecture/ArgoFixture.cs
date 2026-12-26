@@ -134,27 +134,25 @@ internal static class ArgoFixture
         return fixture;
     }
 
-    private static string Oci(string path, string space) =>
-        $$"""
-              source:
-                repoURL: oci://registry.acme.example/platform/gitops-prod
-                targetRevision: latest
-                path: {{path}}
-              destination: { server: https://kubernetes.default.svc, namespace: {{space}} }
-            """;
+    private static string Oci(string path, string space) => $$"""
+          source:
+            repoURL: oci://registry.acme.example/platform/gitops-prod
+            targetRevision: latest
+            path: {{path}}
+          destination: { server: https://kubernetes.default.svc, namespace: {{space}} }
+        """;
 
-    public static string App(string name, int? wave, string spec) =>
-        $"""
-            apiVersion: argoproj.io/v1alpha1
-            kind: Application
-            metadata:
-              name: {name}
-              namespace: argocd
-            {(wave is null ? "" : $"  annotations: {{ argocd.argoproj.io/sync-wave: \"{wave}\" }}")}
-            spec:
-              project: platform
-            {spec}
-              syncPolicy: {"{ automated: { prune: true, selfHeal: true } }"}
+    public static string App(string name, int? wave, string spec) => $"""
+        apiVersion: argoproj.io/v1alpha1
+        kind: Application
+        metadata:
+          name: {name}
+          namespace: argocd
+        {(wave is null ? "" : $"  annotations: {{ argocd.argoproj.io/sync-wave: \"{wave}\" }}")}
+        spec:
+          project: platform
+        {spec}
+          syncPolicy: {"{ automated: { prune: true, selfHeal: true } }"}
 
-            """;
+        """;
 }

@@ -68,8 +68,7 @@ internal sealed partial class UiReadService
 
     private async Task<JsonNode?> SnippetAsync(JsonObject project, UiReadRequest request, CancellationToken token)
     {
-        var site =
-            EvidenceSnippets.Parse(request.Parameter("at"))
+        var site = EvidenceSnippets.Parse(request.Parameter("at"))
             ?? throw new UiRequestException(400, "the evidence names no place in a file");
         return await SnippetAtAsync(UiProjectCatalog.Text(project, "root"), site, request, token);
     }
@@ -166,8 +165,7 @@ internal sealed partial class UiReadService
     )
     {
         var members = Workspaces.Members(id);
-        var current =
-            members.FirstOrDefault(m => m.Id == id)
+        var current = members.FirstOrDefault(m => m.Id == id)
             ?? new WorkspaceMember("", id, root, UiProjectCatalog.Text(project, "db_path"));
         if (!members.Any(m => m.Id == id))
         {
@@ -307,9 +305,8 @@ internal sealed partial class UiReadService
                 Analyze(MemberReads.Stacks, async evidence => UiJson.Node(await evidence.DependencySummaryAsync(token)))
             ),
             "adoption" => UiJson.Node(
-                await Analyze(
-                    MemberReads.Sources,
-                    evidence => evidence.AdoptionAsync(request.Parameter("library"), token)
+                await Analyze(MemberReads.Sources, evidence =>
+                    evidence.AdoptionAsync(request.Parameter("library"), token)
                 )
             ),
             "issues" => await View(() => Analyze(Everything, evidence => IssuesAsync(members, evidence, token))),
@@ -343,8 +340,7 @@ internal sealed partial class UiReadService
             );
             if (name is not null)
             {
-                var site =
-                    EvidenceSnippets.Parse(at[(name.Length + 2)..])
+                var site = EvidenceSnippets.Parse(at[(name.Length + 2)..])
                     ?? throw new UiRequestException(400, "the evidence names no place in a file");
                 return await SnippetAtAsync(member.Root, site with { Member = name }, request, token);
             }

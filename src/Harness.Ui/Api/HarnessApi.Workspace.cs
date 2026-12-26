@@ -22,22 +22,47 @@ public sealed partial class HarnessApi
         GetAsync(Workspace(workspace, "duplicates"), UiJsonContext.Default.DuplicatesAnswer, token);
 
     public Task<LibraryAdoption> AdoptionAsync(string workspace, string library, CancellationToken token) =>
-        GetAsync(Workspace(workspace, "adoption?library=" + Uri.EscapeDataString(library)), UiJsonContext.Default.LibraryAdoption, token);
+        GetAsync(
+            Workspace(workspace, "adoption?library=" + Uri.EscapeDataString(library)),
+            UiJsonContext.Default.LibraryAdoption,
+            token
+        );
 
     public Task<DiscoverAnswer> DiscoverAsync(string folder, CancellationToken token) =>
-        GetAsync("api/workspaces/discover?folder=" + Uri.EscapeDataString(folder), UiJsonContext.Default.DiscoverAnswer, token);
+        GetAsync(
+            "api/workspaces/discover?folder=" + Uri.EscapeDataString(folder),
+            UiJsonContext.Default.DiscoverAnswer,
+            token
+        );
 
     public async Task<WorkspaceWritten> CreateWorkspaceAsync(WorkspaceCreate body, CancellationToken token) =>
-        Read(await PostAsync("api/workspaces", body, UiJsonContext.Default.WorkspaceCreate, token), UiJsonContext.Default.WorkspaceWritten);
-
-    public async Task<WorkspaceWritten> JoinAsync(string workspace, IReadOnlyList<string> projectIds, CancellationToken token) =>
         Read(
-            await PostAsync(Workspace(workspace, "join"), new WorkspaceJoin { ProjectIds = projectIds }, UiJsonContext.Default.WorkspaceJoin, token),
+            await PostAsync("api/workspaces", body, UiJsonContext.Default.WorkspaceCreate, token),
+            UiJsonContext.Default.WorkspaceWritten
+        );
+
+    public async Task<WorkspaceWritten> JoinAsync(
+        string workspace,
+        IReadOnlyList<string> projectIds,
+        CancellationToken token
+    ) =>
+        Read(
+            await PostAsync(
+                Workspace(workspace, "join"),
+                new WorkspaceJoin { ProjectIds = projectIds },
+                UiJsonContext.Default.WorkspaceJoin,
+                token
+            ),
             UiJsonContext.Default.WorkspaceWritten
         );
 
     public Task LeaveAsync(string workspace, string projectId, CancellationToken token) =>
-        PostAsync(Workspace(workspace, "leave"), new WorkspaceLeave { ProjectId = projectId }, UiJsonContext.Default.WorkspaceLeave, token);
+        PostAsync(
+            Workspace(workspace, "leave"),
+            new WorkspaceLeave { ProjectId = projectId },
+            UiJsonContext.Default.WorkspaceLeave,
+            token
+        );
 
     public Task DeleteWorkspaceAsync(string workspace, CancellationToken token) =>
         PostAsync(Workspace(workspace, "delete"), Nothing, UiJsonContext.Default.DictionaryStringString, token);
@@ -51,7 +76,10 @@ public sealed partial class HarnessApi
         GetAsync("api/sidebar", UiJsonContext.Default.SidebarOrderAnswer, token);
 
     public async Task<SidebarOrderAnswer> SetSidebarOrderAsync(SidebarOrderChange change, CancellationToken token) =>
-        Read(await PostAsync("api/sidebar", change, UiJsonContext.Default.SidebarOrderChange, token), UiJsonContext.Default.SidebarOrderAnswer);
+        Read(
+            await PostAsync("api/sidebar", change, UiJsonContext.Default.SidebarOrderChange, token),
+            UiJsonContext.Default.SidebarOrderAnswer
+        );
 
     private static string Workspace(string name, string path) => $"api/workspaces/{Uri.EscapeDataString(name)}/{path}";
 }

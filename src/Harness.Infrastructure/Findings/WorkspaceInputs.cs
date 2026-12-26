@@ -20,10 +20,9 @@ namespace Harness.Infrastructure.Findings;
 /// </summary>
 internal static class WorkspaceInputs
 {
-    internal static readonly string Build =
-        typeof(WorkspaceInputs)
-            .Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()
-            ?.InformationalVersion
+    internal static readonly string Build = typeof(WorkspaceInputs)
+        .Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()
+        ?.InformationalVersion
         ?? "";
 
     /// <summary>The fingerprint, or null when a member cannot be read (then the findings are computed).</summary>

@@ -32,7 +32,11 @@ public sealed class UiBundleTests
         using var fixture = await SyncFixture.CreateAsync();
         var bundle = Path.Combine(fixture.DirectoryRoot, "bundle");
         Directory.CreateDirectory(Path.Combine(bundle, "_framework"));
-        await File.WriteAllTextAsync(Path.Combine(bundle, "index.html"), "<!DOCTYPE html><title>harness</title>", Token);
+        await File.WriteAllTextAsync(
+            Path.Combine(bundle, "index.html"),
+            "<!DOCTYPE html><title>harness</title>",
+            Token
+        );
         await WriteBrotliAsync(Path.Combine(bundle, "main.js.br"), "export {};");
         await WriteBrotliAsync(Path.Combine(bundle, "_framework", "app.0123456789.wasm.br"), "wasm fixture");
         await File.WriteAllTextAsync(Path.Combine(bundle, "_framework", "dotnet.js"), "loader", Token);
@@ -44,7 +48,10 @@ public sealed class UiBundleTests
             root.StatusCode.Should().Be(HttpStatusCode.OK);
             (await root.Content.ReadAsStringAsync(Token)).Should().Contain("<title>harness</title>");
             root.Headers.CacheControl!.NoCache.Should().BeTrue();
-            root.Headers.GetValues("Content-Security-Policy").Single().Should().Be(UiBundleAssets.ContentSecurityPolicy);
+            root.Headers.GetValues("Content-Security-Policy")
+                .Single()
+                .Should()
+                .Be(UiBundleAssets.ContentSecurityPolicy);
         }
         using (var identity = await server.Client.GetAsync("/main.js", Token))
         {

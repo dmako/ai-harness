@@ -117,12 +117,10 @@ public static partial class ProviderServerMap
 
     private static string Expand(string command)
     {
-        var expanded = Variable.Replace(
-            command,
-            match =>
-                Environment.GetEnvironmentVariable(match.Groups[1].Value) is { Length: > 0 } value
-                    ? value
-                    : match.Groups[2].Value
+        var expanded = Variable.Replace(command, match =>
+            Environment.GetEnvironmentVariable(match.Groups[1].Value) is { Length: > 0 } value
+                ? value
+                : match.Groups[2].Value
         );
         return expanded.StartsWith("~/", StringComparison.Ordinal)
             ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), expanded[2..])

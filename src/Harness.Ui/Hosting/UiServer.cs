@@ -76,7 +76,8 @@ public sealed class UiServer(HttpMessageHandler handler, IServerProcessStarter s
         ArgumentNullException.ThrowIfNull(server);
         var address = server.GetLeftPart(UriPartial.Authority);
         status?.Report($"Connecting to harness ui at {address}…");
-        var silent = $"Something listens at {address} but has not answered yet. Waiting up to {StartTimeout.TotalSeconds:0} s…";
+        var silent =
+            $"Something listens at {address} but has not answered yet. Waiting up to {StartTimeout.TotalSeconds:0} s…";
         switch (await WaitAsync(server, null, Time.GetTimestamp(), () => status?.Report(silent), token))
         {
             case UiServerProbe.Harness:
@@ -115,16 +116,26 @@ public sealed class UiServer(HttpMessageHandler handler, IServerProcessStarter s
         {
             process = starter.Start(harness, arguments);
         }
-        catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception or IOException)
+        catch (Exception exception)
+            when (exception is InvalidOperationException or System.ComponentModel.Win32Exception or IOException)
         {
-            throw new UiServerException($"Could not start harness ui at {address} ({command}): {exception.Message}", exception);
+            throw new UiServerException(
+                $"Could not start harness ui at {address} ({command}): {exception.Message}",
+                exception
+            );
         }
         Started = process;
         await AnswerAsync(server, address, command, process, token);
     }
 
     /// <summary>Waits until harness ui answers after <paramref name="process"/> was started for it.</summary>
-    private async Task AnswerAsync(Uri server, string address, string command, IServerProcess process, CancellationToken token)
+    private async Task AnswerAsync(
+        Uri server,
+        string address,
+        string command,
+        IServerProcess process,
+        CancellationToken token
+    )
     {
         var since = Time.GetTimestamp();
         while (true)
@@ -136,7 +147,11 @@ public sealed class UiServer(HttpMessageHandler handler, IServerProcessStarter s
             if (exited)
             {
                 Started = null;
-                var failure = Failure($"harness ui exited with code {process.ExitCode} before it answered at {address}.", command, process);
+                var failure = Failure(
+                    $"harness ui exited with code {process.ExitCode} before it answered at {address}.",
+                    command,
+                    process
+                );
                 process.Dispose();
                 switch (answer)
                 {
@@ -154,7 +169,11 @@ public sealed class UiServer(HttpMessageHandler handler, IServerProcessStarter s
             }
             if (Time.GetElapsedTime(since) >= StartTimeout)
             {
-                var late = Failure($"harness ui did not answer at {address} within {StartTimeout.TotalSeconds:0} s.", command, process);
+                var late = Failure(
+                    $"harness ui did not answer at {address} within {StartTimeout.TotalSeconds:0} s.",
+                    command,
+                    process
+                );
                 Stop();
                 throw late;
             }
@@ -166,7 +185,13 @@ public sealed class UiServer(HttpMessageHandler handler, IServerProcessStarter s
     /// Asks once and keeps waiting for that one answer, until <see cref="StartTimeout"/> after <paramref name="since"/> or
     /// until <paramref name="process"/> exits: then <see cref="UiServerProbe.Silent"/>.
     /// </summary>
-    private async Task<UiServerProbe> WaitAsync(Uri server, IServerProcess? process, long since, Action? silent, CancellationToken token)
+    private async Task<UiServerProbe> WaitAsync(
+        Uri server,
+        IServerProcess? process,
+        long since,
+        Action? silent,
+        CancellationToken token
+    )
     {
         using var abandon = CancellationTokenSource.CreateLinkedTokenSource(token);
         var probe = _probe.AskAsync(server, abandon.Token);
@@ -200,7 +225,10 @@ public sealed class UiServer(HttpMessageHandler handler, IServerProcessStarter s
     {
         var name = windows ? "harness.exe" : "harness";
         var directories = new[] { appDirectory }.Concat(
-            (path ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            (path ?? "").Split(
+                Path.PathSeparator,
+                StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries
+            )
         );
         foreach (var directory in directories)
         {
@@ -217,7 +245,8 @@ public sealed class UiServer(HttpMessageHandler handler, IServerProcessStarter s
     public static bool IsLoopback(Uri server)
     {
         ArgumentNullException.ThrowIfNull(server);
-        return server.IsLoopback || (IPAddress.TryParse(server.Host.Trim('[', ']'), out var ip) && IPAddress.IsLoopback(ip));
+        return server.IsLoopback
+            || (IPAddress.TryParse(server.Host.Trim('[', ']'), out var ip) && IPAddress.IsLoopback(ip));
     }
 
     /// <summary>Stops the server this app started, if any.</summary>
@@ -247,7 +276,8 @@ public sealed class UiServer(HttpMessageHandler handler, IServerProcessStarter s
     {
         var lines = process.ReadLastLines();
         return new UiServerException(
-            $"{what}\nCommand: {command}" + (lines.Count > 0 ? "\nIts last output:\n" + string.Join('\n', lines) : "\nIt printed nothing.")
+            $"{what}\nCommand: {command}"
+                + (lines.Count > 0 ? "\nIts last output:\n" + string.Join('\n', lines) : "\nIt printed nothing.")
         );
     }
 }

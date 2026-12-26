@@ -74,7 +74,8 @@ public sealed record AttentionItem(string Level, string Message, string Href)
 /// </summary>
 public static partial class Overview
 {
-    public static string Pct(double f) => Math.Round(f * 100, MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture) + "%";
+    public static string Pct(double f) =>
+        Math.Round(f * 100, MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture) + "%";
 
     /// <summary>Tasks completed in the last 7 days.</summary>
     public static (string Text, bool Up)? WeekDone(IReadOnlyList<TrendDay> days)
@@ -104,7 +105,10 @@ public static partial class Overview
             return ("steady this week", false);
         }
         var arrow = points > 0 ? "▲" : "▼";
-        return ($"{arrow} {Math.Abs(points).ToString(CultureInfo.InvariantCulture)} pts vs the week before", points > 0);
+        return (
+            $"{arrow} {Math.Abs(points).ToString(CultureInfo.InvariantCulture)} pts vs the week before",
+            points > 0
+        );
     }
 
     /// <summary>Whether a task line says tasks were done ("TASK-0001 done: …", "5 tasks done: …").</summary>
@@ -188,7 +192,12 @@ public sealed partial class OverviewViewModel : ObservableObject, IDisposable
         }
         // the first visit, or back within the hour
         if (
-            !DateTimeOffset.TryParse(previous, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var from)
+            !DateTimeOffset.TryParse(
+                previous,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal,
+                out var from
+            )
             || DateTimeOffset.UtcNow - from < TimeSpan.FromHours(1)
         )
         {
@@ -203,7 +212,12 @@ public sealed partial class OverviewViewModel : ObservableObject, IDisposable
         {
             return;
         }
-        var items = feed.Items.Where(x => DateTimeOffset.TryParse(x.At, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at) && at > from).ToArray();
+        var items = feed
+            .Items.Where(x =>
+                DateTimeOffset.TryParse(x.At, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at)
+                && at > from
+            )
+            .ToArray();
         var calls = items.Where(x => x.Kind is "session").Sum(x => x.Count ?? Overview.Session(x.Title).Calls);
         var tasks = items.Where(x => x.Kind is "task").ToArray();
         // a burst's line stands for its changes ("5 tasks done: …")
@@ -406,18 +420,24 @@ public sealed partial class OverviewSummary : SectionViewModel
                 "Context hits",
                 "Accent",
                 context is { Changed: > 0 } ? context.HitRate : null,
-                context is { Changed: > 0 } ? $"{Overview.Pct(context.HitRate)} per answer {ReportWindow.Over(_window)}" : "not scored yet",
+                context is { Changed: > 0 }
+                    ? $"{Overview.Pct(context.HitRate)} per answer {ReportWindow.Over(_window)}"
+                    : "not scored yet",
                 rateDelta?.Text,
                 rateDelta?.Up ?? false,
                 null,
-                _days.Count(d => d.Answers > 0) >= 2 ? [.. _days.Select(d => d.Answers > 0 ? d.HitRate : (double?)null)] : null,
+                _days.Count(d => d.Answers > 0) >= 2
+                    ? [.. _days.Select(d => d.Answers > 0 ? d.HitRate : (double?)null)]
+                    : null,
                 Route.ProjectHref(id, "agents")
             ),
             new(
                 "Read next",
                 "CConvention",
                 read is { Touched: > 0 } ? read.HitRate : null,
-                read is { Touched: > 0 } ? $"{read.Hits} of {read.Touched} files {ReportWindow.Over(_window)}" : "needs the client hooks",
+                read is { Touched: > 0 }
+                    ? $"{read.Hits} of {read.Touched} files {ReportWindow.Over(_window)}"
+                    : "needs the client hooks",
                 null,
                 false,
                 null,
@@ -458,7 +478,12 @@ public sealed partial class OverviewSummary : SectionViewModel
                 ? "✓ Every task is done; the last ones:"
                 : "Nothing in flight or ready: the open tasks wait on others or are deferred. Done last:";
             // nothing to pick up: what was finished last, newest first
-            shown = [.. all.Where(t => t.Status is "done").OrderByDescending(t => t.Completion?.CompletedAt ?? "", StringComparer.Ordinal).Take(3)];
+            shown =
+            [
+                .. all.Where(t => t.Status is "done")
+                    .OrderByDescending(t => t.Completion?.CompletedAt ?? "", StringComparer.Ordinal)
+                    .Take(3),
+            ];
         }
         Lists.Sync(Now, shown.Select(t => new NowRow(t.Id, t.Title, t.Status, Route.ProjectHref(id, "work", t.Id))));
     }
@@ -470,9 +495,10 @@ public sealed partial class OverviewSummary : SectionViewModel
         var work = live.WorkProposals;
         Proposals = (knowledge + work).ToString(CultureInfo.InvariantCulture);
         ProposalsNote = knowledge + work > 0 ? $"{knowledge} knowledge · {work} tasks" : "nothing waiting";
-        ProposalsHref = knowledge > 0 || work is 0
-            ? Route.ProjectHref(ProjectId!, "knowledge", "inbox")
-            : Route.ProjectHref(ProjectId!, "work", "inbox");
+        ProposalsHref =
+            knowledge > 0 || work is 0
+                ? Route.ProjectHref(ProjectId!, "knowledge", "inbox")
+                : Route.ProjectHref(ProjectId!, "work", "inbox");
     }
 
     /// <summary>What waits for a person, most urgent first (app.js viewOverview's items).</summary>
@@ -484,22 +510,46 @@ public sealed partial class OverviewSummary : SectionViewModel
         if (live.PendingProposals > 0)
         {
             var verb = live.PendingProposals is 1 ? "waits" : "wait";
-            items.Add(new("warn", $"{Shell.Plural(live.PendingProposals, "knowledge proposal")} {verb} for review", Route.ProjectHref(id, "knowledge", "inbox")));
+            items.Add(
+                new(
+                    "warn",
+                    $"{Shell.Plural(live.PendingProposals, "knowledge proposal")} {verb} for review",
+                    Route.ProjectHref(id, "knowledge", "inbox")
+                )
+            );
         }
         if (live.RemovedFromProject > 0)
         {
             var them = live.RemovedFromProject is 1 ? "it" : "them";
             var memories = live.RemovedFromProject is 1 ? "1 memory" : $"{live.RemovedFromProject} memories";
-            items.Add(new("warn", $"{memories} left project knowledge in a Git change: keep {them} local or retire", Route.ProjectHref(id, "knowledge", "inbox")));
+            items.Add(
+                new(
+                    "warn",
+                    $"{memories} left project knowledge in a Git change: keep {them} local or retire",
+                    Route.ProjectHref(id, "knowledge", "inbox")
+                )
+            );
         }
         if (live.WorkProposals > 0)
         {
             var verb = live.WorkProposals is 1 ? "waits" : "wait";
-            items.Add(new("warn", $"{Shell.Plural(live.WorkProposals, "task proposal")} {verb} for review", Route.ProjectHref(id, "work", "inbox")));
+            items.Add(
+                new(
+                    "warn",
+                    $"{Shell.Plural(live.WorkProposals, "task proposal")} {verb} for review",
+                    Route.ProjectHref(id, "work", "inbox")
+                )
+            );
         }
         if (live.ChecksFailed > 0)
         {
-            items.Add(new("problem", $"{Shell.Plural(live.ChecksFailed, "doctor check")} failing", Route.ProjectHref(id, "health")));
+            items.Add(
+                new(
+                    "problem",
+                    $"{Shell.Plural(live.ChecksFailed, "doctor check")} failing",
+                    Route.ProjectHref(id, "health")
+                )
+            );
         }
         foreach (var task in all.Where(t => t.Status is "blocked"))
         {
@@ -526,7 +576,17 @@ public sealed record ActivityDay(string Label, int Calls, int Changes, bool Toda
 }
 
 /// <summary>An activity line (app.js activityRow): what and when, then who and the detail.</summary>
-public sealed record ActivityRow(string Kind, string Glyph, string Head, string? HeadMuted, string? Failed, string When, string? Level, string Meta, string Href)
+public sealed record ActivityRow(
+    string Kind,
+    string Glyph,
+    string Head,
+    string? HeadMuted,
+    string? Failed,
+    string When,
+    string? Level,
+    string Meta,
+    string Href
+)
 {
     public bool HasHeadMuted => HeadMuted is { Length: > 0 };
     public bool HasFailed => Failed is { Length: > 0 };
@@ -619,12 +679,20 @@ public sealed partial class ActivityViewModel : SectionViewModel
                 {
                     previous = _services.Host.Preferences.Get(Key) ?? "";
                     _services.Host.Visits[Key] = previous;
-                    _services.Host.Preferences.Set(Key, DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
+                    _services.Host.Preferences.Set(
+                        Key,
+                        DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture)
+                    );
                 }
                 _previousVisit = previous;
             }
         }
-        var sinceDays = DateTimeOffset.TryParse(_previousVisit, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var visit)
+        var sinceDays = DateTimeOffset.TryParse(
+            _previousVisit,
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal,
+            out var visit
+        )
             ? Math.Max(7, (int)Math.Ceiling((DateTimeOffset.UtcNow - visit).TotalDays))
             : 7;
         const int Limit = 200;
@@ -633,15 +701,34 @@ public sealed partial class ActivityViewModel : SectionViewModel
         _totals = feed.Totals;
         if (ProjectId is null)
         {
-            if (DateTimeOffset.TryParse(_previousVisit, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var from))
+            if (
+                DateTimeOffset.TryParse(
+                    _previousVisit,
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal,
+                    out var from
+                )
+            )
             {
-                var tasks = _items.Where(x => x.Kind is "task" && DateTimeOffset.TryParse(x.At, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at) && at > from).ToArray();
+                var tasks = _items
+                    .Where(x =>
+                        x.Kind is "task"
+                        && DateTimeOffset.TryParse(
+                            x.At,
+                            CultureInfo.InvariantCulture,
+                            DateTimeStyles.AssumeUniversal,
+                            out var at
+                        )
+                        && at > from
+                    )
+                    .ToArray();
                 // a burst's line stands for its changes ("5 tasks done: …")
                 var done = tasks.Where(Overview.IsDone).Sum(x => x.Changes);
                 var window = sinceDays > 90 ? " (last 90 days)" : "";
                 // only when lines were left out (an older server does not say: a full list may have been cut)
                 var partial = feed.Truncated ?? _items.Count >= Limit ? "at least " : "";
-                Since = $"Since your last visit {Shell.Ago(_previousVisit)}{window}: {partial}{Shell.Plural(done, "task")} done · {Shell.Plural(tasks.Sum(x => x.Changes) - done, "other task change")}";
+                Since =
+                    $"Since your last visit {Shell.Ago(_previousVisit)}{window}: {partial}{Shell.Plural(done, "task")} done · {Shell.Plural(tasks.Sum(x => x.Changes) - done, "other task change")}";
             }
             else
             {
@@ -680,7 +767,14 @@ public sealed partial class ActivityViewModel : SectionViewModel
         }
         foreach (var item in _totals is null ? _items : [])
         {
-            if (!DateTimeOffset.TryParse(item.At, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at))
+            if (
+                !DateTimeOffset.TryParse(
+                    item.At,
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal,
+                    out var at
+                )
+            )
             {
                 continue;
             }
@@ -718,14 +812,24 @@ public sealed partial class ActivityViewModel : SectionViewModel
             Week,
             Enumerable
                 .Range(0, 7)
-                .Select(i => new ActivityDay(i is 6 ? "today" : days[i].ToString("ddd", CultureInfo.InvariantCulture), calls[i], changes[i], i is 6))
+                .Select(i => new ActivityDay(
+                    i is 6 ? "today" : days[i].ToString("ddd", CultureInfo.InvariantCulture),
+                    calls[i],
+                    changes[i],
+                    i is 6
+                ))
         );
         var total = calls.Sum();
         var change = changes.Sum();
         WeekSummary =
             $"{Shell.Plural(total, "call")} in {Shell.Plural(sessions.Sum(), "session")}"
             + (change > 0 ? $" · {Shell.Plural(change, "change")} to tasks and knowledge" : "");
-        WeekName = string.Join(", ", Enumerable.Range(0, 7).Select(i => $"{days[i].ToString("ddd", CultureInfo.InvariantCulture)}: {calls[i]} calls"));
+        WeekName = string.Join(
+            ", ",
+            Enumerable
+                .Range(0, 7)
+                .Select(i => $"{days[i].ToString("ddd", CultureInfo.InvariantCulture)}: {calls[i]} calls")
+        );
     }
 
     private static ActivityRow Row(ActivityItem x, bool allProjects)
@@ -743,7 +847,10 @@ public sealed partial class ActivityViewModel : SectionViewModel
             var (calls, failed, span) = Overview.Session(x.Title);
             var client = x.Actor is { Length: > 0 } actor ? Clients.GetValueOrDefault(actor, actor) : "an agent";
             var meta = x.Detail is { Length: > 0 } detail ? $"{client} · {detail}" : client;
-            if (allProjects) { meta = x.Project + " · " + meta; }
+            if (allProjects)
+            {
+                meta = x.Project + " · " + meta;
+            }
             return new ActivityRow(
                 "session",
                 client[..1],
@@ -757,7 +864,10 @@ public sealed partial class ActivityViewModel : SectionViewModel
             );
         }
         var parts = new List<string>();
-        if (allProjects) { parts.Add(x.Project); }
+        if (allProjects)
+        {
+            parts.Add(x.Project);
+        }
         if (x.Detail is { Length: > 0 } d)
         {
             parts.Add(d);
@@ -766,6 +876,16 @@ public sealed partial class ActivityViewModel : SectionViewModel
         {
             parts.Add(who);
         }
-        return new ActivityRow(x.Kind, Glyphs.GetValueOrDefault(x.Kind, "•"), x.Title, null, null, when, x.Level, string.Join(" · ", parts), href);
+        return new ActivityRow(
+            x.Kind,
+            Glyphs.GetValueOrDefault(x.Kind, "•"),
+            x.Title,
+            null,
+            null,
+            when,
+            x.Level,
+            string.Join(" · ", parts),
+            href
+        );
     }
 }

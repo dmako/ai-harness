@@ -24,8 +24,7 @@ public static partial class UiAssets
 
     public static byte[] Read(string name)
     {
-        using var stream =
-            typeof(UiAssets).Assembly.GetManifestResourceStream("Harness.Web." + name)
+        using var stream = typeof(UiAssets).Assembly.GetManifestResourceStream("Harness.Web." + name)
             ?? throw new FileNotFoundException("unknown embedded asset");
         using var output = new MemoryStream();
         stream.CopyTo(output);
@@ -44,56 +43,46 @@ public static partial class UiAssets
         )
         {
             var content = Read("Assets/" + name);
-            app.MapMethods(
-                path,
-                ["GET", "HEAD"],
-                (HttpContext context) =>
+            app.MapMethods(path, ["GET", "HEAD"], (HttpContext context) =>
+            {
+                if (cache)
                 {
-                    if (cache)
-                    {
-                        context.Response.Headers.CacheControl = "public, max-age=86400";
-                    }
-                    return Results.Bytes(content, type);
+                    context.Response.Headers.CacheControl = "public, max-age=86400";
                 }
-            );
+                return Results.Bytes(content, type);
+            });
         }
-        app.MapMethods(
-            "/api/docs",
-            ["GET", "HEAD"],
-            () =>
-                WireJson(
+        app.MapMethods("/api/docs", ["GET", "HEAD"], () =>
+            WireJson(
+                new JsonObjectMap
+                {
+                    ["docs"] = Documents.Select(d => new Dictionary<string, string>
+                    {
+                        ["Name"] = d.Name,
+                        ["File"] = d.File,
+                        ["Title"] = d.Title,
+                    }),
+                    ["sections"] = Sections.Select(s => new JsonObjectMap
+                    {
+                        ["doc"] = s.Doc,
+                        ["slug"] = s.Slug,
+                        ["title"] = s.Title,
+                    }),
+                }
+            )
+        );
+        app.MapMethods("/api/docs/{slug}", ["GET", "HEAD"], (string slug) =>
+            Find(slug) is { } section
+                ? WireJson(
                     new JsonObjectMap
                     {
-                        ["docs"] = Documents.Select(d => new Dictionary<string, string>
-                        {
-                            ["Name"] = d.Name,
-                            ["File"] = d.File,
-                            ["Title"] = d.Title,
-                        }),
-                        ["sections"] = Sections.Select(s => new JsonObjectMap
-                        {
-                            ["doc"] = s.Doc,
-                            ["slug"] = s.Slug,
-                            ["title"] = s.Title,
-                        }),
+                        ["doc"] = section.Doc,
+                        ["slug"] = section.Slug,
+                        ["title"] = section.Title,
+                        ["body"] = section.Body,
                     }
                 )
-        );
-        app.MapMethods(
-            "/api/docs/{slug}",
-            ["GET", "HEAD"],
-            (string slug) =>
-                Find(slug) is { } section
-                    ? WireJson(
-                        new JsonObjectMap
-                        {
-                            ["doc"] = section.Doc,
-                            ["slug"] = section.Slug,
-                            ["title"] = section.Title,
-                            ["body"] = section.Body,
-                        }
-                    )
-                    : WireJson(new JsonObjectMap { ["error"] = "no such section" }, statusCode: 400)
+                : WireJson(new JsonObjectMap { ["error"] = "no such section" }, statusCode: 400)
         );
     }
 

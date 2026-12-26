@@ -38,11 +38,24 @@ public static class ActivityDays
         var first = now.ToOffset(offset).Date.AddDays(1 - days);
         var totals = Enumerable
             .Range(0, days)
-            .Select(i => new ActivityDayTotal(first.AddDays(i).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), 0, 0, 0, 0))
+            .Select(i => new ActivityDayTotal(
+                first.AddDays(i).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                0,
+                0,
+                0,
+                0
+            ))
             .ToArray();
         foreach (var item in items)
         {
-            if (!DateTimeOffset.TryParse(item.At, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at))
+            if (
+                !DateTimeOffset.TryParse(
+                    item.At,
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal,
+                    out var at
+                )
+            )
             {
                 continue;
             }
@@ -67,6 +80,8 @@ public static class ActivityDays
     }
 
     /// <summary>Several projects' days added up, day by day (the lists cover the same days).</summary>
-    public static IReadOnlyList<ActivityDayTotal> Add(IReadOnlyList<ActivityDayTotal>? sum, IReadOnlyList<ActivityDayTotal> days) =>
-        sum is null ? days : [.. sum.Zip(days, (a, b) => a.Plus(b))];
+    public static IReadOnlyList<ActivityDayTotal> Add(
+        IReadOnlyList<ActivityDayTotal>? sum,
+        IReadOnlyList<ActivityDayTotal> days
+    ) => sum is null ? days : [.. sum.Zip(days, (a, b) => a.Plus(b))];
 }

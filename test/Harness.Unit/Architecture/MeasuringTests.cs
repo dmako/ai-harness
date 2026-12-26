@@ -192,25 +192,21 @@ public sealed class MeasuringTests : IDisposable
         queue.Add(new("prj_b", "b"));
         var (running, most) = (0, 0);
         List<string> measured = [];
-        await Measurer(
-                queue,
-                "1",
-                async (request, token) =>
+        await Measurer(queue, "1", async (request, token) =>
+            {
+                most = Math.Max(most, Interlocked.Increment(ref running));
+                queue.State(request.ProjectId).Should().Be(MeasureState.Asking);
+                measured.Add(request.Root);
+                if (measured.Count is 1)
                 {
-                    most = Math.Max(most, Interlocked.Increment(ref running));
-                    queue.State(request.ProjectId).Should().Be(MeasureState.Asking);
-                    measured.Add(request.Root);
-                    if (measured.Count is 1)
-                    {
-                        // asked for again while it is measured, by a sync that saw newer files
-                        queue.Add(request);
-                    }
-
-                    await Task.Yield();
-                    Interlocked.Decrement(ref running);
-                    token.ThrowIfCancellationRequested();
+                    // asked for again while it is measured, by a sync that saw newer files
+                    queue.Add(request);
                 }
-            )
+
+                await Task.Yield();
+                Interlocked.Decrement(ref running);
+                token.ThrowIfCancellationRequested();
+            })
             .RunAsync(Token);
 
         most.Should().Be(1);
@@ -225,15 +221,11 @@ public sealed class MeasuringTests : IDisposable
         var queue = new MeasureQueue(_directory);
         queue.Add(new("prj_a", "a"));
         var started = new TaskCompletionSource();
-        var first = Measurer(
-                queue,
-                "1",
-                async (_, token) =>
-                {
-                    started.TrySetResult();
-                    await Task.Delay(Timeout.InfiniteTimeSpan, token);
-                }
-            )
+        var first = Measurer(queue, "1", async (_, token) =>
+            {
+                started.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            })
             .RunAsync(Token);
         await started.Task.WaitAsync(Token);
 
@@ -261,21 +253,17 @@ public sealed class MeasuringTests : IDisposable
         File.SetLastWriteTimeUtc(Path.Combine(_directory, "prj_a.request"), DateTime.UtcNow.AddMinutes(-1));
         queue.Add(new("prj_b", "b"));
         List<string> ended = [];
-        await Measurer(
-                queue,
-                "1",
-                async (request, token) =>
+        await Measurer(queue, "1", async (request, token) =>
+            {
+                if (request.Root is "a")
                 {
-                    if (request.Root is "a")
-                    {
-                        queue.Withdraw("prj_a");
-                        queue.State("prj_a").Should().Be(MeasureState.None);
-                        await Task.Delay(Timeout.InfiniteTimeSpan, token);
-                    }
-
-                    ended.Add(request.Root);
+                    queue.Withdraw("prj_a");
+                    queue.State("prj_a").Should().Be(MeasureState.None);
+                    await Task.Delay(Timeout.InfiniteTimeSpan, token);
                 }
-            )
+
+                ended.Add(request.Root);
+            })
             .RunAsync(Token);
 
         ended.Should().Equal("b");

@@ -36,9 +36,8 @@ public sealed class HumanActorGitTests
         // a change in the included file is picked up; an unchanged configuration is not asked again
         await File.WriteAllTextAsync(included, "[user]\n\temail = changed@example.invalid\n", Token);
         (await HumanActor.ForProjectAsync(fixture.Root, Token)).Should().Be("human:changed@example.invalid");
-        var starts = await SyncGitStartsTests.CountAsync(
-            fixture.Root,
-            () => HumanActor.ForProjectAsync(fixture.Root, Token)
+        var starts = await SyncGitStartsTests.CountAsync(fixture.Root, () =>
+            HumanActor.ForProjectAsync(fixture.Root, Token)
         );
         starts.Should().BeEmpty();
     }

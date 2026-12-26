@@ -70,24 +70,42 @@ public sealed class FilePreferencesTests : IDisposable
         FilePreferences
             .DefaultPath()
             .Should()
-            .StartWith(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify))
+            .StartWith(
+                Environment.GetFolderPath(
+                    Environment.SpecialFolder.LocalApplicationData,
+                    Environment.SpecialFolderOption.DoNotVerify
+                )
+            )
             .And.EndWith(Path.Combine("harness", "ui-app", "preferences.json"));
 
     [Fact]
-    public Task HomeRemembersTheLastVisitAcrossARestart() => Ui.RunAsync(async () =>
-    {
-        var api = new FixtureApi();
-        api.Answers["/api/activity"] = """{"days":7,"items":[]}""";
+    public Task HomeRemembersTheLastVisitAcrossARestart() =>
+        Ui.RunAsync(async () =>
+        {
+            var api = new FixtureApi();
+            api.Answers["/api/activity"] = """{"days":7,"items":[]}""";
 
-        var (_, _, first) = await Ui.OpenMainAsync(1280, 800, api: api, address: "#/", preferences: new FilePreferences(File));
-        var home = (HomePage)first.Page!;
-        await Ui.UntilAsync(() => home.Activity is { HasContent: true });
-        home.Activity!.Since.Should().StartWith("Welcome to Home");
+            var (_, _, first) = await Ui.OpenMainAsync(
+                1280,
+                800,
+                api: api,
+                address: "#/",
+                preferences: new FilePreferences(File)
+            );
+            var home = (HomePage)first.Page!;
+            await Ui.UntilAsync(() => home.Activity is { HasContent: true });
+            home.Activity!.Since.Should().StartWith("Welcome to Home");
 
-        // the next launch: a new host and a new preferences object over the same file
-        var (_, _, second) = await Ui.OpenMainAsync(1280, 800, api: api, address: "#/", preferences: new FilePreferences(File));
-        home = (HomePage)second.Page!;
-        await Ui.UntilAsync(() => home.Activity is { HasContent: true });
-        home.Activity!.Since.Should().StartWith("Since your last visit");
-    });
+            // the next launch: a new host and a new preferences object over the same file
+            var (_, _, second) = await Ui.OpenMainAsync(
+                1280,
+                800,
+                api: api,
+                address: "#/",
+                preferences: new FilePreferences(File)
+            );
+            home = (HomePage)second.Page!;
+            await Ui.UntilAsync(() => home.Activity is { HasContent: true });
+            home.Activity!.Since.Should().StartWith("Since your last visit");
+        });
 }

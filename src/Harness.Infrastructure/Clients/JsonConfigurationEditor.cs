@@ -161,10 +161,9 @@ public static class JsonConfigurationEditor
     {
         var members = node.Members!;
         var text = Encoding.UTF8.GetString(source);
-        var unit =
-            text.Split('\n')
-                .Select(line => line[..(line.Length - line.TrimStart(' ', '\t').Length)])
-                .FirstOrDefault(s => s.Length > 0)
+        var unit = text.Split('\n')
+            .Select(line => line[..(line.Length - line.TrimStart(' ', '\t').Length)])
+            .FirstOrDefault(s => s.Length > 0)
             ?? "  ";
         var indent = Indent(source, node.Start) + unit;
         if (members.Count > 0)

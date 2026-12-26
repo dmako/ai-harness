@@ -86,13 +86,16 @@ public sealed class AuxiliaryCliTests
         var answer = JsonNode.Parse(list.Output)!.AsObject();
         answer.Should().NotContainKey("sessions");
         answer["shared"]!.AsArray().Should().ContainSingle().Which!["id"]!.GetValue<string>().Should().Be(record.Key);
-        (await RunAsync(fixture, "providers", "sessions")).Output.Should()
+        (await RunAsync(fixture, "providers", "sessions"))
+            .Output.Should()
             .Contain("01234567")
             .And.Contain("roslyn-backed-mcp (shared): ready, 2 sessions");
         var missing = await RunAsync(fixture, "providers", "sessions", "stop", "fedcba");
         missing.Code.Should().Be(1);
         missing.Error.Should().Contain("no shared server fedcba");
-        (await RunAsync(fixture, "providers", "sessions", "start")).Code.Should().NotBe(0, "a shared server starts with its first session");
+        (await RunAsync(fixture, "providers", "sessions", "start"))
+            .Code.Should()
+            .NotBe(0, "a shared server starts with its first session");
 
         File.Delete(files.Record(record.Key));
         (await RunAsync(fixture, "providers", "sessions")).Output.Should().Contain("No shared provider servers.");

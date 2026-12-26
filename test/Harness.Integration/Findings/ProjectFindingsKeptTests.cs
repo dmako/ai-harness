@@ -46,24 +46,21 @@ public sealed class ProjectFindingsKeptTests
         var answer = "A";
         await using var providers = new ProviderRegistry();
         providers.Register(
-            new ProviderRegistryTests.Fake(
-                "fixture",
-                [Capabilities.ArchCycles],
-                execute: (_, _) =>
-                    Task.FromResult(
-                        new ProviderResult
-                        {
-                            Items =
-                            [
-                                new()
-                                {
-                                    Provider = "fixture",
-                                    Tool = "cycles",
-                                    Members = [answer, "B"],
-                                },
-                            ],
-                        }
-                    )
+            new ProviderRegistryTests.Fake("fixture", [Capabilities.ArchCycles], execute: (_, _) =>
+                Task.FromResult(
+                    new ProviderResult
+                    {
+                        Items =
+                        [
+                            new()
+                            {
+                                Provider = "fixture",
+                                Tool = "cycles",
+                                Members = [answer, "B"],
+                            },
+                        ],
+                    }
+                )
             )
         );
         await using var index = new SyncTests.Index();

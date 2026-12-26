@@ -258,19 +258,15 @@ public sealed partial class HelmChartDownloader
                 url,
                 $"{url.AbsolutePath.Trim('/')}/{wanted.Name}".TrimStart('/')
             );
-            return await OnceDeadAsync(
-                    wanted.Source.Host!,
-                    async () =>
-                    {
-                        var version =
-                            wanted.Locked
-                            ?? Newest(wanted, await registry.VersionsAsync(token).ConfigureAwait(false), one => one);
-                        return (
-                            version,
-                            await registry.ChartAsync(version, token).ConfigureAwait(false) ?? throw Absent(wanted)
-                        );
-                    }
-                )
+            return await OnceDeadAsync(wanted.Source.Host!, async () =>
+                {
+                    var version = wanted.Locked
+                        ?? Newest(wanted, await registry.VersionsAsync(token).ConfigureAwait(false), one => one);
+                    return (
+                        version,
+                        await registry.ChartAsync(version, token).ConfigureAwait(false) ?? throw Absent(wanted)
+                    );
+                })
                 .ConfigureAwait(false);
         }
 
@@ -313,13 +309,11 @@ public sealed partial class HelmChartDownloader
                 return known;
             }
 
-            var answer = await OnceDeadAsync(
-                    source.Host!,
-                    () =>
-                        http.GetAsync(
-                            new(root, new Uri(root, "index.yaml"), "the repository's index.yaml", MostIndexBytes),
-                            token
-                        )
+            var answer = await OnceDeadAsync(source.Host!, () =>
+                    http.GetAsync(
+                        new(root, new Uri(root, "index.yaml"), "the repository's index.yaml", MostIndexBytes),
+                        token
+                    )
                 )
                 .ConfigureAwait(false);
             if (answer.Refused)
@@ -432,18 +426,14 @@ public sealed partial class HelmChartDownloader
 
             var locked = wanted.Locked is null ? null : HelmVersionRange.ReadVersion(wanted.Locked);
             return offered
-                    .Select(item => (Item: item, Version: HelmVersionRange.ReadVersion(version(item))))
-                    .Where(one =>
-                        one.Version is not null
-                        && (
-                            locked is null
-                                ? HelmVersionRange.Fits(wanted.Range, version(one.Item))
-                                : one.Version == locked
-                        )
-                    )
-                    .OrderByDescending(one => one.Version)
-                    .Select(one => one.Item)
-                    .FirstOrDefault()
+                .Select(item => (Item: item, Version: HelmVersionRange.ReadVersion(version(item))))
+                .Where(one =>
+                    one.Version is not null
+                    && (locked is null ? HelmVersionRange.Fits(wanted.Range, version(one.Item)) : one.Version == locked)
+                )
+                .OrderByDescending(one => one.Version)
+                .Select(one => one.Item)
+                .FirstOrDefault()
                 ?? throw Absent(wanted);
         }
 

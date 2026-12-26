@@ -25,26 +25,28 @@ public static partial class CountUp
     /// <summary>How soon after a number is shown its first value still counts up (app.js freshUntil: 4 s).</summary>
     public static TimeSpan Fresh { get; } = TimeSpan.FromSeconds(4);
 
-    private static readonly AttachedProperty<State?> StateProperty = AvaloniaProperty.RegisterAttached<TextBlock, State?>(
-        "CountUpState",
-        typeof(CountUp)
-    );
+    private static readonly AttachedProperty<State?> StateProperty = AvaloniaProperty.RegisterAttached<
+        TextBlock,
+        State?
+    >("CountUpState", typeof(CountUp));
 
     static CountUp()
     {
-        EnabledProperty.Changed.AddClassHandler<TextBlock>((text, change) =>
-        {
-            if (change.GetNewValue<bool>())
+        EnabledProperty.Changed.AddClassHandler<TextBlock>(
+            (text, change) =>
             {
-                text.AttachedToVisualTree += Shown;
-                text.PropertyChanged += TextChanged;
+                if (change.GetNewValue<bool>())
+                {
+                    text.AttachedToVisualTree += Shown;
+                    text.PropertyChanged += TextChanged;
+                }
+                else
+                {
+                    text.AttachedToVisualTree -= Shown;
+                    text.PropertyChanged -= TextChanged;
+                }
             }
-            else
-            {
-                text.AttachedToVisualTree -= Shown;
-                text.PropertyChanged -= TextChanged;
-            }
-        });
+        );
     }
 
     public static bool GetEnabled(TextBlock text) => text.GetValue(EnabledProperty);
@@ -72,7 +74,11 @@ public static partial class CountUp
 
     private static void TextChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
-        if (e.Property != TextBlock.TextProperty || sender is not TextBlock text || text.GetValue(StateProperty) is not { } state)
+        if (
+            e.Property != TextBlock.TextProperty
+            || sender is not TextBlock text
+            || text.GetValue(StateProperty) is not { } state
+        )
         {
             return;
         }
@@ -95,11 +101,18 @@ public static partial class CountUp
             return;
         }
         state.Done = true;
-        if (DateTime.UtcNow - state.Since > Fresh || !Motion.IsOn(text) || Number().Match(shown.Trim()) is not { Success: true } match)
+        if (
+            DateTime.UtcNow - state.Since > Fresh
+            || !Motion.IsOn(text)
+            || Number().Match(shown.Trim()) is not { Success: true } match
+        )
         {
             return;
         }
-        var target = long.Parse(match.Groups[1].Value.Replace(",", "", StringComparison.Ordinal), CultureInfo.InvariantCulture);
+        var target = long.Parse(
+            match.Groups[1].Value.Replace(",", "", StringComparison.Ordinal),
+            CultureInfo.InvariantCulture
+        );
         if (target is 0 || TopLevel.GetTopLevel(text) is not { } top)
         {
             return;

@@ -41,10 +41,12 @@ public static class SingleChoice
 
     private static void Pressed(object? sender, PointerPressedEventArgs e)
     {
-        if (sender is ListBox list
+        if (
+            sender is ListBox list
             && (e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta))
             && (e.Source as Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true) is { } item
-            && list.IndexFromContainer(item) is >= 0 and var index)
+            && list.IndexFromContainer(item) is >= 0 and var index
+        )
         {
             list.SelectedIndex = index;
             item.Focus(NavigationMethod.Pointer);
@@ -54,9 +56,13 @@ public static class SingleChoice
 
     private static void KeyPressed(object? sender, KeyEventArgs e)
     {
-        if (sender is ListBox list && e.Key is Key.Space && e.KeyModifiers.HasFlag(KeyModifiers.Control)
+        if (
+            sender is ListBox list
+            && e.Key is Key.Space
+            && e.KeyModifiers.HasFlag(KeyModifiers.Control)
             && (e.Source as Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true) is { } item
-            && list.IndexFromContainer(item) is >= 0 and var index)
+            && list.IndexFromContainer(item) is >= 0 and var index
+        )
         {
             list.SelectedIndex = index;
             e.Handled = true;

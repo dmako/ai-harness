@@ -36,10 +36,8 @@ public static partial class CollectApplication
             (Func<HttpContext, Task<IResult>>)(context => ReceiveReportAsync(context, directory, token, gate))
         );
         app.MapMethods("/machines/{id}", ["GET", "HEAD"], (string id) => MachineReport(directory, id));
-        app.MapMethods(
-            "/",
-            ["GET", "HEAD"],
-            (HttpContext context) => CompanionHost.Html(context, "harness telemetry", MachinesPage(directory))
+        app.MapMethods("/", ["GET", "HEAD"], (HttpContext context) =>
+            CompanionHost.Html(context, "harness telemetry", MachinesPage(directory))
         );
         return app;
     }

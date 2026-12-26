@@ -91,10 +91,40 @@ public sealed class WorkspaceTests
         var heavyCalls = 0;
         await using var current = new ProviderRegistry();
         current.Register(
-            new ProviderRegistryTests.Fake(
-                "live",
-                [Capabilities.SymbolSearch],
-                execute: (_, _) =>
+            new ProviderRegistryTests.Fake("live", [Capabilities.SymbolSearch], execute: (_, _) =>
+                Task.FromResult(
+                    new ProviderResult
+                    {
+                        Items =
+                        [
+                            new()
+                            {
+                                Name = "Widget",
+                                Path = "a.cs",
+                                Provider = "live",
+                            },
+                        ],
+                    }
+                )
+            )
+        );
+        var heavy = new ProviderRegistryTests.Fake("heavy", [Capabilities.SymbolSearch], execute: (_, _) =>
+        {
+            heavyCalls++;
+            return Task.FromResult(new ProviderResult());
+        });
+        current.Register(heavy);
+        current.ExcludeFromContext("heavy");
+        await using var search = new WorkspaceSearchSession(membership, current, (member, deep) =>
+        {
+            lock (built)
+            {
+                built.Add((member.Id, deep));
+            }
+
+            var registry = new ProviderRegistry();
+            registry.Register(
+                new ProviderRegistryTests.Fake("live", [Capabilities.SymbolSearch], execute: (_, _) =>
                     Task.FromResult(
                         new ProviderResult
                         {
@@ -109,54 +139,10 @@ public sealed class WorkspaceTests
                             ],
                         }
                     )
-            )
-        );
-        var heavy = new ProviderRegistryTests.Fake(
-            "heavy",
-            [Capabilities.SymbolSearch],
-            execute: (_, _) =>
-            {
-                heavyCalls++;
-                return Task.FromResult(new ProviderResult());
-            }
-        );
-        current.Register(heavy);
-        current.ExcludeFromContext("heavy");
-        await using var search = new WorkspaceSearchSession(
-            membership,
-            current,
-            (member, deep) =>
-            {
-                lock (built)
-                {
-                    built.Add((member.Id, deep));
-                }
-
-                var registry = new ProviderRegistry();
-                registry.Register(
-                    new ProviderRegistryTests.Fake(
-                        "live",
-                        [Capabilities.SymbolSearch],
-                        execute: (_, _) =>
-                            Task.FromResult(
-                                new ProviderResult
-                                {
-                                    Items =
-                                    [
-                                        new()
-                                        {
-                                            Name = "Widget",
-                                            Path = "a.cs",
-                                            Provider = "live",
-                                        },
-                                    ],
-                                }
-                            )
-                    )
-                );
-                return registry;
-            }
-        );
+                )
+            );
+            return registry;
+        });
         var first = await search.QueryAsync(new(Capabilities.SymbolSearch, "Widget"), false, "", Token);
         first.Hits.Select(hit => hit.Member.Name).Should().Equal("beta", "alpha", "gamma");
         await search.QueryAsync(new(Capabilities.SymbolSearch, "Widget"), false, "", Token);
@@ -231,16 +217,12 @@ public sealed class WorkspaceTests
             membership =>
             {
                 created++;
-                return new WorkspaceSearchSession(
-                    membership,
-                    current,
-                    (member, _) =>
-                    {
-                        var registry = new ProviderRegistry();
-                        registry.Register(new WidgetProvider(() => disposed++));
-                        return registry;
-                    }
-                );
+                return new WorkspaceSearchSession(membership, current, (member, _) =>
+                {
+                    var registry = new ProviderRegistry();
+                    registry.Register(new WidgetProvider(() => disposed++));
+                    return registry;
+                });
             },
             current,
             session
@@ -297,26 +279,23 @@ public sealed class WorkspaceTests
             );
         await using var current = new ProviderRegistry();
         current.Register(
-            new EvidenceProvider(
-                "compiler",
-                [Capabilities.SymbolSearch, Capabilities.Impact],
-                execute: (request, _) =>
-                    Task.FromResult(
-                        new ProviderResult
-                        {
-                            Items =
-                            [
-                                new()
-                                {
-                                    Name = "Widget",
-                                    Path = "a.cs",
-                                    StartLine = 1,
-                                    Provider = "compiler",
-                                    QualifiedName = "Company.Library.Widget",
-                                },
-                            ],
-                        }
-                    )
+            new EvidenceProvider("compiler", [Capabilities.SymbolSearch, Capabilities.Impact], execute: (request, _) =>
+                Task.FromResult(
+                    new ProviderResult
+                    {
+                        Items =
+                        [
+                            new()
+                            {
+                                Name = "Widget",
+                                Path = "a.cs",
+                                StartLine = 1,
+                                Provider = "compiler",
+                                QualifiedName = "Company.Library.Widget",
+                            },
+                        ],
+                    }
+                )
             )
         );
         await using var search = new WorkspaceSearchSession(
@@ -407,24 +386,21 @@ public sealed class WorkspaceTests
         repository.Write("app/lib/main.dart", "class Widget {}\n");
         await using var current = new ProviderRegistry();
         current.Register(
-            new EvidenceProvider(
-                "compiler",
-                [Capabilities.SymbolSearch],
-                (_, _) =>
-                    Task.FromResult(
-                        new ProviderResult
-                        {
-                            Items =
-                            [
-                                new()
-                                {
-                                    Name = "Widget",
-                                    Path = path,
-                                    Provider = "compiler",
-                                },
-                            ],
-                        }
-                    )
+            new EvidenceProvider("compiler", [Capabilities.SymbolSearch], (_, _) =>
+                Task.FromResult(
+                    new ProviderResult
+                    {
+                        Items =
+                        [
+                            new()
+                            {
+                                Name = "Widget",
+                                Path = path,
+                                Provider = "compiler",
+                            },
+                        ],
+                    }
+                )
             )
         );
         await using var search = new WorkspaceSearchSession(
@@ -434,21 +410,18 @@ public sealed class WorkspaceTests
             {
                 var registry = new ProviderRegistry();
                 registry.Register(
-                    new EvidenceProvider(
-                        "remote",
-                        [Capabilities.TextSearch],
-                        (request, _) =>
-                            Task.FromResult(
-                                new ProviderResult
+                    new EvidenceProvider("remote", [Capabilities.TextSearch], (request, _) =>
+                        Task.FromResult(
+                            new ProviderResult
+                            {
+                                Items = request.Query switch
                                 {
-                                    Items = request.Query switch
-                                    {
-                                        "  shared_ui:" => [new() { Path = "pubspec.yaml", StartLine = 6 }],
-                                        "package:shared_ui/" => [new() { Path = "lib/home.dart", StartLine = 2 }],
-                                        _ => [],
-                                    },
-                                }
-                            )
+                                    "  shared_ui:" => [new() { Path = "pubspec.yaml", StartLine = 6 }],
+                                    "package:shared_ui/" => [new() { Path = "lib/home.dart", StartLine = 2 }],
+                                    _ => [],
+                                },
+                            }
+                        )
                     )
                 );
                 return registry;
@@ -514,24 +487,21 @@ public sealed class WorkspaceTests
             );
         await using var current = new ProviderRegistry();
         current.Register(
-            new EvidenceProvider(
-                "compiler",
-                [Capabilities.SymbolSearch, Capabilities.Impact],
-                (_, _) =>
-                    Task.FromResult(
-                        new ProviderResult
-                        {
-                            Items =
-                            [
-                                new()
-                                {
-                                    Name = "Widget",
-                                    Path = "a.cs",
-                                    Provider = "compiler",
-                                },
-                            ],
-                        }
-                    )
+            new EvidenceProvider("compiler", [Capabilities.SymbolSearch, Capabilities.Impact], (_, _) =>
+                Task.FromResult(
+                    new ProviderResult
+                    {
+                        Items =
+                        [
+                            new()
+                            {
+                                Name = "Widget",
+                                Path = "a.cs",
+                                Provider = "compiler",
+                            },
+                        ],
+                    }
+                )
             )
         );
         await using var search = new WorkspaceSearchSession(

@@ -638,9 +638,8 @@ public sealed partial class BuildReader
 
     private string LineOf(string file, string needle)
     {
-        var line = Array.FindIndex(
-            AnalysisRepository.Lines(repository.Read(file)),
-            text => text.Contains(needle, StringComparison.Ordinal)
+        var line = Array.FindIndex(AnalysisRepository.Lines(repository.Read(file)), text =>
+            text.Contains(needle, StringComparison.Ordinal)
         );
         return line < 0 ? file : file + ":" + (line + 1).ToString(CultureInfo.InvariantCulture);
     }

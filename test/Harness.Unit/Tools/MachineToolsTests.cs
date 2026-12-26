@@ -203,7 +203,11 @@ public sealed class MachineToolsTests : IDisposable
     [Fact]
     public async Task AProviderSwitchesOffAndOnWhateverItsStateAndOnlyDetectedIsSetUp()
     {
-        await File.WriteAllTextAsync(Global, "[providers.code]\npack = \"ripwire\"\ncommand = \"/bin/ripwire\"\n", Token);
+        await File.WriteAllTextAsync(
+            Global,
+            "[providers.code]\npack = \"ripwire\"\ncommand = \"/bin/ripwire\"\n",
+            Token
+        );
         var ripwire = Detect(On("ripwire", "codebase-memory-mcp")).Single(t => t.Name == "ripwire");
         ripwire.State.Should().Be(MachineTools.Configured);
         ripwire.Table.Should().Be("code");
@@ -212,7 +216,10 @@ public sealed class MachineToolsTests : IDisposable
 
         var off = Detect(On("ripwire", "codebase-memory-mcp")).ToDictionary(t => t.Name);
         off["ripwire"].State.Should().Be(MachineTools.Off);
-        (await File.ReadAllTextAsync(Global, Token)).Should().Contain("[providers.code]").And.Contain("enabled = false");
+        (await File.ReadAllTextAsync(Global, Token))
+            .Should()
+            .Contain("[providers.code]")
+            .And.Contain("enabled = false");
 
         await MachineTools.SwitchAsync(off["ripwire"], true, Global, Clients, new("harness", ["mcp"]), Token);
         await MachineTools.SwitchAsync(off["codebase-memory"], true, Global, Clients, new("harness", ["mcp"]), Token);
@@ -228,8 +235,10 @@ public sealed class MachineToolsTests : IDisposable
     {
         var tools = Detect(On("claude")).ToDictionary(t => t.Name);
 
-        var missing = () => MachineTools.SwitchAsync(tools["ripwire"], true, Global, Clients, new("harness", ["mcp"]), Token);
-        var client = () => MachineTools.SwitchAsync(tools["claude-code"], true, Global, Clients, new("harness", ["mcp"]), Token);
+        var missing = () =>
+            MachineTools.SwitchAsync(tools["ripwire"], true, Global, Clients, new("harness", ["mcp"]), Token);
+        var client = () =>
+            MachineTools.SwitchAsync(tools["claude-code"], true, Global, Clients, new("harness", ["mcp"]), Token);
 
         (await missing.Should().ThrowAsync<InvalidOperationException>()).WithMessage("ripwire is not installed*");
         (await client.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*not a provider*");
@@ -240,9 +249,9 @@ public sealed class MachineToolsTests : IDisposable
     public async Task RoslynBackedMcpIsOfferedWithDnxAndSwitchingItOnLoadsThePinnedPack()
     {
         var available = Detect(On("dnx")).Single(t => t.Name == MachineTools.Roslyn);
-        (available.Title, available.State, available.Path).Should().Be(
-            ("Roslyn-Backed-MCP", MachineTools.Available, "/bin/dnx")
-        );
+        (available.Title, available.State, available.Path)
+            .Should()
+            .Be(("Roslyn-Backed-MCP", MachineTools.Available, "/bin/dnx"));
         (available.CanSetUp, available.On, available.Table).Should().Be((true, false, null));
 
         await MachineTools.SwitchAsync(available, true, Global, Clients, new("harness", ["mcp"]), Token);

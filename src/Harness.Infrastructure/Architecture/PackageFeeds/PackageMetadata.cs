@@ -244,9 +244,8 @@ public sealed class PackageMetadata(
             return null;
         }
 
-        var service = await Shared(
-                "service " + source.Location,
-                () => _feed.ServiceAsync(source.Location, credential, token)
+        var service = await Shared("service " + source.Location, () =>
+                _feed.ServiceAsync(source.Location, credential, token)
             )
             .ConfigureAwait(false);
         Save(source, service);
@@ -268,34 +267,27 @@ public sealed class PackageMetadata(
             return cached is not null && Usable(cached.Fetched, mode) ? cached.Pages : [];
         }
 
-        return await Shared(
-                "vulnerabilities " + source.Location,
-                async () =>
+        return await Shared("vulnerabilities " + source.Location, async () =>
+            {
+                var pages = await _feed
+                    .VulnerabilityIndexAsync(service.Vulnerabilities, credential, token)
+                    .ConfigureAwait(false);
+                foreach (var page in pages)
                 {
-                    var pages = await _feed
-                        .VulnerabilityIndexAsync(service.Vulnerabilities, credential, token)
-                        .ConfigureAwait(false);
-                    foreach (var page in pages)
+                    var known = cached?.Pages.FirstOrDefault(old => old.Name == page.Name);
+                    if (known is null || known.Updated != page.Updated || !cache.HasPage(source.Location, page.Name))
                     {
-                        var known = cached?.Pages.FirstOrDefault(old => old.Name == page.Name);
-                        if (
-                            known is null
-                            || known.Updated != page.Updated
-                            || !cache.HasPage(source.Location, page.Name)
-                        )
-                        {
-                            cache.SavePage(
-                                source.Location,
-                                page.Name,
-                                await _feed.TextAsync(page.Location, credential, token).ConfigureAwait(false)
-                            );
-                        }
+                        cache.SavePage(
+                            source.Location,
+                            page.Name,
+                            await _feed.TextAsync(page.Location, credential, token).ConfigureAwait(false)
+                        );
                     }
-
-                    cache.SaveVulnerabilities(source.Location, new(Now, pages));
-                    return pages;
                 }
-            )
+
+                cache.SaveVulnerabilities(source.Location, new(Now, pages));
+                return pages;
+            })
             .ConfigureAwait(false);
     }
 
@@ -389,18 +381,15 @@ public sealed class PackageMetadata(
             return null;
         }
 
-        return await Shared(
-                "versions " + source.Location + " " + name.ToLowerInvariant(),
-                async () =>
-                {
-                    var list = await _feed
-                        .VersionsAsync(service.BaseAddress, name, credential, token)
-                        .ConfigureAwait(false);
-                    CachedVersions read = new(Now, list is not null, list ?? []);
-                    cache.SaveVersions(source.Location, name, read);
-                    return read;
-                }
-            )
+        return await Shared("versions " + source.Location + " " + name.ToLowerInvariant(), async () =>
+            {
+                var list = await _feed
+                    .VersionsAsync(service.BaseAddress, name, credential, token)
+                    .ConfigureAwait(false);
+                CachedVersions read = new(Now, list is not null, list ?? []);
+                cache.SaveVersions(source.Location, name, read);
+                return read;
+            })
             .ConfigureAwait(false);
     }
 

@@ -10,10 +10,15 @@ namespace Harness.Ui.Controls;
 /// </summary>
 public sealed class AutoGrid : Panel
 {
-    public static readonly StyledProperty<double> MinColumnWidthProperty =
-        AvaloniaProperty.Register<AutoGrid, double>(nameof(MinColumnWidth), 320);
+    public static readonly StyledProperty<double> MinColumnWidthProperty = AvaloniaProperty.Register<AutoGrid, double>(
+        nameof(MinColumnWidth),
+        320
+    );
 
-    public static readonly StyledProperty<double> SpacingProperty = AvaloniaProperty.Register<AutoGrid, double>(nameof(Spacing), 12);
+    public static readonly StyledProperty<double> SpacingProperty = AvaloniaProperty.Register<AutoGrid, double>(
+        nameof(Spacing),
+        12
+    );
 
     static AutoGrid() => AffectsMeasure<AutoGrid>(MinColumnWidthProperty, SpacingProperty);
 
@@ -57,7 +62,9 @@ public sealed class AutoGrid : Panel
             }
         }
         height += index % columns is 0 ? -Spacing : row;
-        var used = double.IsInfinity(availableSize.Width) ? (width * columns) + (Spacing * (columns - 1)) : availableSize.Width;
+        var used = double.IsInfinity(availableSize.Width)
+            ? (width * columns) + (Spacing * (columns - 1))
+            : availableSize.Width;
         return new Size(used, Math.Max(0, height));
     }
 

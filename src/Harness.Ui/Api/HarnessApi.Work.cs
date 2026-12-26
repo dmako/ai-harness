@@ -15,10 +15,18 @@ public sealed partial class HarnessApi
         GetAsync(Project(projectId, "blueprints-next-id"), UiJsonContext.Default.NextId, token);
 
     public Task<TaskEvents> TaskEventsAsync(string projectId, string taskId, CancellationToken token) =>
-        GetAsync(Project(projectId, $"tasks/{Uri.EscapeDataString(taskId)}/events"), UiJsonContext.Default.TaskEvents, token);
+        GetAsync(
+            Project(projectId, $"tasks/{Uri.EscapeDataString(taskId)}/events"),
+            UiJsonContext.Default.TaskEvents,
+            token
+        );
 
     public Task<TaskSessions> TaskSessionsAsync(string projectId, string taskId, CancellationToken token) =>
-        GetAsync(Project(projectId, $"tasks/{Uri.EscapeDataString(taskId)}/sessions"), UiJsonContext.Default.TaskSessions, token);
+        GetAsync(
+            Project(projectId, $"tasks/{Uri.EscapeDataString(taskId)}/sessions"),
+            UiJsonContext.Default.TaskSessions,
+            token
+        );
 
     public async Task<AgentModels> AgentModelsAsync(string projectId, CancellationToken token)
     {
@@ -31,26 +39,62 @@ public sealed partial class HarnessApi
     }
 
     public Task<AgentLog> AgentLogAsync(string projectId, string key, long after, CancellationToken token) =>
-        GetAsync(Project(projectId, $"agents/{Uri.EscapeDataString(key)}/log?after={after}"), UiJsonContext.Default.AgentLog, token);
+        GetAsync(
+            Project(projectId, $"agents/{Uri.EscapeDataString(key)}/log?after={after}"),
+            UiJsonContext.Default.AgentLog,
+            token
+        );
 
     public Task StartAgentAsync(string projectId, string taskId, AgentStart body, CancellationToken token) =>
-        PostAsync(Project(projectId, $"tasks/{Uri.EscapeDataString(taskId)}/agents"), body, UiJsonContext.Default.AgentStart, token);
+        PostAsync(
+            Project(projectId, $"tasks/{Uri.EscapeDataString(taskId)}/agents"),
+            body,
+            UiJsonContext.Default.AgentStart,
+            token
+        );
 
-    public Task AgentCommandAsync(string projectId, string key, string action, AgentCommand body, CancellationToken token) =>
-        PostAsync(Project(projectId, $"agents/{Uri.EscapeDataString(key)}/{action}"), body, UiJsonContext.Default.AgentCommand, token);
+    public Task AgentCommandAsync(
+        string projectId,
+        string key,
+        string action,
+        AgentCommand body,
+        CancellationToken token
+    ) =>
+        PostAsync(
+            Project(projectId, $"agents/{Uri.EscapeDataString(key)}/{action}"),
+            body,
+            UiJsonContext.Default.AgentCommand,
+            token
+        );
 
     public Task<TranscriptTail> TranscriptTailAsync(
-        string projectId, string taskId, string client, string sessionId, CancellationToken token
-    ) => GetAsync(
-        Project(projectId, $"tasks/{Uri.EscapeDataString(taskId)}/sessions/{Uri.EscapeDataString(client)}/{Uri.EscapeDataString(sessionId)}/tail"),
-        UiJsonContext.Default.TranscriptTail,
-        token
-    );
+        string projectId,
+        string taskId,
+        string client,
+        string sessionId,
+        CancellationToken token
+    ) =>
+        GetAsync(
+            Project(
+                projectId,
+                $"tasks/{Uri.EscapeDataString(taskId)}/sessions/{Uri.EscapeDataString(client)}/{Uri.EscapeDataString(sessionId)}/tail"
+            ),
+            UiJsonContext.Default.TranscriptTail,
+            token
+        );
 
     public Task<TaskProposalList> TaskProposalsAsync(string projectId, string status, CancellationToken token) =>
-        GetAsync(Project(projectId, $"task-proposals?status={Uri.EscapeDataString(status)}"), UiJsonContext.Default.TaskProposalList, token);
+        GetAsync(
+            Project(projectId, $"task-proposals?status={Uri.EscapeDataString(status)}"),
+            UiJsonContext.Default.TaskProposalList,
+            token
+        );
 
-    public Task<BlueprintProposalList> BlueprintProposalsAsync(string projectId, string status, CancellationToken token) =>
+    public Task<BlueprintProposalList> BlueprintProposalsAsync(
+        string projectId,
+        string status,
+        CancellationToken token
+    ) =>
         GetAsync(
             Project(projectId, $"blueprint-proposals?status={Uri.EscapeDataString(status)}"),
             UiJsonContext.Default.BlueprintProposalList,
@@ -58,16 +102,30 @@ public sealed partial class HarnessApi
         );
 
     public Task<ArchProposalList> ArchProposalsAsync(string projectId, string status, CancellationToken token) =>
-        GetAsync(Project(projectId, $"arch-proposals?status={Uri.EscapeDataString(status)}"), UiJsonContext.Default.ArchProposalList, token);
+        GetAsync(
+            Project(projectId, $"arch-proposals?status={Uri.EscapeDataString(status)}"),
+            UiJsonContext.Default.ArchProposalList,
+            token
+        );
 
     public Task CreateTaskAsync(string projectId, TaskForm task, CancellationToken token) =>
         PostAsync(Project(projectId, "tasks"), task, UiJsonContext.Default.TaskForm, token);
 
     public Task EditTaskAsync(string projectId, string taskId, TaskForm task, CancellationToken token) =>
-        PostAsync(Project(projectId, $"tasks/{Uri.EscapeDataString(taskId)}/edit"), task, UiJsonContext.Default.TaskForm, token);
+        PostAsync(
+            Project(projectId, $"tasks/{Uri.EscapeDataString(taskId)}/edit"),
+            task,
+            UiJsonContext.Default.TaskForm,
+            token
+        );
 
     public Task DeleteTaskAsync(string projectId, string taskId, CancellationToken token) =>
-        PostAsync(Project(projectId, $"tasks/{Uri.EscapeDataString(taskId)}/delete"), Nothing, UiJsonContext.Default.DictionaryStringString, token);
+        PostAsync(
+            Project(projectId, $"tasks/{Uri.EscapeDataString(taskId)}/delete"),
+            Nothing,
+            UiJsonContext.Default.DictionaryStringString,
+            token
+        );
 
     public Task MoveTaskAsync(string projectId, string taskId, string blueprint, CancellationToken token) =>
         PostAsync(
@@ -80,7 +138,12 @@ public sealed partial class HarnessApi
     public Task CreateBlueprintAsync(string projectId, BlueprintForm blueprint, CancellationToken token) =>
         PostAsync(Project(projectId, "blueprints"), blueprint, UiJsonContext.Default.BlueprintForm, token);
 
-    public Task EditBlueprintAsync(string projectId, string blueprintId, BlueprintForm blueprint, CancellationToken token) =>
+    public Task EditBlueprintAsync(
+        string projectId,
+        string blueprintId,
+        BlueprintForm blueprint,
+        CancellationToken token
+    ) =>
         PostAsync(
             Project(projectId, $"blueprints/{Uri.EscapeDataString(blueprintId)}/edit"),
             blueprint,
@@ -88,7 +151,12 @@ public sealed partial class HarnessApi
             token
         );
 
-    public Task RemoveBlueprintAsync(string projectId, string blueprintId, BlueprintRemoval removal, CancellationToken token) =>
+    public Task RemoveBlueprintAsync(
+        string projectId,
+        string blueprintId,
+        BlueprintRemoval removal,
+        CancellationToken token
+    ) =>
         PostAsync(
             Project(projectId, $"blueprints/{Uri.EscapeDataString(blueprintId)}/remove"),
             removal,
@@ -97,7 +165,12 @@ public sealed partial class HarnessApi
         );
 
     public Task OrderBlueprintsAsync(string projectId, IReadOnlyList<string> order, CancellationToken token) =>
-        PostAsync(Project(projectId, "blueprints-order"), new BlueprintOrder { Order = order }, UiJsonContext.Default.BlueprintOrder, token);
+        PostAsync(
+            Project(projectId, "blueprints-order"),
+            new BlueprintOrder { Order = order },
+            UiJsonContext.Default.BlueprintOrder,
+            token
+        );
 
     public Task ApproveTaskAsync(string projectId, string proposalId, TaskForm task, CancellationToken token) =>
         PostAsync(
@@ -107,7 +180,12 @@ public sealed partial class HarnessApi
             token
         );
 
-    public Task ApproveBlueprintAsync(string projectId, string proposalId, BlueprintApproval approval, CancellationToken token) =>
+    public Task ApproveBlueprintAsync(
+        string projectId,
+        string proposalId,
+        BlueprintApproval approval,
+        CancellationToken token
+    ) =>
         PostAsync(
             Project(projectId, $"blueprint-proposals/{Uri.EscapeDataString(proposalId)}/approve"),
             approval,
@@ -135,5 +213,6 @@ public sealed partial class HarnessApi
     /// <summary>The body of a write with nothing to say: {}.</summary>
     private static readonly Dictionary<string, string> Nothing = [];
 
-    private static string Project(string projectId, string path) => $"api/projects/{Uri.EscapeDataString(projectId)}/{path}";
+    private static string Project(string projectId, string path) =>
+        $"api/projects/{Uri.EscapeDataString(projectId)}/{path}";
 }

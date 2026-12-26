@@ -182,7 +182,9 @@ public sealed class StartTests
             var (window, api, model) = await Ui.OpenMainAsync(1280, 800, api: machine.Server, address: "#/");
             await Ui.UntilAsync(() => model.Workspaces.Single().Members.Single(p => p.Id == Slow).StateKind == "ok");
 
-            api.GetsWithQuery.Where(g => g.StartsWith("/api/projects", StringComparison.Ordinal) && g.Split('/').Length is 3)
+            api.GetsWithQuery.Where(g =>
+                    g.StartsWith("/api/projects", StringComparison.Ordinal) && g.Split('/').Length is 3
+                )
                 .Should()
                 .Equal("/api/projects?wait=0", "/api/projects", "/api/projects");
             window.Close();
@@ -351,15 +353,17 @@ public sealed class StartTests
                 }
                 machine.Tell(part);
                 await Ui.UntilAsync(() =>
-                    model.Workspaces.Single().Members.Concat(model.Outside).Count(p => p.StateKind == "ok")
-                    == arrived
+                    model.Workspaces.Single().Members.Concat(model.Outside).Count(p => p.StateKind == "ok") == arrived
                 );
                 Ui.Settle();
                 Rows(window).Should().Equal(before, "every row keeps its place and its controls");
                 focused.IsFocused.Should().BeTrue();
                 scroller.Offset.Should().Be(offset);
             }
-            before.Single(r => r.Classes.Contains("current")).DataContext.Should().Be(model.Outside.Single(p => p.Id == "prj_20"));
+            before
+                .Single(r => r.Classes.Contains("current"))
+                .DataContext.Should()
+                .Be(model.Outside.Single(p => p.Id == "prj_20"));
             model.Workspaces.Single().Waiting.Should().Be(1);
             window.Close();
         });
@@ -394,7 +398,10 @@ public sealed class StartTests
             machine.Set(Slow, "error", "gone");
             machine.Tell(Slow);
             await Ui.UntilAsync(() => overview.Tiles.Any(t => t.Kind == "bad"));
-            overview.Tiles.Should().HaveCount(tiles.Length).And.OnlyContain(t => tiles.Contains(t), "each member keeps its card");
+            overview
+                .Tiles.Should()
+                .HaveCount(tiles.Length)
+                .And.OnlyContain(t => tiles.Contains(t), "each member keeps its card");
             window.Close();
         });
 
@@ -445,7 +452,8 @@ public sealed class StartTests
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<HttpClient, FixtureApi> Apis = [];
 
-    private static FixtureApi Api(HttpClient http) => Apis.TryGetValue(http, out var api) ? api : throw new InvalidOperationException();
+    private static FixtureApi Api(HttpClient http) =>
+        Apis.TryGetValue(http, out var api) ? api : throw new InvalidOperationException();
 
     /// <summary>The main view started, its lists not answered until the returned source completes.</summary>
     private static (Window Window, MainViewModel Model, TaskCompletionSource Answers, HttpClient Http) Open(
@@ -471,7 +479,8 @@ public sealed class StartTests
             }
         }
         machine.Server.Hold = path =>
-            ListPaths.Contains(path) && !(known && machine.Server.GetsWithQuery.Count(g => g.StartsWith(path, StringComparison.Ordinal)) is 1)
+            ListPaths.Contains(path)
+            && !(known && machine.Server.GetsWithQuery.Count(g => g.StartsWith(path, StringComparison.Ordinal)) is 1)
                 ? answers.Task
                 : Task.CompletedTask;
         if (failing)
@@ -520,5 +529,11 @@ public sealed class StartTests
         window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == name && b.IsEffectivelyVisible);
 
     private static string[] Texts(Window window) =>
-        [.. window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text ?? "")];
+        [
+            .. window
+                .GetVisualDescendants()
+                .OfType<TextBlock>()
+                .Where(t => t.IsEffectivelyVisible)
+                .Select(t => t.Text ?? ""),
+        ];
 }

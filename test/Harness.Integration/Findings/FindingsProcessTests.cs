@@ -194,29 +194,26 @@ public sealed class FindingsProcessTests
         await using var providers = new ProviderRegistry();
         var phase = 0;
         providers.Register(
-            new ProviderRegistryTests.Fake(
-                "fixture",
-                [Capabilities.ArchCycles],
-                execute: (_, _) =>
-                    Task.FromResult(
-                        phase switch
+            new ProviderRegistryTests.Fake("fixture", [Capabilities.ArchCycles], execute: (_, _) =>
+                Task.FromResult(
+                    phase switch
+                    {
+                        0 => new ProviderResult
                         {
-                            0 => new ProviderResult
-                            {
-                                Items =
-                                [
-                                    new()
-                                    {
-                                        Provider = "fixture",
-                                        Tool = "cycles",
-                                        Members = ["A", "B"],
-                                    },
-                                ],
-                            },
-                            1 => new ProviderResult { Error = new IOException("fixture failure") },
-                            _ => new ProviderResult(),
-                        }
-                    )
+                            Items =
+                            [
+                                new()
+                                {
+                                    Provider = "fixture",
+                                    Tool = "cycles",
+                                    Members = ["A", "B"],
+                                },
+                            ],
+                        },
+                        1 => new ProviderResult { Error = new IOException("fixture failure") },
+                        _ => new ProviderResult(),
+                    }
+                )
             )
         );
         var sync = new ProjectSynchronizer(fixture.Lifecycle, providers: providers);
@@ -371,33 +368,26 @@ public sealed class FindingsProcessTests
         await using var providers = new ProviderRegistry();
         var phase = 0;
         providers.Register(
-            new ProviderRegistryTests.Fake(
-                "roslyn",
-                [Capabilities.ArchDeadCode],
-                execute: (request, _) =>
-                {
-                    request.Limit.Should().Be(Infrastructure.Architecture.DeadCodeReader.Asked);
-                    return Task.FromResult(
-                        phase switch
+            new ProviderRegistryTests.Fake("roslyn", [Capabilities.ArchDeadCode], execute: (request, _) =>
+            {
+                request.Limit.Should().Be(Infrastructure.Architecture.DeadCodeReader.Asked);
+                return Task.FromResult(
+                    phase switch
+                    {
+                        0 => new ProviderResult
                         {
-                            0 => new ProviderResult
-                            {
-                                Items =
-                                [
-                                    Unused("App/Tools.cs", 3, "Unused", "Method", "Tools"),
-                                    Unused("App/Program.cs", 1, "Main", "Method", "Program"),
-                                    Unused("Lib/Util.cs", 3, "Help", "Method", "Util"),
-                                ],
-                            },
-                            1 => new ProviderResult
-                            {
-                                Error = new IOException("no running server holds the workspace"),
-                            },
-                            _ => new ProviderResult(),
-                        }
-                    );
-                }
-            )
+                            Items =
+                            [
+                                Unused("App/Tools.cs", 3, "Unused", "Method", "Tools"),
+                                Unused("App/Program.cs", 1, "Main", "Method", "Program"),
+                                Unused("Lib/Util.cs", 3, "Help", "Method", "Util"),
+                            ],
+                        },
+                        1 => new ProviderResult { Error = new IOException("no running server holds the workspace") },
+                        _ => new ProviderResult(),
+                    }
+                );
+            })
         );
         var sync = new ProjectSynchronizer(fixture.Lifecycle, providers: providers);
         var project = (await sync.RunAsync(fixture.Root, Full, Token)).Registration.Project.Id;

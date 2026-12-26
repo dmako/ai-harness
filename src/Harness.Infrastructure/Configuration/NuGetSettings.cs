@@ -279,7 +279,10 @@ public sealed class NuGetSettings
         }
 
         private static string Attribute(XElement element, string name) =>
-            element.Attributes().FirstOrDefault(a => a.Name.LocalName.Equals(name, StringComparison.Ordinal))?.Value.Trim()
+            element
+                .Attributes()
+                .FirstOrDefault(a => a.Name.LocalName.Equals(name, StringComparison.Ordinal))
+                ?.Value.Trim()
             ?? "";
 
         public NuGetSettings Settings(List<string> files, string user)
@@ -294,7 +297,9 @@ public sealed class NuGetSettings
             {
                 Files = files,
                 UserFile = user,
-                Sources = _sources.Select(source => source with { Enabled = !_disabled.Contains(source.Key) }).ToArray(),
+                Sources = _sources
+                    .Select(source => source with { Enabled = !_disabled.Contains(source.Key) })
+                    .ToArray(),
                 Mapping = _mapping
                     .Where(pair => pair.Value.Count > 0)
                     .ToDictionary(

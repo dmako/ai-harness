@@ -71,14 +71,12 @@ public sealed class UpdateInstaller(UpdateOptions? options = null)
     )
     {
         ArgumentNullException.ThrowIfNull(release);
-        var directory =
-            _options.InstallDirectory
+        var directory = _options.InstallDirectory
             ?? RunningInstall()
             ?? throw new UpdateException(
                 "this harness was not started from its release executable; download the release instead"
             );
-        var target =
-            _options.Target
+        var target = _options.Target
             ?? UpdateTarget.Current
             ?? throw new UpdateException("harness has no release for this runtime");
         directory = Path.GetFullPath(directory);
@@ -129,11 +127,9 @@ public sealed class UpdateInstaller(UpdateOptions? options = null)
     )
     {
         var version = release.Version?.Text ?? release.TagName;
-        var main =
-            target.MainArchive(release)
+        var main = target.MainArchive(release)
             ?? throw new UpdateException($"release {release.TagName} has no archive for {target}");
-        var sums =
-            UpdateTarget.Sums(release)
+        var sums = UpdateTarget.Sums(release)
             ?? throw new UpdateException($"release {release.TagName} has no {UpdateTarget.SumsName} to verify it with");
         List<GithubAsset> archives = [main];
         List<string> notes = [];

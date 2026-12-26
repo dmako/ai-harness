@@ -421,21 +421,16 @@ public sealed class HelmRendererTests
         var repository = fixture.Repository;
         List<string> names = [];
 
-        await Parallel.ForAsync(
-            0,
-            16,
-            TestContext.Current.CancellationToken,
-            async (at, token) =>
+        await Parallel.ForAsync(0, 16, TestContext.Current.CancellationToken, async (at, token) =>
+        {
+            var name = string.Create(CultureInfo.InvariantCulture, $"r{at}");
+            var result = await new HelmRenderer().RenderAsync(repository, new("") { ReleaseName = name }, token);
+            result.Manifests[0].Text.Should().Be($"a: {name}");
+            lock (names)
             {
-                var name = string.Create(CultureInfo.InvariantCulture, $"r{at}");
-                var result = await new HelmRenderer().RenderAsync(repository, new("") { ReleaseName = name }, token);
-                result.Manifests[0].Text.Should().Be($"a: {name}");
-                lock (names)
-                {
-                    names.Add(name);
-                }
+                names.Add(name);
             }
-        );
+        });
 
         names.Should().HaveCount(16);
     }

@@ -46,9 +46,8 @@ internal sealed record GoTemplate(string Name, string File, GoNode[] Body)
 {
     /// <summary>Only white space and comments: Go lets such a definition not replace another.</summary>
     public bool Empty =>
-        Array.TrueForAll(
-            Body,
-            node => node is GoTextNode { Text: var text } && text.Trim(" \t\r\n\v\f\u0085\u00A0").Length is 0
+        Array.TrueForAll(Body, node =>
+            node is GoTextNode { Text: var text } && text.Trim(" \t\r\n\v\f\u0085\u00A0").Length is 0
         );
 }
 

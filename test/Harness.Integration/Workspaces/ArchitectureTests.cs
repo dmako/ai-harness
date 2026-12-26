@@ -134,28 +134,25 @@ public sealed class ArchitectureTests
     {
         await using var registry = new ProviderRegistry();
         registry.Register(
-            new Providers.ProviderRegistryTests.Fake(
-                "graph",
-                [Capabilities.ArchCycles],
-                execute: (_, _) =>
-                    Task.FromResult(
-                        new ProviderResult
-                        {
-                            Items =
-                            [
-                                new()
-                                {
-                                    Members = ["B", "A"],
-                                    Path = "src/a.cs",
-                                    StartLine = 3,
-                                    Confidence = 0.8,
-                                    Provider = "graph",
-                                    Tool = "cycles",
-                                },
-                                new() { Members = ["Self"] },
-                            ],
-                        }
-                    )
+            new Providers.ProviderRegistryTests.Fake("graph", [Capabilities.ArchCycles], execute: (_, _) =>
+                Task.FromResult(
+                    new ProviderResult
+                    {
+                        Items =
+                        [
+                            new()
+                            {
+                                Members = ["B", "A"],
+                                Path = "src/a.cs",
+                                StartLine = 3,
+                                Confidence = 0.8,
+                                Provider = "graph",
+                                Tool = "cycles",
+                            },
+                            new() { Members = ["Self"] },
+                        ],
+                    }
+                )
             )
         );
         var answer = await ArchitectureProviders.CyclesAsync(registry, Token);
@@ -173,10 +170,8 @@ public sealed class ArchitectureTests
         empty.Findings.Should().BeEmpty();
         await using var unavailable = new ProviderRegistry();
         unavailable.Register(
-            new Providers.ProviderRegistryTests.Fake(
-                "failed",
-                [Capabilities.ArchCycles],
-                execute: (_, _) => throw new IOException("fixture unavailable")
+            new Providers.ProviderRegistryTests.Fake("failed", [Capabilities.ArchCycles], execute: (_, _) =>
+                throw new IOException("fixture unavailable")
             )
         );
         var failed = await ArchitectureProviders.CyclesAsync(unavailable, Token);

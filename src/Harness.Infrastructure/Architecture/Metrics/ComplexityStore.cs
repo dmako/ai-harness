@@ -102,11 +102,11 @@ public sealed class ComplexityStore(string directory)
         }
 
         return new(
-                "ready",
-                $"exact for all {total} C# files ({measurement.Source}), measured {measurement.MeasuredAt} at {commit}",
-                null,
-                measurement.Commit
-            );
+            "ready",
+            $"exact for all {total} C# files ({measurement.Source}), measured {measurement.MeasuredAt} at {commit}",
+            null,
+            measurement.Commit
+        );
     }
 
     /// <summary>Runs, reports and logs of the Microsoft.CodeAnalysis.Metrics worker, and its tool cache.</summary>

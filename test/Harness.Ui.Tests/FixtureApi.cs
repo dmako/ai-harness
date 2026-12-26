@@ -108,7 +108,10 @@ internal sealed class FixtureApi : HttpMessageHandler
         }
         if (path is "/api/events")
         {
-            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new EventStream(_events.Reader)) };
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StreamContent(new EventStream(_events.Reader)),
+            };
         }
         var found = ByQuery(path, request.RequestUri.Query) ?? Find(Answers, path) ?? Find(_files, path);
         if (Hold is { } hold)
@@ -134,7 +137,8 @@ internal sealed class FixtureApi : HttpMessageHandler
             {
                 var at = a.Key.IndexOf('?', StringComparison.Ordinal);
                 var keyPath = a.Key[..at];
-                return (keyPath == path || Matches(keyPath, path)) && query.Contains(a.Key[(at + 1)..], StringComparison.Ordinal);
+                return (keyPath == path || Matches(keyPath, path))
+                    && query.Contains(a.Key[(at + 1)..], StringComparison.Ordinal);
             })
             .Select(a => a.Value)
             .FirstOrDefault();
@@ -168,7 +172,15 @@ internal sealed class FixtureApi : HttpMessageHandler
         var t = template.Split('/');
         var p = path.Split('/');
         return t.Length == p.Length
-            && t.Zip(p).All(s => s.First == s.Second || (s.First.StartsWith('{', StringComparison.Ordinal) && s.First.EndsWith('}', StringComparison.Ordinal) && s.Second.Length > 0));
+            && t.Zip(p)
+                .All(s =>
+                    s.First == s.Second
+                    || (
+                        s.First.StartsWith('{', StringComparison.Ordinal)
+                        && s.First.EndsWith('}', StringComparison.Ordinal)
+                        && s.Second.Length > 0
+                    )
+                );
     }
 
     /// <summary>The fixture files by route: Fixtures/api/projects/{id}/board.json answers /api/projects/{id}/board.</summary>
@@ -193,7 +205,9 @@ internal sealed class FixtureApi : HttpMessageHandler
     /// <summary>A never-ending response body fed from a channel, like /api/events.</summary>
     private sealed class EventStream(ChannelReader<string> reader) : Stream
     {
-        private byte[] _buffer = Encoding.UTF8.GetBytes(": harness live updates\nretry: 3000\n\nevent: ready\ndata: {}\n\n");
+        private byte[] _buffer = Encoding.UTF8.GetBytes(
+            ": harness live updates\nretry: 3000\n\nevent: ready\ndata: {}\n\n"
+        );
         private int _offset;
 
         public override bool CanRead => true;
@@ -206,7 +220,10 @@ internal sealed class FixtureApi : HttpMessageHandler
             set => throw new NotSupportedException();
         }
 
-        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        public override async ValueTask<int> ReadAsync(
+            Memory<byte> buffer,
+            CancellationToken cancellationToken = default
+        )
         {
             if (_offset >= _buffer.Length)
             {
@@ -223,13 +240,21 @@ internal sealed class FixtureApi : HttpMessageHandler
             return count;
         }
 
-        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
-            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+        public override Task<int> ReadAsync(
+            byte[] buffer,
+            int offset,
+            int count,
+            CancellationToken cancellationToken
+        ) => ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
 
         public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
         public override void Flush() { }
+
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
         public override void SetLength(long value) => throw new NotSupportedException();
+
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

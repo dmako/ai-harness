@@ -66,21 +66,21 @@ public partial class GenericMcpProvider
         _plans = configuration
             .Capabilities.Where(pair => pair.Value.Walk.Length is 0)
             .ToDictionary(
-            pair => pair.Key,
-            pair => new Plan(
-                new[] { pair.Value }
-                    .Concat(pair.Value.Chain)
-                    .Select(mapping => new Call(
-                        mapping,
-                        Pattern(mapping.Pattern),
-                        Pattern(mapping.Miss),
-                        mapping.Pattern.Length > 0 ? Pattern(mapping.Truncated) : null
-                    ))
-                    .ToArray(),
-                pair.Value.Combine.Length is 0 ? "first" : pair.Value.Combine
-            ),
-            StringComparer.Ordinal
-        );
+                pair => pair.Key,
+                pair => new Plan(
+                    new[] { pair.Value }
+                        .Concat(pair.Value.Chain)
+                        .Select(mapping => new Call(
+                            mapping,
+                            Pattern(mapping.Pattern),
+                            Pattern(mapping.Miss),
+                            mapping.Pattern.Length > 0 ? Pattern(mapping.Truncated) : null
+                        ))
+                        .ToArray(),
+                    pair.Value.Combine.Length is 0 ? "first" : pair.Value.Combine
+                ),
+                StringComparer.Ordinal
+            );
         _supervisor = new(
             factory,
             new(
@@ -324,9 +324,7 @@ public partial class GenericMcpProvider
                     pair.Value.Calls.Where(call => !tools.Contains(call.Mapping.Tool))
                         .Select(call => pair.Key + " -> " + call.Mapping.Tool)
                 )
-                .Concat(
-                    _configuration.Load is { } load && !tools.Contains(load.Tool) ? ["load -> " + load.Tool] : []
-                )
+                .Concat(_configuration.Load is { } load && !tools.Contains(load.Tool) ? ["load -> " + load.Tool] : [])
                 .ToArray();
             if (missing.Length > 0)
             {
@@ -832,7 +830,10 @@ public partial class GenericMcpProvider
 
         return answered || failed is null
             ? new(output with { Items = items })
-            : failed with { Result = failed.Result with { Bytes = output.Bytes, TimedOut = output.TimedOut } };
+            : failed with
+            {
+                Result = failed.Result with { Bytes = output.Bytes, TimedOut = output.TimedOut },
+            };
     }
 
     /// <summary>The most pages of symbols a paged overloads call is asked for.</summary>
@@ -919,7 +920,11 @@ public partial class GenericMcpProvider
         {
             result = await ObservedAsync(
                     mapping.Tool,
-                    _supervisor.CallToolAsync(mapping.Tool, McpMapping.Arguments(mapping.Args, values), cancellationToken)
+                    _supervisor.CallToolAsync(
+                        mapping.Tool,
+                        McpMapping.Arguments(mapping.Args, values),
+                        cancellationToken
+                    )
                 )
                 .ConfigureAwait(false);
         }

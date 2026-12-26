@@ -45,11 +45,7 @@ public sealed class UiProjectListTests
         own.Gets.Should().Be(1);
 
         // a page that connects now is told when the answers arrive, once
-        using var stream = await server.Client.GetAsync(
-            "/api/events",
-            HttpCompletionOption.ResponseHeadersRead,
-            Token
-        );
+        using var stream = await server.Client.GetAsync("/api/events", HttpCompletionOption.ResponseHeadersRead, Token);
         using var reader = new StreamReader(await stream.Content.ReadAsStreamAsync(Token));
         await UiLiveTests.FrameAsync(reader);
         (await UiLiveTests.FrameAsync(reader)).Should().Contain("ready");
@@ -96,8 +92,7 @@ public sealed class UiProjectListTests
     private static async Task<string> LevelAsync(HttpClient client, string root) =>
         (await UiTests.ReadAsync(client, root + "/health"))["checks"]!
             .AsArray()
-            .Single(c => c!["name"]!.GetValue<string>() == "codebase-memory-index")!["level"]!
-            .GetValue<string>();
+            .Single(c => c!["name"]!.GetValue<string>() == "codebase-memory-index")!["level"]!.GetValue<string>();
 
     /// <summary>Each project's count of warnings in the list.</summary>
     private static async Task<Dictionary<string, int>> WarnedAsync(HttpClient client) =>

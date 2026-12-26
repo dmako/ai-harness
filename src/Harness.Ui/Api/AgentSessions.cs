@@ -19,11 +19,13 @@ public sealed class AgentMode
     public required string Id { get; init; }
     public required string Label { get; init; }
     public required string Description { get; init; }
+
     [JsonPropertyName("default")]
     public bool Default { get; init; }
     public bool Unsafe { get; init; }
     public string Display => Unsafe ? $"⚠ {Label} (unsafe)" : DefaultLabel;
     private string DefaultLabel => Default ? $"{Label} (default)" : Label;
+
     public override string ToString() => Display;
 }
 
@@ -40,6 +42,7 @@ public sealed class AgentCatalog
     public IReadOnlyList<AgentModel> Models { get; init; } = [];
     public bool Refreshing { get; init; }
     public string? Error { get; init; }
+
     /// <summary>The client's CLI was found; one that was not is never probed (TASK-0239).</summary>
     public bool Available { get; init; } = true;
 }
@@ -105,8 +108,10 @@ public sealed class AgentCommand
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Text { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Id { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Allow { get; init; }
 }

@@ -12,7 +12,8 @@ namespace Harness.Ui.ViewModels;
 /// A project's row in the sidebar or a workspace card (app.js navProject): its name, state shape and badge. One row
 /// stays for the project and is told what changed, so it keeps its controls and its place while states arrive.
 /// </summary>
-public sealed partial class NavProject(string id, ProjectSync? sync = null, ProjectLanguage? language = null) : ObservableObject
+public sealed partial class NavProject(string id, ProjectSync? sync = null, ProjectLanguage? language = null)
+    : ObservableObject
 {
     public string Id { get; } = id;
 
@@ -73,7 +74,10 @@ public sealed partial class NavProject(string id, ProjectSync? sync = null, Proj
         StateWords = p.Live.Tip;
         Waiting = p.Waiting;
         Current = route.Page is "project" && route.Id == p.Id;
-        ContextLine = p.Live.ContextAnswers30d > 0 ? $"{Overview.Pct(p.Live.ContextHitRate30d)} context hits" : "Context hits: N/A";
+        ContextLine =
+            p.Live.ContextAnswers30d > 0
+                ? $"{Overview.Pct(p.Live.ContextHitRate30d)} context hits"
+                : "Context hits: N/A";
         AgentLine = p.LastMcp is { Length: > 0 } at ? "Agents " + Shell.Ago(at) : "Agents: N/A";
     }
 
@@ -191,7 +195,10 @@ public sealed partial class NavWorkspace(string name, Func<string, NavProject> r
     {
         ArgumentNullException.ThrowIfNull(w);
         ArgumentNullException.ThrowIfNull(route);
-        var members = w.Members.Select(m => projects.FirstOrDefault(p => p.Id == m.ProjectId)).OfType<ProjectInfo>().ToArray();
+        var members = w
+            .Members.Select(m => projects.FirstOrDefault(p => p.Id == m.ProjectId))
+            .OfType<ProjectInfo>()
+            .ToArray();
         var byName = SidebarOrdering.Arrange(members, p => p.Id, p => p.DisplayName, order);
         var keep = members
             .OrderByDescending(p => p.Waiting)
@@ -209,7 +216,9 @@ public sealed partial class NavWorkspace(string name, Func<string, NavProject> r
         NavProject.Follow(Members, shown, route, route.Page is "project" ? route.View : "", row);
         Lists.Sync(
             States,
-            Kinds.Select(kind => new ProjectStateCount(kind, members.Count(p => p.Live.Kind == kind))).Where(c => c.Count > 0)
+            Kinds
+                .Select(kind => new ProjectStateCount(kind, members.Count(p => p.Live.Kind == kind)))
+                .Where(c => c.Count > 0)
         );
     }
 
@@ -282,7 +291,12 @@ public sealed partial class HomePage : PageViewModel
     private readonly UiServices? _services;
     private readonly Dictionary<string, ProjectLanguage> _languages = new(StringComparer.Ordinal);
     private readonly HashSet<string> _asked = new(StringComparer.Ordinal);
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2213:Disposable fields should be disposed", Justification = "Outstanding stack reads release this gate after the page closes.")]
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Reliability",
+        "CA2213:Disposable fields should be disposed",
+        Justification = "Outstanding stack reads release this gate after the page closes."
+    )]
     private readonly SemaphoreSlim _stackGate = new(4);
     private bool _disposed;
 
@@ -298,6 +312,7 @@ public sealed partial class HomePage : PageViewModel
     }
 
     public ActivityViewModel? Activity { get; }
+
     /// <summary>Opens the new workspace wizard.</summary>
     public System.Windows.Input.ICommand? NewWorkspaceCommand { get; init; }
 
@@ -316,7 +331,9 @@ public sealed partial class HomePage : PageViewModel
 
     public void Update(IReadOnlyList<ProjectInfo> projects, IReadOnlyList<WorkspaceInfo> workspaces, Route route)
     {
-        var inWorkspace = workspaces.SelectMany(w => w.Members.Select(m => m.ProjectId)).ToHashSet(StringComparer.Ordinal);
+        var inWorkspace = workspaces
+            .SelectMany(w => w.Members.Select(m => m.ProjectId))
+            .ToHashSet(StringComparer.Ordinal);
         var knowledge = projects.Sum(p => p.Live.KnowledgeWaiting);
         var work = projects.Sum(p => p.Live.WorkProposals);
         var failing = projects.Count(p => p.Live.ChecksFailed > 0 || p.Live.Unreadable);
@@ -337,7 +354,9 @@ public sealed partial class HomePage : PageViewModel
                 new(
                     "Waiting for you",
                     Text(waiting.Sum(p => p.Waiting)),
-                    waiting.Length > 0 ? $"in {Shell.Plural(waiting.Length, "project")}: the badges in the sidebar" : Nothing("nothing waiting")
+                    waiting.Length > 0
+                        ? $"in {Shell.Plural(waiting.Length, "project")}: the badges in the sidebar"
+                        : Nothing("nothing waiting")
                 ),
                 new(
                     "Proposals to review",
@@ -369,9 +388,10 @@ public sealed partial class HomePage : PageViewModel
         OutsideEmpty = null;
         if (outside.Length is 0)
         {
-            OutsideEmpty = projects.Count > 0
-                ? "Every project is in a workspace."
-                : "No projects registered yet. 'harness init' in a repository registers it.";
+            OutsideEmpty =
+                projects.Count > 0
+                    ? "Every project is in a workspace."
+                    : "No projects registered yet. 'harness init' in a repository registers it.";
         }
     }
 
@@ -396,7 +416,10 @@ public sealed partial class HomePage : PageViewModel
         await _stackGate.WaitAsync();
         try
         {
-            if (_disposed) { return; }
+            if (_disposed)
+            {
+                return;
+            }
             var stack = (await _services!.Api.StackAsync(id, CancellationToken.None)).Stack;
             language.Text = stack?.Badge ?? stack?.Language ?? "";
         }
@@ -412,7 +435,11 @@ public sealed partial class HomePage : PageViewModel
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { _disposed = true; Activity?.Dispose(); }
+        if (disposing)
+        {
+            _disposed = true;
+            Activity?.Dispose();
+        }
         base.Dispose(disposing);
     }
 }
@@ -465,7 +492,14 @@ public sealed partial class ProjectPage : PageViewModel
     public ObservableCollection<TabItem> Tabs { get; } = [];
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Copy), nameof(ShortNote), nameof(Facts), nameof(HasFacts), nameof(Detail), nameof(CanRetry))]
+    [NotifyPropertyChangedFor(
+        nameof(Copy),
+        nameof(ShortNote),
+        nameof(Facts),
+        nameof(HasFacts),
+        nameof(Detail),
+        nameof(CanRetry)
+    )]
     public partial ProjectInfo Project { get; private set; }
 
     [ObservableProperty]
@@ -588,12 +622,21 @@ public sealed partial class ProjectPage : PageViewModel
     /// once it has read it. Health and Architecture read no project state (Architecture reads the repository's files).
     /// </summary>
     private bool Readable(Route route) =>
-        !Project.Live.Unreadable || route.View is "health" || (route.View is "architecture" && Project.Live.State is not "missing");
+        !Project.Live.Unreadable
+        || route.View is "health"
+        || (route.View is "architecture" && Project.Live.State is not "missing");
 
     [RelayCommand]
     private async Task RenameAsync()
     {
-        var dialog = new RenameDialog(_services, "project", $"api/projects/{Uri.EscapeDataString(Id)}/rename", Project.Title ?? "", Project.Name ?? "", Project.Folder)
+        var dialog = new RenameDialog(
+            _services,
+            "project",
+            $"api/projects/{Uri.EscapeDataString(Id)}/rename",
+            Project.Title ?? "",
+            Project.Name ?? "",
+            Project.Folder
+        )
         {
             Title = "Rename this project",
             Sub = "Only the machine's project registry changes; the repository and its .harness state are untouched.",
@@ -666,22 +709,20 @@ public sealed partial class ProjectPage : PageViewModel
     }
 
     private static IEnumerable<TabItem> TabsOf(ProjectInfo p, string view) =>
-        Route.ProjectViews.Select(v =>
-            new TabItem(
-                v.View,
-                v.Label,
-                Route.ProjectHref(p.Id, v.View),
-                v.View switch
-                {
-                    "knowledge" => p.Live.KnowledgeWaiting,
-                    "work" => p.Live.WorkProposals,
-                    "health" => p.Live.ChecksFailed,
-                    _ => 0,
-                },
-                v.View == view,
-                v.View is "health"
-            )
-        );
+        Route.ProjectViews.Select(v => new TabItem(
+            v.View,
+            v.Label,
+            Route.ProjectHref(p.Id, v.View),
+            v.View switch
+            {
+                "knowledge" => p.Live.KnowledgeWaiting,
+                "work" => p.Live.WorkProposals,
+                "health" => p.Live.ChecksFailed,
+                _ => 0,
+            },
+            v.View == view,
+            v.View is "health"
+        ));
 }
 
 /// <summary>Why a project view is not shown (app.js projectBody): the state cannot be read; Health says why.</summary>
@@ -729,9 +770,15 @@ public sealed partial class WorkspacePage : PageViewModel
     public void Update(WorkspaceInfo workspace, IReadOnlyList<ProjectInfo> projects, Route route)
     {
         Workspace = workspace;
-        var members = workspace.Members.Select(m => projects.FirstOrDefault(p => p.Id == m.ProjectId)).OfType<ProjectInfo>().ToArray();
+        var members = workspace
+            .Members.Select(m => projects.FirstOrDefault(p => p.Id == m.ProjectId))
+            .OfType<ProjectInfo>()
+            .ToArray();
         var waiting = members.Sum(p => p.Waiting);
-        var unavailable = workspace.Members.Count - members.Length + members.Count(p => p.Live.HealthKind == "bad" && p.Live.State != "ok");
+        var unavailable =
+            workspace.Members.Count
+            - members.Length
+            + members.Count(p => p.Live.HealthKind == "bad" && p.Live.State != "ok");
         var failures = members.Where(p => p.Live.State == "ok").Sum(p => p.Live.ChecksFailed);
         var unknown = members.Count(p => p.Live.Unreadable && p.Live.HealthKind != "bad");
         var checking = members.Count(p => p.Live.Checking);
@@ -747,11 +794,18 @@ public sealed partial class WorkspacePage : PageViewModel
             _ when checking > 0 => (Shell.BeingRead(checking), "checking"),
             _ => ("healthy", "ok"),
         };
-        Path = $"{Shell.Plural(workspace.Members.Count, "project")}, created {Shell.Ago(workspace.Created)}"
+        Path =
+            $"{Shell.Plural(workspace.Members.Count, "project")}, created {Shell.Ago(workspace.Created)}"
             + (waiting > 0 ? $" · {waiting} waiting for you" : "");
         Lists.Sync(
             Tabs,
-            Route.WorkspaceViews.Select(v => new TabItem(v.View, v.Label, Route.WorkspaceHref(workspace.Name, v.View), 0, v.View == route.View))
+            Route.WorkspaceViews.Select(v => new TabItem(
+                v.View,
+                v.Label,
+                Route.WorkspaceHref(workspace.Name, v.View),
+                0,
+                v.View == route.View
+            ))
         );
         _context ??= new WorkspaceContext(_services, workspace, projects);
         _context.Update(workspace, projects);
@@ -799,17 +853,18 @@ public sealed partial class WorkspacePage : PageViewModel
     /// <summary>The views kept built, the shown one among them, for the page to keep their controls.</summary>
     public ObservableCollection<object> KeptBodies => _bodies.Kept;
 
-    private static string? ViewOf(object? body) => body switch
-    {
-        LevelKnowledgeViewModel => "knowledge",
-        WorkspaceMembersViewModel => "members",
-        WorkspaceArchitectureViewModel => "architecture",
-        WorkspaceIssuesViewModel => "issues",
-        BoardViewModel => "board",
-        WorkspaceTasksViewModel => "tasks",
-        WorkspaceOverviewViewModel => "overview",
-        _ => null,
-    };
+    private static string? ViewOf(object? body) =>
+        body switch
+        {
+            LevelKnowledgeViewModel => "knowledge",
+            WorkspaceMembersViewModel => "members",
+            WorkspaceArchitectureViewModel => "architecture",
+            WorkspaceIssuesViewModel => "issues",
+            BoardViewModel => "board",
+            WorkspaceTasksViewModel => "tasks",
+            WorkspaceOverviewViewModel => "overview",
+            _ => null,
+        };
 
     private object Create(Route route, WorkspaceContext context)
     {
@@ -833,10 +888,8 @@ public sealed partial class WorkspacePage : PageViewModel
             case "issues":
                 return new WorkspaceIssuesViewModel(context, route);
             case "board":
-                var board = BoardViewModel.ForWorkspace(
-                    _services,
-                    context.Name,
-                    (project, task) => _services.Host.TaskLink(project, task)
+                var board = BoardViewModel.ForWorkspace(_services, context.Name, (project, task) =>
+                    _services.Host.TaskLink(project, task)
                 );
                 board.Follow(_services.Live);
                 _ = board.LoadAsync();
@@ -856,7 +909,14 @@ public sealed partial class WorkspacePage : PageViewModel
     [RelayCommand]
     private async Task RenameAsync()
     {
-        var dialog = new RenameDialog(_services, "workspace", $"api/workspaces/{Uri.EscapeDataString(Name)}/rename", Workspace.Title ?? "", Workspace.Name, null)
+        var dialog = new RenameDialog(
+            _services,
+            "workspace",
+            $"api/workspaces/{Uri.EscapeDataString(Name)}/rename",
+            Workspace.Title ?? "",
+            Workspace.Name,
+            null
+        )
         {
             Title = "Rename this workspace",
             Sub = "Only the machine's workspace list changes.",
@@ -876,7 +936,6 @@ public sealed partial class WorkspacePage : PageViewModel
         }
         base.Dispose(disposing);
     }
-
 }
 
 /// <summary>
@@ -920,8 +979,19 @@ public sealed partial class RenameDialog : FormDialog<RenameChange>
         var change = Change();
         var name = Short.Trim();
         var valid = What is "workspace"
-            ? System.Text.RegularExpressions.Regex.IsMatch(name, "^[a-z0-9][a-z0-9._-]{0,63}$", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1))
-            : name.Length is 0 || System.Text.RegularExpressions.Regex.IsMatch(name, "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1));
+            ? System.Text.RegularExpressions.Regex.IsMatch(
+                name,
+                "^[a-z0-9][a-z0-9._-]{0,63}$",
+                System.Text.RegularExpressions.RegexOptions.None,
+                TimeSpan.FromSeconds(1)
+            )
+            : name.Length is 0
+                || System.Text.RegularExpressions.Regex.IsMatch(
+                    name,
+                    "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+                    System.Text.RegularExpressions.RegexOptions.None,
+                    TimeSpan.FromSeconds(1)
+                );
         if (!valid)
         {
             return What is "workspace"
@@ -961,7 +1031,13 @@ public sealed partial class RenameDialog : FormDialog<RenameChange>
 
     private RenameChange Change()
     {
-        var title = System.Text.RegularExpressions.Regex.Replace(Display.Trim(), @"\s+", " ", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1));
+        var title = System.Text.RegularExpressions.Regex.Replace(
+            Display.Trim(),
+            @"\s+",
+            " ",
+            System.Text.RegularExpressions.RegexOptions.None,
+            TimeSpan.FromSeconds(1)
+        );
         var name = Short.Trim();
         return new RenameChange { Title = title != _display ? title : null, Name = name != _short ? name : null };
     }

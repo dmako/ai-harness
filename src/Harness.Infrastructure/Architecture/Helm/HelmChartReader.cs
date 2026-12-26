@@ -64,17 +64,15 @@ internal sealed class HelmChartReader(AnalysisRepository repository, HelmBudget 
         try
         {
             // only what says which charts are there: a chart at the repository's root covers all its files
-            var chart = Load(
-                folder,
-                path =>
-                    path is ChartFile or "requirements.yaml"
-                    || (
-                        path.StartsWith(Subfolder, StringComparison.Ordinal)
-                        && (
-                            path.EndsWith("/" + ChartFile, StringComparison.Ordinal)
-                            || path.EndsWith(".tgz", StringComparison.Ordinal)
-                        )
+            var chart = Load(folder, path =>
+                path is ChartFile or "requirements.yaml"
+                || (
+                    path.StartsWith(Subfolder, StringComparison.Ordinal)
+                    && (
+                        path.EndsWith("/" + ChartFile, StringComparison.Ordinal)
+                        || path.EndsWith(".tgz", StringComparison.Ordinal)
                     )
+                )
             );
             return new(folder, chart.Name, chart.Version)
             {

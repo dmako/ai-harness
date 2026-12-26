@@ -22,79 +22,69 @@ internal sealed class SetupCommandRunner(
     private ClientConfiguration Clients => new(_paths);
 
     public Task<int> InstallAsync(InstallSettings settings, CancellationToken token) =>
-        GuardAsync(
-            "install",
-            () =>
-                invocation.Bare
-                    ? WizardAsync("harness install", settings.Project, token)
-                    : InstallFlagsAsync(settings, token)
+        GuardAsync("install", () =>
+            invocation.Bare
+                ? WizardAsync("harness install", settings.Project, token)
+                : InstallFlagsAsync(settings, token)
         );
 
     public Task<int> UninstallAsync(UninstallSettings settings, CancellationToken token) =>
-        GuardAsync(
-            "uninstall",
-            async () =>
+        GuardAsync("uninstall", async () =>
+        {
+            if (settings.DeleteData && !settings.All)
             {
-                if (settings.DeleteData && !settings.All)
-                {
-                    return await UsageAsync("uninstall", "--delete-data only goes with --all");
-                }
-
-                if (settings.DeleteData && !invocation.ExplicitProject)
-                {
-                    return await UsageAsync("uninstall", "--delete-data needs an explicit --project <repository>");
-                }
-
-                if (invocation.Bare)
-                {
-                    return await WizardAsync("harness uninstall", settings.Project, token);
-                }
-
-                return settings.All
-                    ? await UninstallAllAsync(settings, token)
-                    : await EntriesAsync(settings, null, token);
+                return await UsageAsync("uninstall", "--delete-data only goes with --all");
             }
-        );
+
+            if (settings.DeleteData && !invocation.ExplicitProject)
+            {
+                return await UsageAsync("uninstall", "--delete-data needs an explicit --project <repository>");
+            }
+
+            if (invocation.Bare)
+            {
+                return await WizardAsync("harness uninstall", settings.Project, token);
+            }
+
+            return settings.All ? await UninstallAllAsync(settings, token) : await EntriesAsync(settings, null, token);
+        });
 
     public Task<int> InstructionsAsync(InstructionsSettings settings, CancellationToken token) =>
-        GuardAsync(
-            "instructions",
-            async () =>
+        GuardAsync("instructions", async () =>
+        {
+            var root = (await GitRepository.DiscoverAsync(settings.Project, token)).Root;
+            var changes = settings.Remove
+                ? ProjectInstructions.RemoveProject(root, settings.DryRun)
+                : ProjectInstructions.Project(
+                    root,
+                    Clients.Detect(Clients.Get("codex"), "").Configured,
+                    settings.DryRun
+                );
+            foreach (var change in changes)
             {
-                var root = (await GitRepository.DiscoverAsync(settings.Project, token)).Root;
-                var changes = settings.Remove
-                    ? ProjectInstructions.RemoveProject(root, settings.DryRun)
-                    : ProjectInstructions.Project(
-                        root,
-                        Clients.Detect(Clients.Get("codex"), "").Configured,
-                        settings.DryRun
-                    );
-                foreach (var change in changes)
-                {
-                    var words =
-                        change.Action is not "remove"
-                        && change.After.Contains(AgentGuidance.ImportBlock, StringComparison.Ordinal)
-                            ? EditWords.Instructions with
-                            {
-                                Thing = "import of AGENTS.md",
-                            }
-                            : EditWords.Instructions;
-                    await EditOutput.PrintAsync(
-                        output,
-                        Path.GetRelativePath(root, change.Path),
-                        words,
-                        change,
-                        settings.DryRun
-                    );
-                }
-                if (settings.DryRun)
-                {
-                    await DryRunAsync();
-                }
-
-                return 0;
+                var words =
+                    change.Action is not "remove"
+                    && change.After.Contains(AgentGuidance.ImportBlock, StringComparison.Ordinal)
+                        ? EditWords.Instructions with
+                        {
+                            Thing = "import of AGENTS.md",
+                        }
+                        : EditWords.Instructions;
+                await EditOutput.PrintAsync(
+                    output,
+                    Path.GetRelativePath(root, change.Path),
+                    words,
+                    change,
+                    settings.DryRun
+                );
             }
-        );
+            if (settings.DryRun)
+            {
+                await DryRunAsync();
+            }
+
+            return 0;
+        });
 
     private async Task<int> InstallFlagsAsync(InstallSettings settings, CancellationToken token)
     {

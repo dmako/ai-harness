@@ -149,487 +149,627 @@ public sealed class WorkspaceViewTests
         """;
 
     [Fact]
-    public Task OverviewShowsTheMembersAndTheWorkspaceAtAGlance() => Ui.RunAsync(async () =>
-    {
-        var (_, _, model) = await OpenAsync("overview", Api());
-        var overview = (WorkspaceOverviewViewModel)Page(model).Body!;
-        await Ui.UntilAsync(() => overview.Glance.HasContent);
+    public Task OverviewShowsTheMembersAndTheWorkspaceAtAGlance() =>
+        Ui.RunAsync(async () =>
+        {
+            var (_, _, model) = await OpenAsync("overview", Api());
+            var overview = (WorkspaceOverviewViewModel)Page(model).Body!;
+            await Ui.UntilAsync(() => overview.Glance.HasContent);
 
-        overview.Tiles.Select(t => t.Name).Should().Equal("Fixture project", "Api", "Core", "Worker");
-        overview.Tiles[0].WaitParts.Should().Be("1 knowledge · 2 tasks");
-        overview.Tiles[0].ContextLine.Should().Be("60% context hits");
-        overview.Glance.Lines.Select(l => l.Text)
-            .Should()
-            .Equal(
-                "2 problems, 4 warnings, 3 notes open",
-                "Made of 2 services, 1 library, 1 outside system",
-                "Api and Worker call each other",
-                "1 database in the code, 1 of them per tenant",
-                "Core is used by all 3 other members",
-                "1 member uses older versions of packages from Core",
-                ".NET versions differ"
-            );
-        overview.Glance.Lines[0].More.Should().Be("· most in Worker");
-        overview.Glance.Lines[1].More.Should().Be("· all C# · .NET 10");
-    });
+            overview.Tiles.Select(t => t.Name).Should().Equal("Fixture project", "Api", "Core", "Worker");
+            overview.Tiles[0].WaitParts.Should().Be("1 knowledge · 2 tasks");
+            overview.Tiles[0].ContextLine.Should().Be("60% context hits");
+            overview
+                .Glance.Lines.Select(l => l.Text)
+                .Should()
+                .Equal(
+                    "2 problems, 4 warnings, 3 notes open",
+                    "Made of 2 services, 1 library, 1 outside system",
+                    "Api and Worker call each other",
+                    "1 database in the code, 1 of them per tenant",
+                    "Core is used by all 3 other members",
+                    "1 member uses older versions of packages from Core",
+                    ".NET versions differ"
+                );
+            overview.Glance.Lines[0].More.Should().Be("· most in Worker");
+            overview.Glance.Lines[1].More.Should().Be("· all C# · .NET 10");
+        });
 
     [Fact]
-    public Task RuntimeShowsTheServicesTheirCallsSmellsAndContracts() => Ui.RunAsync(async () =>
-    {
-        var api = Api();
-        var (window, _, model) = await OpenAsync("architecture", api);
-        var arch = (WorkspaceArchitectureViewModel)Page(model).Body!;
-        var s = arch.System;
-        await Ui.UntilAsync(() => s.HasContent);
+    public Task RuntimeShowsTheServicesTheirCallsSmellsAndContracts() =>
+        Ui.RunAsync(async () =>
+        {
+            var api = Api();
+            var (window, _, model) = await OpenAsync("architecture", api);
+            var arch = (WorkspaceArchitectureViewModel)Page(model).Body!;
+            var s = arch.System;
+            await Ui.UntilAsync(() => s.HasContent);
 
-        s.Summary.Should().Be("2 services");
-        s.SummaryMore.Should().Be(" · 1 outside system · 1 database in code · 2 gRPC contracts");
-        s.Columns.Select(r => (r.Label, string.Join(",", r.Nodes.Select(n => n.Name)))).Should().Equal(("callers", "Api"), ("called", "Worker"), ("outside", "Payments"));
-        s.Columns[0].Nodes[0].Databases.Should().ContainSingle().Which.Should().Be(
-            new SystemDatabase("Orders", true, "Orders: one database per tenant (one context, many databases)")
-        );
-        s.Columns[0].Nodes[0].Meta.Should().Be("calls 1 · called by 0");
-        s.Lines.Select(e => (e.From, e.To, e.Style)).Should().Equal(("prj_api", "prj_worker", "grpc"), ("prj_worker", "ext:payments", "http"));
-        s.CallKinds.Should().Equal("grpc", "http");
-        s.Services.Select(x => x.Line).Should().Equal("calls Worker · 1 database", "calls Payments · called by Api");
-        s.Pairs.Should().ContainSingle(p => p.Clients == "Api" && p.Servers == "Worker" && p.Contracts.SequenceEqual(new[] { "Orders" }));
-        s.IdleHead.Should().Be("1 contract served, used by no other member");
-        s.Board.Groups.Should().ContainSingle(g => g.Kind == "sync-cycle");
+            s.Summary.Should().Be("2 services");
+            s.SummaryMore.Should().Be(" · 1 outside system · 1 database in code · 2 gRPC contracts");
+            s.Columns.Select(r => (r.Label, string.Join(",", r.Nodes.Select(n => n.Name))))
+                .Should()
+                .Equal(("callers", "Api"), ("called", "Worker"), ("outside", "Payments"));
+            s.Columns[0]
+                .Nodes[0]
+                .Databases.Should()
+                .ContainSingle()
+                .Which.Should()
+                .Be(
+                    new SystemDatabase("Orders", true, "Orders: one database per tenant (one context, many databases)")
+                );
+            s.Columns[0].Nodes[0].Meta.Should().Be("calls 1 · called by 0");
+            s.Lines.Select(e => (e.From, e.To, e.Style))
+                .Should()
+                .Equal(("prj_api", "prj_worker", "grpc"), ("prj_worker", "ext:payments", "http"));
+            s.CallKinds.Should().Equal("grpc", "http");
+            s.Services.Select(x => x.Line)
+                .Should()
+                .Equal("calls Worker · 1 database", "calls Payments · called by Api");
+            s.Pairs.Should()
+                .ContainSingle(p =>
+                    p.Clients == "Api" && p.Servers == "Worker" && p.Contracts.SequenceEqual(new[] { "Orders" })
+                );
+            s.IdleHead.Should().Be("1 contract served, used by no other member");
+            s.Board.Groups.Should().ContainSingle(g => g.Kind == "sync-cycle");
 
-        var graph = window.GetVisualDescendants().OfType<SystemMap>().Single(g => g.Name == "SystemMap");
-        graph.Selected = "prj_api";
-        s.SelectedName.Should().Be("Api");
-        s.Calls.Single().ContractsLine.Should().Be("1 contract: Orders");
-        s.Databases.Single().Detail.Should().Be("one per tenant");
-        s.PickCommand.Execute("prj_worker");
-        s.CalledByHead.Should().Be("Called by (1)");
+            var graph = window.GetVisualDescendants().OfType<SystemMap>().Single(g => g.Name == "SystemMap");
+            graph.Selected = "prj_api";
+            s.SelectedName.Should().Be("Api");
+            s.Calls.Single().ContractsLine.Should().Be("1 contract: Orders");
+            s.Databases.Single().Detail.Should().Be("one per tenant");
+            s.PickCommand.Execute("prj_worker");
+            s.CalledByHead.Should().Be("Called by (1)");
 
-        // a task between the members goes to the member chosen
-        _ = s.Board.TaskCommand.ExecuteAsync(s.Board.Groups[0].Shown[0]);
-        var task = await DialogAsync<FindingTaskDialog>(model);
-        task.Member.Id.Should().Be("prj_worker");
-        task.Member = task.Members.Single(m => m.Id == "prj_api");
-        await task.AcceptCommand.ExecuteAsync(null);
-        api.Posts[^1].Should().Be((Root + "/findings/task", """{"key":"sys:1","project":"prj_api"}""", api.Posts[^1].Origin, "1"));
-    });
+            // a task between the members goes to the member chosen
+            _ = s.Board.TaskCommand.ExecuteAsync(s.Board.Groups[0].Shown[0]);
+            var task = await DialogAsync<FindingTaskDialog>(model);
+            task.Member.Id.Should().Be("prj_worker");
+            task.Member = task.Members.Single(m => m.Id == "prj_api");
+            await task.AcceptCommand.ExecuteAsync(null);
+            api.Posts[^1]
+                .Should()
+                .Be((Root + "/findings/task", """{"key":"sys:1","project":"prj_api"}""", api.Posts[^1].Origin, "1"));
+        });
 
     [Theory]
     [InlineData(1280, false)]
     [InlineData(1280, true)]
     [InlineData(390, false)]
     [InlineData(390, true)]
-    public Task TheServiceMapReadsLikeTheOriginalWithStyledAndFlowingLines(int width, bool dark) => Ui.RunAsync(async () =>
-    {
-        var api = Api();
-        api.Answers[Root + "/system"] = ServiceMap;
-        var (window, _, model) = await OpenAsync("architecture", api, width, 1000);
-        window.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
-        var s = ((WorkspaceArchitectureViewModel)Page(model).Body!).System;
-        await Ui.UntilAsync(() => s.HasContent);
-        Ui.Settle();
-        var map = window.GetVisualDescendants().OfType<SystemMap>().Single();
-        _ = window.CaptureRenderedFrame();
-
-        // wide: callers, called and outside side by side; narrow: one under the other
-        var bands = map.GetVisualDescendants().OfType<Border>().Where(b => b.Classes.Contains("sysband")).ToArray();
-        bands.Should().HaveCount(3);
-        var at = bands.Select(b => b.TranslatePoint(default, map)!.Value).ToArray();
-        map.Wide.Should().Be(width >= 1100);
-        if (width >= 1100)
+    public Task TheServiceMapReadsLikeTheOriginalWithStyledAndFlowingLines(int width, bool dark) =>
+        Ui.RunAsync(async () =>
         {
-            at.Select(p => p.Y).Distinct().Should().ContainSingle();
-            at.Select(p => p.X).Should().BeInAscendingOrder();
-        }
-        else
-        {
-            at.Select(p => p.Y).Should().BeInAscendingOrder().And.OnlyHaveUniqueItems();
-        }
-        bands.Select(b => b.Classes.Contains("shaded")).Should().Equal(true, false, true);
-        bands.SelectMany(b => b.GetVisualDescendants().OfType<TextBlock>().Where(t => t.Classes.Contains("syslabel")).Select(t => t.Text))
-            .Should().Equal("CALLERS", "CALLED", "OUTSIDE");
+            var api = Api();
+            api.Answers[Root + "/system"] = ServiceMap;
+            var (window, _, model) = await OpenAsync("architecture", api, width, 1000);
+            window.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
+            var s = ((WorkspaceArchitectureViewModel)Page(model).Body!).System;
+            await Ui.UntilAsync(() => s.HasContent);
+            Ui.Settle();
+            var map = window.GetVisualDescendants().OfType<SystemMap>().Single();
+            _ = window.CaptureRenderedFrame();
 
-        // a service card: name, its calls, language and every database, a per-tenant one stacked
-        string[] Texts(string id) => [.. map.NodeFor(id)!.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text ?? "")];
-        Texts("prj_na").Should().Contain(["NavAdmin-WebAPI", "calls 1 · called by 3", "DATABASES", "App", "Config", "Route"]);
-        Texts("prj_evp").Should().Contain(["Main", "per tenant"]);
-        map.NodeFor("prj_evp")!.GetVisualDescendants().OfType<Border>().Count(b => b.Classes.Contains("behind")).Should().Be(2);
-        Texts("brk:kafka").Should().Contain(["⇄ Kafka", "broker"]);
-        Texts("ext:import").Should().Contain("outside the workspace");
-        map.NodeFor("prj_na")!.Classes.Should().Contain("sys-service");
-
-        // the card's outline (style.css .anode): one 1 px Border line with its kind's colour as its 3 px left edge,
-        // nothing drawn by the button itself
-        object? Brush(string key) => map.FindResource(map.ActualThemeVariant, key);
-        NodeFrame Frame(string id) => (NodeFrame)map.NodeFor(id)!.Content!;
-        map.NodeFor("prj_na")!.BorderThickness.Should().Be(new Thickness(0));
-        Frame("prj_na").Edge.Should().Be(Brush("Border"));
-        Frame("prj_na").Ring.Should().BeNull();
-        Frame("prj_na").Stripe.Should().Be(Brush("Accent"));
-        Frame("ext:import").Stripe.Should().Be(Brush("Gold"));
-        Frame("brk:kafka").Stripe.Should().Be(Brush("CConvention"));
-        using (var frame = window.CaptureRenderedFrame()!)
-        {
-            var card = map.NodeFor("prj_na")!;
-            var edge = card.TranslatePoint(new Point(0, card.Bounds.Height / 2), window)!.Value;
-            if (edge.Y < window.Bounds.Height)
+            // wide: callers, called and outside side by side; narrow: one under the other
+            var bands = map.GetVisualDescendants().OfType<Border>().Where(b => b.Classes.Contains("sysband")).ToArray();
+            bands.Should().HaveCount(3);
+            var at = bands.Select(b => b.TranslatePoint(default, map)!.Value).ToArray();
+            map.Wide.Should().Be(width >= 1100);
+            if (width >= 1100)
             {
-                // narrow, the card is below the captured window
-                Ui.Pixel(frame, (int)edge.X + 1, (int)edge.Y).Should().Be(((ISolidColorBrush)Brush("Accent")!).Color);
-                Ui.Pixel(frame, (int)edge.X + 5, (int)edge.Y).Should().Be(((ISolidColorBrush)Brush("Surface")!).Color);
+                at.Select(p => p.Y).Distinct().Should().ContainSingle();
+                at.Select(p => p.X).Should().BeInAscendingOrder();
             }
-        }
+            else
+            {
+                at.Select(p => p.Y).Should().BeInAscendingOrder().And.OnlyHaveUniqueItems();
+            }
+            bands.Select(b => b.Classes.Contains("shaded")).Should().Equal(true, false, true);
+            bands
+                .SelectMany(b =>
+                    b.GetVisualDescendants()
+                        .OfType<TextBlock>()
+                        .Where(t => t.Classes.Contains("syslabel"))
+                        .Select(t => t.Text)
+                )
+                .Should()
+                .Equal("CALLERS", "CALLED", "OUTSIDE");
 
-        // lines by kind: gRPC solid Accent, HTTP dashed Gold, messaging dotted, all quiet while nothing is selected
-        Color Tone(string key) => ((ISolidColorBrush)map.FindResource(map.ActualThemeVariant, key)!).Color;
-        var drawn = map.Drawn.ToDictionary(d => (d.Line.From, d.Line.To));
-        drawn.Should().HaveCount(6);
-        var grpc = drawn[("prj_evp", "prj_na")];
-        var grpcBrush = grpc.Pen.Brush.Should().BeAssignableTo<ISolidColorBrush>().Subject;
-        grpcBrush.Color.Should().Be(Tone("Accent"));
-        grpcBrush.Opacity.Should().Be(0.75);
-        grpc.Pen.DashStyle.Should().BeNull();
-        grpc.Pen.Thickness.Should().Be(1.4);
-        var http = drawn[("prj_na", "ext:import")];
-        ((ISolidColorBrush)http.Pen.Brush!).Color.Should().Be(Tone("Gold"));
-        http.Pen.DashStyle.Should().NotBeNull().And.Subject.As<IDashStyle>().Dashes.Should().Equal(7 / 1.4, 4 / 1.4);
-        ((ISolidColorBrush)drawn[("prj_ns", "brk:kafka")].Pen.Brush!).Color.Should().Be(Tone("CConvention"));
-        map.Flowing.Should().BeFalse();
-        window.GetVisualDescendants().OfType<SystemLegend>().Single().Children.Should().HaveCount(5);
+            // a service card: name, its calls, language and every database, a per-tenant one stacked
+            string[] Texts(string id) =>
+                [.. map.NodeFor(id)!.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text ?? "")];
+            Texts("prj_na")
+                .Should()
+                .Contain(["NavAdmin-WebAPI", "calls 1 · called by 3", "DATABASES", "App", "Config", "Route"]);
+            Texts("prj_evp").Should().Contain(["Main", "per tenant"]);
+            map.NodeFor("prj_evp")!
+                .GetVisualDescendants()
+                .OfType<Border>()
+                .Count(b => b.Classes.Contains("behind"))
+                .Should()
+                .Be(2);
+            Texts("brk:kafka").Should().Contain(["⇄ Kafka", "broker"]);
+            Texts("ext:import").Should().Contain("outside the workspace");
+            map.NodeFor("prj_na")!.Classes.Should().Contain("sys-service");
 
-        // a service selected: its lines hot and flowing, the others hidden, what it does not touch dimmed
-        s.Selected = "prj_na";
-        Ui.Settle();
-        _ = window.CaptureRenderedFrame();
-        map.Flowing.Should().BeTrue();
-        map.Drawn.Select(d => (d.Line.From, d.Line.To)).Should().BeEquivalentTo(new[] { ("prj_evp", "prj_na"), ("prj_tp", "prj_na"), ("prj_ui", "prj_na"), ("prj_na", "ext:import") });
-        map.Drawn.Should().AllSatisfy(d =>
-        {
-            d.Hot.Should().BeTrue();
-            d.Flow.Should().BeTrue();
-            d.Pen.Thickness.Should().Be(2.2);
-            d.Pen.DashStyle!.Dashes.Should().Equal(SystemMap.FlowDash / 2.2, SystemMap.FlowGap / 2.2);
+            // the card's outline (style.css .anode): one 1 px Border line with its kind's colour as its 3 px left edge,
+            // nothing drawn by the button itself
+            object? Brush(string key) => map.FindResource(map.ActualThemeVariant, key);
+            NodeFrame Frame(string id) => (NodeFrame)map.NodeFor(id)!.Content!;
+            map.NodeFor("prj_na")!.BorderThickness.Should().Be(new Thickness(0));
+            Frame("prj_na").Edge.Should().Be(Brush("Border"));
+            Frame("prj_na").Ring.Should().BeNull();
+            Frame("prj_na").Stripe.Should().Be(Brush("Accent"));
+            Frame("ext:import").Stripe.Should().Be(Brush("Gold"));
+            Frame("brk:kafka").Stripe.Should().Be(Brush("CConvention"));
+            using (var frame = window.CaptureRenderedFrame()!)
+            {
+                var card = map.NodeFor("prj_na")!;
+                var edge = card.TranslatePoint(new Point(0, card.Bounds.Height / 2), window)!.Value;
+                if (edge.Y < window.Bounds.Height)
+                {
+                    // narrow, the card is below the captured window
+                    Ui.Pixel(frame, (int)edge.X + 1, (int)edge.Y)
+                        .Should()
+                        .Be(((ISolidColorBrush)Brush("Accent")!).Color);
+                    Ui.Pixel(frame, (int)edge.X + 5, (int)edge.Y)
+                        .Should()
+                        .Be(((ISolidColorBrush)Brush("Surface")!).Color);
+                }
+            }
+
+            // lines by kind: gRPC solid Accent, HTTP dashed Gold, messaging dotted, all quiet while nothing is selected
+            Color Tone(string key) => ((ISolidColorBrush)map.FindResource(map.ActualThemeVariant, key)!).Color;
+            var drawn = map.Drawn.ToDictionary(d => (d.Line.From, d.Line.To));
+            drawn.Should().HaveCount(6);
+            var grpc = drawn[("prj_evp", "prj_na")];
+            var grpcBrush = grpc.Pen.Brush.Should().BeAssignableTo<ISolidColorBrush>().Subject;
+            grpcBrush.Color.Should().Be(Tone("Accent"));
+            grpcBrush.Opacity.Should().Be(0.75);
+            grpc.Pen.DashStyle.Should().BeNull();
+            grpc.Pen.Thickness.Should().Be(1.4);
+            var http = drawn[("prj_na", "ext:import")];
+            ((ISolidColorBrush)http.Pen.Brush!).Color.Should().Be(Tone("Gold"));
+            http.Pen.DashStyle.Should()
+                .NotBeNull()
+                .And.Subject.As<IDashStyle>()
+                .Dashes.Should()
+                .Equal(7 / 1.4, 4 / 1.4);
+            ((ISolidColorBrush)drawn[("prj_ns", "brk:kafka")].Pen.Brush!).Color.Should().Be(Tone("CConvention"));
+            map.Flowing.Should().BeFalse();
+            window.GetVisualDescendants().OfType<SystemLegend>().Single().Children.Should().HaveCount(5);
+
+            // a service selected: its lines hot and flowing, the others hidden, what it does not touch dimmed
+            s.Selected = "prj_na";
+            Ui.Settle();
+            _ = window.CaptureRenderedFrame();
+            map.Flowing.Should().BeTrue();
+            map.Drawn.Select(d => (d.Line.From, d.Line.To))
+                .Should()
+                .BeEquivalentTo(
+                    new[]
+                    {
+                        ("prj_evp", "prj_na"),
+                        ("prj_tp", "prj_na"),
+                        ("prj_ui", "prj_na"),
+                        ("prj_na", "ext:import"),
+                    }
+                );
+            map.Drawn.Should()
+                .AllSatisfy(d =>
+                {
+                    d.Hot.Should().BeTrue();
+                    d.Flow.Should().BeTrue();
+                    d.Pen.Thickness.Should().Be(2.2);
+                    d.Pen.DashStyle!.Dashes.Should().Equal(SystemMap.FlowDash / 2.2, SystemMap.FlowGap / 2.2);
+                });
+            map.NodeFor("prj_na")!.Classes.Should().Contain("sel");
+            map.NodeFor("prj_evp")!.Classes.Should().Contain("rel-in");
+            map.NodeFor("ext:import")!.Classes.Should().Contain("rel-out");
+            // outlined as style.css .anode: Ink with a 1 px ring, what calls it Gold, what it calls Accent; the kind's left
+            // edge stays (style.css .anode.sys-* come after .sel/.rel-*)
+            Frame("prj_na").Edge.Should().Be(Brush("Ink"));
+            Frame("prj_na").Ring.Should().Be(Brush("Ink"));
+            Frame("prj_na").Stripe.Should().Be(Brush("Accent"));
+            Frame("prj_evp").Edge.Should().Be(Brush("Gold"));
+            Frame("prj_evp").Stripe.Should().Be(Brush("Accent"));
+            Frame("ext:import").Edge.Should().Be(Brush("Accent"));
+            Frame("ext:import").Stripe.Should().Be(Brush("Gold"));
+            map.NodeFor("prj_ns")!.Opacity.Should().Be(0.4);
+            map.NodeFor("brk:kafka")!.Opacity.Should().Be(0.4);
+            s.SelectedName.Should().Be("NavAdmin-WebAPI");
+            UiChecks.Check(window).Should().BeEmpty();
+
+            // hidden (a page kept for a quick return, TASK-0018), the lines stop flowing until it is shown again
+            map.IsVisible = false;
+            await Ui.UntilAsync(() => !map.Flowing);
+            map.IsVisible = true;
+            map.Resume();
+            map.Flowing.Should().BeTrue();
+
+            s.Selected = null;
+            Ui.Settle();
+            map.Flowing.Should().BeFalse();
+            map.NodeFor("prj_ns")!.Opacity.Should().Be(1);
+            window.Close();
         });
-        map.NodeFor("prj_na")!.Classes.Should().Contain("sel");
-        map.NodeFor("prj_evp")!.Classes.Should().Contain("rel-in");
-        map.NodeFor("ext:import")!.Classes.Should().Contain("rel-out");
-        // outlined as style.css .anode: Ink with a 1 px ring, what calls it Gold, what it calls Accent; the kind's left
-        // edge stays (style.css .anode.sys-* come after .sel/.rel-*)
-        Frame("prj_na").Edge.Should().Be(Brush("Ink"));
-        Frame("prj_na").Ring.Should().Be(Brush("Ink"));
-        Frame("prj_na").Stripe.Should().Be(Brush("Accent"));
-        Frame("prj_evp").Edge.Should().Be(Brush("Gold"));
-        Frame("prj_evp").Stripe.Should().Be(Brush("Accent"));
-        Frame("ext:import").Edge.Should().Be(Brush("Accent"));
-        Frame("ext:import").Stripe.Should().Be(Brush("Gold"));
-        map.NodeFor("prj_ns")!.Opacity.Should().Be(0.4);
-        map.NodeFor("brk:kafka")!.Opacity.Should().Be(0.4);
-        s.SelectedName.Should().Be("NavAdmin-WebAPI");
-        UiChecks.Check(window).Should().BeEmpty();
-
-        // hidden (a page kept for a quick return, TASK-0018), the lines stop flowing until it is shown again
-        map.IsVisible = false;
-        await Ui.UntilAsync(() => !map.Flowing);
-        map.IsVisible = true;
-        map.Resume();
-        map.Flowing.Should().BeTrue();
-
-        s.Selected = null;
-        Ui.Settle();
-        map.Flowing.Should().BeFalse();
-        map.NodeFor("prj_ns")!.Opacity.Should().Be(1);
-        window.Close();
-    });
 
     [Fact]
-    public Task BuildDrawsTheMapWithABusAndTheFocusedMember() => Ui.RunAsync(async () =>
-    {
-        var (window, _, model) = await OpenAsync("architecture/build", Api());
-        var build = ((WorkspaceArchitectureViewModel)Page(model).Body!).Build;
-        await Ui.UntilAsync(() => build.HasContent);
+    public Task BuildDrawsTheMapWithABusAndTheFocusedMember() =>
+        Ui.RunAsync(async () =>
+        {
+            var (window, _, model) = await OpenAsync("architecture/build", Api());
+            var build = ((WorkspaceArchitectureViewModel)Page(model).Body!).Build;
+            await Ui.UntilAsync(() => build.HasContent);
 
-        build.Model!.Columns.Select(c => string.Join(",", c)).Should().Equal("prj_core", "prj_fixture,prj_worker", "prj_api");
-        build.Model.Library.Should().Contain("prj_core");
-        build.HasCycles.Should().BeFalse();
-        Ui.Settle();
-        var map = window.GetVisualDescendants().OfType<DependencyMap>().Single();
-        map.HasBus("prj_core").Should().BeTrue();
-        map.HasRail("prj_core").Should().BeTrue("a library three members use is a rail on the right");
-        map.PlaceOf("prj_core")!.Value.X.Should().BeGreaterThan(map.PlaceOf("prj_api")!.Value.X);
+            build
+                .Model!.Columns.Select(c => string.Join(",", c))
+                .Should()
+                .Equal("prj_core", "prj_fixture,prj_worker", "prj_api");
+            build.Model.Library.Should().Contain("prj_core");
+            build.HasCycles.Should().BeFalse();
+            Ui.Settle();
+            var map = window.GetVisualDescendants().OfType<DependencyMap>().Single();
+            map.HasBus("prj_core").Should().BeTrue();
+            map.HasRail("prj_core").Should().BeTrue("a library three members use is a rail on the right");
+            map.PlaceOf("prj_core")!.Value.X.Should().BeGreaterThan(map.PlaceOf("prj_api")!.Value.X);
 
-        map.Focused = "prj_core";
-        build.FocusName.Should().Be("Core");
-        build.UsedBy.Select(u => u.Name).Should().Equal("Api", "Fixture project", "Worker");
-        build.UsedBy[0].Via.Should().Be("in Jobs, Web");
-        build.UsedBy[0].Packages.Should().Be("Core.Contracts, Core.Client");
-        Ui.Settle();
-        map.NodeFor("prj_core")!.Classes.Should().Contain("focus");
-        map.NodeFor("prj_api")!.Classes.Should().Contain("usedby");
+            map.Focused = "prj_core";
+            build.FocusName.Should().Be("Core");
+            build.UsedBy.Select(u => u.Name).Should().Equal("Api", "Fixture project", "Worker");
+            build.UsedBy[0].Via.Should().Be("in Jobs, Web");
+            build.UsedBy[0].Packages.Should().Be("Core.Contracts, Core.Client");
+            Ui.Settle();
+            map.NodeFor("prj_core")!.Classes.Should().Contain("focus");
+            map.NodeFor("prj_api")!.Classes.Should().Contain("usedby");
 
-        build.PickCommand.Execute("prj_api");
-        build.Uses.Select(u => u.Name).Should().Equal("Core", "Worker");
-        build.Indirect = true;
-        build.Uses.Select(u => u.Name).Should().Equal("Core", "Worker");
-        build.ClearCommand.Execute(null);
-        build.HasFocus.Should().BeFalse();
-    });
+            build.PickCommand.Execute("prj_api");
+            build.Uses.Select(u => u.Name).Should().Equal("Core", "Worker");
+            build.Indirect = true;
+            build.Uses.Select(u => u.Name).Should().Equal("Core", "Worker");
+            build.ClearCommand.Execute(null);
+            build.HasFocus.Should().BeFalse();
+        });
 
     [Fact]
-    public Task LibrariesShowWhoUsesWhichPackage() => Ui.RunAsync(async () =>
-    {
-        var api = Api();
-        var (_, _, model) = await OpenAsync("architecture/libraries", api);
-        var libs = ((WorkspaceArchitectureViewModel)Page(model).Body!).Libraries;
-        await Ui.UntilAsync(() => libs.HasDetail);
+    public Task LibrariesShowWhoUsesWhichPackage() =>
+        Ui.RunAsync(async () =>
+        {
+            var api = Api();
+            var (_, _, model) = await OpenAsync("architecture/libraries", api);
+            var libs = ((WorkspaceArchitectureViewModel)Page(model).Body!).Libraries;
+            await Ui.UntilAsync(() => libs.HasDetail);
 
-        libs.Libraries.Select(l => (l.Label, l.Count)).Should().Equal(("Core", "used by 3"), ("Worker", "used by 1"));
-        api.GetsWithQuery.Should().Contain(Root + "/adoption?library=core");
-        libs.Summary.Should().Be("Offers 3 packages; 2 of 3 other projects use it, 1 package nobody here uses.");
-        libs.Columns.Should().Equal("Api", "Worker");
-        libs.Packages.Select(p => (p.Name, string.Concat(p.Cells.Select(c => c.Used ? "✓" : "·")), p.UsedBy))
-            .Should().Equal(("Core.Contracts", "✓✓", "2 of 3"), ("Core.Client", "✓·", "1 of 3"), ("Core.Unused", "··", "nobody"));
-        libs.Packages[1].Cells[1].Name.Should().Be("not used");
-        libs.Packages[0].Cells[0].Tip.Should().Be("Api uses Core.Contracts");
-        libs.Imports.Should().Equal("7", "2");
-        libs.Copies.Select(c => c.Text).Should().Equal("none", "▲ 1");
-        libs.Copies[1].Href.Should().Be("#/w/main/issues/shared");
-        libs.NotUsing.Should().Be("Not using it: fixture.");
-    });
+            libs.Libraries.Select(l => (l.Label, l.Count))
+                .Should()
+                .Equal(("Core", "used by 3"), ("Worker", "used by 1"));
+            api.GetsWithQuery.Should().Contain(Root + "/adoption?library=core");
+            libs.Summary.Should().Be("Offers 3 packages; 2 of 3 other projects use it, 1 package nobody here uses.");
+            libs.Columns.Should().Equal("Api", "Worker");
+            libs.Packages.Select(p => (p.Name, string.Concat(p.Cells.Select(c => c.Used ? "✓" : "·")), p.UsedBy))
+                .Should()
+                .Equal(
+                    ("Core.Contracts", "✓✓", "2 of 3"),
+                    ("Core.Client", "✓·", "1 of 3"),
+                    ("Core.Unused", "··", "nobody")
+                );
+            libs.Packages[1].Cells[1].Name.Should().Be("not used");
+            libs.Packages[0].Cells[0].Tip.Should().Be("Api uses Core.Contracts");
+            libs.Imports.Should().Equal("7", "2");
+            libs.Copies.Select(c => c.Text).Should().Equal("none", "▲ 1");
+            libs.Copies[1].Href.Should().Be("#/w/main/issues/shared");
+            libs.NotUsing.Should().Be("Not using it: fixture.");
+        });
 
     [Theory]
     [InlineData(1280, 800, false)]
     [InlineData(1280, 800, true)]
     [InlineData(390, 844, false)]
     [InlineData(390, 844, true)]
-    public Task TheLibraryMatrixFillsItsCardAsATable(int width, int height, bool dark) => Ui.RunAsync(async () =>
-    {
-        var api = Api();
-        var (window, _, model) = await OpenAsync("architecture/libraries", api, width, height);
-        window.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
-        var libs = ((WorkspaceArchitectureViewModel)Page(model).Body!).Libraries;
-        await Ui.UntilAsync(() => libs.HasDetail);
-        Ui.Settle();
-
-        var matrix = window.GetVisualDescendants().OfType<ItemsControl>().Single(c => c.Name == "LibraryMatrix");
-        var card = matrix.GetVisualAncestors().OfType<Border>().First(b => b.Classes.Contains("libmx"));
-        var rows = matrix.GetVisualDescendants().OfType<Border>().Where(b => b.Classes.Contains("mxrow")).ToArray();
-        rows.Should().HaveCount(3);
-        rows.Should().AllSatisfy(r => r.BorderThickness.Bottom.Should().Be(1));
-        if (width >= 1280)
+    public Task TheLibraryMatrixFillsItsCardAsATable(int width, int height, bool dark) =>
+        Ui.RunAsync(async () =>
         {
-            // the table fills its card, the package names get the room left and show whole
-            rows[0].Bounds.Width.Should().BeApproximately(card.Bounds.Width - card.BorderThickness.Left - card.BorderThickness.Right, 1);
-            var names = matrix.GetVisualDescendants().OfType<TextBlock>().Where(t => t.Classes.Contains("mxname")).ToArray();
-            names.Should().AllSatisfy(n => n.Bounds.Width.Should().BeGreaterThan(400));
-        }
-        matrix.GetVisualDescendants().OfType<Border>().Where(b => b.Classes.Contains("mxyes")).Where(b => b.IsVisible).Should().HaveCount(3);
-        matrix.GetVisualDescendants().OfType<Ellipse>().Where(e => e.IsVisible).Should().HaveCount(3);
-        var unused = matrix.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("mxname") && t.Classes.Contains("unused"));
-        unused.Opacity.Should().Be(0.6);
-        window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "LibraryTitle").Classes.Should().Contain("h2");
-        UiChecks.Check(window).Should().BeEmpty();
-        window.Close();
-    });
+            var api = Api();
+            var (window, _, model) = await OpenAsync("architecture/libraries", api, width, height);
+            window.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
+            var libs = ((WorkspaceArchitectureViewModel)Page(model).Body!).Libraries;
+            await Ui.UntilAsync(() => libs.HasDetail);
+            Ui.Settle();
+
+            var matrix = window.GetVisualDescendants().OfType<ItemsControl>().Single(c => c.Name == "LibraryMatrix");
+            var card = matrix.GetVisualAncestors().OfType<Border>().First(b => b.Classes.Contains("libmx"));
+            var rows = matrix.GetVisualDescendants().OfType<Border>().Where(b => b.Classes.Contains("mxrow")).ToArray();
+            rows.Should().HaveCount(3);
+            rows.Should().AllSatisfy(r => r.BorderThickness.Bottom.Should().Be(1));
+            if (width >= 1280)
+            {
+                // the table fills its card, the package names get the room left and show whole
+                rows[0]
+                    .Bounds.Width.Should()
+                    .BeApproximately(card.Bounds.Width - card.BorderThickness.Left - card.BorderThickness.Right, 1);
+                var names = matrix
+                    .GetVisualDescendants()
+                    .OfType<TextBlock>()
+                    .Where(t => t.Classes.Contains("mxname"))
+                    .ToArray();
+                names.Should().AllSatisfy(n => n.Bounds.Width.Should().BeGreaterThan(400));
+            }
+            matrix
+                .GetVisualDescendants()
+                .OfType<Border>()
+                .Where(b => b.Classes.Contains("mxyes"))
+                .Where(b => b.IsVisible)
+                .Should()
+                .HaveCount(3);
+            matrix.GetVisualDescendants().OfType<Ellipse>().Where(e => e.IsVisible).Should().HaveCount(3);
+            var unused = matrix
+                .GetVisualDescendants()
+                .OfType<TextBlock>()
+                .Single(t => t.Classes.Contains("mxname") && t.Classes.Contains("unused"));
+            unused.Opacity.Should().Be(0.6);
+            window
+                .GetVisualDescendants()
+                .OfType<TextBlock>()
+                .Single(t => t.Name == "LibraryTitle")
+                .Classes.Should()
+                .Contain("h2");
+            UiChecks.Check(window).Should().BeEmpty();
+            window.Close();
+        });
 
     [Fact]
-    public Task IssuesRollUpTheFindingsDesignIssuesAndSharedCode() => Ui.RunAsync(async () =>
-    {
-        var api = Api();
-        var (_, _, model) = await OpenAsync("issues", api);
-        var issues = (WorkspaceIssuesViewModel)Page(model).Body!;
-        await Ui.UntilAsync(() => issues.Rollup.HasContent && issues.Issues.HasContent && issues.Shared.HasContent);
+    public Task IssuesRollUpTheFindingsDesignIssuesAndSharedCode() =>
+        Ui.RunAsync(async () =>
+        {
+            var api = Api();
+            var (_, _, model) = await OpenAsync("issues", api);
+            var issues = (WorkspaceIssuesViewModel)Page(model).Body!;
+            await Ui.UntilAsync(() => issues.Rollup.HasContent && issues.Issues.HasContent && issues.Shared.HasContent);
 
-        issues.Rollup.Members.Select(r => r.Name).Should().Equal("Worker", "Api", "Core", "Fixture project");
-        issues.Rollup.Members[0].Counts.Should().Be("1 problem, 2 notes");
-        issues.Rollup.Members[0].Marks.Should().Be("1 by design");
-        issues.Rollup.Members[3].HasNote.Should().BeTrue();
-        issues.Rollup.Members[2].Clear.Should().BeTrue();
-        issues.Rollup.Between.Select(r => r.Href).Should().Equal("#/w/main/architecture", "#/w/main/issues/shared");
+            issues.Rollup.Members.Select(r => r.Name).Should().Equal("Worker", "Api", "Core", "Fixture project");
+            issues.Rollup.Members[0].Counts.Should().Be("1 problem, 2 notes");
+            issues.Rollup.Members[0].Marks.Should().Be("1 by design");
+            issues.Rollup.Members[3].HasNote.Should().BeTrue();
+            issues.Rollup.Members[2].Clear.Should().BeTrue();
+            issues.Rollup.Between.Select(r => r.Href).Should().Equal("#/w/main/architecture", "#/w/main/issues/shared");
 
-        var design = issues.Issues;
-        design.Counts.Should().Be("1 problem · 1 note");
-        design.Groups.Select(g => g.Label).Should().Equal("Cycles", "Hubs");
-        design.Selection!.Subject.Should().Be("Api ⇄ Worker");
-        design.Todo.Should().StartWith("Find the dependency");
-        design.Places.Single().Where.Should().Be("Api.csproj:3");
-        design.Projects.Should().Equal("Api", "Worker");
-        design.Chips[0].On = false;
-        design.Groups.Select(g => g.Label).Should().Equal("Hubs");
-        design.Selection.Subject.Should().Be("Core");
+            var design = issues.Issues;
+            design.Counts.Should().Be("1 problem · 1 note");
+            design.Groups.Select(g => g.Label).Should().Equal("Cycles", "Hubs");
+            design.Selection!.Subject.Should().Be("Api ⇄ Worker");
+            design.Todo.Should().StartWith("Find the dependency");
+            design.Places.Single().Where.Should().Be("Api.csproj:3");
+            design.Projects.Should().Equal("Api", "Worker");
+            design.Chips[0].On = false;
+            design.Groups.Select(g => g.Label).Should().Equal("Hubs");
+            design.Selection.Subject.Should().Be("Core");
 
-        var shared = issues.Shared;
-        shared.Board.Groups.Should().ContainSingle(g => g.Kind == "shared-code");
-        shared.Rows.Select(r => r.Name).Should().Equal("Money");
-        shared.Rows[0].Home.Should().Be("Core");
-        shared.Rows[0].Where.Should().Equal("Api  Money.cs:3", "Worker  Money.cs");
-        shared.Chips.Single(c => c.Key == "same name only").On = true;
-        shared.Rows.Select(r => r.Name).Should().Equal("Money", "Helpers");
-        shared.Query = "help";
-        shared.Rows.Select(r => r.Name).Should().Equal("Helpers");
-        shared.Notes.Should().Equal("Generated files are left out.");
+            var shared = issues.Shared;
+            shared.Board.Groups.Should().ContainSingle(g => g.Kind == "shared-code");
+            shared.Rows.Select(r => r.Name).Should().Equal("Money");
+            shared.Rows[0].Home.Should().Be("Core");
+            shared.Rows[0].Where.Should().Equal("Api  Money.cs:3", "Worker  Money.cs");
+            shared.Chips.Single(c => c.Key == "same name only").On = true;
+            shared.Rows.Select(r => r.Name).Should().Equal("Money", "Helpers");
+            shared.Query = "help";
+            shared.Rows.Select(r => r.Name).Should().Equal("Helpers");
+            shared.Notes.Should().Equal("Generated files are left out.");
 
-        // the shared code's findings are triaged in the workspace
-        _ = shared.Board.MarkCommand.ExecuteAsync(shared.Board.Groups[0].Shown[0]);
-        var mark = await DialogAsync<FindingMarkDialog>(model);
-        mark.Reason = "kept apart";
-        await mark.AcceptCommand.ExecuteAsync(null);
-        api.Posts[^1].Should().Be((Root + "/findings/mark", """{"key":"sc:1","reason":"kept apart"}""", api.Posts[^1].Origin, "1"));
-    });
-
-    [Fact]
-    public Task WorkspaceEvidenceUsesTheMemberSnippetEndpoint() => Ui.RunAsync(async () =>
-    {
-        var api = Api();
-        api.Answers[Root + "/snippet"] = """{"snippet":{"path":"Api.csproj","start":3,"lines":["reference"]}}""";
-        var (window, _, model) = await OpenAsync("issues", api, 390);
-        var issues = (WorkspaceIssuesViewModel)Page(model).Body!;
-        await Ui.UntilAsync(() => issues.Issues.HasContent);
-        var location = issues.Issues.Places.Single().Location;
-        var button = window.GetVisualDescendants().OfType<Button>()
-            .Single(b => b.Content is string text && text == "Api.csproj:3");
-        button.Command.Should().NotBeNull();
-        button.CommandParameter.Should().Be(location);
-        button.Command.Execute(button.CommandParameter);
-        var dialog = await DialogAsync<EvidenceDialog>(model);
-        await Ui.UntilAsync(() => dialog.Panes.Count == 1 && dialog.Panes[0].Text.Contains("reference", StringComparison.Ordinal));
-        api.GetsWithQuery.Should().Contain(x => x.StartsWith(Root + "/snippet?at=", StringComparison.Ordinal));
-        dialog.Cancel();
-        window.Close();
-    });
+            // the shared code's findings are triaged in the workspace
+            _ = shared.Board.MarkCommand.ExecuteAsync(shared.Board.Groups[0].Shown[0]);
+            var mark = await DialogAsync<FindingMarkDialog>(model);
+            mark.Reason = "kept apart";
+            await mark.AcceptCommand.ExecuteAsync(null);
+            api.Posts[^1]
+                .Should()
+                .Be((Root + "/findings/mark", """{"key":"sc:1","reason":"kept apart"}""", api.Posts[^1].Origin, "1"));
+        });
 
     [Fact]
-    public Task VersionDriftListsTheDriftAndComparesTheVersions() => Ui.RunAsync(async () =>
-    {
-        var api = Api();
-        var (_, _, model) = await OpenAsync("issues/versions", api);
-        var issues = (WorkspaceIssuesViewModel)Page(model).Body!;
-        await Ui.UntilAsync(() => issues.Drift.HasContent && issues.Versions.HasContent);
-
-        issues.ShowsVersions.Should().BeTrue();
-        issues.Drift.Groups.Should().ContainSingle(g => g.Label == "Version drift");
-        var v = issues.Versions;
-        v.Columns.Should().Equal("Api", "Core", "Worker");
-        v.Rows.Select(r => r.IsGroup ? "# " + r.Group : r.Name).Should().Equal("# Runtime", ".NET", "# The members' own packages", "Core.Contracts");
-        var core = v.Rows[3];
-        (core.More, core.Owner, core.Declared, core.Stale).Should().Be(("and 1 more package", "from Core", "1.2.0", false));
-        core.Cells.Select(c => (c.Text, c.Behind)).Should().Equal(("1.1.0", true), ("—", false), ("1.2.0", false));
-        v.Rows[1].Cells.Select(c => (c.Text, c.Behind)).Should().Equal(("10.0", false), ("—", false), ("9.0", true));
-        await Ui.UntilAsync(() => core.Cells[0].HasMarks);
-        core.Cells[0].Marks.Should().Contain("Core.Contracts: ⓘ newer stable 1.2.0 (you use 1.1.0)").And.Contain("⚠ high vulnerability, fixed in 1.2.0");
-        core.Cells[0].Severe.Should().BeTrue();
-        api.GetsWithQuery.Should().Contain(g => g.StartsWith("/api/projects/prj_api/packages?packages=", StringComparison.Ordinal));
-    });
-
-    [Fact]
-    public Task TheVersionsTableGroupsByKindMergesOneOwnersPackagesAndMarksStaleDeclarations() => Ui.RunAsync(async () =>
-    {
-        var api = Api();
-        api.Answers[Root + "/stack"] = """
-            {"stacks":{},
-             "rows":[
-               {"kind":"framework","name":"Avalonia","versions":{"prj_api":["11.0","12.0"]},"differ":false},
-               {"kind":"framework","name":"Serilog","versions":{"prj_api":["11.0","12.0"]},"differ":false},
-               {"kind":"core","name":"Core.Contracts","versions":{"prj_api":["1.3.0"]},"owner":"prj_core","published":"1.2.0","differ":false},
-               {"kind":"core","name":"Core.Client","versions":{"prj_api":["1.3.0"]},"owner":"prj_core","published":"1.3.0","differ":false},
-               {"kind":"core","name":"Core.Unused","versions":{"prj_api":["1.3.0"]},"differ":false}]}
-            """;
-        var (_, _, model) = await OpenAsync("issues/versions", api);
-        var issues = (WorkspaceIssuesViewModel)Page(model).Body!;
-        await Ui.UntilAsync(() => issues.Versions.HasContent);
-        var v = issues.Versions;
-
-        v.Columns.Should().Equal("Api");
-        v.Rows.Select(r => r.IsGroup ? "# " + r.Group : r.Name).Should().Equal(
-            "# Frameworks", "Avalonia", "Serilog", "# The members' own packages", "Core.Contracts", "Core.Client", "Core.Unused");
-        v.Rows.Where(r => r.IsRow).Select(r => (r.Declared, r.Stale, r.Owner, r.More)).Should().Equal(
-            ("", false, null, null),
-            ("", false, null, null),
-            ("1.2.0", true, "from Core", null),
-            ("1.3.0", false, "from Core", null),
-            ("—", false, null, null));
-        v.Rows[1].Cells.Single().Should().Match<VersionCell>(c => c.Text == "11.0, 12.0" && c.Behind);
-        v.Rows[4].Cells.Single().Behind.Should().BeFalse();
-    });
+    public Task WorkspaceEvidenceUsesTheMemberSnippetEndpoint() =>
+        Ui.RunAsync(async () =>
+        {
+            var api = Api();
+            api.Answers[Root + "/snippet"] = """{"snippet":{"path":"Api.csproj","start":3,"lines":["reference"]}}""";
+            var (window, _, model) = await OpenAsync("issues", api, 390);
+            var issues = (WorkspaceIssuesViewModel)Page(model).Body!;
+            await Ui.UntilAsync(() => issues.Issues.HasContent);
+            var location = issues.Issues.Places.Single().Location;
+            var button = window
+                .GetVisualDescendants()
+                .OfType<Button>()
+                .Single(b => b.Content is string text && text == "Api.csproj:3");
+            button.Command.Should().NotBeNull();
+            button.CommandParameter.Should().Be(location);
+            button.Command.Execute(button.CommandParameter);
+            var dialog = await DialogAsync<EvidenceDialog>(model);
+            await Ui.UntilAsync(() =>
+                dialog.Panes.Count == 1 && dialog.Panes[0].Text.Contains("reference", StringComparison.Ordinal)
+            );
+            api.GetsWithQuery.Should().Contain(x => x.StartsWith(Root + "/snippet?at=", StringComparison.Ordinal));
+            dialog.Cancel();
+            window.Close();
+        });
 
     [Fact]
-    public Task MembersAreRemovedAddedAndTheWorkspaceDeletedAfterAReview() => Ui.RunAsync(async () =>
-    {
-        var api = Api();
-        var (_, _, model) = await OpenAsync("members", api);
-        var members = (WorkspaceMembersViewModel)Page(model).Body!;
+    public Task VersionDriftListsTheDriftAndComparesTheVersions() =>
+        Ui.RunAsync(async () =>
+        {
+            var api = Api();
+            var (_, _, model) = await OpenAsync("issues/versions", api);
+            var issues = (WorkspaceIssuesViewModel)Page(model).Body!;
+            await Ui.UntilAsync(() => issues.Drift.HasContent && issues.Versions.HasContent);
 
-        members.Common.Should().Be("C:/repos");
-        members.Rows.Select(r => (r.Name, r.Path)).Should().Equal(("Api", "api"), ("Core", "core"), ("Fixture project", "fixture"), ("Worker", "worker"));
-        (Page(model).HealthWords, Page(model).HealthKind).Should().Be(("healthy", "ok"));
-        var absent = members.Rows.Single(r => r.Name == "Api");
-        (absent.Used, absent.Context).Should().Be(("N/A", "N/A"));
-        var present = members.Rows.Single(r => r.Name == "Fixture project");
-        present.Used.Should().NotBe("N/A");
-        present.Context.Should().Be("60%");
-        members.Query = "wor";
-        members.Rows.Select(r => r.Name).Should().Equal("Worker");
-        members.AllChosen = true;
-        members.RemoveLabel.Should().Be("Remove selected (1)");
-        members.Query = "";
-        members.Rows.Single(r => r.Name == "Api").Chosen = true;
-        members.ChosenCount.Should().Be(2);
-
-        _ = members.RemoveCommand.ExecuteAsync(null);
-        var confirm = await DialogAsync<ConfirmDialog>(model);
-        confirm.Title.Should().Be("Remove 2 projects from Main workspace?");
-        confirm.Message.Should().Contain("− Api").And.Contain("− Worker");
-        await confirm.AcceptCommand.ExecuteAsync(null);
-        await Ui.UntilAsync(() => api.Posts.Count == 2);
-        api.Posts.Select(p => (p.Path, p.Body)).Should().Equal((Root + "/leave", """{"project_id":"prj_api"}"""), (Root + "/leave", """{"project_id":"prj_worker"}"""));
-
-        members.CanAdd.Should().BeTrue();
-        _ = members.AddCommand.ExecuteAsync(null);
-        var add = await DialogAsync<AddProjectsDialog>(model);
-        add.Picker.Rows.Select(r => r.Name).Should().Equal("Other");
-        await add.AcceptCommand.ExecuteAsync(null);
-        add.Error.Should().Be("Choose at least one project.");
-        add.Picker.Rows[0].Chosen = true;
-        await add.AcceptCommand.ExecuteAsync(null);
-        add.Reviewing.Should().BeTrue();
-        add.ReviewText.Should().Contain("Joining Main workspace").And.Contain("+ Other");
-        await add.AcceptCommand.ExecuteAsync(null);
-        api.Posts[^1].Should().Be((Root + "/join", """{"project_ids":["prj_other"]}""", api.Posts[^1].Origin, "1"));
-
-        _ = members.DeleteCommand.ExecuteAsync(null);
-        var delete = await DialogAsync<ConfirmDialog>(model);
-        delete.Danger.Should().BeTrue();
-        await delete.AcceptCommand.ExecuteAsync(null);
-        await Ui.UntilAsync(() => api.Posts.Count == 4);
-        api.Posts[^1].Path.Should().Be(Root + "/delete");
-        await Ui.UntilAsync(() => model.Page is HomePage);
-    });
+            issues.ShowsVersions.Should().BeTrue();
+            issues.Drift.Groups.Should().ContainSingle(g => g.Label == "Version drift");
+            var v = issues.Versions;
+            v.Columns.Should().Equal("Api", "Core", "Worker");
+            v.Rows.Select(r => r.IsGroup ? "# " + r.Group : r.Name)
+                .Should()
+                .Equal("# Runtime", ".NET", "# The members' own packages", "Core.Contracts");
+            var core = v.Rows[3];
+            (core.More, core.Owner, core.Declared, core.Stale)
+                .Should()
+                .Be(("and 1 more package", "from Core", "1.2.0", false));
+            core.Cells.Select(c => (c.Text, c.Behind)).Should().Equal(("1.1.0", true), ("—", false), ("1.2.0", false));
+            v.Rows[1]
+                .Cells.Select(c => (c.Text, c.Behind))
+                .Should()
+                .Equal(("10.0", false), ("—", false), ("9.0", true));
+            await Ui.UntilAsync(() => core.Cells[0].HasMarks);
+            core.Cells[0]
+                .Marks.Should()
+                .Contain("Core.Contracts: ⓘ newer stable 1.2.0 (you use 1.1.0)")
+                .And.Contain("⚠ high vulnerability, fixed in 1.2.0");
+            core.Cells[0].Severe.Should().BeTrue();
+            api.GetsWithQuery.Should()
+                .Contain(g => g.StartsWith("/api/projects/prj_api/packages?packages=", StringComparison.Ordinal));
+        });
 
     [Fact]
-    public Task ANewWorkspaceIsNamedGivenProjectsAndReviewedFromHome() => Ui.RunAsync(async () =>
-    {
-        var api = Api();
-        var (_, _, model) = await Ui.OpenMainAsync(1280, 800, api: api, address: "#/");
-        await Ui.UntilAsync(() => model.Page is HomePage);
-        var home = (HomePage)model.Page!;
+    public Task TheVersionsTableGroupsByKindMergesOneOwnersPackagesAndMarksStaleDeclarations() =>
+        Ui.RunAsync(async () =>
+        {
+            var api = Api();
+            api.Answers[Root + "/stack"] = """
+                {"stacks":{},
+                 "rows":[
+                   {"kind":"framework","name":"Avalonia","versions":{"prj_api":["11.0","12.0"]},"differ":false},
+                   {"kind":"framework","name":"Serilog","versions":{"prj_api":["11.0","12.0"]},"differ":false},
+                   {"kind":"core","name":"Core.Contracts","versions":{"prj_api":["1.3.0"]},"owner":"prj_core","published":"1.2.0","differ":false},
+                   {"kind":"core","name":"Core.Client","versions":{"prj_api":["1.3.0"]},"owner":"prj_core","published":"1.3.0","differ":false},
+                   {"kind":"core","name":"Core.Unused","versions":{"prj_api":["1.3.0"]},"differ":false}]}
+                """;
+            var (_, _, model) = await OpenAsync("issues/versions", api);
+            var issues = (WorkspaceIssuesViewModel)Page(model).Body!;
+            await Ui.UntilAsync(() => issues.Versions.HasContent);
+            var v = issues.Versions;
 
-        home.NewWorkspaceCommand!.Execute(null);
-        var form = await DialogAsync<WorkspaceFormDialog>(model);
-        form.DisplayTitle = "Company Services";
-        form.ShortName.Should().Be("company-services");
-        form.ShortName = "main";
-        await form.AcceptCommand.ExecuteAsync(null);
-        form.Error.Should().Be("A workspace main exists already.");
-        form.ShortName = "company";
-        form.DisplayTitle = "Company services";
-        form.ShortName.Should().Be("company", "an edited short name no longer follows");
-        form.Picker.Query = "other";
-        form.Picker.ChooseShownCommand.Execute(null);
-        form.Picker.ChosenLine.Should().Be("1 chosen");
-        await form.AcceptCommand.ExecuteAsync(null);
-        form.ReviewText.Should().Contain("Company services  (workspace:company)").And.Contain("+ Other");
-        await form.AcceptCommand.ExecuteAsync(null);
-        api.Posts[^1].Should().Be(("/api/workspaces", """{"name":"company","title":"Company services","project_ids":["prj_other"]}""", api.Posts[^1].Origin, "1"));
-        model.Services.Host.Navigation.Current.Href.Should().Be("#/w/company/overview");
-    });
+            v.Columns.Should().Equal("Api");
+            v.Rows.Select(r => r.IsGroup ? "# " + r.Group : r.Name)
+                .Should()
+                .Equal(
+                    "# Frameworks",
+                    "Avalonia",
+                    "Serilog",
+                    "# The members' own packages",
+                    "Core.Contracts",
+                    "Core.Client",
+                    "Core.Unused"
+                );
+            v.Rows.Where(r => r.IsRow)
+                .Select(r => (r.Declared, r.Stale, r.Owner, r.More))
+                .Should()
+                .Equal(
+                    ("", false, null, null),
+                    ("", false, null, null),
+                    ("1.2.0", true, "from Core", null),
+                    ("1.3.0", false, "from Core", null),
+                    ("—", false, null, null)
+                );
+            v.Rows[1].Cells.Single().Should().Match<VersionCell>(c => c.Text == "11.0, 12.0" && c.Behind);
+            v.Rows[4].Cells.Single().Behind.Should().BeFalse();
+        });
+
+    [Fact]
+    public Task MembersAreRemovedAddedAndTheWorkspaceDeletedAfterAReview() =>
+        Ui.RunAsync(async () =>
+        {
+            var api = Api();
+            var (_, _, model) = await OpenAsync("members", api);
+            var members = (WorkspaceMembersViewModel)Page(model).Body!;
+
+            members.Common.Should().Be("C:/repos");
+            members
+                .Rows.Select(r => (r.Name, r.Path))
+                .Should()
+                .Equal(("Api", "api"), ("Core", "core"), ("Fixture project", "fixture"), ("Worker", "worker"));
+            (Page(model).HealthWords, Page(model).HealthKind).Should().Be(("healthy", "ok"));
+            var absent = members.Rows.Single(r => r.Name == "Api");
+            (absent.Used, absent.Context).Should().Be(("N/A", "N/A"));
+            var present = members.Rows.Single(r => r.Name == "Fixture project");
+            present.Used.Should().NotBe("N/A");
+            present.Context.Should().Be("60%");
+            members.Query = "wor";
+            members.Rows.Select(r => r.Name).Should().Equal("Worker");
+            members.AllChosen = true;
+            members.RemoveLabel.Should().Be("Remove selected (1)");
+            members.Query = "";
+            members.Rows.Single(r => r.Name == "Api").Chosen = true;
+            members.ChosenCount.Should().Be(2);
+
+            _ = members.RemoveCommand.ExecuteAsync(null);
+            var confirm = await DialogAsync<ConfirmDialog>(model);
+            confirm.Title.Should().Be("Remove 2 projects from Main workspace?");
+            confirm.Message.Should().Contain("− Api").And.Contain("− Worker");
+            await confirm.AcceptCommand.ExecuteAsync(null);
+            await Ui.UntilAsync(() => api.Posts.Count == 2);
+            api.Posts.Select(p => (p.Path, p.Body))
+                .Should()
+                .Equal(
+                    (Root + "/leave", """{"project_id":"prj_api"}"""),
+                    (Root + "/leave", """{"project_id":"prj_worker"}""")
+                );
+
+            members.CanAdd.Should().BeTrue();
+            _ = members.AddCommand.ExecuteAsync(null);
+            var add = await DialogAsync<AddProjectsDialog>(model);
+            add.Picker.Rows.Select(r => r.Name).Should().Equal("Other");
+            await add.AcceptCommand.ExecuteAsync(null);
+            add.Error.Should().Be("Choose at least one project.");
+            add.Picker.Rows[0].Chosen = true;
+            await add.AcceptCommand.ExecuteAsync(null);
+            add.Reviewing.Should().BeTrue();
+            add.ReviewText.Should().Contain("Joining Main workspace").And.Contain("+ Other");
+            await add.AcceptCommand.ExecuteAsync(null);
+            api.Posts[^1].Should().Be((Root + "/join", """{"project_ids":["prj_other"]}""", api.Posts[^1].Origin, "1"));
+
+            _ = members.DeleteCommand.ExecuteAsync(null);
+            var delete = await DialogAsync<ConfirmDialog>(model);
+            delete.Danger.Should().BeTrue();
+            await delete.AcceptCommand.ExecuteAsync(null);
+            await Ui.UntilAsync(() => api.Posts.Count == 4);
+            api.Posts[^1].Path.Should().Be(Root + "/delete");
+            await Ui.UntilAsync(() => model.Page is HomePage);
+        });
+
+    [Fact]
+    public Task ANewWorkspaceIsNamedGivenProjectsAndReviewedFromHome() =>
+        Ui.RunAsync(async () =>
+        {
+            var api = Api();
+            var (_, _, model) = await Ui.OpenMainAsync(1280, 800, api: api, address: "#/");
+            await Ui.UntilAsync(() => model.Page is HomePage);
+            var home = (HomePage)model.Page!;
+
+            home.NewWorkspaceCommand!.Execute(null);
+            var form = await DialogAsync<WorkspaceFormDialog>(model);
+            form.DisplayTitle = "Company Services";
+            form.ShortName.Should().Be("company-services");
+            form.ShortName = "main";
+            await form.AcceptCommand.ExecuteAsync(null);
+            form.Error.Should().Be("A workspace main exists already.");
+            form.ShortName = "company";
+            form.DisplayTitle = "Company services";
+            form.ShortName.Should().Be("company", "an edited short name no longer follows");
+            form.Picker.Query = "other";
+            form.Picker.ChooseShownCommand.Execute(null);
+            form.Picker.ChosenLine.Should().Be("1 chosen");
+            await form.AcceptCommand.ExecuteAsync(null);
+            form.ReviewText.Should().Contain("Company services  (workspace:company)").And.Contain("+ Other");
+            await form.AcceptCommand.ExecuteAsync(null);
+            api.Posts[^1]
+                .Should()
+                .Be(
+                    (
+                        "/api/workspaces",
+                        """{"name":"company","title":"Company services","project_ids":["prj_other"]}""",
+                        api.Posts[^1].Origin,
+                        "1"
+                    )
+                );
+            model.Services.Host.Navigation.Current.Href.Should().Be("#/w/company/overview");
+        });
 
     [Fact]
     public void ShortNamesFollowTheDisplayName()
@@ -650,13 +790,15 @@ public sealed class WorkspaceViewTests
     [InlineData("members")]
     public Task WorkspacePagesPassTheUiChecks(string view) =>
         Ui.RunAsync(() =>
-            UiChecks.AssertAsync(async (width, height) =>
-            {
-                var (window, _, model) = await OpenAsync(view, Api(), width, height);
-                await Ui.UntilAsync(() => Ready(Page(model).Body));
-                Ui.Settle();
-                return window;
-            })
+            UiChecks.AssertAsync(
+                async (width, height) =>
+                {
+                    var (window, _, model) = await OpenAsync(view, Api(), width, height);
+                    await Ui.UntilAsync(() => Ready(Page(model).Body));
+                    Ui.Settle();
+                    return window;
+                }
+            )
         );
 
     private static bool Ready(object? body) =>
@@ -666,7 +808,9 @@ public sealed class WorkspaceViewTests
             WorkspaceArchitectureViewModel { ShowsRuntime: true } a => a.System.HasContent,
             WorkspaceArchitectureViewModel { ShowsBuild: true } a => a.Build.HasContent,
             WorkspaceArchitectureViewModel a => a.Libraries.HasDetail,
-            WorkspaceIssuesViewModel i => i.ShowsFindings ? i.Rollup.HasContent && i.Issues.HasContent && i.Shared.HasContent : i.Drift.HasContent && i.Versions.HasContent,
+            WorkspaceIssuesViewModel i => i.ShowsFindings
+                ? i.Rollup.HasContent && i.Issues.HasContent && i.Shared.HasContent
+                : i.Drift.HasContent && i.Versions.HasContent,
             _ => true,
         };
 
@@ -690,18 +834,24 @@ public sealed class WorkspaceViewTests
     [Theory]
     [InlineData("architecture")]
     [InlineData("issues")]
-    public Task WorkspaceFoldsAreBuiltOnlyWhenOpened(string view) => Ui.RunAsync(async () =>
-    {
-        var (window, _, model) = await OpenAsync(view, Api());
-        await Ui.UntilAsync(() => Ready(Page(model).Body));
-        Ui.Settle();
+    public Task WorkspaceFoldsAreBuiltOnlyWhenOpened(string view) =>
+        Ui.RunAsync(async () =>
+        {
+            var (window, _, model) = await OpenAsync(view, Api());
+            await Ui.UntilAsync(() => Ready(Page(model).Body));
+            Ui.Settle();
 
-        // contracts nobody uses, a call's evidence, all the shared code (TASK-0013)
-        OnDemandChecks.AssertFoldsBuildWhenOpened(window).Should().BeGreaterThanOrEqualTo(1);
-        window.Close();
-    });
+            // contracts nobody uses, a call's evidence, all the shared code (TASK-0013)
+            OnDemandChecks.AssertFoldsBuildWhenOpened(window).Should().BeGreaterThanOrEqualTo(1);
+            window.Close();
+        });
 
-    private static async Task<(Window Window, FixtureApi Api, MainViewModel Model)> OpenAsync(string view, FixtureApi api, int width = 1280, int height = 800)
+    private static async Task<(Window Window, FixtureApi Api, MainViewModel Model)> OpenAsync(
+        string view,
+        FixtureApi api,
+        int width = 1280,
+        int height = 800
+    )
     {
         var opened = await Ui.OpenMainAsync(width, height, api: api, address: $"#/w/main/{view}");
         await Ui.UntilAsync(() => opened.Model.Page is WorkspacePage { Body: not null });

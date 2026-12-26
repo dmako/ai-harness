@@ -634,7 +634,9 @@ public sealed class TaskExecutionTests
                     ["approved_by"] = "the user",
                 }
             )
-        ).GetProperty("blueprint_id").GetString()!;
+        )
+            .GetProperty("blueprint_id")
+            .GetString()!;
         var id = (
             await CallAsync(
                 "task_propose",
@@ -647,7 +649,9 @@ public sealed class TaskExecutionTests
                     ["approved_by"] = "the user",
                 }
             )
-        ).GetProperty("task_id").GetString()!;
+        )
+            .GetProperty("task_id")
+            .GetString()!;
 
         (await CallAsync("task_get", new() { ["id"] = id }))
             .GetProperty("task")

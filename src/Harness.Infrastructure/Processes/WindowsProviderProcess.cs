@@ -201,7 +201,9 @@ internal sealed class WindowsProviderProcess : IProviderProcess
         bool read;
         try
         {
-            read = !_job.IsClosed && Native.QueryInformationJobObject(_job, 3, list.Pointer, 8 + (Capacity * IntPtr.Size), IntPtr.Zero);
+            read =
+                !_job.IsClosed
+                && Native.QueryInformationJobObject(_job, 3, list.Pointer, 8 + (Capacity * IntPtr.Size), IntPtr.Zero);
         }
         catch (ObjectDisposedException)
         {

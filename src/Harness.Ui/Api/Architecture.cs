@@ -39,7 +39,8 @@ public sealed class StructureAnswer
     public RepositoryArchitecture? Architecture { get; init; }
 
     /// <summary>A package's users among the workspace's members, by package name.</summary>
-    public IReadOnlyDictionary<string, IReadOnlyList<PackageUser>> PackageUsers { get; init; } = new Dictionary<string, IReadOnlyList<PackageUser>>();
+    public IReadOnlyDictionary<string, IReadOnlyList<PackageUser>> PackageUsers { get; init; } =
+        new Dictionary<string, IReadOnlyList<PackageUser>>();
 
     /// <summary>The findings with their history and marks (after a sync); else the architecture's smells.</summary>
     public IReadOnlyList<Finding>? Findings { get; init; }
@@ -50,8 +51,7 @@ public sealed class StructureAnswer
     /// The update task each package is linked to (Architecture › Packages), by package id: a NuGet package's name, an
     /// npm package's npm:name, a pub package's pub:name.
     /// </summary>
-    public IReadOnlyDictionary<string, FindingMark> PackageTasks { get; init; } =
-        new Dictionary<string, FindingMark>();
+    public IReadOnlyDictionary<string, FindingMark> PackageTasks { get; init; } = new Dictionary<string, FindingMark>();
 
     /// <summary>
     /// Every manifest's direct packages (.csproj NuGet, package.json npm, pubspec.yaml pub), whichever language this
@@ -255,17 +255,18 @@ public sealed class ProjectStack
     [JsonIgnore]
     public string Mark => LanguageMark(Language);
 
-    public static string LanguageMark(string? language) => language switch
-    {
-        "C#" => "C#",
-        "TypeScript" => "TS",
-        "JavaScript" => "JS",
-        "Dart" => "D",
-        "Go" => "Go",
-        { Length: > 2 } name => name[..2],
-        null => "",
-        _ => language,
-    };
+    public static string LanguageMark(string? language) =>
+        language switch
+        {
+            "C#" => "C#",
+            "TypeScript" => "TS",
+            "JavaScript" => "JS",
+            "Dart" => "D",
+            "Go" => "Go",
+            { Length: > 2 } name => name[..2],
+            null => "",
+            _ => language,
+        };
 }
 
 public sealed class StackPart

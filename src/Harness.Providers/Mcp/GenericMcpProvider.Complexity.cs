@@ -13,8 +13,7 @@ namespace Harness.Providers.Mcp;
 /// </summary>
 public partial class GenericMcpProvider
 {
-    public string ComplexitySource =>
-        _configuration.Complexity is { } mapping ? Source(mapping.Tool) : "";
+    public string ComplexitySource => _configuration.Complexity is { } mapping ? Source(mapping.Tool) : "";
 
     public int ComplexityBatch => Math.Max(1, _configuration.Complexity?.Batch ?? 1);
 
@@ -138,10 +137,8 @@ public partial class GenericMcpProvider
     {
         var slashed = path.Replace('\\', '/');
         return files.FirstOrDefault(file =>
-                slashed.Equals(file, PathIdentity.Comparison)
-                || slashed.EndsWith("/" + file, PathIdentity.Comparison)
-            )
-            ?? (Path.IsPathRooted(path) ? Path.GetRelativePath(_root, path) : path);
+            slashed.Equals(file, PathIdentity.Comparison) || slashed.EndsWith("/" + file, PathIdentity.Comparison)
+        ) ?? (Path.IsPathRooted(path) ? Path.GetRelativePath(_root, path) : path);
     }
 
     /// <summary>

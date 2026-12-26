@@ -131,9 +131,7 @@ public sealed class UpdateInstallTests : IDisposable
             );
         result.Version.Should().Be("0.13");
         result.Archives.Should().Equal("harness-0.13-windows-amd64.zip");
-        result
-            .Replaced.Should()
-            .BeEquivalentTo("harness.exe", "harness-agents.exe", "e_sqlite3.dll", "LICENSE");
+        result.Replaced.Should().BeEquivalentTo("harness.exe", "harness-agents.exe", "e_sqlite3.dll", "LICENSE");
         result.Kept.Should().BeEmpty("nothing here was running");
         result.Notes.Should().Equal("removed harness-graphify.exe: harness no longer ships it");
         steps.Should().Contain("Verified harness-0.13-windows-amd64.zip against SHA256SUMS");
@@ -155,13 +153,7 @@ public sealed class UpdateInstallTests : IDisposable
         var files = _install.Files();
         files
             .Keys.Should()
-            .BeEquivalentTo(
-                "harness",
-                "harness-agents",
-                "libe_sqlite3.so",
-                "LICENSES/sqlite.txt",
-                "LICENSES/new.txt"
-            );
+            .BeEquivalentTo("harness", "harness-agents", "libe_sqlite3.so", "LICENSES/sqlite.txt", "LICENSES/new.txt");
         files.Should().OnlyContain(f => f.Value == "new " + f.Key);
         if (!OperatingSystem.IsWindows())
         {

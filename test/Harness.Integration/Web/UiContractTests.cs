@@ -35,7 +35,8 @@ public sealed class UiContractTests
             fixture,
             environment: new Dictionary<string, string> { ["PATH"] = path }
         );
-        var id = (string)JsonNode.Parse(await server.Client.GetStringAsync("/api/projects", Token))!["projects"]![0]!["id"]!;
+        var id = (string)
+            JsonNode.Parse(await server.Client.GetStringAsync("/api/projects", Token))!["projects"]![0]!["id"]!;
         var api = new HarnessApi(server.Client) { Origin = "http://" + server.Client.BaseAddress!.Authority };
         var global = fixture.Lifecycle.GlobalConfigurationPath;
 
@@ -71,15 +72,29 @@ public sealed class UiContractTests
         using (var database = fixture.Database())
         {
             // a rule the code breaks: a boundary finding, which every read recomputes, to triage
-            new MemoryStore(database).Put(new() { Type = "constraint", Content = "forbid: Fixture.App -> Fixture.Core", Force = true }, Token);
+            new MemoryStore(database).Put(
+                new()
+                {
+                    Type = "constraint",
+                    Content = "forbid: Fixture.App -> Fixture.Core",
+                    Force = true,
+                },
+                Token
+            );
         }
         await using var server = await UiFixture.StartAsync(fixture);
-        var id = (string)JsonNode.Parse(await server.Client.GetStringAsync("/api/projects", Token))!["projects"]![0]!["id"]!;
+        var id = (string)
+            JsonNode.Parse(await server.Client.GetStringAsync("/api/projects", Token))!["projects"]![0]!["id"]!;
         await UiFixtureShapeTests.TitleAsync(server, id, "Fixture project");
         await UiFixtureShapeTests.PostAsync(
             server,
             "/api/workspaces",
-            new JsonObject { ["name"] = "main", ["title"] = "Main workspace", ["project_ids"] = new JsonArray(id) }
+            new JsonObject
+            {
+                ["name"] = "main",
+                ["title"] = "Main workspace",
+                ["project_ids"] = new JsonArray(id),
+            }
         );
         await UiFixtureShapeTests.KnowledgeAsync(server);
         await UiFixtureShapeTests.MachineAsync(server);
@@ -101,7 +116,10 @@ public sealed class UiContractTests
         // the Board, and a write that round-trips
         var board = await api.BoardAsync(id, Token);
         board.Columns.Select(c => c.Status).Should().Equal(TaskBoard.Statuses);
-        board.Columns.Single(c => c.Status == "ready").Tasks.Should().ContainSingle(t => t.Id == "TASK-0001" && t.Priority == "high");
+        board
+            .Columns.Single(c => c.Status == "ready")
+            .Tasks.Should()
+            .ContainSingle(t => t.Id == "TASK-0001" && t.Priority == "high");
         board.Blueprints.Should().Contain(b => b.Id == "BP-009" && b.Color == "yellow");
         await api.SetBoardAsync(id, new BoardChange { Sort = "id", HideDoneDays = 14 }, Token);
         var saved = await api.BoardAsync(id, Token);
@@ -110,12 +128,24 @@ public sealed class UiContractTests
 
         // the Overview: the tasks, the report and trends over a window, and the activity (the seeded claim)
         var tasks = (await api.TasksAsync(id, Token)).Tasks;
-        tasks.Select(t => (t.Id, t.Status))
+        tasks
+            .Select(t => (t.Id, t.Status))
             .Should()
-            .BeEquivalentTo([("TASK-0001", "ready"), ("TASK-0002", "done"), ("TASK-0003", "claimed"), ("TASK-0004", "backlog")]);
-        tasks.Single(t => t.Id == "TASK-0001").Acceptance.Should().ContainSingle(c => c.Criterion == "It runs" && c.Result == "pending");
+            .BeEquivalentTo([
+                ("TASK-0001", "ready"),
+                ("TASK-0002", "done"),
+                ("TASK-0003", "claimed"),
+                ("TASK-0004", "backlog"),
+            ]);
+        tasks
+            .Single(t => t.Id == "TASK-0001")
+            .Acceptance.Should()
+            .ContainSingle(c => c.Criterion == "It runs" && c.Result == "pending");
         tasks.Single(t => t.Id == "TASK-0003").Claim!.Claimant.Should().Be("claude-code");
-        tasks.Single(t => t.Id == "TASK-0004").DependsOn.Should().ContainSingle(d => d.Id == "TASK-0001" && d.Status == "ready");
+        tasks
+            .Single(t => t.Id == "TASK-0004")
+            .DependsOn.Should()
+            .ContainSingle(d => d.Id == "TASK-0001" && d.Status == "ready");
         tasks.Single(t => t.Id == "TASK-0002").Completion!.CompletedAt.Should().NotBeNullOrEmpty();
         var report = await api.ReportAsync(id, 14, Token);
         report.Days.Should().Be(14);
@@ -135,7 +165,9 @@ public sealed class UiContractTests
         one.Items.Should().ContainSingle();
         one.Truncated.Should().Be(activity.Items.Count > 1);
         one.Totals.Should().BeEquivalentTo(activity.Totals, o => o.WithStrictOrdering());
-        (await api.ActivityAsync(null, 7, 1, Token)).Totals.Should().BeEquivalentTo(activity.Totals, o => o.WithStrictOrdering());
+        (await api.ActivityAsync(null, 7, 1, Token))
+            .Totals.Should()
+            .BeEquivalentTo(activity.Totals, o => o.WithStrictOrdering());
 
         // Health: the checks, a probe from harness ui's own page, a fix, and a sync that then shows as a run
         var health = await api.HealthAsync(id, probe: false, Token);
@@ -165,27 +197,74 @@ public sealed class UiContractTests
         blueprints[0].Tasks.Should().ContainKey("ready");
         (await api.NextTaskIdAsync(id, Token)).Id.Should().Be("TASK-0005");
         (await api.NextBlueprintIdAsync(id, Token)).Id.Should().Be("BP-010");
-        (await api.TaskEventsAsync(id, "TASK-0001", Token)).Events.Should().Contain(e => e.Event == "unlocked" && e.To == "ready");
+        (await api.TaskEventsAsync(id, "TASK-0001", Token))
+            .Events.Should()
+            .Contain(e => e.Event == "unlocked" && e.To == "ready");
         (await api.TaskSessionsAsync(id, "TASK-0001", Token)).Sessions.Should().BeEmpty();
-        var taskProposal = (await api.TaskProposalsAsync(id, "pending", Token)).Proposals.Should().ContainSingle().Subject;
+        var taskProposal = (await api.TaskProposalsAsync(id, "pending", Token))
+            .Proposals.Should()
+            .ContainSingle()
+            .Subject;
         taskProposal.Task.DependsOn.Should().Equal("TASK-0001");
-        var blueprintProposal = (await api.BlueprintProposalsAsync(id, "pending", Token)).Proposals.Should().ContainSingle().Subject;
+        var blueprintProposal = (await api.BlueprintProposalsAsync(id, "pending", Token))
+            .Proposals.Should()
+            .ContainSingle()
+            .Subject;
         blueprintProposal.Blueprint.Exit.Should().Equal("Done when shipped");
-        var archProposal = (await api.ArchProposalsAsync(id, "pending", Token)).Proposals.Should().ContainSingle().Subject;
+        var archProposal = (await api.ArchProposalsAsync(id, "pending", Token))
+            .Proposals.Should()
+            .ContainSingle()
+            .Subject;
         archProposal.Basis.Should().Be("observation");
 
-        await api.CreateBlueprintAsync(id, new BlueprintForm { Id = "BP-010", Title = "Offline", Exit = ["Works offline"], Color = "teal" }, Token);
-        await api.EditBlueprintAsync(id, "BP-010", new BlueprintForm { Title = "Offline search", Notes = "- one\n- two" }, Token);
-        await api.CreateTaskAsync(
+        await api.CreateBlueprintAsync(
             id,
-            new TaskForm { Title = "Search offline", Type = "bug", Priority = "high", Blueprint = "BP-010", DependsOn = ["TASK-0001"], Acceptance = ["Works"], Scope = ["src"] },
+            new BlueprintForm
+            {
+                Id = "BP-010",
+                Title = "Offline",
+                Exit = ["Works offline"],
+                Color = "teal",
+            },
             Token
         );
-        await api.EditTaskAsync(id, "TASK-0005", new TaskForm { Title = "Search offline, restated", Blueprint = "BP-010", Acceptance = ["Works"] }, Token);
+        await api.EditBlueprintAsync(
+            id,
+            "BP-010",
+            new BlueprintForm { Title = "Offline search", Notes = "- one\n- two" },
+            Token
+        );
+        await api.CreateTaskAsync(
+            id,
+            new TaskForm
+            {
+                Title = "Search offline",
+                Type = "bug",
+                Priority = "high",
+                Blueprint = "BP-010",
+                DependsOn = ["TASK-0001"],
+                Acceptance = ["Works"],
+                Scope = ["src"],
+            },
+            Token
+        );
+        await api.EditTaskAsync(
+            id,
+            "TASK-0005",
+            new TaskForm
+            {
+                Title = "Search offline, restated",
+                Blueprint = "BP-010",
+                Acceptance = ["Works"],
+            },
+            Token
+        );
         await api.MoveTaskAsync(id, "TASK-0005", "BP-009", Token);
         await api.OrderBlueprintsAsync(id, ["BP-010", "BP-009", "BP-008"], Token);
         var created = (await api.TasksAsync(id, Token)).Tasks.Single(t => t.Id == "TASK-0005");
-        (created.Title, created.Blueprint, created.Type, created.Priority).Should().Be(("Search offline, restated", "BP-009", "feature", "medium"));
+        (created.Title, created.Blueprint, created.Type, created.Priority)
+            .Should()
+            .Be(("Search offline, restated", "BP-009", "feature", "medium"));
         var ordered = (await api.BlueprintsAsync(id, Token)).Blueprints;
         ordered.Select(b => b.Id).Should().Equal("BP-010", "BP-009", "BP-008");
         (ordered[0].Title, ordered[0].Color, ordered[0].Notes).Should().Be(("Offline search", "teal", "- one\n- two"));
@@ -193,12 +272,29 @@ public sealed class UiContractTests
         await api.DeleteTaskAsync(id, "TASK-0005", Token);
         (await api.TasksAsync(id, Token)).Tasks.Should().NotContain(t => t.Id == "TASK-0005");
 
-        await api.ApproveTaskAsync(id, taskProposal.Id, new TaskForm { Title = "Proposed task", Blueprint = "BP-009", Acceptance = ["Checked"] }, Token);
-        await api.ApproveBlueprintAsync(id, blueprintProposal.Id, new BlueprintApproval { Edit = new BlueprintForm { Title = "Proposed blueprint" } }, Token);
+        await api.ApproveTaskAsync(
+            id,
+            taskProposal.Id,
+            new TaskForm
+            {
+                Title = "Proposed task",
+                Blueprint = "BP-009",
+                Acceptance = ["Checked"],
+            },
+            Token
+        );
+        await api.ApproveBlueprintAsync(
+            id,
+            blueprintProposal.Id,
+            new BlueprintApproval { Edit = new BlueprintForm { Title = "Proposed blueprint" } },
+            Token
+        );
         await api.RejectAsync(id, "arch", archProposal.Id, "not now", Token);
         (await api.TaskProposalsAsync(id, "approved", Token)).Proposals.Should().ContainSingle(p => p.Result != null);
         (await api.BlueprintProposalsAsync(id, "approved", Token)).Proposals.Should().ContainSingle();
-        (await api.ArchProposalsAsync(id, "rejected", Token)).Proposals.Should().ContainSingle(p => p.Note == "not now");
+        (await api.ArchProposalsAsync(id, "rejected", Token))
+            .Proposals.Should()
+            .ContainSingle(p => p.Note == "not now");
         await FluentActions
             .Awaiting(() => api.EditTaskAsync(id, "TASK-0003", new TaskForm { Title = "Claimed" }, Token))
             .Should()
@@ -212,23 +308,48 @@ public sealed class UiContractTests
         decision.SourceType.Should().Be("user");
         var superseded = memories.Single(m => m.Content == "The old warning");
         superseded.SupersededBy.Should().NotBeNullOrEmpty();
-        (await api.MemoriesAsync(id, "compiled", inactive: false, Token)).Memories.Should().ContainSingle(m => m.Type == "convention");
+        (await api.MemoriesAsync(id, "compiled", inactive: false, Token))
+            .Memories.Should()
+            .ContainSingle(m => m.Type == "convention");
         (await api.MemoriesAsync(id, null, false, Token, removed: true)).Memories.Should().BeEmpty();
         var history = await api.MemoryAsync(id, superseded.SupersededBy, null, Token);
         history.History.Select(m => m.Content).Should().Equal("The old warning", "The corrected warning");
         history.Events.Should().NotBeEmpty();
         var applies = await api.AppliesAsync(id, "path:src/Harness.Ui", Token);
         applies.Decisions.Should().Contain(m => m.Content == "Views use compiled bindings.");
-        var memoryProposal = (await api.MemoryProposalsAsync(id, "pending", Token)).Proposals.Should().ContainSingle().Subject;
+        var memoryProposal = (await api.MemoryProposalsAsync(id, "pending", Token))
+            .Proposals.Should()
+            .ContainSingle()
+            .Subject;
         memoryProposal.Rationale.Should().Be("seen in the code");
         var user = await api.LevelAsync("user", Token);
-        user.Memories.Should().ContainSingle(m => m.Content == "Write commit messages as one line" && m.SourceRef == "review");
-        (await api.LevelAsync("workspace:main", Token)).Memories.Should().ContainSingle(m => m.Content == "The workspace ships together");
+        user.Memories.Should()
+            .ContainSingle(m => m.Content == "Write commit messages as one line" && m.SourceRef == "review");
+        (await api.LevelAsync("workspace:main", Token))
+            .Memories.Should()
+            .ContainSingle(m => m.Content == "The workspace ships together");
         (await api.MemoryAsync(null, user.Memories[0].Id, "user", Token)).Memory.Scope.Should().Be("user");
 
-        var added = await api.AddMemoryAsync(id, new MemoryAdd { Type = "fact", Content = "Tenant ids come from a table", Scope = "subsystem:tenants", SourceRef = "wiki" }, Token);
-        (added.Status, added.Memory!.Scope, added.Memory.SourceRef).Should().Be(("created", "subsystem:tenants", "wiki"));
-        await api.ChangeMemoryAsync(id, added.Memory.Id, new MemoryChange { Content = "Tenant ids come from the tenants table", Reason = "precise" }, Token);
+        var added = await api.AddMemoryAsync(
+            id,
+            new MemoryAdd
+            {
+                Type = "fact",
+                Content = "Tenant ids come from a table",
+                Scope = "subsystem:tenants",
+                SourceRef = "wiki",
+            },
+            Token
+        );
+        (added.Status, added.Memory!.Scope, added.Memory.SourceRef)
+            .Should()
+            .Be(("created", "subsystem:tenants", "wiki"));
+        await api.ChangeMemoryAsync(
+            id,
+            added.Memory.Id,
+            new MemoryChange { Content = "Tenant ids come from the tenants table", Reason = "precise" },
+            Token
+        );
         var corrected = (await api.MemoriesAsync(id, "tenants table", false, Token)).Memories.Single();
         await api.ChangeMemoryAsync(id, corrected.Id, new MemoryChange { Reason = "test complete" }, Token);
         var dry = await api.PromoteAsync(id, decision.Id, new Promotion { To = "user", DryRun = true }, Token);
@@ -236,18 +357,47 @@ public sealed class UiContractTests
         var shared = await api.ShareAsync(id, decision.Id, share: true, Token);
         shared.Shared.Should().Be("project");
         (await api.ShareAsync(id, decision.Id, share: false, Token)).Shared.Should().NotBe("project");
-        var levelAdded = await api.AddMemoryAsync(null, new MemoryAdd { Type = "warning", Content = "Never push on Fridays", Level = "user", SourceRef = "team rule" }, Token);
-        levelAdded.Memory!.SourceRef.Should().Be("team rule", "the level endpoint takes source_ref as every other write does");
-        await api.ChangeMemoryAsync(null, levelAdded.Memory.Id, new MemoryChange { Content = "Never deploy on Fridays", Reason = "deploy, not push", Level = "user" }, Token);
+        var levelAdded = await api.AddMemoryAsync(
+            null,
+            new MemoryAdd
+            {
+                Type = "warning",
+                Content = "Never push on Fridays",
+                Level = "user",
+                SourceRef = "team rule",
+            },
+            Token
+        );
+        levelAdded
+            .Memory!.SourceRef.Should()
+            .Be("team rule", "the level endpoint takes source_ref as every other write does");
+        await api.ChangeMemoryAsync(
+            null,
+            levelAdded.Memory.Id,
+            new MemoryChange
+            {
+                Content = "Never deploy on Fridays",
+                Reason = "deploy, not push",
+                Level = "user",
+            },
+            Token
+        );
         // approved at once, or first asked which current memory it replaces
         var approval = await api.ApproveMemoryAsync(id, memoryProposal.Id, new ProposalApproval(), Token);
         if (approval.Status is "needs_decision")
         {
             approval.Similar.Should().NotBeNullOrEmpty();
-            approval = await api.ApproveMemoryAsync(id, memoryProposal.Id, new ProposalApproval { KeepBoth = true }, Token);
+            approval = await api.ApproveMemoryAsync(
+                id,
+                memoryProposal.Id,
+                new ProposalApproval { KeepBoth = true },
+                Token
+            );
         }
         approval.Status.Should().NotBe("needs_decision");
-        (await api.MemoryProposalsAsync(id, "approved", Token)).Proposals.Should().ContainSingle(p => p.MemoryId != null);
+        (await api.MemoryProposalsAsync(id, "approved", Token))
+            .Proposals.Should()
+            .ContainSingle(p => p.MemoryId != null);
 
         // Machine, Search and Docs: the installation, Board defaults, telemetry, SCM connections and shared servers; a search
         // across the machine; a docs section
@@ -266,19 +416,53 @@ public sealed class UiContractTests
             .ThrowAsync<HarnessApiException>()
             .WithMessage("*cannot find a newer release*");
         (await api.BoardDefaultsAsync(Token)).Defaults.Sort.Should().Be("priority");
-        (await api.SetBoardDefaultsAsync(new BoardDefaultsChange { HideDoneDays = 3 }, Token)).HideDoneDays.Should().Be(3);
-        var on = await api.SetTelemetryAsync(new TelemetryChange { Enabled = true, Endpoint = "http://127.0.0.1:9/v1/report", Token = "t" }, Token);
+        (await api.SetBoardDefaultsAsync(new BoardDefaultsChange { HideDoneDays = 3 }, Token))
+            .HideDoneDays.Should()
+            .Be(3);
+        var on = await api.SetTelemetryAsync(
+            new TelemetryChange
+            {
+                Enabled = true,
+                Endpoint = "http://127.0.0.1:9/v1/report",
+                Token = "t",
+            },
+            Token
+        );
         (on.Enabled, on.Endpoint).Should().Be((true, "http://127.0.0.1:9/v1/report"));
         (await api.SetTelemetryAsync(new TelemetryChange { Enabled = false }, Token)).Enabled.Should().BeFalse();
         var scm = (await api.ScmAsync(Token)).Scm.Should().ContainSingle().Subject;
-        (scm.Name, scm.Type, scm.Address, scm.TokenAvailable).Should().Be(("work", "gitlab", "https://gitlab.example.com", true));
+        (scm.Name, scm.Type, scm.Address, scm.TokenAvailable)
+            .Should()
+            .Be(("work", "gitlab", "https://gitlab.example.com", true));
         scm.Token.Should().NotContain("glpat-fixture-token", "a token never comes back");
         scm.Aliases.Should().Equal("ssh-gitlab");
-        await api.SaveScmAsync("work", new ScmForm { Name = "work", Type = "gitlab", Address = "https://gitlab.example.org", Aliases = ["ssh-gitlab", "git.example.org"] }, Token);
+        await api.SaveScmAsync(
+            "work",
+            new ScmForm
+            {
+                Name = "work",
+                Type = "gitlab",
+                Address = "https://gitlab.example.org",
+                Aliases = ["ssh-gitlab", "git.example.org"],
+            },
+            Token
+        );
         var edited = (await api.ScmAsync(Token)).Scm.Single();
-        (edited.Address, edited.TokenAvailable).Should().Be(("https://gitlab.example.org", true), "an empty token keeps the stored one");
+        (edited.Address, edited.TokenAvailable)
+            .Should()
+            .Be(("https://gitlab.example.org", true), "an empty token keeps the stored one");
         edited.Aliases.Should().Equal("ssh-gitlab", "git.example.org");
-        await api.SaveScmAsync(null, new ScmForm { Name = "spare", Type = "forgejo", Address = "https://forgejo.example.com", Token = "t" }, Token);
+        await api.SaveScmAsync(
+            null,
+            new ScmForm
+            {
+                Name = "spare",
+                Type = "forgejo",
+                Address = "https://forgejo.example.com",
+                Token = "t",
+            },
+            Token
+        );
         await api.RemoveScmAsync("spare", Token);
         (await api.ScmAsync(Token)).Scm.Select(e => e.Name).Should().Equal("work");
         (await api.SharedServersAsync(id, Token)).Servers.Should().NotBeNull();
@@ -301,8 +485,14 @@ public sealed class UiContractTests
         card.Stats!.Days.Should().Be(30);
         card.Stats.Trend!.Days.Should().NotBeEmpty();
         (await api.ChooseScmAsync(id, "", Token)).Choice.Should().BeNull();
-        (await FluentActions.Awaiting(() => api.TestProjectScmAsync(id, Token)).Should().ThrowAsync<HarnessApiException>())
-            .Which.Message.Should().Contain("no SCM to test");
+        (
+            await FluentActions
+                .Awaiting(() => api.TestProjectScmAsync(id, Token))
+                .Should()
+                .ThrowAsync<HarnessApiException>()
+        )
+            .Which.Message.Should()
+            .Contain("no SCM to test");
         var hooks = await api.HooksAsync(id, Token);
         hooks.Git.Should().Contain(g => g.Name == "post-commit");
         hooks.Clients.Should().Contain(c => c.Client == "codex");
@@ -310,9 +500,17 @@ public sealed class UiContractTests
 
         // Architecture: the structure with its findings and their triage, the stack, complexity, change coupling, package marks
         var structure = await api.StructureAsync(id, Token);
-        (structure.Known, structure.Architecture!.Language, structure.Architecture.Layers).Should().Be((true, "dotnet", 3));
-        structure.Architecture.Projects.Select(p => p.Name).Should().BeEquivalentTo("Fixture.App", "Fixture.Core", "Fixture.Tests");
-        structure.Architecture.Projects.Single(p => p.Name == "Fixture.Core").Packages.Should().ContainSingle(p => p.Name == "Newtonsoft.Json");
+        (structure.Known, structure.Architecture!.Language, structure.Architecture.Layers)
+            .Should()
+            .Be((true, "dotnet", 3));
+        structure
+            .Architecture.Projects.Select(p => p.Name)
+            .Should()
+            .BeEquivalentTo("Fixture.App", "Fixture.Core", "Fixture.Tests");
+        structure
+            .Architecture.Projects.Single(p => p.Name == "Fixture.Core")
+            .Packages.Should()
+            .ContainSingle(p => p.Name == "Newtonsoft.Json");
         structure.HasCsharp.Should().BeTrue();
         var boundary = structure.Findings!.Should().ContainSingle(f => f.Kind == "boundary").Subject;
         boundary.Rule!.Memory.Should().StartWith("mem_");
@@ -345,7 +543,9 @@ public sealed class UiContractTests
         (first.Top.Single().Name, first.More).Should().Be(("Rules.Grade", true));
         var second = (await api.ComplexityAsync(id, "csharp", 1, 1, Token)).Languages.Single();
         (second.Top.Single().Name, second.More).Should().Be(("Program.Main", false));
-        (await api.ComplexityAsync(id, "go", 0, 5, Token)).Languages.Should().BeEmpty("only the language asked for answers");
+        (await api.ComplexityAsync(id, "go", 0, 5, Token))
+            .Languages.Should()
+            .BeEmpty("only the language asked for answers");
         var coupling = await api.CouplingAsync(id, Token);
         coupling.Hotspots.Should().Contain(h => h.Path == "src/Fixture.Core/Rules.cs");
         // side effects: unavailable without a provider or answers (no 500), then what syncs stored, paged and by scope
@@ -384,7 +584,10 @@ public sealed class UiContractTests
         var system = await api.SystemAsync("main", Token);
         system.Nodes.Should().NotBeNull();
         system.Links.Should().NotBeNull();
-        var member = (await api.DependenciesAsync("main", Token)).Nodes.Should().ContainSingle(n => n.ProjectId == id).Subject;
+        var member = (await api.DependenciesAsync("main", Token))
+            .Nodes.Should()
+            .ContainSingle(n => n.ProjectId == id)
+            .Subject;
         (await api.WorkspaceStackAsync("main", Token)).Stacks.Should().ContainKey(id);
         (await api.RollupAsync("main", Token)).Rows.Select(r => r.Kind).Should().Equal("member", "system", "shared");
         (await api.IssuesAsync("main", Token)).Issues.Should().NotBeNull();
@@ -423,7 +626,15 @@ public sealed class UiContractTests
             .BeEquivalentTo(own.Select(t => ((string?)id, t.Id)));
         var discovered = await api.DiscoverAsync(Path.GetDirectoryName(fixture.Root)!, Token);
         discovered.Projects.Should().Contain(p => p.ProjectId == id);
-        var spare = await api.CreateWorkspaceAsync(new WorkspaceCreate { Name = "spare", Title = "Spare", ProjectIds = [] }, Token);
+        var spare = await api.CreateWorkspaceAsync(
+            new WorkspaceCreate
+            {
+                Name = "spare",
+                Title = "Spare",
+                ProjectIds = [],
+            },
+            Token
+        );
         spare.Workspace.Should().Be("spare");
         (await api.JoinAsync("spare", [id], Token)).Added.Should().Equal(id);
         await api.LeaveAsync("spare", id, Token);
@@ -443,7 +654,12 @@ public sealed class UiContractTests
         var changes = api.ChangesAsync(() => opened.TrySetResult(), follow.Token).GetAsyncEnumerator(follow.Token);
         var next = changes.MoveNextAsync().AsTask();
         await opened.Task.WaitAsync(follow.Token);
-        await api.PostAsync($"api/projects/{id}/rename", new RenameChange { Name = "fixture-short" }, UiJsonContext.Default.RenameChange, Token);
+        await api.PostAsync(
+            $"api/projects/{id}/rename",
+            new RenameChange { Name = "fixture-short" },
+            UiJsonContext.Default.RenameChange,
+            Token
+        );
         (await next).Should().BeTrue("a change follows the write");
         (changes.Current.Registry || changes.Current.Projects.Contains(id)).Should().BeTrue();
         await follow.CancelAsync();

@@ -131,39 +131,32 @@ public static partial class ShareApplication
                 await next(context);
             }
         );
-        app.MapMethods(
-            "/",
-            ["GET", "HEAD"],
-            (HttpContext context) =>
-                CompanionHost.Html(
-                    context,
-                    "Download harness " + release.Version,
-                    Page(release, context.Request.Headers.UserAgent.ToString())
-                )
+        app.MapMethods("/", ["GET", "HEAD"], (HttpContext context) =>
+            CompanionHost.Html(
+                context,
+                "Download harness " + release.Version,
+                Page(release, context.Request.Headers.UserAgent.ToString())
+            )
         );
-        app.MapMethods(
-            "/{**path}",
-            ["GET", "HEAD"],
-            (HttpContext context) =>
+        app.MapMethods("/{**path}", ["GET", "HEAD"], (HttpContext context) =>
+        {
+            if (!files.TryGetValue(context.Request.Path.Value ?? "", out var name))
             {
-                if (!files.TryGetValue(context.Request.Path.Value ?? "", out var name))
-                {
-                    return Results.NotFound();
-                }
-                var file = Path.Combine(release.Directory, name);
-                if (!File.Exists(file) || IsLink(file))
-                {
-                    return Results.NotFound();
-                }
-                return Results.File(
-                    file,
-                    "application/octet-stream",
-                    name.StartsWith("harness-", StringComparison.Ordinal) ? name : null,
-                    File.GetLastWriteTimeUtc(file),
-                    enableRangeProcessing: true
-                );
+                return Results.NotFound();
             }
-        );
+            var file = Path.Combine(release.Directory, name);
+            if (!File.Exists(file) || IsLink(file))
+            {
+                return Results.NotFound();
+            }
+            return Results.File(
+                file,
+                "application/octet-stream",
+                name.StartsWith("harness-", StringComparison.Ordinal) ? name : null,
+                File.GetLastWriteTimeUtc(file),
+                enableRangeProcessing: true
+            );
+        });
         return app;
     }
 
@@ -203,8 +196,7 @@ public static partial class ShareApplication
             || userAgent.Contains("aarch64", StringComparison.OrdinalIgnoreCase)
                 ? "arm64"
                 : "amd64";
-        var yours =
-            release.Builds.FirstOrDefault(b => b.OS == os && b.Arch == arch)
+        var yours = release.Builds.FirstOrDefault(b => b.OS == os && b.Arch == arch)
             ?? release.Builds.FirstOrDefault(b => b.OS == os);
         var html = new StringBuilder("<h1>Download harness <span class=\"pill\">")
             .Append(WebUtility.HtmlEncode(release.Version))

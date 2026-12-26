@@ -141,19 +141,16 @@ public sealed partial class HelmDeploymentReader
     }
 
     private static List<HelmFailure> Failures(List<HelmFailure> all) =>
-        Bounded(
-            all,
-            more =>
-                new(
-                    "",
-                    HelmFailureKinds.Limit,
-                    string.Create(CultureInfo.InvariantCulture, $"{more} further failures are left out")
-                )
+        Bounded(all, more =>
+            new(
+                "",
+                HelmFailureKinds.Limit,
+                string.Create(CultureInfo.InvariantCulture, $"{more} further failures are left out")
+            )
         );
 
     private static List<string> Notes(IEnumerable<string> notes) =>
-        Bounded(
-            [.. notes.Select(note => KubernetesFields.Clip(note, 500))],
-            more => string.Create(CultureInfo.InvariantCulture, $"{more} further notes are left out")
+        Bounded([.. notes.Select(note => KubernetesFields.Clip(note, 500))], more =>
+            string.Create(CultureInfo.InvariantCulture, $"{more} further notes are left out")
         );
 }

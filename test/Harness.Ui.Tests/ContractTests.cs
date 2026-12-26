@@ -15,9 +15,18 @@ public sealed class ContractTests
     [Fact]
     public void TheFixturesDeserialiseUnderTheStrictContracts()
     {
-        JsonSerializer.Deserialize(Fixtures.Board(), UiJsonContext.Default.BoardResponse)!.Columns.Should().HaveCount(7);
-        JsonSerializer.Deserialize(Fixtures.Projects, UiJsonContext.Default.ProjectList)!.Projects.Should().HaveCount(2);
-        JsonSerializer.Deserialize(Fixtures.Read("api/workspaces.json"), UiJsonContext.Default.WorkspaceList)!.Workspaces.Should().ContainSingle();
+        JsonSerializer
+            .Deserialize(Fixtures.Board(), UiJsonContext.Default.BoardResponse)!
+            .Columns.Should()
+            .HaveCount(7);
+        JsonSerializer
+            .Deserialize(Fixtures.Projects, UiJsonContext.Default.ProjectList)!
+            .Projects.Should()
+            .HaveCount(2);
+        JsonSerializer
+            .Deserialize(Fixtures.Read("api/workspaces.json"), UiJsonContext.Default.WorkspaceList)!
+            .Workspaces.Should()
+            .ContainSingle();
     }
 
     [Theory]
@@ -62,7 +71,8 @@ public sealed class ContractTests
     [Fact]
     public void OptionalMembersMayBeMissing()
     {
-        var project = """{"projects":[{"id":"p","root":"/r","live":{"state":"ok","pending_proposals":0,"pending_arch_proposals":0,"pending_task_proposals":0,"pending_blueprint_proposals":0,"removed_from_project":0,"checks_failed":0,"checks_warned":0}}]}""";
+        var project =
+            """{"projects":[{"id":"p","root":"/r","live":{"state":"ok","pending_proposals":0,"pending_arch_proposals":0,"pending_task_proposals":0,"pending_blueprint_proposals":0,"removed_from_project":0,"checks_failed":0,"checks_warned":0}}]}""";
 
         var read = JsonSerializer.Deserialize(project, UiJsonContext.Default.ProjectList)!.Projects.Single();
 

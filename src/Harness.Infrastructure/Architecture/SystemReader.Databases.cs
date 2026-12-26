@@ -28,14 +28,7 @@ public sealed partial class SystemReader
     private readonly Dictionary<string, ILookup<string, string>> _projects = new(StringComparer.Ordinal);
 
     /// <summary>Records a class's first base type; a class named *Context becomes a candidate DbContext.</summary>
-    private void DeclareClass(
-        SystemMember member,
-        string file,
-        int line,
-        string name,
-        string bases,
-        string declaration
-    )
+    private void DeclareClass(SystemMember member, string file, int line, string name, string bases, string declaration)
     {
         var first = BaseName(bases);
         if (first.Length is 0)

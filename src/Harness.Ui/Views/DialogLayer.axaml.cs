@@ -28,8 +28,18 @@ public sealed partial class DialogLayer : UserControl
     {
         base.OnAttachedToVisualTree(e);
         _top = TopLevel.GetTopLevel(this);
-        _top?.AddHandler(KeyDownEvent, KeyInput, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
-        _top?.AddHandler(PointerPressedEvent, PointerInput, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+        _top?.AddHandler(
+            KeyDownEvent,
+            KeyInput,
+            Avalonia.Interactivity.RoutingStrategies.Tunnel,
+            handledEventsToo: true
+        );
+        _top?.AddHandler(
+            PointerPressedEvent,
+            PointerInput,
+            Avalonia.Interactivity.RoutingStrategies.Tunnel,
+            handledEventsToo: true
+        );
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)

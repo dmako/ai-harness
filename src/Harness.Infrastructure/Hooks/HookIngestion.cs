@@ -24,11 +24,10 @@ public sealed class HookIngestion(ProjectLifecycle lifecycle)
             location.DatabasePath,
             new StorageOptions { BusyTimeout = TimeSpan.FromSeconds(1) }
         );
-        var worktree =
-            ProjectStore
-                .Worktrees(database)
-                .FirstOrDefault(w => GitRepository.PathEquals(w.GitDir, location.Repository!.GitDir))
-                ?.Id
+        var worktree = ProjectStore
+            .Worktrees(database)
+            .FirstOrDefault(w => GitRepository.PathEquals(w.GitDir, location.Repository!.GitDir))
+            ?.Id
             ?? "";
         List<string> paths = [];
         foreach (var path in call.Paths)

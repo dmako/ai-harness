@@ -39,8 +39,8 @@ public sealed class FindingReview(
 
             evidence = evidence[(member.Length + 2)..];
         }
-        var file =
-            evidence.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Split(':')[0] ?? "";
+        var file = evidence.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Split(':')[0]
+            ?? "";
         return Path.GetExtension(file).Length > 0 ? file : "";
     }
 

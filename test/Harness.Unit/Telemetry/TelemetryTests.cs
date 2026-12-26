@@ -164,9 +164,8 @@ public sealed class TelemetryTests
         using var db = HarnessDatabase.Open(Path.Combine(tree.Root, "state.db"), cancellationToken: Token);
         var probes = 0;
         await using (
-            var recorder = new TelemetryRecorder(
-                db.Path,
-                version: _ => Interlocked.Increment(ref probes) is 1 ? "" : "v2"
+            var recorder = new TelemetryRecorder(db.Path, version: _ =>
+                Interlocked.Increment(ref probes) is 1 ? "" : "v2"
             )
         )
         {

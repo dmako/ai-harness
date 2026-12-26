@@ -53,24 +53,21 @@ public sealed class RetrievalIntegrationTests
         var goal = store.Put(new() { Type = "goal", Content = "Optimize C# intelligence first" }, Token).Memory!;
         await using var registry = new ProviderRegistry();
         registry.Register(
-            new ProviderRegistryTests.Fake(
-                "code",
-                [Capabilities.SymbolSearch],
-                execute: (_, _) =>
-                    Task.FromResult(
-                        new ProviderResult
-                        {
-                            Items =
-                            [
-                                new()
-                                {
-                                    Name = "A",
-                                    Path = "a.cs",
-                                    Provider = "code",
-                                },
-                            ],
-                        }
-                    )
+            new ProviderRegistryTests.Fake("code", [Capabilities.SymbolSearch], execute: (_, _) =>
+                Task.FromResult(
+                    new ProviderResult
+                    {
+                        Items =
+                        [
+                            new()
+                            {
+                                Name = "A",
+                                Path = "a.cs",
+                                Provider = "code",
+                            },
+                        ],
+                    }
+                )
             )
         );
         var gathered = await RetrievalGatherer.GatherAsync(

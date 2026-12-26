@@ -172,7 +172,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 UpdateAvailable = info.Newer is true;
                 UpdateTip = UpdateAvailable ? $"harness {info.Latest} is available (you have {info.Current})" : null;
             }
-            catch (Exception exception) when (exception is HarnessApiException or HttpRequestException or System.Text.Json.JsonException)
+            catch (Exception exception)
+                when (exception is HarnessApiException or HttpRequestException or System.Text.Json.JsonException)
             {
                 // no answer: the mark stays as it was until the next try
             }
@@ -195,7 +196,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public async Task SettleAsync(TimeSpan cap, CancellationToken token)
     {
         var waited = System.Diagnostics.Stopwatch.StartNew();
-        await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, Avalonia.Threading.DispatcherPriority.Background, token);
+        await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(
+            () => { },
+            Avalonia.Threading.DispatcherPriority.Background,
+            token
+        );
         while (Services.Live.Loading && waited.Elapsed < cap)
         {
             await Task.Delay(50, token);
@@ -238,7 +243,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private Task OpenComparisonAsync(FindingRow row, int count)
     {
         var span = row.Finding.Kind is "repeated-sequence"
-            ? (row.Finding.Why ?? "").Split('\n').Skip(1).Count(line => line.Length > 0 && !line.StartsWith("They differ", StringComparison.Ordinal))
+            ? (row.Finding.Why ?? "")
+                .Split('\n')
+                .Skip(1)
+                .Count(line => line.Length > 0 && !line.StartsWith("They differ", StringComparison.Ordinal))
             : 0;
         return OpenEvidenceAsync(row.Finding.Evidence.Take(count).ToArray(), span);
     }
@@ -392,7 +400,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
         else if (route.Page is not "home")
         {
-            var label = route.Page switch { "knowledge" => "Your knowledge", "machine" => "Machine", "search" => "Search", "docs" => "Docs", _ => route.Page };
+            var label = route.Page switch
+            {
+                "knowledge" => "Your knowledge",
+                "machine" => "Machine",
+                "search" => "Search",
+                "docs" => "Docs",
+                _ => route.Page,
+            };
             crumbs.Add(new Breadcrumb(label, route.Href));
         }
         Lists.Sync(Breadcrumbs, crumbs);
@@ -535,8 +550,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         card.Fold.IsOpen = stored is "1" or "0"
             ? stored is "1"
             : card.Count <= NavCap
-              || (route.Page is "workspace" && route.Workspace == w.Name)
-              || (route.Page is "project" && w.Members.Any(m => m.ProjectId == route.Id));
+                || (route.Page is "workspace" && route.Workspace == w.Name)
+                || (route.Page is "project" && w.Members.Any(m => m.ProjectId == route.Id));
     }
 
     private NavProject Row(string id) => new(id, Services.Syncs.For(id));
@@ -561,7 +576,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             _order.Workspaces.Count > 0 || _order.Projects.Count > 0 || _order.Members.Values.Any(ids => ids.Count > 0);
         NoWorkspaces = _loaded && _workspaces.Count is 0;
         SidebarEmpty =
-            _loaded && _projects.Count is 0 ? "No projects registered yet. 'harness init' in a repository registers it." : null;
+            _loaded && _projects.Count is 0
+                ? "No projects registered yet. 'harness init' in a repository registers it."
+                : null;
     }
 }
 

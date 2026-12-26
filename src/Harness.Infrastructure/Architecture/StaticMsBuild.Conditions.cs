@@ -22,17 +22,15 @@ public sealed partial class StaticMsBuild
             return (true, false);
         }
 
-        var parser = new ConditionParser(
-            tokens,
-            path =>
-                repository.Exists(
-                    repository.Relative(
-                        Path.GetFullPath(
-                            path.Length is 0 ? "." : path.Replace('\\', Path.DirectorySeparatorChar),
-                            directory
-                        )
+        var parser = new ConditionParser(tokens, path =>
+            repository.Exists(
+                repository.Relative(
+                    Path.GetFullPath(
+                        path.Length is 0 ? "." : path.Replace('\\', Path.DirectorySeparatorChar),
+                        directory
                     )
                 )
+            )
         );
         var answer = parser.Or();
         return parser.Complete && answer.Known ? answer : (true, false);

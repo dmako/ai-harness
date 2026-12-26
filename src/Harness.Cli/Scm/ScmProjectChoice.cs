@@ -20,8 +20,7 @@ internal static class ScmProjectChoice
         CancellationToken cancellationToken
     )
     {
-        var repository =
-            inspection.Location.Repository
+        var repository = inspection.Location.Repository
             ?? throw new ScmConfigurationException(
                 $"{inspection.Location.Root} is not in a Git repository: an SCM is chosen for a repository."
             );
@@ -29,8 +28,9 @@ internal static class ScmProjectChoice
         if (!string.IsNullOrWhiteSpace(name))
         {
             var entries = store.List();
-            var entry =
-                entries.FirstOrDefault(scm => string.Equals(scm.Name, name.Trim(), StringComparison.OrdinalIgnoreCase))
+            var entry = entries.FirstOrDefault(scm =>
+                string.Equals(scm.Name, name.Trim(), StringComparison.OrdinalIgnoreCase)
+            )
                 ?? throw new ScmConfigurationException(
                     $"No SCM is named '{name.Trim()}' (configured: "
                         + string.Join(", ", entries.Select(scm => scm.Name).DefaultIfEmpty("none"))

@@ -22,14 +22,11 @@ catch (InvalidOperationException)
 using var cancellation = new CancellationTokenSource();
 using var terminate = OperatingSystem.IsWindows()
     ? null
-    : PosixSignalRegistration.Create(
-        PosixSignal.SIGTERM,
-        context =>
-        {
-            context.Cancel = true;
-            cancellation.Cancel();
-        }
-    );
+    : PosixSignalRegistration.Create(PosixSignal.SIGTERM, context =>
+    {
+        context.Cancel = true;
+        cancellation.Cancel();
+    });
 ConsoleCancelEventHandler onCancel = (_, eventArgs) =>
 {
     eventArgs.Cancel = true;

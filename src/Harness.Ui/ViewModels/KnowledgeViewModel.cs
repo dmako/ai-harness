@@ -27,19 +27,48 @@ public static partial class MemoryTypes
             _ => type,
         };
 
-    public static string One(string type) => Group(type) is var g && g.EndsWith('s', StringComparison.Ordinal) ? g[..^1] : g;
+    public static string One(string type) =>
+        Group(type) is var g && g.EndsWith('s', StringComparison.Ordinal) ? g[..^1] : g;
 
     /// <summary>What the type is for, an example, and where it reaches agents.</summary>
     public static (string Meaning, string Example, string Reach) Help(string type) =>
         type switch
         {
-            "goal" => ("What the work is for: an outcome to optimize toward.", "Optimize code intelligence for C#/.NET first.", "goals_current, and the top goals in every get_context"),
-            "constraint" => ("A hard limit set from outside: what must or must not happen, not ours to change.", "Keycloak must not be changed for now.", "get_context, decisions_for and constraints_current"),
-            "decision" => ("A choice made between alternatives, with its reason: why the design is this way.", "Live updates use Server-Sent Events, not WebSocket: the page only needs to know what changed.", "get_context and decisions_for"),
-            "convention" => ("How code and work are done here, in every new change.", "CancellationToken is always the last parameter of an async method.", "get_context and decisions_for; offered to other projects as a convention they may adopt"),
-            "warning" => ("A trap: what breaks or misleads, and how to avoid it.", "A named Mutex does not exclude other processes under Native AOT on Linux: use a lock file.", "get_context and decisions_for"),
-            "fact" => ("Something true that the code does not show: who uses what, where data comes from.", "Tenant GUIDs originate in a Confluence table.", "get_context, where it applies or matches the task, and memory_search"),
-            _ => ("Not decided yet: what is open and what it waits for.", "Do roles exist on the organization server, and who approves?", "get_context, where it applies or matches the task (an agent asks rather than decides it), and memory_search"),
+            "goal" => (
+                "What the work is for: an outcome to optimize toward.",
+                "Optimize code intelligence for C#/.NET first.",
+                "goals_current, and the top goals in every get_context"
+            ),
+            "constraint" => (
+                "A hard limit set from outside: what must or must not happen, not ours to change.",
+                "Keycloak must not be changed for now.",
+                "get_context, decisions_for and constraints_current"
+            ),
+            "decision" => (
+                "A choice made between alternatives, with its reason: why the design is this way.",
+                "Live updates use Server-Sent Events, not WebSocket: the page only needs to know what changed.",
+                "get_context and decisions_for"
+            ),
+            "convention" => (
+                "How code and work are done here, in every new change.",
+                "CancellationToken is always the last parameter of an async method.",
+                "get_context and decisions_for; offered to other projects as a convention they may adopt"
+            ),
+            "warning" => (
+                "A trap: what breaks or misleads, and how to avoid it.",
+                "A named Mutex does not exclude other processes under Native AOT on Linux: use a lock file.",
+                "get_context and decisions_for"
+            ),
+            "fact" => (
+                "Something true that the code does not show: who uses what, where data comes from.",
+                "Tenant GUIDs originate in a Confluence table.",
+                "get_context, where it applies or matches the task, and memory_search"
+            ),
+            _ => (
+                "Not decided yet: what is open and what it waits for.",
+                "Do roles exist on the organization server, and who approves?",
+                "get_context, where it applies or matches the task (an agent asks rather than decides it), and memory_search"
+            ),
         };
 
     /// <summary>The type's colour token.</summary>
@@ -56,9 +85,11 @@ public static partial class MemoryTypes
         };
 
     /// <summary>A level's words: "all your projects" or "workspace &lt;name&gt;".</summary>
-    public static string LevelWord(string level) => level is "user" ? "all your projects" : "workspace " + level["workspace:".Length..];
+    public static string LevelWord(string level) =>
+        level is "user" ? "all your projects" : "workspace " + level["workspace:".Length..];
 
-    public static bool IsLevel(string scope) => scope is "user" || scope.StartsWith("workspace:", StringComparison.Ordinal);
+    public static bool IsLevel(string scope) =>
+        scope is "user" || scope.StartsWith("workspace:", StringComparison.Ordinal);
 
     /// <summary>A statement's point and the rest (app.js leadOf): up to the first ": ", "; " or sentence end.</summary>
     public static (string Lead, string Remainder) Lead(string text)
@@ -80,6 +111,7 @@ public sealed record TypeChoice(string Type)
     public string Label => $"{MemoryTypes.One(Type)}: {MemoryTypes.Help(Type).Meaning}";
     public string Example => "e.g. " + MemoryTypes.Help(Type).Example;
     public string Reach => $"Reaches agents: {MemoryTypes.Help(Type).Reach}.";
+
     public override string ToString() => Label;
 }
 
@@ -157,6 +189,7 @@ public sealed partial class MemoryCard(Memory memory, KnowledgeActions actions, 
             OnPropertyChanged(name);
         }
     }
+
     public string Lead => MemoryTypes.Lead(Memory.Content).Lead;
     public string Rest => MemoryTypes.Lead(Memory.Content).Remainder;
     public bool HasRest => Rest.Length > 0;
@@ -167,7 +200,12 @@ public sealed partial class MemoryCard(Memory memory, KnowledgeActions actions, 
     public bool Inactive =>
         Memory.SupersededBy is { Length: > 0 }
         || (
-            DateTimeOffset.TryParse(Memory.ValidUntil, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var until)
+            DateTimeOffset.TryParse(
+                Memory.ValidUntil,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal,
+                out var until
+            )
             && until < DateTimeOffset.UtcNow
         );
 
@@ -179,7 +217,8 @@ public sealed partial class MemoryCard(Memory memory, KnowledgeActions actions, 
         Memory.Scope switch
         {
             "user" => "you · all your projects",
-            var s when s.StartsWith("workspace:", StringComparison.Ordinal) => "workspace · " + s["workspace:".Length..],
+            var s when s.StartsWith("workspace:", StringComparison.Ordinal) => "workspace · "
+                + s["workspace:".Length..],
             var s => s,
         };
 
@@ -206,8 +245,12 @@ public sealed partial class MemoryCard(Memory memory, KnowledgeActions actions, 
         }
     }
 
-    public string? OverridesText => Memory.Overrides.Count > 0 ? "Takes precedence here over " + string.Join(", ", Memory.Overrides) : null;
-    public string? OverriddenText => Memory.OverriddenIn.Count > 0 ? "Overridden by their own memory in: " + string.Join(", ", Memory.OverriddenIn) : null;
+    public string? OverridesText =>
+        Memory.Overrides.Count > 0 ? "Takes precedence here over " + string.Join(", ", Memory.Overrides) : null;
+    public string? OverriddenText =>
+        Memory.OverriddenIn.Count > 0
+            ? "Overridden by their own memory in: " + string.Join(", ", Memory.OverriddenIn)
+            : null;
 
     public string? SupersededText
     {
@@ -217,7 +260,9 @@ public sealed partial class MemoryCard(Memory memory, KnowledgeActions actions, 
             {
                 return null;
             }
-            return Memory.SupersedeReason is { Length: > 0 } reason ? $"Superseded by {by}: {reason}" : $"Superseded by {by}";
+            return Memory.SupersedeReason is { Length: > 0 } reason
+                ? $"Superseded by {by}: {reason}"
+                : $"Superseded by {by}";
         }
     }
 
@@ -227,7 +272,9 @@ public sealed partial class MemoryCard(Memory memory, KnowledgeActions actions, 
     public string ShareLabel => IsShared ? "Withdraw from project" : "Share with project";
 
     public string ShareTip =>
-        IsShared ? "Take it out of the team's knowledge; it stays as your local memory" : "Share it with the team through .harness/knowledge.toml";
+        IsShared
+            ? "Take it out of the team's knowledge; it stays as your local memory"
+            : "Share it with the team through .harness/knowledge.toml";
 
     public ObservableCollection<HistoryLine> Versions { get; } = [];
     public ObservableCollection<HistoryLine> Trail { get; } = [];
@@ -251,10 +298,18 @@ public sealed partial class MemoryCard(Memory memory, KnowledgeActions actions, 
         try
         {
             var detail = await Actions.DetailAsync(Memory);
-            Lists.Sync(Versions, detail.History.Select(v => new HistoryLine(v.Content, v.Id, null, v.Id == detail.Memory.Id)));
+            Lists.Sync(
+                Versions,
+                detail.History.Select(v => new HistoryLine(v.Content, v.Id, null, v.Id == detail.Memory.Id))
+            );
             Lists.Sync(
                 Trail,
-                detail.Events.Select(e => new HistoryLine($"{e.Event} · {e.Actor} · {Shell.Ago(e.At)}", e.RelatedId, e.Detail, false))
+                detail.Events.Select(e => new HistoryLine(
+                    $"{e.Event} · {e.Actor} · {Shell.Ago(e.At)}",
+                    e.RelatedId,
+                    e.Detail,
+                    false
+                ))
             );
             OnPropertyChanged(nameof(HasVersions));
             HistoryError = null;
@@ -351,7 +406,12 @@ public sealed class KnowledgeActions(UiServices services, string? projectId, IRe
     }
 
     public Task<MemoryDetail> DetailAsync(Memory memory) =>
-        Services.Api.MemoryAsync(ProjectId, memory.Id, MemoryTypes.IsLevel(memory.Scope) ? memory.Scope : null, CancellationToken.None);
+        Services.Api.MemoryAsync(
+            ProjectId,
+            memory.Id,
+            MemoryTypes.IsLevel(memory.Scope) ? memory.Scope : null,
+            CancellationToken.None
+        );
 
     public Task CorrectAsync(Memory memory) =>
         Services.Dialogs.ShowAsync(
@@ -377,7 +437,14 @@ public sealed class KnowledgeActions(UiServices services, string? projectId, IRe
 
     public Task PromoteAsync(Memory memory) =>
         Services.Dialogs.ShowAsync(
-            new PromoteDialog(this, memory, [.. workspaces.Select(w => new Choice("workspace:" + w, "Workspace " + w)), new Choice("user", "All your projects")])
+            new PromoteDialog(
+                this,
+                memory,
+                [
+                    .. workspaces.Select(w => new Choice("workspace:" + w, "Workspace " + w)),
+                    new Choice("user", "All your projects"),
+                ]
+            )
             {
                 Title = "Promote",
                 Sub = "Record this for more than this project. Where should it apply?",
@@ -473,7 +540,12 @@ public sealed partial class MemoryChangeDialog : FormDialog<bool>
         await _actions.Services.Api.ChangeMemoryAsync(
             _actions.ProjectId,
             _memory.Id,
-            new MemoryChange { Content = Correcting ? Content.Trim() : null, Reason = Reason.Trim(), Level = level },
+            new MemoryChange
+            {
+                Content = Correcting ? Content.Trim() : null,
+                Reason = Reason.Trim(),
+                Level = level,
+            },
             token
         );
         _actions.Services.Toasts.Show(Correcting ? "Corrected" : "Retired");
@@ -523,9 +595,10 @@ public sealed partial class PromoteDialog : DialogViewModel<bool>
                     new Promotion { To = To.Value, DryRun = true },
                     CancellationToken.None
                 );
-                var holds = dry.HoldsIn.Count > 0
-                    ? $"Already holds in: {string.Join(", ", dry.HoldsIn.Select(h => h.Project))} (their own copies keep precedence there until retired)"
-                    : "No other project records it yet.";
+                var holds =
+                    dry.HoldsIn.Count > 0
+                        ? $"Already holds in: {string.Join(", ", dry.HoldsIn.Select(h => h.Project))} (their own copies keep precedence there until retired)"
+                        : "No other project records it yet.";
                 var kind = To.Value is "user" ? "user" : "workspace";
                 ReviewText = string.Join(
                     "\n\n",
@@ -537,7 +610,12 @@ public sealed partial class PromoteDialog : DialogViewModel<bool>
                 Reviewing = true;
                 return;
             }
-            var result = await _actions.Services.Api.PromoteAsync(_actions.ProjectId!, _memory.Id, new Promotion { To = To.Value }, CancellationToken.None);
+            var result = await _actions.Services.Api.PromoteAsync(
+                _actions.ProjectId!,
+                _memory.Id,
+                new Promotion { To = To.Value },
+                CancellationToken.None
+            );
             if (result.Status is "needs_decision")
             {
                 Error = "That level already holds something similar: " + string.Join("; ", result.SimilarAtLevel);
@@ -608,7 +686,9 @@ public sealed partial class MemoryAddDialog : FormDialog<bool>
         if (added.Status is "needs_decision")
         {
             var similar = string.Join("; ", (added.Similar ?? []).Select(m => m.Content));
-            throw new HarnessApiException($"Something similar is already recorded: {similar} (correct that one instead)");
+            throw new HarnessApiException(
+                $"Something similar is already recorded: {similar} (correct that one instead)"
+            );
         }
         _actions.Services.Toasts.Show("Added");
         _actions.Written(Level);
@@ -669,7 +749,13 @@ public sealed partial class KnowledgeViewModel : ObservableObject, IDisposable
             Sections,
             [
                 new TabItem("memories", "Memories", Route.ProjectHref(_id, "knowledge"), 0, !ShowsInbox),
-                new TabItem("inbox", "Inbox", Route.ProjectHref(_id, "knowledge", "inbox"), _project.Live.KnowledgeWaiting, ShowsInbox),
+                new TabItem(
+                    "inbox",
+                    "Inbox",
+                    Route.ProjectHref(_id, "knowledge", "inbox"),
+                    _project.Live.KnowledgeWaiting,
+                    ShowsInbox
+                ),
             ]
         );
     }
@@ -688,7 +774,8 @@ public sealed partial class KnowledgeViewModel : ObservableObject, IDisposable
 }
 
 /// <summary>"What applies here?" (app.js appliesPanel): what an agent is told about a path, subsystem or branch.</summary>
-public sealed partial class AppliesPanel(UiServices services, string projectId, KnowledgeActions actions) : ObservableObject
+public sealed partial class AppliesPanel(UiServices services, string projectId, KnowledgeActions actions)
+    : ObservableObject
 {
     [ObservableProperty]
     public partial string Scope { get; set; } = "";
@@ -719,7 +806,10 @@ public sealed partial class AppliesPanel(UiServices services, string projectId, 
         try
         {
             var a = await services.Api.AppliesAsync(projectId, scope, CancellationToken.None);
-            Heading = $"What an agent is told about {a.Scope}" + (a.Branch is { Length: > 0 } b ? $" on branch {b}" : "") + ":";
+            Heading =
+                $"What an agent is told about {a.Scope}"
+                + (a.Branch is { Length: > 0 } b ? $" on branch {b}" : "")
+                + ":";
             MemoryGroup.Sync(
                 Groups,
                 [("goal", a.Goals), ("constraint", a.Constraints), ("decision", a.Decisions)],
@@ -768,9 +858,15 @@ public sealed partial class ProjectMemories : SectionViewModel
         Types = [.. MemoryTypes.All.Select(t => new TypeFilter(t, Draw))];
         SharingChips =
         [
-            .. new[] { ("all", "All"), ("local", "Not shared"), ("shared", "Shared") }.Select(c =>
-                new FilterChip(c.Item1, c.Item2, 0, SharingChosen) { On = c.Item1 == _sharing }
-            ),
+            .. new[] { ("all", "All"), ("local", "Not shared"), ("shared", "Shared") }.Select(c => new FilterChip(
+                c.Item1,
+                c.Item2,
+                0,
+                SharingChosen
+            )
+            {
+                On = c.Item1 == _sharing,
+            }),
         ];
     }
 
@@ -807,12 +903,13 @@ public sealed partial class ProjectMemories : SectionViewModel
         _typing?.Dispose();
         _typing = new CancellationTokenSource();
         var token = _typing.Token;
-        _ = Task.Delay(250, token).ContinueWith(
-            _ => Avalonia.Threading.Dispatcher.UIThread.Post(() => _ = RefreshAsync(force: true)),
-            token,
-            TaskContinuationOptions.OnlyOnRanToCompletion,
-            TaskScheduler.Default
-        );
+        _ = Task.Delay(250, token)
+            .ContinueWith(
+                _ => Avalonia.Threading.Dispatcher.UIThread.Post(() => _ = RefreshAsync(force: true)),
+                token,
+                TaskContinuationOptions.OnlyOnRanToCompletion,
+                TaskScheduler.Default
+            );
     }
 
     partial void OnIncludeInactiveChanged(bool value) => _ = RefreshAsync(force: true);
@@ -887,7 +984,10 @@ public sealed partial class ProjectMemories : SectionViewModel
         {
             chosen = "";
         }
-        Lists.Sync(Scopes, new[] { new Choice("", $"all scopes ({scopes.Length})") }.Concat(scopes.Select(s => new Choice(s, s))));
+        Lists.Sync(
+            Scopes,
+            new[] { new Choice("", $"all scopes ({scopes.Length})") }.Concat(scopes.Select(s => new Choice(s, s)))
+        );
         Scope = Scopes.First(c => c.Value == chosen);
         _drawing = false;
         var inScope = _memories.Where(m => chosen.Length is 0 || m.Scope == chosen).ToArray();
@@ -911,7 +1011,9 @@ public sealed partial class ProjectMemories : SectionViewModel
             _ => "",
         };
         Summary =
-            (shown.Length is 1 ? "1 memory" : $"{shown.Length} memories") + which + (chosen.Length > 0 ? " in " + chosen : "");
+            (shown.Length is 1 ? "1 memory" : $"{shown.Length} memories")
+            + which
+            + (chosen.Length > 0 ? " in " + chosen : "");
         if (on.Count is 0)
         {
             Empty = "Pick at least one type.";
@@ -933,7 +1035,8 @@ public sealed partial class ProjectMemories : SectionViewModel
         // filter in place keeps the list's controls and its scroll position
         MemoryGroup.Sync(
             Groups,
-            MemoryTypes.All.Where(t => shown.Any(m => m.Type == t))
+            MemoryTypes
+                .All.Where(t => shown.Any(m => m.Type == t))
                 .Select(t => (t, (IReadOnlyList<Memory>)shown.Where(m => m.Type == t).ToArray())),
             m => new MemoryCard(m, Actions, false)
         );
@@ -988,7 +1091,11 @@ public sealed record ProposalItem(MemoryProposal Proposal)
     }
 
     public IReadOnlyList<string> Similar =>
-        [.. Proposal.Similar.Select(s => $"{Math.Round(s.Similarity * 100, MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture)}% · {s.Memory.Content}")];
+        [
+            .. Proposal.Similar.Select(s =>
+                $"{Math.Round(s.Similarity * 100, MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture)}% · {s.Memory.Content}"
+            ),
+        ];
 
     public bool HasSimilar => Proposal.Similar.Count > 0;
 }
@@ -1007,8 +1114,15 @@ public sealed partial class MemoryInbox : SectionViewModel
     {
         _services = services;
         Actions = actions;
-        Hint = "Memories agents proposed but nobody confirmed yet. They are not active until approved; approving or rejecting here is recorded as you.";
-        StatusChips = [.. new[] { "pending", "approved", "rejected", "all" }.Select(s => new FilterChip(s, s, 0, Chosen) { On = s is "pending" })];
+        Hint =
+            "Memories agents proposed but nobody confirmed yet. They are not active until approved; approving or rejecting here is recorded as you.";
+        StatusChips =
+        [
+            .. new[] { "pending", "approved", "rejected", "all" }.Select(s => new FilterChip(s, s, 0, Chosen)
+            {
+                On = s is "pending",
+            }),
+        ];
     }
 
     public KnowledgeActions Actions { get; }
@@ -1119,7 +1233,12 @@ public sealed partial class MemoryInbox : SectionViewModel
     {
         try
         {
-            var result = await _services.Api.ApproveMemoryAsync(ProjectId!, proposal.Id, approval, CancellationToken.None);
+            var result = await _services.Api.ApproveMemoryAsync(
+                ProjectId!,
+                proposal.Id,
+                approval,
+                CancellationToken.None
+            );
             if (result.Status is "needs_decision")
             {
                 var decide = new SimilarDecisionDialog(result.Similar ?? [])
@@ -1185,7 +1304,8 @@ public sealed partial class SimilarDecisionDialog(IReadOnlyList<SimilarMemory> s
 }
 
 /// <summary>Rejecting a memory proposal, with a note (optional).</summary>
-public sealed partial class MemoryRejectDialog(UiServices services, string projectId, string proposalId) : FormDialog<bool>
+public sealed partial class MemoryRejectDialog(UiServices services, string projectId, string proposalId)
+    : FormDialog<bool>
 {
     [ObservableProperty]
     public partial string Note { get; set; } = "";
@@ -1234,7 +1354,8 @@ public sealed partial class LevelKnowledgeViewModel : SectionViewModel
         var memories = (await _services.Api.LevelAsync(Level, token)).Memories;
         MemoryGroup.Sync(
             Groups,
-            MemoryTypes.All.Where(t => memories.Any(m => m.Type == t))
+            MemoryTypes
+                .All.Where(t => memories.Any(m => m.Type == t))
                 .Select(t => (t, (IReadOnlyList<Memory>)memories.Where(m => m.Type == t).ToArray())),
             m => new MemoryCard(m, Actions, onLevel: true)
         );
@@ -1253,7 +1374,8 @@ public sealed class UserKnowledgePage : PageViewModel
     }
 
     public LevelKnowledgeViewModel Knowledge { get; }
-    public static string Intro => "Knowledge for every project of yours on this machine; a workspace's or a project's own statement takes precedence.";
+    public static string Intro =>
+        "Knowledge for every project of yours on this machine; a workspace's or a project's own statement takes precedence.";
 
     protected override void Dispose(bool disposing)
     {

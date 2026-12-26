@@ -60,7 +60,8 @@ public sealed record CheckArea(string Name, IReadOnlyList<CheckItem> Checks)
     public string Count => $"✓ {Checks.Count} pass";
     public string Names => string.Join(" · ", Checks.Select(c => c.Name));
 
-    public bool Equals(CheckArea? other) => other is not null && Name == other.Name && Checks.SequenceEqual(other.Checks);
+    public bool Equals(CheckArea? other) =>
+        other is not null && Name == other.Name && Checks.SequenceEqual(other.Checks);
 
     public override int GetHashCode() => HashCode.Combine(Name, Checks.Count);
 }
@@ -69,13 +70,30 @@ public sealed record CheckArea(string Name, IReadOnlyList<CheckItem> Checks)
 public sealed record Fact(string Label, string Value);
 
 /// <summary>A provider's index freshness over the recent syncs.</summary>
-public sealed record Freshness(string Provider, string LastOutcome, bool Failed, string Refreshed, string AtCommit, string LastFailure)
+public sealed record Freshness(
+    string Provider,
+    string LastOutcome,
+    bool Failed,
+    string Refreshed,
+    string AtCommit,
+    string LastFailure
+)
 {
-    public string RefreshedLine => AtCommit.Length > 0 ? $"refreshed {Refreshed} at {AtCommit}" : "refreshed " + Refreshed;
+    public string RefreshedLine =>
+        AtCommit.Length > 0 ? $"refreshed {Refreshed} at {AtCommit}" : "refreshed " + Refreshed;
 }
 
 /// <summary>A recent sync in a line.</summary>
-public sealed record SyncLine(string When, string Mode, string Status, bool Ok, string Commits, string Delta, string Providers, string? Problem)
+public sealed record SyncLine(
+    string When,
+    string Mode,
+    string Status,
+    bool Ok,
+    string Commits,
+    string Delta,
+    string Providers,
+    string? Problem
+)
 {
     public bool HasProblem => Problem is { Length: > 0 };
     public bool Failed => Status is "failed";
@@ -127,7 +145,8 @@ public sealed partial class HealthViewModel : SectionViewModel
         : base("", projectId) => _services = services;
 
     /// <summary>What the view shows, on one line with Check providers (app.js viewHealth .shead): no title above it.</summary>
-    public static string Intro => "What 'harness doctor' reports. Checking the providers starts each one, so it runs only on request.";
+    public static string Intro =>
+        "What 'harness doctor' reports. Checking the providers starts each one, so it runs only on request.";
 
     public ObservableCollection<CheckItem> Failing { get; } = [];
     public ObservableCollection<CheckArea> Passing { get; } = [];
@@ -197,7 +216,11 @@ public sealed partial class HealthViewModel : SectionViewModel
         FixResult preview;
         try
         {
-            preview = await _services.Api.FixAsync(ProjectId!, new FixRequest { Check = check.Name, Preview = true }, CancellationToken.None);
+            preview = await _services.Api.FixAsync(
+                ProjectId!,
+                new FixRequest { Check = check.Name, Preview = true },
+                CancellationToken.None
+            );
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
@@ -210,7 +233,10 @@ public sealed partial class HealthViewModel : SectionViewModel
             return;
         }
         var lines = (preview.Output ?? "").ReplaceLineEndings("\n").Split('\n');
-        var dialog = new FixPreviewDialog(lines.FirstOrDefault() ?? "", string.Join("\n", lines.Skip(1).Where(l => !l.StartsWith("Dry run", StringComparison.Ordinal))))
+        var dialog = new FixPreviewDialog(
+            lines.FirstOrDefault() ?? "",
+            string.Join("\n", lines.Skip(1).Where(l => !l.StartsWith("Dry run", StringComparison.Ordinal)))
+        )
         {
             Title = "Fix " + check.Name,
             Wide = true,
@@ -449,7 +475,10 @@ public sealed partial class HealthViewModel : SectionViewModel
             new Fact("Branch", git.Detached ? "detached HEAD" : git.Branch ?? ""),
             new Fact("Commit", commit ?? ""),
             new Fact("Worktree", git.LinkedWorktree ? "linked" : "main"),
-            new Fact("Worktrees", string.Join("\n", status.Worktrees.Select(w => w.Branch is { } b ? $"{w.Path} ({b})" : w.Path))),
+            new Fact(
+                "Worktrees",
+                string.Join("\n", status.Worktrees.Select(w => w.Branch is { } b ? $"{w.Path} ({b})" : w.Path))
+            ),
             new Fact("Providers", status.Providers.Count > 0 ? string.Join(", ", status.Providers) : "none enabled"),
         }.Where(f => f.Value.Length > 0);
     }
@@ -461,7 +490,9 @@ public sealed partial class HealthViewModel : SectionViewModel
     /// <summary>Per provider over the runs (newest first): its last outcome, last refresh and last failure.</summary>
     private static IEnumerable<Freshness> FreshnessOf(IReadOnlyList<SyncRun> runs)
     {
-        var names = runs.SelectMany(r => r.Providers.Select(p => p.Name)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
+        var names = runs.SelectMany(r => r.Providers.Select(p => p.Name))
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal);
         foreach (var name in names)
         {
             var last = runs.First(r => r.Providers.Any(p => p.Name == name));
@@ -504,7 +535,12 @@ public sealed partial class HealthViewModel : SectionViewModel
         else
         {
             // a failing check's detail without the file it read: that is on hover
-            var at = Regex.Match(detail, @"\s*\((?:checked|read|in) ([^)]+)\)", RegexOptions.None, TimeSpan.FromSeconds(1));
+            var at = Regex.Match(
+                detail,
+                @"\s*\((?:checked|read|in) ([^)]+)\)",
+                RegexOptions.None,
+                TimeSpan.FromSeconds(1)
+            );
             tip = at.Success ? at.Groups[1].Value : null;
             value = "";
             lines = [at.Success ? detail.Replace(at.Value, "", StringComparison.Ordinal) : detail];
@@ -523,16 +559,23 @@ public sealed partial class HealthViewModel : SectionViewModel
     }
 
     /// <summary>How a passing check's detail splits into its value and lines, by check (app.js checkParts).</summary>
-    private static readonly Dictionary<string, (string Pattern, Func<GroupCollection, (string, IReadOnlyList<string>)> Split)> Shapes =
-        new(StringComparer.Ordinal)
-        {
-            ["binary"] = (@"^(\S+) \((.*)\)$", Binary),
-            ["git"] = (@"^(.*) — (.+) at ([0-9a-f]+)$", g => ($"{g[2].Value} @ {Short(g[3].Value)}", [g[1].Value])),
-            ["project"] = (@"^(\S+), (\d+) worktree(?:s|\(s\))?$", g => (Shell.Plural(int.Parse(g[2].Value, System.Globalization.CultureInfo.InvariantCulture), "worktree"), [g[1].Value])),
-            ["storage"] = (@"^(.*) is (writable.*)$", g => (g[2].Value, [g[1].Value])),
-            ["database"] = (@"^(.*), schema (.+)$", g => ($"schema {g[2].Value}", [g[1].Value])),
-            ["permissions"] = (@"is (.+)$", g => (g[1].Value, [])),
-        };
+    private static readonly Dictionary<
+        string,
+        (string Pattern, Func<GroupCollection, (string, IReadOnlyList<string>)> Split)
+    > Shapes = new(StringComparer.Ordinal)
+    {
+        ["binary"] = (@"^(\S+) \((.*)\)$", Binary),
+        ["git"] = (@"^(.*) — (.+) at ([0-9a-f]+)$", g => ($"{g[2].Value} @ {Short(g[3].Value)}", [g[1].Value])),
+        ["project"] = (@"^(\S+), (\d+) worktree(?:s|\(s\))?$", g =>
+            (
+                Shell.Plural(int.Parse(g[2].Value, System.Globalization.CultureInfo.InvariantCulture), "worktree"),
+                [g[1].Value]
+            )
+        ),
+        ["storage"] = (@"^(.*) is (writable.*)$", g => (g[2].Value, [g[1].Value])),
+        ["database"] = (@"^(.*), schema (.+)$", g => ($"schema {g[2].Value}", [g[1].Value])),
+        ["permissions"] = (@"is (.+)$", g => (g[1].Value, [])),
+    };
 
     private static (string Value, IReadOnlyList<string> Lines) Parts(string name, string d)
     {
@@ -573,7 +616,13 @@ public sealed partial class HealthViewModel : SectionViewModel
         {
             return ("dev build", [how]);
         }
-        var shown = Regex.Replace(version, @"^v0\.0\.0-\d{14}-([0-9a-f]{7})[0-9a-f]*", "$1", RegexOptions.None, TimeSpan.FromSeconds(1));
+        var shown = Regex.Replace(
+            version,
+            @"^v0\.0\.0-\d{14}-([0-9a-f]{7})[0-9a-f]*",
+            "$1",
+            RegexOptions.None,
+            TimeSpan.FromSeconds(1)
+        );
         return (shown, [how, version]);
     }
 }
@@ -583,7 +632,8 @@ public sealed class FixPreviewDialog(string head, string diff) : DialogViewModel
 {
     public string Head { get; } = head;
     public string Diff { get; } = diff;
-    public static string Note => "Only this file changes; its other lines and comments stay. To undo, remove the table again.";
+    public static string Note =>
+        "Only this file changes; its other lines and comments stay. To undo, remove the table again.";
 
     protected override Task AcceptAsync()
     {

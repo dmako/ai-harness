@@ -1077,9 +1077,7 @@ public sealed class UiWriteTests
         var fix = $"/api/projects/{ProjectId(fixture)}/fix";
 
         // never synced: the projects list says why, and Sync now (the fix endpoint's sync) syncs it
-        (await StaleAsync(server))
-            .Should()
-            .StartWith("this worktree has never been synced");
+        (await StaleAsync(server)).Should().StartWith("this worktree has never been synced");
         var synced = await PostAsync(server.Client, fix, """{"sync":true}""");
         synced["ok"]!.GetValue<bool>().Should().BeTrue(synced.ToJsonString());
         synced["message"]!.GetValue<string>().Should().Be("harness sync done");

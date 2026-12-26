@@ -47,9 +47,11 @@ public static class Versions
         {
             var x = i < pa.Length ? pa[i] : "";
             var y = i < pb.Length ? pb[i] : "";
-            var c = int.TryParse(x, CultureInfo.InvariantCulture, out var nx) && int.TryParse(y, CultureInfo.InvariantCulture, out var ny)
-                ? nx.CompareTo(ny)
-                : string.CompareOrdinal(x, y);
+            var c =
+                int.TryParse(x, CultureInfo.InvariantCulture, out var nx)
+                && int.TryParse(y, CultureInfo.InvariantCulture, out var ny)
+                    ? nx.CompareTo(ny)
+                    : string.CompareOrdinal(x, y);
             if (c != 0)
             {
                 return c;
@@ -574,13 +576,19 @@ public sealed partial class StructureSection : SectionViewModel
         Detail = a.Language switch
         {
             "dotnet" => Solutions(a) + $" · C# tools load: {s.Input}",
-            "go" => "Go module: its packages; references are imports within the module (other modules are dependencies).",
-            "dart" when noun is "folder" => "Dart: the folders below lib, each section or feature a unit of its own; references are imports and exports (package: and relative), a part file counts as its library.",
-            "dart" => "Dart packages of this repository; references are their dependencies on each other and imports of them.",
-            _ when noun is "folder" => "TypeScript: the folders below the source root, each feature a unit of its own; references are imports (relative, tsconfig paths, Vite aliases).",
-            _ => "TypeScript monorepo: the workspace packages; references are their dependencies on each other and imports of them.",
+            "go" =>
+                "Go module: its packages; references are imports within the module (other modules are dependencies).",
+            "dart" when noun is "folder" =>
+                "Dart: the folders below lib, each section or feature a unit of its own; references are imports and exports (package: and relative), a part file counts as its library.",
+            "dart" =>
+                "Dart packages of this repository; references are their dependencies on each other and imports of them.",
+            _ when noun is "folder" =>
+                "TypeScript: the folders below the source root, each feature a unit of its own; references are imports (relative, tsconfig paths, Vite aliases).",
+            _ =>
+                "TypeScript monorepo: the workspace packages; references are their dependencies on each other and imports of them.",
         };
-        Board.Okay = $"✓ No structural smells: no circles, no lower layer references a higher one, no production code depends on tests, every {noun} is used.";
+        Board.Okay =
+            $"✓ No structural smells: no circles, no lower layer references a higher one, no production code depends on tests, every {noun} is used.";
         Board.Show(s.Findings ?? a.Smells, s.Snapshot, s.Findings is not null);
         DrawGraph(a);
         DrawSide();
@@ -608,13 +616,20 @@ public sealed partial class StructureSection : SectionViewModel
     {
         var all = a.Projects;
         var users = _structure!.PackageUsers;
-        int MemberCount(ArchProject x) => x.Package is { } p && users.TryGetValue(p, out var us) ? us.Select(u => u.MemberId).Distinct().Count() : 0;
+        int MemberCount(ArchProject x) =>
+            x.Package is { } p && users.TryGetValue(p, out var us) ? us.Select(u => u.MemberId).Distinct().Count() : 0;
         GraphNode Node(ArchProject x)
         {
             var n = MemberCount(x);
             var meta = x.Role ?? (x.Kind is "entry" ? "entry" : null);
-            return new GraphNode(x.Path, Short(x), meta, n > 0 ? $"↗ {n}" : null, x.Name,
-                x.Role ?? (x.Kind is "test" ? "test" : null));
+            return new GraphNode(
+                x.Path,
+                Short(x),
+                meta,
+                n > 0 ? $"↗ {n}" : null,
+                x.Name,
+                x.Role ?? (x.Kind is "test" ? "test" : null)
+            );
         }
         var rows = new List<GraphRow>();
         var tests = all.Where(x => x.Kind is "test").ToArray();
@@ -634,9 +649,13 @@ public sealed partial class StructureSection : SectionViewModel
             }
         }
         Rows = [.. rows.Select((row, index) => row with { Highlight = index % 2 is 0 })];
-        Edges = [.. all.SelectMany(x =>
-            x.References.Select(r => new GraphEdge(x.Path, r, false, x.Kind is "test"))
-                .Concat(x.BuildOrder.Select(r => new GraphEdge(x.Path, r, true, x.Kind is "test"))))];
+        Edges =
+        [
+            .. all.SelectMany(x =>
+                x.References.Select(r => new GraphEdge(x.Path, r, false, x.Kind is "test"))
+                    .Concat(x.BuildOrder.Select(r => new GraphEdge(x.Path, r, true, x.Kind is "test")))
+            ),
+        ];
         Big = all.Count > 24;
         if (!Big)
         {
@@ -670,9 +689,13 @@ public sealed partial class StructureSection : SectionViewModel
         {
             UnitLine = UnitLineOf(u);
         }
-        PackageNotes = Unit is { Packages.Count: > 0 } && _marks is { } m && m.Problems.Count + m.Notes.Count > 0
-            ? string.Join("; ", m.Problems.Select(p => $"{p.Title}: {p.Reason} (Packages says how to fix it)").Concat(m.Notes))
-            : null;
+        PackageNotes =
+            Unit is { Packages.Count: > 0 } && _marks is { } m && m.Problems.Count + m.Notes.Count > 0
+                ? string.Join(
+                    "; ",
+                    m.Problems.Select(p => $"{p.Title}: {p.Reason} (Packages says how to fix it)").Concat(m.Notes)
+                )
+                : null;
     }
 
     /// <summary>How to use the side panel: select a row or column of the matrix, or a node of the graph.</summary>
@@ -708,7 +731,10 @@ public sealed partial class StructureSection : SectionViewModel
         }
         return users
             .GroupBy(u => u.Member)
-            .Select(g => new UserRow(g.Key, string.Join(", ", g.Select(u => Path.GetFileNameWithoutExtension(u.Project.Split('/')[^1])))));
+            .Select(g => new UserRow(
+                g.Key,
+                string.Join(", ", g.Select(u => Path.GetFileNameWithoutExtension(u.Project.Split('/')[^1])))
+            ));
     }
 
     private static string UnitLineOf(ArchProject u)
@@ -722,8 +748,21 @@ public sealed partial class StructureSection : SectionViewModel
         foreach (
             var name in new[]
             {
-                nameof(HasUnit), nameof(UnitLine), nameof(Publishes), nameof(HasPublishes), nameof(InNoSolution), nameof(RefWord), nameof(RefByWord),
-                nameof(PackagesHead), nameof(UsersNote), nameof(HasUsers), nameof(ShowsUsers), nameof(HasBuildsBefore), nameof(BuildsBeforeHead), nameof(DashedWord), nameof(MatrixHint),
+                nameof(HasUnit),
+                nameof(UnitLine),
+                nameof(Publishes),
+                nameof(HasPublishes),
+                nameof(InNoSolution),
+                nameof(RefWord),
+                nameof(RefByWord),
+                nameof(PackagesHead),
+                nameof(UsersNote),
+                nameof(HasUsers),
+                nameof(ShowsUsers),
+                nameof(HasBuildsBefore),
+                nameof(BuildsBeforeHead),
+                nameof(DashedWord),
+                nameof(MatrixHint),
             }
         )
         {
@@ -735,11 +774,20 @@ public sealed partial class StructureSection : SectionViewModel
     private PackageRow Package(PackageReference p)
     {
         var mark = _marks is { } marks ? PackagesTable.MarkOf(marks, p) : null;
-        var newer = mark?.Latest is { Length: > 0 } latest ? $"Newer stable version {latest} available (you use {p.Version})" : null;
-        var vulns = mark?.Vulnerabilities ?? [];
-        var vulnerable = vulns.Count > 0
-            ? string.Join("\n", vulns.Select(v => $"Known {v.Severity} vulnerability in {mark!.Version}: {v.Advisory} (affects {v.Versions})" + (v.Fixed is { Length: > 0 } f ? $"; fixed in {f}" : "")))
+        var newer = mark?.Latest is { Length: > 0 } latest
+            ? $"Newer stable version {latest} available (you use {p.Version})"
             : null;
+        var vulns = mark?.Vulnerabilities ?? [];
+        var vulnerable =
+            vulns.Count > 0
+                ? string.Join(
+                    "\n",
+                    vulns.Select(v =>
+                        $"Known {v.Severity} vulnerability in {mark!.Version}: {v.Advisory} (affects {v.Versions})"
+                        + (v.Fixed is { Length: > 0 } f ? $"; fixed in {f}" : "")
+                    )
+                )
+                : null;
         return new PackageRow(p.Name, p.Version, newer, vulnerable, vulns.Any(v => v.Severity is "high" or "critical"));
     }
 
@@ -826,7 +874,11 @@ public sealed partial class LanguageCx : ObservableObject
     private bool _taking;
 
     /// <param name="page">Asks a page of the language's functions (language, offset, limit); null offers no more.</param>
-    public LanguageCx(LanguageComplexity l, int binWidth, Func<string, int, int, Task<LanguageComplexity?>>? page = null)
+    public LanguageCx(
+        LanguageComplexity l,
+        int binWidth,
+        Func<string, int, int, Task<LanguageComplexity?>>? page = null
+    )
     {
         _page = page;
         Language = l;
@@ -917,7 +969,8 @@ public sealed partial class LanguageCx : ObservableObject
             return;
         }
         var known = _top.Select(t => (t.Function.Path, t.Function.Line, t.Function.Name)).ToHashSet();
-        var added = page.Top.Where(f => !known.Contains((f.Path, f.Line, f.Name)))
+        var added = page
+            .Top.Where(f => !known.Contains((f.Path, f.Line, f.Name)))
             .Select(f => new ComplexRow(f, LevelOf(f.Complexity, Language.Thresholds)));
         More = page.More;
         Show([.. _top, .. added]);
@@ -1004,13 +1057,17 @@ public sealed partial class ComplexitySection : SectionViewModel
     {
         var d = await _services.Api.ComplexityAsync(ProjectId!, token);
         // a language keeps the functions it loaded: asked again as many, so its rows stay
-        var loaded = Languages.Where(cx => cx.Loaded > LanguageCx.PageSize).ToDictionary(cx => cx.Language.Language, cx => cx.Loaded);
+        var loaded = Languages
+            .Where(cx => cx.Loaded > LanguageCx.PageSize)
+            .ToDictionary(cx => cx.Language.Language, cx => cx.Loaded);
         List<LanguageComplexity> languages = [];
         foreach (var l in d.Languages)
         {
             languages.Add(
                 loaded.TryGetValue(l.Language, out var count)
-                    ? (await _services.Api.ComplexityAsync(ProjectId!, l.Language, 0, count, token)).Languages.FirstOrDefault(x => x.Language == l.Language) ?? l
+                    ? (
+                        await _services.Api.ComplexityAsync(ProjectId!, l.Language, 0, count, token)
+                    ).Languages.FirstOrDefault(x => x.Language == l.Language) ?? l
                     : l
             );
         }
@@ -1068,7 +1125,8 @@ public sealed record PartnerBadge(Partner Partner)
     public string Name => Partner.Path.Split('/')[^1];
     public string Percentage => Overview.Pct(Partner.Share);
     public string Label => $"{Name} {Percentage}";
-    public string Detail => $"{Partner.Path}: {Partner.Together} commits together, {Overview.Pct(Partner.Share)} of its commits";
+    public string Detail =>
+        $"{Partner.Path}: {Partner.Together} commits together, {Overview.Pct(Partner.Share)} of its commits";
 }
 
 /// <summary>A file in Change coupling: how often it changed, its most complex function, what changes with it.</summary>
@@ -1097,7 +1155,8 @@ public sealed record HotspotRow(Hotspot Hotspot, double Ratio, int? Complexity, 
 /// Change coupling (app.js couplingSection): the code files changed most in 180 days, the files that change with
 /// them, and the usual partners an uncommitted change leaves out; with the files' complexity, the hotspot chart.
 /// </summary>
-public sealed partial class CouplingSection(UiServices services, string projectId) : SectionViewModel("Change coupling", projectId, ["sync"])
+public sealed partial class CouplingSection(UiServices services, string projectId)
+    : SectionViewModel("Change coupling", projectId, ["sync"])
 {
     public ObservableCollection<HotspotRow> Rows { get; } = [];
     public ObservableCollection<string> Missing { get; } = [];
@@ -1149,24 +1208,45 @@ public sealed partial class CouplingSection(UiServices services, string projectI
             c.Hotspots.Select(h =>
             {
                 int? k = files.TryGetValue(h.Path, out var v) ? v : null;
-                return new HotspotRow(h, h.Commits / (double)most, k, k is { } x ? LanguageCx.LevelOf(x, Thresholds) : "low");
+                return new HotspotRow(
+                    h,
+                    h.Commits / (double)most,
+                    k,
+                    k is { } x ? LanguageCx.LevelOf(x, Thresholds) : "low"
+                );
             })
         );
         var points = c.Hotspots.Where(h => files.ContainsKey(h.Path)).Select(h => (h, k: files[h.Path])).ToArray();
         var cmax = Math.Max(1, points.Length > 0 ? points.Max(p => p.h.Commits) : 1);
         var kmax = Math.Max(Thresholds.Problem + 5, points.Length > 0 ? points.Max(p => p.k) : 1);
-        var named = points.OrderByDescending(p => p.h.Commits / (double)cmax * (p.k / (double)kmax)).Take(4).Select(p => p.h.Path).ToHashSet(StringComparer.Ordinal);
-        Points = [.. points.Select(p => new HotspotPoint(p.h.Path.Split('/')[^1], p.h.Commits, p.k, named.Contains(p.h.Path)))];
+        var named = points
+            .OrderByDescending(p => p.h.Commits / (double)cmax * (p.k / (double)kmax))
+            .Take(4)
+            .Select(p => p.h.Path)
+            .ToHashSet(StringComparer.Ordinal);
+        Points =
+        [
+            .. points.Select(p => new HotspotPoint(
+                p.h.Path.Split('/')[^1],
+                p.h.Commits,
+                p.k,
+                named.Contains(p.h.Path)
+            )),
+        ];
         Lists.Sync(
             Missing,
-            c.Missing.Select(m => $"{m.Partner.Path} usually changes with {m.Changed} ({m.Partner.Together} commits together, {Overview.Pct(m.Partner.Share)} of its commits)")
+            c.Missing.Select(m =>
+                $"{m.Partner.Path} usually changes with {m.Changed} ({m.Partner.Together} commits together, {Overview.Pct(m.Partner.Share)} of its commits)"
+            )
         );
-        MissingHead = c.Missing.Count > 0
-            ? $"Your uncommitted change leaves out {Shell.Plural(c.Missing.Count, "file")} that usually change with it (a reminder, not a rule)"
-            : null;
-        AllPresent = c.Changed is { } changed && c.Missing.Count is 0
-            ? $"✓ Your uncommitted change ({Shell.Plural(changed.Count, "file")}) leaves out none of their usual partners."
-            : null;
+        MissingHead =
+            c.Missing.Count > 0
+                ? $"Your uncommitted change leaves out {Shell.Plural(c.Missing.Count, "file")} that usually change with it (a reminder, not a rule)"
+                : null;
+        AllPresent =
+            c.Changed is { } changed && c.Missing.Count is 0
+                ? $"✓ Your uncommitted change ({Shell.Plural(changed.Count, "file")}) leaves out none of their usual partners."
+                : null;
         Errors = c.Errors.Count > 0 ? string.Join("; ", c.Errors) : null;
         foreach (var name in new[] { nameof(HasChart), nameof(IsEmpty), nameof(HasMissing), nameof(ChartName) })
         {
