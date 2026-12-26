@@ -1453,8 +1453,11 @@ example to uncomment. Run again after upgrading harness, it brings them up
 to date line by line: an option the new version adds appears, commented
 out, under its table (a missing table at the end); the example of an option
 it no longer has is removed, and so is your setting of an option it dropped.
-Everything else, your settings and comments included, stays as you wrote
-it. A setting harness never had (a typo) still stops `harness init` with an
+A commented example that still has the value and comment an earlier version
+wrote is rewritten as the new version writes it (init lists these as
+refreshed); once you have changed its value or comment, it is yours and
+stays. Everything else, your settings and comments included, stays as you
+wrote it. A setting harness never had (a typo) still stops `harness init` with an
 error naming the file, before anything is written. A file that is not valid
 TOML is left alone, and `--dry-run` shows what would change.
 

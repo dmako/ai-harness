@@ -272,8 +272,147 @@ public sealed class ConfigurationExampleTests
         text.Should().Contain("# [architecture.complexity.metrics]");
         (await File.ReadAllTextAsync(global, Token))
             .Should()
-            .StartWith("# [storage]\n# busy_timeout_ms = 5000\n# db_path");
+            .StartWith(
+                "# [storage]\n# busy_timeout_ms = 5000             # how long a write waits for another one\n# db_path"
+            );
         updated.Location.Configuration.Value.Log.Level.Should().Be("debug");
+    }
+
+    // as earlier harness versions wrote them, beside lines of the user's
+    private const string Older = """
+        # my own notes stay
+        # [log]
+        # level = "info"
+
+        # [architecture.complexity]         # cyclomatic complexity of functions
+        # languages = ["csharp", "go", "typescript"] # list only "csharp", "go" to leave TypeScript/JavaScript out
+        # languages = ["csharp", "go", "typescript"] # mine: what we had
+        # languages = ["go"]                # list only "csharp", "go" to leave TypeScript/JavaScript out
+        # warn = 30                         # ... as a warning
+
+        # [architecture.complexity.metrics]     # exact .NET values (Windows, .NET SDK)
+          # enabled = false                       # true: sync starts a background run per HEAD
+        # timeout_ms = 600000                   # a longer run fails and keeps the counted values
+
+        [architecture.packages]   # newer stable versions and known vulnerabilities of NuGet packages
+        enabled = false # false: no package source is read
+
+        # [providers.<name>]                # any provider: every key
+        # type = "mcp"                      # mcp, or harness for a built-in one
+        """;
+
+    [Fact]
+    public void ExamplesAnEarlierVersionWroteAreRefreshedAndTheUsersLinesStay()
+    {
+        var old = Older.ReplaceLineEndings("\n");
+
+        var update = ConfigurationExample.Update(old);
+
+        update
+            .Refreshed.Should()
+            .Equal(
+                "log.level",
+                "architecture.complexity.languages",
+                "[architecture.complexity.metrics]",
+                "architecture.complexity.metrics.enabled",
+                "architecture.complexity.metrics.timeout_ms",
+                "providers.<name>.type"
+            );
+        var current = ConfigurationExample.Text("").Split('\n');
+        // the one line of a new file with this note
+        string Current(string note) => current.Single(line => line.EndsWith("# " + note, StringComparison.Ordinal));
+        var lines = update.Text.Split('\n');
+        var languages = Current("list only some to leave the others out");
+        lines
+            .Should()
+            .Contain(languages)
+            .And.Contain(Current("exact C# values from roslyn-backed-mcp's workspace"))
+            .And.Contain("  " + Current("false: C# is only counted from source"))
+            .And.Contain(Current("only for a sync that cannot measure in the background"))
+            .And.Contain(Current("debug | info | warn | error"))
+            .And.Contain(Current("mcp, or harness for a harness-protocol one"));
+        // the user's own comment and edited value, an active header and setting
+        lines
+            .Should()
+            .Contain("# my own notes stay")
+            .And.Contain("# languages = [\"csharp\", \"go\", \"typescript\"] # mine: what we had")
+            .And.Contain(
+                old.Split('\n').Single(line => line.StartsWith("# languages = [\"go\"]", StringComparison.Ordinal))
+            )
+            .And.Contain("# warn = 30                         # ... as a warning")
+            .And.Contain(
+                "[architecture.packages]   # newer stable versions and known vulnerabilities of NuGet packages"
+            )
+            .And.Contain("enabled = false # false: no package source is read");
+        Array
+            .IndexOf(lines, languages)
+            .Should()
+            .Be(
+                Array.IndexOf(lines, "# languages = [\"csharp\", \"go\", \"typescript\"] # mine: what we had") - 1,
+                "a refreshed line stays where it was"
+            );
+
+        var again = ConfigurationExample.Update(update.Text);
+        again.Changed.Should().BeFalse("a refreshed file is up to date");
+        again.Text.Should().Be(update.Text);
+        // the options a table ending the file lacked went under it, not after the tables appended
+        update.Text.Should().Contain("harness-protocol one\n# pack = \"ripwire\"");
+        ConfigurationExample
+            .Update(old.ReplaceLineEndings("\r\n"))
+            .Text.Should()
+            .Be(update.Text.ReplaceLineEndings("\r\n"));
+    }
+
+    [Fact]
+    public void EveryFormerTextIsOfAnExampleStillThereAndIsRefreshedToIt()
+    {
+        ConfigurationExample.Former.Should().OnlyHaveUniqueItems();
+        foreach (var (table, former) in ConfigurationExample.Former)
+        {
+            var example = ConfigurationExample.Tables.Single(candidate => candidate.Name == table);
+            var header = former.Name.Length is 0;
+            var current = header
+                ? new ExampleKey("", "", example.Note)
+                : example.Keys.Single(key => key.Name == former.Name);
+            former.Should().NotBe(current, "a former text differs from the current one");
+            var text = header ? "[" + table + "]" : former.Name + " = " + former.Value;
+            var line = "# " + text + (former.Note.Length is 0 ? "" : "  # " + former.Note);
+
+            var update = ConfigurationExample.Update(header ? line + "\n" : "# [" + table + "]\n" + line + "\n");
+
+            update.Refreshed.Should().Equal(header ? "[" + table + "]" : table + "." + former.Name);
+        }
+    }
+
+    [Fact]
+    public async Task InitRefreshesOldExamplesListsThemAndADryRunOnlyReports()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        var project = Path.Combine(fixture.Root, ".harness", "config.toml");
+        var old = Older.ReplaceLineEndings("\n");
+        await File.WriteAllTextAsync(project, old, Token);
+
+        var dry = await fixture.Lifecycle.InitAsync(fixture.Root, dryRun: true, Token);
+
+        dry.Actions.Single(action => action.Note.StartsWith("project config", StringComparison.Ordinal))
+            .Note.Should()
+            .Contain("refreshed log.level, architecture.complexity.languages");
+        (await File.ReadAllTextAsync(project, Token)).Should().Be(old, "a dry run changes nothing");
+
+        var updated = await fixture.Lifecycle.InitAsync(fixture.Root, cancellationToken: Token);
+
+        updated
+            .Actions.Single(action => action.Note.StartsWith("project config", StringComparison.Ordinal))
+            .Note.Should()
+            .Contain("refreshed log.level, architecture.complexity.languages");
+        var text = await File.ReadAllTextAsync(project, Token);
+        text.Should().Contain("\"typescript\", \"dart\"]");
+        var again = await fixture.Lifecycle.InitAsync(fixture.Root, cancellationToken: Token);
+        again
+            .Actions.Single(action => action.Note.StartsWith("project config", StringComparison.Ordinal))
+            .Note.Should()
+            .EndWith("(up to date)");
+        (await File.ReadAllTextAsync(project, Token)).Should().Be(text);
     }
 
     private sealed class Sandbox : IDisposable
