@@ -37,8 +37,10 @@ public sealed class UiProjectListTests
         own.Hold();
         await using var server = await UiFixture.StartAsync(fixture);
 
-        // both executables are still held here: the answer cannot have waited for them
-        var before = await WarnedAsync(server.Client);
+        // Both executables are still held here: no project's state can have waited for them. Should one have, its read
+        // would end without the setting, and releasing them would bring no warning below.
+        HashSet<string> slow = new(StringComparer.Ordinal);
+        var before = await WarnedAsync(server.Client, slow);
         await WarnedAsync(server.Client);
         await UntilAsync(() => Task.FromResult(shared.Gets > 0 && own.Gets > 0));
         shared.Gets.Should().Be(1);
@@ -52,12 +54,23 @@ public sealed class UiProjectListTests
         shared.Release();
         own.Release();
 
-        var change = await UiLiveTests.ChangeAsync(reader);
-        var after = await WarnedAsync(server.Client);
-        var warned = after.Where(p => p.Value == before[p.Key] + 1).Select(p => p.Key).ToArray();
+        // a project the list did not wait for is told in a change of its own, which may come first
+        HashSet<string> named = new(StringComparer.Ordinal);
+        Dictionary<string, int> after;
+        string[] warned;
+        var changes = 0;
+        do
+        {
+            (++changes).Should().BeLessThanOrEqualTo(2 * (Extra + 1), "each project is told a few times at most");
+            var change = await UiLiveTests.ChangeAsync(reader);
+            named.UnionWith(change["projects"]!.AsArray().Select(p => p!.GetValue<string>()));
+            after = await WarnedAsync(server.Client);
+            warned = after.Where(p => p.Value == before[p.Key] + 1).Select(p => p.Key).ToArray();
+        } while (warned.Length < Extra || !named.IsSupersetOf(warned));
+
         warned.Should().HaveCount(Extra, "each project but the one whose setting is on");
         after.Values.Sum().Should().Be(before.Values.Sum() + Extra);
-        change["projects"]!.AsArray().Select(p => p!.GetValue<string>()).Should().BeEquivalentTo(warned);
+        named.Except(warned).Should().BeSubsetOf(slow, "only a slow project is told without a new warning");
         shared.Gets.Should().Be(1);
         own.Gets.Should().Be(1);
     }
@@ -77,7 +90,10 @@ public sealed class UiProjectListTests
         fake.SetByHand("false");
 
         (await LevelAsync(server.Client, root)).Should().Be("warn", "Health reads the setting itself");
-        (await WarnedAsync(server.Client))[id].Should().Be(on + 1, "what Health read is what the list counts");
+        var reads = fake.Gets;
+        // a list that does not wait for a slow inspection answers the count it had
+        await UntilAsync(async () => (await WarnedAsync(server.Client))[id] == on + 1);
+        fake.Gets.Should().Be(reads, "what Health read is what the list counts");
 
         var written = await UiWriteTests.PostAsync(
             server.Client,
@@ -94,20 +110,39 @@ public sealed class UiProjectListTests
             .AsArray()
             .Single(c => c!["name"]!.GetValue<string>() == "codebase-memory-index")!["level"]!.GetValue<string>();
 
-    /// <summary>Each project's count of warnings in the list.</summary>
-    private static async Task<Dictionary<string, int>> WarnedAsync(HttpClient client) =>
-        (await UiTests.ReadAsync(client, "/api/projects"))["projects"]!
-            .AsArray()
-            .OfType<JsonObject>()
-            .ToDictionary(
-                p => p["id"]!.GetValue<string>(),
-                p =>
-                {
-                    p["live"]!["state"]!.GetValue<string>().Should().Be("ok", p.ToJsonString());
-                    return p["live"]!["checks_warned"]!.GetValue<int>();
-                },
-                StringComparer.Ordinal
-            );
+    /// <summary>
+    /// Each project's count of warnings in the list, once it has read every project: one whose first read takes longer
+    /// than the list waits, as on a loaded machine, is "checking" until a later list, and is noted in
+    /// <paramref name="slow"/>.
+    /// </summary>
+    private static async Task<Dictionary<string, int>> WarnedAsync(HttpClient client, HashSet<string>? slow = null)
+    {
+        JsonObject[] projects = [];
+        await UntilAsync(async () =>
+        {
+            projects =
+            [
+                .. (await UiTests.ReadAsync(client, "/api/projects"))["projects"]!.AsArray().OfType<JsonObject>(),
+            ];
+            var checking = projects.Where(p => State(p) == "checking").Select(Id).ToArray();
+            slow?.UnionWith(checking);
+            return checking.Length is 0;
+        });
+
+        return projects.ToDictionary(
+            Id,
+            p =>
+            {
+                State(p).Should().Be("ok", p.ToJsonString());
+                return p["live"]!["checks_warned"]!.GetValue<int>();
+            },
+            StringComparer.Ordinal
+        );
+    }
+
+    private static string Id(JsonObject project) => project["id"]!.GetValue<string>();
+
+    private static string State(JsonObject project) => project["live"]!["state"]!.GetValue<string>();
 
     private static async Task UntilAsync(Func<Task<bool>> done)
     {
