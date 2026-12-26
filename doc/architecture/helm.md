@@ -189,20 +189,29 @@ draws those answers; the client reads no YAML.
 - **Time is UTC.** Another zone is unsupported. The `os` path functions are those
   of Linux.
 - **Not evaluated**, and reported as `unsupported`: `call`, `derivePassword`,
-  `buildCustomCert`, `encryptAES`, `decryptAES`; complex numbers and hexadecimal
-  fractions; `printf` with `%#v`, `%#q`, `%+q`, flags for `%x` of a text, or a
-  width over a million; the words of an error that `fromYaml`, `fromJson`,
-  `fromToml`, `b64dec` and `b32dec` give for invalid text (that there is an
-  `Error` is known for unfinished YAML and for another shape); `fromToml` of dates;
-  `toToml` of anything but a map; `chunk` below one; some regular expressions
-  (repeating what can be empty, scripts such as `\p{Greek}`, text outside the
-  basic plane, `(?i)` and `\b` beside letters that are not ASCII); case and word
-  functions on letters outside the basic plane; fields of the chart's
-  dependencies, build information and some methods of dates and versions.
+  `buildCustomCert`, `encryptAES`, `decryptAES`; complex numbers, infinity and
+  NaN; `printf` with `%#v`, `%#q`, `%+q`, flags for `%x` of a text, a width over a
+  million, or a format other than `%v` and `%s` for a struct; the words of an
+  error that `fromYaml`, `fromJson`, `fromToml`, `b64dec` and `b32dec` give for
+  invalid text (that there is an `Error` is known for unfinished YAML and for
+  another shape); `fromToml` of dates; `toToml` of anything but a map; `chunk`
+  below one; some regular expressions (repeating what can be empty, scripts such
+  as `\p{Greek}`, text outside the basic plane, `(?i)` and `\b` beside letters
+  that are not ASCII); case and word functions on letters outside the basic plane;
+  fields of the chart's dependencies, build information and some methods of dates
+  and versions.
+- **`deepCopy` keeps what Go keeps.** A copy of the root context, `.Chart`,
+  `.Capabilities` or `.Files` has the same types, fields and methods, so charts
+  merge values into `deepCopy .` and pass that on. Objects a template cannot change
+  are shared by the copy (`GoObject.Copied`); maps and lists are not. Two results of
+  helm look odd and are followed: a copied `semver` is 0.0.0, since only public
+  fields are copied, and `.Capabilities.KubeVersion` that went through a function
+  prints as `{v1.37.0 1 37}` and has no `GitVersion`, since its methods need a
+  pointer.
 - `crds/` and `NOTES.txt` are not manifests. A `kubeVersion` that helm would
   refuse is a note, and hooks are listed like other manifests.
 
 What harness renders is compared with recordings of the real helm: whole charts
-and about 700 one-line templates that cover every function
+and about 800 one-line templates that cover every function
 (see [Helm recordings](../testing.md#helm-recordings)). To add a function, add it
 to `HelmFunctions`, add cases and record them.

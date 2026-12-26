@@ -142,23 +142,16 @@ internal static partial class HelmFunctions
                 return flag ? 1 : 0;
             case ulong unsigned:
                 return unsigned;
-            case string text when RealText().IsMatch(text):
-                var parsed = double.Parse(text, CultureInfo.InvariantCulture);
-                return double.IsFinite(parsed) ? parsed : 0;
             case string text when RealName().IsMatch(text):
-                throw HelmException.Unsupported("calculating with infinity or a hexadecimal fraction");
+                throw HelmException.Unsupported("calculating with infinity");
+            case string text:
+                return GoReal.Parse(text) ?? 0;
             default:
                 return GoTypes.Integer(value, out var integer) ? integer : 0;
         }
     }
 
-    [GeneratedRegex(@"^[-+]?(\.[0-9]+|[0-9]+(\.[0-9]*)?)([eE][-+]?[0-9]+)?\z")]
-    private static partial Regex RealText();
-
-    [GeneratedRegex(
-        @"^[-+]?(inf|infinity|nan|0x[0-9a-f_.]*p[-+]?[0-9]+)\z",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant
-    )]
+    [GeneratedRegex(@"^([-+]?inf(inity)?|nan)\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex RealName();
 
     private static long Divided(object?[] given, Func<long, long, long> operation)

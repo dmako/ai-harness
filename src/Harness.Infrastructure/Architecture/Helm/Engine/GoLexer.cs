@@ -240,30 +240,52 @@ internal sealed class GoLexer(string input, HelmBudget budget)
 
     private void Number()
     {
-        var end = _at + (input[_at] is '+' or '-' ? 1 : 0);
-        var hexadecimal = input.AsSpan(end) is ['0', 'x' or 'X', ..];
-        while (
-            end < input.Length
-            && (
-                char.IsAsciiLetterOrDigit(input[end])
-                || input[end] is '_' or '.'
-                || (input[end] is '+' or '-' && !hexadecimal && input[end - 1] is 'e' or 'E')
-            )
-        )
-        {
-            end++;
-        }
-
+        var end = Scan(_at);
+        // a sign right behind a number can only be that of 1+2i
+        end = end < input.Length && input[end] is '+' or '-' ? Complex(end) : end;
         if (input[end - 1] is 'i')
         {
             throw HelmException.Unsupported("a complex number");
         }
 
         Take(GoToken.Number, end - _at);
-        if (_at < input.Length && Letter(input[_at]))
+    }
+
+    private int Complex(int sign)
+    {
+        var end = Scan(sign);
+        return input[end - 1] is 'i' ? end : throw Bad(_line, "bad number syntax");
+    }
+
+    /// <summary>Where a number ends, by the letters it may have. The parser decides whether it is one.</summary>
+    private int Scan(int at)
+    {
+        const string Tens = "0123456789_";
+        at = One(at, "+-");
+        var (digits, power) = input.AsSpan(at) switch
         {
-            throw Bad(_line, "bad number syntax");
-        }
+            ['0', 'x' or 'X', ..] => ("0123456789abcdefABCDEF_", "pP"),
+            ['0', 'o' or 'O', ..] => ("01234567_", ""),
+            ['0', 'b' or 'B', ..] => ("01_", ""),
+            _ => (Tens, "eE"),
+        };
+        at = Many(digits is Tens ? at : at + 2, digits);
+        var point = One(at, ".");
+        at = point > at ? Many(point, digits) : at;
+        var exponent = One(at, power);
+        at = exponent > at ? Many(One(exponent, "+-"), Tens) : at;
+        at = One(at, "i");
+        return at < input.Length && Letter(input[at]) ? throw Bad(_line, "bad number syntax") : at;
+    }
+
+    /// <summary>The place behind one of the letters if it stands here, else the same place.</summary>
+    private int One(int at, string letters) =>
+        at < input.Length && letters.Contains(input[at], StringComparison.Ordinal) ? at + 1 : at;
+
+    private int Many(int at, string letters)
+    {
+        var length = input.AsSpan(at).IndexOfAnyExcept(letters);
+        return length < 0 ? input.Length : at + length;
     }
 
     private void Identifier()

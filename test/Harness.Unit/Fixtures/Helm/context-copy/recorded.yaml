@@ -1,0 +1,77 @@
+---
+# Source: context-copy/charts/agent/templates/config.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: release-agent
+data:
+  agent.yaml: |-
+    about:
+      chart: agent
+      kubernetes: v1.37.0
+      mode: copied
+      motd: agent of the subchart
+      policy: true
+      release: release
+      root: false
+      template: context-copy/charts/agent/templates/config.yaml
+    extensions:
+      health:
+        port: 13133
+    receivers:
+      http:
+        port: 4318
+    service:
+      level: warn
+      pipelines:
+      - traces
+      - logs
+  values.yaml: |-
+    config:
+      receivers:
+        http:
+          port: 4318
+      service:
+        level: warn
+        pipelines:
+        - traces
+        - logs
+    extra: true
+    mode: daemon
+    resources:
+      limits:
+        memory: 1.5Gi
+---
+# Source: context-copy/templates/root.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: root
+data:
+  original: "[\"512Mi\",\"warn\",\"release\",true]"
+  copy: "[\"1Gi\",\"error\",\"copied\",false]"
+  file: "title = 1Gi"
+  chart: "{\"name\":\"context-copy\",\"version\":\"1.0.0\",\"keywords\":[\"copy\",\"context\"],\"apiVersion\":\"v2\",\"appVersion\":\"2.1\",\"IsRoot\":true}"
+  subchart: agent
+---
+# Source: context-copy/charts/agent/templates/daemonset.yaml
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: release-agent
+spec:
+  selector:
+    matchLabels: {app: agent}
+  template:
+    metadata:
+      labels: {app: agent}
+      annotations:
+        checksum/config: 5a0d40eb7989d0ebdc52c525e4514370f4812cc984dd668b1d5c92fb675d2307
+    spec:
+      containers:
+        - name: agent
+          image: example/agent:0.9
+          args: ["--mode=daemon"]
+          env:
+            - name: GOMEMLIMIT
+              value: "1228MiB"

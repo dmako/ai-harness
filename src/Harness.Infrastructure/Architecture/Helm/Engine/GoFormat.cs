@@ -372,6 +372,8 @@ internal sealed class GoFormat(HelmBudget budget)
 
                 _text.Append(']');
                 break;
+            case HelmKubeVersion { Prints: false } when spec != new Spec('v') && spec != new Spec('s'):
+                throw HelmException.Unsupported("printing the fields of a struct with a format");
             case GoObject { Text: { } shown } when spec.Verb is 'v' or 's' or 'q' or 'x' or 'X':
                 Text(shown, spec);
                 break;

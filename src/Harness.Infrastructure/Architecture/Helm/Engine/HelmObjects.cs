@@ -260,25 +260,35 @@ internal static class HelmObjects
             : GoTypedList.None("*chart.Maintainer");
 }
 
-internal sealed class HelmKubeVersion(string version, string major, string minor) : GoObject
+/// <param name="passed">
+/// It went through a function. Go then has only the struct and no pointer to it, which its methods String and GitVersion
+/// need.
+/// </param>
+internal sealed class HelmKubeVersion(string version, string major, string minor, bool passed = false) : GoObject
 {
     public override string TypeName => "chartutil.KubeVersion";
 
-    public override string Text => version;
+    public override string Text => passed ? $"{{{version} {major} {minor}}}" : version;
 
-    public override object Plain =>
-        new Dictionary<string, object?>(StringComparer.Ordinal)
-        {
-            ["Version"] = version,
-            ["Major"] = major,
-            ["Minor"] = minor,
-        };
+    /// <summary>Whether it prints as itself; a struct prints field by field instead.</summary>
+    public bool Prints => !passed;
+
+    public HelmKubeVersion Pass() => passed ? this : new(version, major, minor, passed: true);
+
+    public override bool Equals(object? obj) => obj is HelmKubeVersion other && other.Version == Version;
+
+    public override int GetHashCode() => Version.GetHashCode(StringComparison.Ordinal);
+
+    private string Version => version;
+
+    public override object Plain => new GoFields([new("Version", version), new("Major", major), new("Minor", minor)]);
 
     public override bool Member(TemplateRun run, string name, object?[] arguments, out object? value)
     {
         value = name switch
         {
-            "Version" or "GitVersion" or "String" => version,
+            "Version" => version,
+            "GitVersion" or "String" when !passed => version,
             "Major" => major,
             "Minor" => minor,
             _ => null,
@@ -299,6 +309,14 @@ internal sealed class GoSemver(string original, NpmVersion version, bool next = 
     public override string TypeName => next ? "semver.Version" : "*semver.Version";
 
     public override string Kind => next ? "struct" : "ptr";
+
+    /// <summary>Only public fields are copied and a version has none, so helm gives 0.0.0.</summary>
+    public override GoObject Copied => new GoSemver("", HelmVersionRange.ReadVersion("0.0.0")!, next);
+
+    public override bool Equals(object? obj) =>
+        obj is GoSemver other && other.Text == Text && other.Original == original && other.Kind == Kind;
+
+    public override int GetHashCode() => Text.GetHashCode(StringComparison.Ordinal);
 
     public override string Text => version.Text + (_metadata.Length > 0 ? "+" + _metadata : "");
 
@@ -350,6 +368,8 @@ internal sealed class GoSemver(string original, NpmVersion version, bool next = 
     }
 
     private NpmVersion Version => version;
+
+    private string Original => original;
 }
 
 /// <summary>A moment, always in UTC: Helm takes the time zone of the machine, which would differ from one to the next.</summary>

@@ -1,0 +1,5 @@
+apiVersion: v2
+name: context-copy
+version: 1.0.0
+appVersion: "2.1"
+keywords: [copy, context]

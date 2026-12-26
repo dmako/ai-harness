@@ -44,6 +44,12 @@ internal abstract class GoObject
     /// <summary>A field, or a method called with these arguments; false when there is none of that name.</summary>
     public abstract bool Member(TemplateRun run, string name, object?[] arguments, out object? value);
 
+    /// <summary>
+    /// What deepCopy makes of it: the same object, as a template can change none. One that Go holds by a pointer needs
+    /// another, since eq compares the pointers.
+    /// </summary>
+    public virtual GoObject Copied => this;
+
     /// <summary>What JSON and YAML make of it.</summary>
     public virtual object? Plain => throw HelmException.Unsupported($"converting a {TypeName}");
 
@@ -116,6 +122,8 @@ internal sealed class GoMessage : GoObject
 /// <summary>A struct: its fields in Go's order, with the names JSON gives them.</summary>
 internal sealed class GoStruct(string type, IReadOnlyList<GoStruct.Field> fields) : GoObject
 {
+    private readonly IReadOnlyList<Field> _fields = fields;
+
     /// <summary>The value of a field that Helm has and harness does not follow.</summary>
     public static readonly object Left = new();
 
@@ -129,9 +137,16 @@ internal sealed class GoStruct(string type, IReadOnlyList<GoStruct.Field> fields
 
     public override string Kind => TypeName is ['*', ..] ? "ptr" : "struct";
 
+    public override GoObject Copied => Kind is "ptr" ? new GoStruct(TypeName, _fields) : this;
+
+    /// <summary>For deepEqual: a copy shares the fields of its original.</summary>
+    public override bool Equals(object? obj) => obj is GoStruct other && ReferenceEquals(other._fields, _fields);
+
+    public override int GetHashCode() => _fields.GetHashCode();
+
     public override object? Plain =>
         new GoFields(
-            fields
+            _fields
                 .Where(one => !one.Hidden && (!one.OmitEmpty || !GoTypes.Empty(one.Value)))
                 .Select(one => KeyValuePair.Create(one.Json, Known(one)))
         );
@@ -143,7 +158,7 @@ internal sealed class GoStruct(string type, IReadOnlyList<GoStruct.Field> fields
 
     public override bool Member(TemplateRun run, string name, object?[] arguments, out object? value)
     {
-        var field = fields.FirstOrDefault(one => one.Name.Equals(name, StringComparison.Ordinal));
+        var field = _fields.FirstOrDefault(one => one.Name.Equals(name, StringComparison.Ordinal));
         value = field is null ? null : Known(field);
         if (field is not null && arguments.Length > 0)
         {

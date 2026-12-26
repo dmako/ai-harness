@@ -40,6 +40,7 @@ public sealed class HelmRendererTests
 
     [Theory]
     [InlineData("constructs")]
+    [InlineData("context-copy")]
     [InlineData("files")]
     [InlineData("values-layers")]
     [InlineData("values-scalars")]

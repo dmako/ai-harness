@@ -723,6 +723,122 @@ a {{ "x" -}}⏎⏎  b
 
 {{ toYaml "a\n\n" }}|{{ toYaml (list "\n\n") }}|{{ toYamlPretty "a\n\n" }}|{{ toYaml "\n" }}
 
+# Hexadecimal fractions
+{{ 0x1p30 }} {{ 0x1.8p1 }} {{ 0X1P+4 }} {{ 0x1p-10 }} {{ 0x1p4 }} {{ -0x1p4 }} {{ +0x1p4 }} {{ 0x.8p0 }} {{ 0x1.p1 }} {{ 0xA.8P2 }}
+{{ 0x1_0p4 }} {{ 0x_1p4 }} {{ 0x1p1_0 }}
+{{ 0x1P-2 }} {{ 0xap1 }} {{ 0Xfp0 }} {{ 0x1ep1 }} {{ 0x1e1p1 }}
+{{ 0x1p0010 }} {{ 0x00000000000000000000000000000001p1 }} {{ 0x0.00000000000000000000001p92 }}
+{{ 0x1p4 | quote }}{{ -0x1p-4 | quote }}{{(0x1p4)}}
+{{ 0x1p1|quote }}{{ (0x1p1)}}{{0x1p1}}{{- 0x1p1 -}}
+{{ 0x1p-1074 }} {{ 0x1p-1075 }} {{ 0x1.8p-1075 }} {{ 0x1p-99999999999 }} {{ 0x1.8p-1074 }}
+{{ 0x1p1023 }} {{ -0x1p1023 }}
+{{ 0x1.fffffffffffff7p1023 }}
+{{ 0x0p99999999999 }} {{ 0x0p0 }} {{ -0x0p0 }}
+{{ 0x1p62 }} {{ 0x1p63 }}
+{{ 0x123456789abcdef123456789abcdefp-60 }}
+{{ 0xfffffffffffffffffp0 }}
+{{ printf "%.20f" 0x1.00000000000008000000001p0 }} {{ printf "%.20f" 0x1.00000000000008p0 }} {{ printf "%.20f" 0x1.00000000000018p0 }} {{ printf "%.0f %.0f" 0x20000000000001p0 0x20000000000003p0 }}
+{{ kindOf 0x1p4 }} {{ typeOf 0x1p60 }} {{ div 0x1p30 0x1p20 }} {{ mul 2 0x1p10 }} {{ mulf 0x1p-1 3 }} {{ eq 0x1p4 16.0 }} {{ 0x1p-1 | toJson }}
+{{ if 0x0p0 }}a{{ else }}b{{ end }} {{ range $i := until 0x1p1 }}{{ $i }}{{ end }} {{ $x := 0x1p1 }}{{ $x }}
+{{ int 0x1p62 }} {{ int 0x1p63 }} {{ int 0x1.8p1 }}
+{{ round 1.25 1 0x1p-1 }} {{ int64 0x1p4 }} {{ float64 0x1p4 }} {{ int 0x1p-1 }} {{ .Values.f | mulf 0x1p1 }}
+{{ until 0x1p2 }}
+{{ untilStep 0x0p0 0x1p2 1 }} {{ until -0x1p1 }}
+{{ trunc 0x1p1 "abcd" }} {{ substr 0x0p0 0x1p1 "abc" }} {{ repeat 0x1p1 "a" }} {{ round 1.234 0x1p1 }}
+{{ trunc 0x1p60 "abc" }} {{ substr 0 0x1p62 "abc" }}
+{{ trunc 9.2e18 "abc" }}
+{{ trunc -0x1p63 "abc" }}
+{{ typeOf -0x1e2 }} {{ -0xe00000 }} {{ typeOf +0xe }} {{ typeOf 0xe }} {{ typeOf -0x1 }} {{ +0x1E }}
+{{ index (list 1 2) +0xe }}
+{{ 1_000.5 }} {{ 0_7 }} {{ 1.5e1_0 }} {{ 0b_1 }} {{ 0o1_7 }}
+{{ 0x1p4i }}
+{{ 1+2i }}
+{{ 0x1.8 }}
+{{ 0x1p }}
+{{ 0x1p+ }}
+{{ 0xp1 }}
+{{ 0x.p1 }}
+{{ 0x1.2.3p1 }}
+{{ 0x1p1.5 }}
+{{ 0x1p1p1 }}
+{{ 0x1pa }}
+{{ 0x1p1a }}
+{{ 0x1__0p1 }}
+{{ 0x1p_1 }}
+{{ 0x1_p1 }}
+{{ 1p4 }}
+{{ 01p4 }}
+{{ 0b1p4 }}
+{{ 0x1e+2 }}
+{{ 0x1p4-1 }}
+{{ 0x1p-1-}}
+{{ 0x1p1024 }}
+{{ 0x1.fffffffffffff8p1023 }}
+{{ 0x1p99999999999 }}
+{{ until 0x1.8p0 }}
+{{ until 0x1p63 }}
+{{ index (list 1 2 3) 0x1p1 }}
+{{ eq 0x1p4 16 }}
+{{ range 0x1p1 }}a{{ end }}
+{{ 0x1p1.Foo }}
+{{ 1__0 }}
+{{ 1_ }}
+{{ 1._5 }}
+{{ 1+2 }}
+{{ float64 "0x1p4" }} {{ float64 "0X1.8P+1" }} {{ float64 "-0x1p-2" }} {{ float64 "0x1p1024" }} {{ float64 "0x1_0p1" }} {{ float64 "0x1.8" }} {{ float64 "0x10" }} {{ float64 "0x1p" }} {{ float64 " 0x1p1" }}
+{{ float64 "0x_1p4" }} {{ float64 "0x1p1_0" }} {{ float64 "1_000" }} {{ float64 "0x1p-1075" }} {{ float64 "0x.p1" }} {{ float64 "0x1p99999999999" }} {{ float64 "+0x1P4" }}
+{{ float64 "0x1.00000000000008000000001p0" | printf "%.20f" }}
+{{ float64 "1_0.5" }} {{ float64 "1__0" }} {{ float64 "1_" }} {{ float64 "_1" }} {{ float64 "1e1_0" }} {{ float64 "1_e1" }} {{ float64 "1._5" }} {{ float64 "." }} {{ float64 "1." }} {{ float64 "0b1" }}
+{{ int "0x1p4" }} {{ int64 "0x1p4" }} {{ addf "0x1p1" 1 }} {{ maxf "0x1p3" 2 }} {{ floor "0x1.8p1" }} {{ round "0x1.4p0" 1 }} {{ "0x1p4" | mul 2 }}
+{{ float64 "inf" }}
+{{ float64 "nan" }} {{ float64 "-Infinity" }} {{ float64 "infin" }} {{ float64 "+nan" }}
+{{ fromYaml "a: 0x1p4" | toJson }} {{ toYaml (dict "a" "0x1p4" "b" 0x1p4) }} {{ fromJson "{\"a\": 1}" | toJson }}
+
+# Copies of the root context and its objects
+{{ $c := deepCopy . }}{{ range $k, $v := $c }}{{ $k }}:{{ typeOf $v }}:{{ kindOf $v }} {{ end }}
+{{ $c := deepCopy . }}{{ $_ := set $c.Release "Name" "other" }}{{ $_ := set $c.Values "s" "changed" }}{{ $_ := set $c.Values.m "a" "y" }}{{ $_ := set $c "Extra" 1 }}{{ $_ := set $c.Template "Name" "t" }}{{ $_ := unset $c "Chart" }}{{ .Release.Name }}|{{ .Values.s }}|{{ .Values.m.a }}|{{ hasKey . "Extra" }}|{{ .Template.Name }}|{{ .Chart.Name }}|{{ $c.Release.Name }}|{{ $c.Values.s }}|{{ $c.Values.m.a }}|{{ $c.Extra }}|{{ hasKey $c "Chart" }}
+{{ toYaml (deepCopy .Chart) }}|{{ toYaml .Chart }}
+{{ toJson (mustDeepCopy .).Chart }}
+{{ with deepCopy .Chart }}{{ .Name }}|{{ .Version }}|{{ .AppVersion }}|{{ .IsRoot }}|{{ .Type }}|{{ .Annotations }}|{{ .Keywords }}|{{ .Maintainers }}|{{ .Deprecated }}|{{ typeOf . }}|{{ kindOf . }}{{ end }}
+{{ (deepCopy .Chart).none }}
+{{ (deepCopy .).none }}
+{{ (deepCopy .).Values.none.x }}
+{{ with deepCopy .Capabilities }}{{ .KubeVersion }}|{{ .KubeVersion.Version }}|{{ .KubeVersion.String }}|{{ .KubeVersion.GitVersion }}|{{ .KubeVersion.Major }}|{{ .KubeVersion.Minor }}|{{ .APIVersions.Has "v1" }}|{{ .APIVersions.Has "x/v1" }}|{{ .HelmVersion.Version }}|{{ typeOf . }}|{{ typeOf .KubeVersion }}|{{ typeOf .APIVersions }}{{ end }}
+{{ toYaml (deepCopy .Capabilities) }}
+{{ (deepCopy .Capabilities.APIVersions).Has "v1" }} {{ typeOf (deepCopy .Capabilities.APIVersions) }} {{ len (deepCopy .Capabilities.APIVersions) }}
+{{ toJson (deepCopy .Capabilities.KubeVersion) }}|{{ deepCopy .Capabilities.KubeVersion }}|{{ (deepCopy .Capabilities.KubeVersion).Version }}
+{{ (deepCopy .Capabilities.KubeVersion).String }}
+{{ (deepCopy .Capabilities.KubeVersion).GitVersion }}
+{{ with deepCopy .Files }}{{ .Get "files/a.txt" }}|{{ .GetBytes "files/a.txt" }}|{{ (.Glob "files/*").AsConfig }}|{{ .Lines "files/a.txt" }}|{{ (.Glob "files/**").AsSecrets }}|{{ .Get "none" }}|{{ typeOf . }}|{{ kindOf . }}{{ end }}
+{{ toYaml (deepCopy .Files) }}
+{{ $f := deepCopy (.Files.Glob "none") }}{{ len $f }}{{ empty $f }}{{ range $p, $b := deepCopy .Files }}{{ $p }}{{ $b | toString }}{{ end }}
+{{ toJson (deepCopy .Release) }}|{{ toJson (deepCopy .Template) }}|{{ toJson (deepCopy .Subcharts) }}|{{ typeOf (deepCopy .Subcharts) }}|{{ typeOf (deepCopy .Template) }}|{{ typeOf (deepCopy .Release) }}
+{{ typeOf (deepCopy .Values) }} {{ typeOf .Values }} {{ typeOf (deepCopy .).Values }} {{ typeOf (deepCopy .) }} {{ typeOf . }}
+{{ $c := deepCopy .Values }}{{ typeOf $c.m }} {{ typeOf (deepCopy .Values.m) }} {{ typeOf (deepCopy (pick .Values "s")) }}
+{{ typeOf (mustDeepCopy .Files) }} {{ (mustDeepCopy .Capabilities).KubeVersion.Minor }} {{ (mustDeepCopy .Chart).Name }}
+{{ tpl "{{ .Values.s }}{{ .Chart.Name }}{{ .Template.Name }}{{ .Template.BasePath }}" (deepCopy .) }}
+{{ eq (deepCopy .Capabilities.KubeVersion.Version) .Capabilities.KubeVersion.Version }} {{ deepEqual .Chart (deepCopy .Chart) }} {{ deepEqual .Files (deepCopy .Files) }} {{ deepEqual .Capabilities (deepCopy .Capabilities) }} {{ deepEqual . (deepCopy .) }} {{ deepEqual .Chart .Chart }}
+{{ eq .Capabilities (deepCopy .Capabilities) }} {{ eq .Capabilities .Capabilities }}
+{{ $c := deepCopy (dict "a" .Chart) }}{{ $c.a.Name }}
+{{ deepCopy .Chart.Keywords | toJson }} {{ .Chart.Keywords | toJson }} {{ deepCopy .Chart.Maintainers | toJson }}
+{{ $c := deepCopy .Chart }}{{ $_ := set $c.Annotations "a" "b" }}{{ .Chart.Annotations }}
+{{ default 1 .Capabilities.KubeVersion }} {{ (dict "k" .Capabilities.KubeVersion).k }} {{ (dict "k" .Capabilities.KubeVersion).k.Version }}
+{{ (default 1 .Capabilities.KubeVersion).GitVersion }}
+{{ (dict "k" .Capabilities.KubeVersion).k.GitVersion }}
+{{ printf "%q|%+v|%20v|%x" .Capabilities.KubeVersion .Capabilities.KubeVersion .Capabilities.KubeVersion .Capabilities.KubeVersion }}
+{{ printf "%s" .Capabilities.KubeVersion }} {{ list .Capabilities.KubeVersion }}
+{{ deepEqual .Capabilities.KubeVersion .Capabilities.KubeVersion }} {{ deepEqual .Capabilities.KubeVersion (deepCopy .Capabilities.KubeVersion) }}
+{{ .Capabilities.KubeVersion | toYaml }}
+{{ deepCopy (semver "1.2.3") }}|{{ typeOf (deepCopy (semver "1.2.3")) }}|{{ (deepCopy (semver "1.2.3-a+b")).Original }}|{{ toJson (deepCopy (semver "1.2.3-a+b")) }}|{{ (deepCopy (semver "1.2.3-a")).Prerelease }}
+{{ deepCopy ((semver "1.2.3").IncMajor) }}
+{{ deepCopy (list (semver "1.2.3")) }}
+{{ deepEqual (semver "1.2.3") (semver "1.2.3") }} {{ deepEqual (semver "1.2.3") (semver "v1.2.3") }} {{ deepEqual (deepCopy (semver "1.2.3")) (deepCopy (semver "2.0.0")) }} {{ deepEqual (semver "1.2.3") (deepCopy (semver "1.2.3")) }} {{ deepEqual (semver "0.0.0") (deepCopy (semver "0.0.0")) }}
+{{ $d := deepCopy (toDate "2006-01-02" "2024-05-06") }}{{ $d.Year }} {{ $d | date "2006-01-02" }} {{ $d }} {{ typeOf $d }}
+{{ deepCopy (.Files.GetBytes "files/a.txt") | typeOf }}|{{ deepCopy (.Files.GetBytes "none") }}|{{ deepCopy (.Files.Lines "files/a.txt") | typeOf }}
+{{ deepCopy (dict "a" nil "b" (list nil)) | toJson }}
+{{ hasKey (deepCopy (fromYaml "a: [1")) "Error" }}
+{{ $c := mustMergeOverwrite (deepCopy .) (dict "Values" (dict "s" "new" "m" (dict "z" 1))) }}{{ $c.Values.s }}|{{ .Values.s }}|{{ $c.Values.m | toJson }}|{{ .Values.m | toJson }}|{{ $c.Chart.Name }}|{{ $c.Files.Get "files/a.txt" }}|{{ $c.Capabilities.KubeVersion.Version }}
+
 # Not in Helm, or not in harness
 {{ env "HOME" }}
 {{ expandenv "$HOME" }}

@@ -1,0 +1,15 @@
+{{- $copy := mustDeepCopy . }}
+{{- $_ := set $copy.Values "memory" "1Gi" }}
+{{- $_ := set $copy.Values.agent.config.service "level" "error" }}
+{{- $_ := set $copy.Release "Name" "copied" }}
+{{- $_ := unset $copy "Subcharts" }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: root
+data:
+  original: {{ list .Values.memory .Values.agent.config.service.level .Release.Name (hasKey . "Subcharts") | toJson | quote }}
+  copy: {{ list $copy.Values.memory $copy.Values.agent.config.service.level $copy.Release.Name (hasKey $copy "Subcharts") | toJson | quote }}
+  file: {{ tpl ($copy.Files.Get "files/app.conf") $copy | trim | quote }}
+  chart: {{ $copy.Chart | toJson | quote }}
+  subchart: {{ (deepCopy .Subcharts).agent.Chart.Name }}

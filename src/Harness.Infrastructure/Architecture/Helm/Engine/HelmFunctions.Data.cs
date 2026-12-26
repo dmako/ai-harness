@@ -154,7 +154,7 @@ internal static partial class HelmFunctions
         table.AddMust("merge", "mm*", (frame, given) => Merged(given, frame, overwrite: false));
         table.AddMust("mergeOverwrite", "mm*", (frame, given) => Merged(given, frame, overwrite: true));
         table.AddMust("deepCopy", "a", (frame, given) =>
-            Copy(given[0] ?? throw Bad("reflect: call of reflect.Value.Type on zero Value"), frame.Budget)
+            Copy(given[0] ?? throw Bad("reflect: call of reflect.Value.Type on zero Value"), frame.Run)
         );
         table.Add("dig", "a*", (_, given) => Dig(given));
     }
@@ -269,10 +269,11 @@ internal static partial class HelmFunctions
         }
     }
 
-    private static object? Copy(object? value, HelmBudget budget)
+    /// <summary>mitchellh/copystructure: the types stay, and nothing in the copy can change the original.</summary>
+    private static object? Copy(object? value, TemplateRun run)
     {
         HelmBudget.Stack();
-        budget.Value();
+        run.Budget.Value();
         switch (value)
         {
             case GoStringMap texts:
@@ -281,19 +282,25 @@ internal static partial class HelmFunctions
                 Dictionary<string, object?> copy = new(StringComparer.Ordinal);
                 foreach (var (key, item) in table)
                 {
-                    copy[key] = Copy(item, budget);
+                    copy[key] = Copy(item, run);
+                }
+
+                if (run.ValueTables.Contains(table))
+                {
+                    run.ValueTables.Add(copy);
                 }
 
                 return copy;
+            case GoVersions versions:
+                return new GoVersions(versions.Cast<string>());
             case GoTypedList { Nil: true }:
                 return value;
             case GoTypedList typed:
-                return new GoTypedList(typed.Element, typed.Select(item => Copy(item, budget)).ToList());
+                return new GoTypedList(typed.Element, typed.Select(item => Copy(item, run)).ToList());
             case List<object?> list:
-                return list.Select(item => Copy(item, budget)).ToList();
+                return list.Select(item => Copy(item, run)).ToList();
             case GoObject other:
-                // Helm copies only the public fields of a version or a time, which leaves zeros
-                throw HelmException.Unsupported($"deepCopy of a {other.TypeName}");
+                return other.Copied;
             default:
                 return value;
         }
