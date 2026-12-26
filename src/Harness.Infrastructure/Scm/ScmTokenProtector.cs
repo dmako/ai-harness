@@ -79,22 +79,19 @@ public sealed class ScmTokenProtector
 
     private IDataProtector Protector(bool allowKeyGeneration) =>
         DataProtectionProvider
-            .Create(
-                new DirectoryInfo(KeyDirectory),
-                builder =>
+            .Create(new DirectoryInfo(KeyDirectory), builder =>
+            {
+                builder.SetApplicationName(ApplicationName);
+                if (!allowKeyGeneration)
                 {
-                    builder.SetApplicationName(ApplicationName);
-                    if (!allowKeyGeneration)
-                    {
-                        builder.DisableAutomaticKeyGeneration();
-                    }
-
-                    if (OperatingSystem.IsWindows())
-                    {
-                        builder.ProtectKeysWithDpapi();
-                    }
+                    builder.DisableAutomaticKeyGeneration();
                 }
-            )
+
+                if (OperatingSystem.IsWindows())
+                {
+                    builder.ProtectKeysWithDpapi();
+                }
+            })
             .CreateProtector(Purpose);
 
     /// <summary>Creates the key folder, or tightens an existing one, so only the current user may access it.</summary>

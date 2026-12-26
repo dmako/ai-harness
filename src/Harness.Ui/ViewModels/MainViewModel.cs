@@ -172,7 +172,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 UpdateAvailable = info.Newer is true;
                 UpdateTip = UpdateAvailable ? $"harness {info.Latest} is available (you have {info.Current})" : null;
             }
-            catch (Exception exception) when (exception is HarnessApiException or HttpRequestException or System.Text.Json.JsonException)
+            catch (Exception exception)
+                when (exception is HarnessApiException or HttpRequestException or System.Text.Json.JsonException)
             {
                 // no answer: the mark stays as it was until the next try
             }
@@ -195,7 +196,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public async Task SettleAsync(TimeSpan cap, CancellationToken token)
     {
         var waited = System.Diagnostics.Stopwatch.StartNew();
-        await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, Avalonia.Threading.DispatcherPriority.Background, token);
+        await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(
+            () => { },
+            Avalonia.Threading.DispatcherPriority.Background,
+            token
+        );
         while (Services.Live.Loading && waited.Elapsed < cap)
         {
             await Task.Delay(50, token);
@@ -238,7 +243,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private Task OpenComparisonAsync(FindingRow row, int count)
     {
         var span = row.Finding.Kind is "repeated-sequence"
-            ? (row.Finding.Why ?? "").Split('\n').Skip(1).Count(line => line.Length > 0 && !line.StartsWith("They differ", StringComparison.Ordinal))
+            ? (row.Finding.Why ?? "")
+                .Split('\n')
+                .Skip(1)
+                .Count(line => line.Length > 0 && !line.StartsWith("They differ", StringComparison.Ordinal))
             : 0;
         return OpenEvidenceAsync(row.Finding.Evidence.Take(count).ToArray(), span);
     }
@@ -392,7 +400,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
         else if (route.Page is not "home")
         {
-            var label = route.Page switch { "knowledge" => "Your knowledge", "machine" => "Machine", "search" => "Search", "docs" => "Docs", _ => route.Page };
+            var label = route.Page switch
+            {
+                "knowledge" => "Your knowledge",
+                "machine" => "Machine",
+                "search" => "Search",
+                "docs" => "Docs",
+                _ => route.Page,
+            };
             crumbs.Add(new Breadcrumb(label, route.Href));
         }
         Lists.Sync(Breadcrumbs, crumbs);
@@ -414,36 +429,23 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             Page = Error is null ? new LoadingPage() : null;
             return;
         }
+        ShowPage(route);
+        OnPropertyChanged(nameof(Board));
+        if (_started && Services.Host.PageSettled is { } settled)
+        {
+            _ = ReportSettledAsync(route.Href, settled);
+        }
+    }
+
+    private void ShowPage(Route route)
+    {
         switch (route.Page)
         {
-            case "project" when _projects.FirstOrDefault(p => p.Id == route.Id) is { } project:
-                if (_pages.Find("project:" + project.Id) is ProjectPage kept)
-                {
-                    kept.Update(project, route);
-                    kept.Show(route);
-                    Page = kept;
-                }
-                else
-                {
-                    Keep("project:" + project.Id, new ProjectPage(Services, project, route));
-                }
-                break;
             case "project":
-                Page = new MessagePage($"Project {route.Id} is not registered on this machine.");
-                break;
-            case "workspace" when _workspaces.FirstOrDefault(w => w.Name == route.Workspace) is { } workspace:
-                if (_pages.Find("workspace:" + workspace.Name) is WorkspacePage open)
-                {
-                    open.Update(workspace, _projects, route);
-                    Page = open;
-                }
-                else
-                {
-                    Keep("workspace:" + workspace.Name, new WorkspacePage(Services, workspace, _projects, route));
-                }
+                ShowProject(route);
                 break;
             case "workspace":
-                Page = new MessagePage($"There is no workspace {route.Workspace} on this machine.");
+                ShowWorkspace(route);
                 break;
             case "knowledge":
                 Page = _pages.Find("knowledge") ?? Keep("knowledge", new UserKnowledgePage(Services));
@@ -452,42 +454,81 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 Page = _pages.Find("machine") ?? Keep("machine", new MachinePage(Services));
                 break;
             case "search":
-                if (_pages.Find("search") is SearchPage search)
-                {
-                    search.Show(route);
-                    Page = search;
-                }
-                else
-                {
-                    Keep("search", new SearchPage(Services, route));
-                }
+                ShowSearch(route);
                 break;
             case "docs":
-                if (_pages.Find("docs") is DocsPage docs)
-                {
-                    _ = docs.ShowAsync(route);
-                    Page = docs;
-                }
-                else
-                {
-                    Keep("docs", new DocsPage(Services, route));
-                }
+                ShowDocs(route);
                 break;
             default:
-                if (_pages.Find("home") is not HomePage home)
-                {
-                    home = new HomePage(Services) { NewWorkspaceCommand = NewWorkspaceCommand };
-                    Keep("home", home);
-                }
-                home.Update(_projects, _workspaces, route);
-                Page = home;
+                ShowHome(route);
                 break;
         }
-        OnPropertyChanged(nameof(Board));
-        if (_started && Services.Host.PageSettled is { } settled)
+    }
+
+    private void ShowProject(Route route)
+    {
+        if (_projects.FirstOrDefault(p => p.Id == route.Id) is not { } project)
         {
-            _ = ReportSettledAsync(route.Href, settled);
+            Page = new MessagePage($"Project {route.Id} is not registered on this machine.");
+            return;
         }
+        if (_pages.Find("project:" + project.Id) is ProjectPage kept)
+        {
+            kept.Update(project, route);
+            kept.Show(route);
+            Page = kept;
+            return;
+        }
+        Keep("project:" + project.Id, new ProjectPage(Services, project, route));
+    }
+
+    private void ShowWorkspace(Route route)
+    {
+        if (_workspaces.FirstOrDefault(w => w.Name == route.Workspace) is not { } workspace)
+        {
+            Page = new MessagePage($"There is no workspace {route.Workspace} on this machine.");
+            return;
+        }
+        if (_pages.Find("workspace:" + workspace.Name) is WorkspacePage open)
+        {
+            open.Update(workspace, _projects, route);
+            Page = open;
+            return;
+        }
+        Keep("workspace:" + workspace.Name, new WorkspacePage(Services, workspace, _projects, route));
+    }
+
+    private void ShowSearch(Route route)
+    {
+        if (_pages.Find("search") is SearchPage search)
+        {
+            search.Show(route);
+            Page = search;
+            return;
+        }
+        Keep("search", new SearchPage(Services, route));
+    }
+
+    private void ShowDocs(Route route)
+    {
+        if (_pages.Find("docs") is DocsPage docs)
+        {
+            _ = docs.ShowAsync(route);
+            Page = docs;
+            return;
+        }
+        Keep("docs", new DocsPage(Services, route));
+    }
+
+    private void ShowHome(Route route)
+    {
+        if (_pages.Find("home") is not HomePage home)
+        {
+            home = new HomePage(Services) { NewWorkspaceCommand = NewWorkspaceCommand };
+            Keep("home", home);
+        }
+        home.Update(_projects, _workspaces, route);
+        Page = home;
     }
 
     /// <summary>How long a page's sections are given to load before it is reported settled anyway (measurements).</summary>
@@ -535,8 +576,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         card.Fold.IsOpen = stored is "1" or "0"
             ? stored is "1"
             : card.Count <= NavCap
-              || (route.Page is "workspace" && route.Workspace == w.Name)
-              || (route.Page is "project" && w.Members.Any(m => m.ProjectId == route.Id));
+                || (route.Page is "workspace" && route.Workspace == w.Name)
+                || (route.Page is "project" && w.Members.Any(m => m.ProjectId == route.Id));
     }
 
     private NavProject Row(string id) => new(id, Services.Syncs.For(id));
@@ -561,7 +602,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             _order.Workspaces.Count > 0 || _order.Projects.Count > 0 || _order.Members.Values.Any(ids => ids.Count > 0);
         NoWorkspaces = _loaded && _workspaces.Count is 0;
         SidebarEmpty =
-            _loaded && _projects.Count is 0 ? "No projects registered yet. 'harness init' in a repository registers it." : null;
+            _loaded && _projects.Count is 0
+                ? "No projects registered yet. 'harness init' in a repository registers it."
+                : null;
     }
 }
 

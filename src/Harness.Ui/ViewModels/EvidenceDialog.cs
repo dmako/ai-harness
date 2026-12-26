@@ -39,17 +39,24 @@ public sealed class EvidenceDialog : DialogViewModel<bool>
     {
         try
         {
-            var path = $"{endpoint}?at={Uri.EscapeDataString(pane.Location)}&span={span.ToString(CultureInfo.InvariantCulture)}";
+            var path =
+                $"{endpoint}?at={Uri.EscapeDataString(pane.Location)}&span={span.ToString(CultureInfo.InvariantCulture)}";
             var answer = await services.Api.ReadAsync(path, CancellationToken.None);
             var snippet = answer.GetProperty("snippet");
             var start = snippet.TryGetProperty("start", out var n) ? n.GetInt32() : 0;
             var folder = snippet.TryGetProperty("folder", out var f) && f.ValueKind is JsonValueKind.True;
-            var focus = snippet.TryGetProperty("focus", out var range) && range.ValueKind is JsonValueKind.Array
-                ? range.EnumerateArray().Where(x => x.ValueKind is JsonValueKind.Number).Select(x => x.GetInt32()).ToArray()
-                : [];
-            var lines = snippet.TryGetProperty("lines", out var ls) && ls.ValueKind is JsonValueKind.Array
-                ? ls.EnumerateArray().Select((line, i) => FormatLine(line, start + i, folder, focus))
-                : [];
+            var focus =
+                snippet.TryGetProperty("focus", out var range) && range.ValueKind is JsonValueKind.Array
+                    ? range
+                        .EnumerateArray()
+                        .Where(x => x.ValueKind is JsonValueKind.Number)
+                        .Select(x => x.GetInt32())
+                        .ToArray()
+                    : [];
+            var lines =
+                snippet.TryGetProperty("lines", out var ls) && ls.ValueKind is JsonValueKind.Array
+                    ? ls.EnumerateArray().Select((line, i) => FormatLine(line, start + i, folder, focus))
+                    : [];
             pane.Text = string.Join("\n", lines);
             if (pane.Text.Length is 0)
             {
@@ -60,7 +67,14 @@ public sealed class EvidenceDialog : DialogViewModel<bool>
                 pane.Text += "\n… truncated";
             }
         }
-        catch (Exception e) when (e is Harness.Ui.Api.HarnessApiException or HttpRequestException or JsonException or InvalidOperationException or KeyNotFoundException)
+        catch (Exception e)
+            when (e
+                    is Harness.Ui.Api.HarnessApiException
+                        or HttpRequestException
+                        or JsonException
+                        or InvalidOperationException
+                        or KeyNotFoundException
+            )
         {
             pane.Text = "Source unavailable: " + e.Message;
         }
@@ -73,6 +87,6 @@ public sealed class EvidenceDialog : DialogViewModel<bool>
             return line.GetString();
         }
         var marker = focus.Length >= 2 && number >= focus[0] && number <= focus[1] ? '>' : ' ';
-        return $"{marker}{number,5}  {line.GetString()}";
+        return $"{marker}{number, 5}  {line.GetString()}";
     }
 }

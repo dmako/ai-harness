@@ -262,8 +262,7 @@ public static class RetrievalGatherer
 
                 return;
             }
-            var info =
-                session.Information.GetValueOrDefault(result.Provider + "\0" + result.Capability)
+            var info = session.Information.GetValueOrDefault(result.Provider + "\0" + result.Capability)
                 ?? new CapabilityInfo(result.Capability, "");
             for (var i = 0; i < result.Items.Count; i++)
             {

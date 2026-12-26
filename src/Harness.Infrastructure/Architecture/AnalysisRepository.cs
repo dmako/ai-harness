@@ -188,27 +188,18 @@ public sealed class AnalysisRepository(string root, IReadOnlyList<string> files,
             OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal
         );
 
-    internal bool Exists(string relative) =>
-        _exists.GetOrAdd(
-            relative,
-            path =>
+    internal bool Exists(string relative) => _exists.GetOrAdd(relative, path =>
+        {
+            try
             {
-                try
-                {
-                    return Path.Exists(Resolve(path));
-                }
-                catch (Exception error)
-                    when (error
-                            is IOException
-                                or InvalidDataException
-                                or UnauthorizedAccessException
-                                or ArgumentException
-                    )
-                {
-                    return false;
-                }
+                return Path.Exists(Resolve(path));
             }
-        );
+            catch (Exception error)
+                when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+            {
+                return false;
+            }
+        });
 
     internal string Relative(string absolute) => Path.GetRelativePath(Root, absolute).Replace('\\', '/');
 
@@ -228,19 +219,15 @@ public sealed class AnalysisRepository(string root, IReadOnlyList<string> files,
     {
         foreach (var file in Files)
         {
-            var other = string.Create(
-                file.Length,
-                file,
-                static (span, name) =>
+            var other = string.Create(file.Length, file, static (span, name) =>
+            {
+                for (var at = 0; at < name.Length; at++)
                 {
-                    for (var at = 0; at < name.Length; at++)
-                    {
-                        span[at] = char.IsUpper(name[at])
-                            ? char.ToLowerInvariant(name[at])
-                            : char.ToUpperInvariant(name[at]);
-                    }
+                    span[at] = char.IsUpper(name[at])
+                        ? char.ToLowerInvariant(name[at])
+                        : char.ToUpperInvariant(name[at]);
                 }
-            );
+            });
             if (other.Equals(file, StringComparison.Ordinal))
             {
                 continue;

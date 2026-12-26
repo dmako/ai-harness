@@ -22,9 +22,12 @@ public sealed partial class MemoryGroupView : UserControl
 
     private void Tabbed(object? sender, KeyEventArgs e)
     {
-        if (e.Key is not Key.Tab
+        if (
+            e.Key is not Key.Tab
             || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is not Control focused
-            || focused.FindAncestorOfType<MemoryCardView>(includeSelf: true) is not { DataContext: MemoryCard card } view)
+            || focused.FindAncestorOfType<MemoryCardView>(includeSelf: true)
+                is not { DataContext: MemoryCard card } view
+        )
         {
             return;
         }
@@ -51,5 +54,9 @@ public sealed partial class MemoryGroupView : UserControl
 
     /// <summary>The controls Tab stops at within <paramref name="root"/>, in their order.</summary>
     private static List<Control> Stops(Control root) =>
-        [.. root.GetVisualDescendants().OfType<Control>().Where(c => c.Focusable && c.IsTabStop && c.IsEffectivelyVisible && c.IsEffectivelyEnabled)];
+        [
+            .. root.GetVisualDescendants()
+                .OfType<Control>()
+                .Where(c => c.Focusable && c.IsTabStop && c.IsEffectivelyVisible && c.IsEffectivelyEnabled),
+        ];
 }

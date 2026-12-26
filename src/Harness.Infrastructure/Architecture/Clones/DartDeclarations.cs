@@ -145,76 +145,139 @@ internal sealed class DartDeclarations
     /// </summary>
     private int Member(int at, int end, string type, bool overrides, bool local)
     {
-        var name = -1;
-        var parameters = -1;
-        var getter = false;
+        var head = new Head(at, type, overrides, local);
         var cursor = at;
         while (cursor < end)
         {
-            switch (Text(cursor))
+            if (Ending(head, cursor, end) is { } next)
             {
-                case ";":
-                    return cursor + 1;
-                case "operator"
-                    when name < 0
-                        && !local
-                        && Text(cursor + 1) is not ("(" or "=" or ";" or ",")
-                        && !_tokens.Word(cursor + 1):
-                    name = cursor;
-                    while (cursor + 1 < end && Text(cursor + 1) is not "(")
-                    {
-                        cursor++;
-                    }
-
-                    break;
-                case "get" when name < 0 && Getter(cursor):
-                    name = ++cursor;
-                    getter = true;
-                    break;
-                case "<" when _tokens.TypeArguments(cursor) is > 0 and var generic:
-                    // Type parameters stand between the name and its (.
-                    if (name < 0 && Text(generic + 1) is "(" && Names(cursor - 1))
-                    {
-                        name = cursor - 1;
-                    }
-
-                    cursor = generic;
-                    break;
-                case "(" when _tokens.Pair(cursor) is > 0 and var close:
-                    if (parameters < 0 && !getter && (name >= 0 || Names(cursor - 1)))
-                    {
-                        name = name < 0 ? cursor - 1 : name;
-                        parameters = cursor;
-                    }
-
-                    cursor = close;
-                    break;
-                case "=" when parameters < 0 && _tokens.Name(cursor - 1) && Text(cursor - 2) is not ("." or "?."):
-                    return Variable(cursor, at, end, type, local);
-                case "=" when !local:
-                    // A field's value or the target of a redirecting factory.
-                    return _tokens.ExpressionEnd(cursor, end) + 1;
-                case ":" when parameters >= 0 && !local:
-                    cursor = Initializers(cursor + 1, end) - 1;
-                    break;
-                case "{" or "=>" when name >= 0 && (parameters >= 0 || getter):
-                    return Add(new(NameAt(name), type, at, name, parameters, cursor, 0, overrides, local), end) + 1;
-                case "{" when _tokens.Pair(cursor) is > 0 and var close && !local:
-                    return close + 1;
-                case "?" or "," or "." or "*" when parameters < 0 || Text(cursor) is "*":
-                    break;
-                default:
-                    if (!_tokens.Word(cursor) || parameters >= 0 && Text(cursor) is not ("async" or "sync"))
-                    {
-                        return local ? cursor + 1 : _tokens.ExpressionEnd(cursor, end) + 1;
-                    }
-
-                    break;
+                return next;
             }
-            cursor++;
+
+            if (Part(head, cursor, end) is not { } last)
+            {
+                return local ? cursor + 1 : _tokens.ExpressionEnd(cursor, end) + 1;
+            }
+
+            cursor = last + 1;
         }
         return end;
     }
+
+    /// <summary>What has been read of the declaration that starts at <paramref name="first"/>.</summary>
+    private sealed class Head(int first, string type, bool overrides, bool local)
+    {
+        public int First => first;
+        public string Type => type;
+        public bool Override => overrides;
+        public bool Local => local;
+
+        /// <summary>The token the name starts at; -1 while none is read.</summary>
+        public int Name { get; set; } = -1;
+
+        /// <summary>The ( of the parameters; -1 while none is read.</summary>
+        public int Parameters { get; set; } = -1;
+
+        public bool Getter { get; set; }
+
+        /// <summary>Whether a body that follows is this declaration's.</summary>
+        public bool Callable => Name >= 0 && (Parameters >= 0 || Getter);
+    }
+
+    /// <summary>Where the next declaration starts when the token ends this one; null when it does not.</summary>
+    private int? Ending(Head head, int cursor, int end) =>
+        Text(cursor) switch
+        {
+            ";" => cursor + 1,
+            "=" when NamesVariable(head, cursor) => Variable(cursor, head.First, end, head.Type, head.Local),
+            // A field's value or the target of a redirecting factory.
+            "=" when !head.Local => _tokens.ExpressionEnd(cursor, end) + 1,
+            "{" or "=>" when head.Callable => Body(head, cursor, end),
+            "{" when _tokens.Pair(cursor) is > 0 and var close && !head.Local => close + 1,
+            _ => null,
+        };
+
+    private bool NamesVariable(Head head, int equals) =>
+        head.Parameters < 0 && _tokens.Name(equals - 1) && Text(equals - 2) is not ("." or "?.");
+
+    private int Body(Head head, int body, int end)
+    {
+        var member = new DartMember(
+            NameAt(head.Name),
+            head.Type,
+            head.First,
+            head.Name,
+            head.Parameters,
+            body,
+            0,
+            head.Override,
+            head.Local
+        );
+        return Add(member, end) + 1;
+    }
+
+    /// <summary>
+    /// Reads the token, with what belongs to it, into the declaration's head; returns the last token taken, or null
+    /// when no declaration goes on with it.
+    /// </summary>
+    private int? Part(Head head, int cursor, int end) =>
+        Text(cursor) switch
+        {
+            "operator" when NamesOperator(head, cursor) => Operator(head, cursor, end),
+            "get" when head.Name < 0 && Getter(cursor) => GetterName(head, cursor),
+            "<" when _tokens.TypeArguments(cursor) is > 0 and var generic => TypeParameters(head, cursor, generic),
+            "(" when _tokens.Pair(cursor) is > 0 and var close => Parameters(head, cursor, close),
+            ":" when head.Parameters >= 0 && !head.Local => Initializers(cursor + 1, end) - 1,
+            "*" => cursor,
+            "?" or "," or "." when head.Parameters < 0 => cursor,
+            _ => Word(head, cursor),
+        };
+
+    private bool NamesOperator(Head head, int at) =>
+        head.Name < 0 && !head.Local && Text(at + 1) is not ("(" or "=" or ";" or ",") && !_tokens.Word(at + 1);
+
+    /// <summary>Names the operator and returns the last token of its symbol.</summary>
+    private int Operator(Head head, int at, int end)
+    {
+        head.Name = at;
+        while (at + 1 < end && Text(at + 1) is not "(")
+        {
+            at++;
+        }
+        return at;
+    }
+
+    private static int GetterName(Head head, int get)
+    {
+        head.Name = get + 1;
+        head.Getter = true;
+        return head.Name;
+    }
+
+    /// <summary>Type parameters stand between the name and its (.</summary>
+    private int TypeParameters(Head head, int open, int close)
+    {
+        if (head.Name < 0 && Text(close + 1) is "(" && Names(open - 1))
+        {
+            head.Name = open - 1;
+        }
+        return close;
+    }
+
+    /// <summary>The first parentheses after a name are the parameters; returns the closing one.</summary>
+    private int Parameters(Head head, int open, int close)
+    {
+        if (head.Parameters < 0 && !head.Getter && (head.Name >= 0 || Names(open - 1)))
+        {
+            head.Name = head.Name < 0 ? open - 1 : head.Name;
+            head.Parameters = open;
+        }
+        return close;
+    }
+
+    /// <summary>A word of the type or the modifiers; after the parameters only async or sync.</summary>
+    private int? Word(Head head, int at) =>
+        _tokens.Word(at) && (head.Parameters < 0 || Text(at) is "async" or "sync") ? at : null;
 
     private bool Getter(int at) => _tokens.Word(at + 1) && Text(at + 2) is "{" or "=>" or ";" or "async" or "sync";
 

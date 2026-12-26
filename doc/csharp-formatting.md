@@ -17,7 +17,8 @@ python scripts/format_csharp.py --check
 
 The helper excludes ignored generated files and non-C# assets/configuration. The
 formatter validates its C# syntax-tree changes; do not disable that validation.
-Its check command verifies the formatting policy without adding a build-time
+Its check command goes through every file, lists all that differ, and then fails.
+It verifies the formatting policy without adding a build-time
 dependency or making every line above 120 characters a compiler error.
 
 CSharpier handles layout only. Continue following the project's coding and naming

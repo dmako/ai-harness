@@ -85,30 +85,17 @@ public sealed class ProviderRegistryTests
         registry.Register(new Fake("healthy", [Capabilities.TextSearch]));
         registry.Register(new Fake("failure", [Capabilities.TextSearch], (_, _) => throw hint));
         registry.Register(
-            new Fake(
-                "partial",
-                [Capabilities.TextSearch],
-                (_, _) =>
-                    Task.FromResult(
-                        new ProviderResult
-                        {
-                            Items = [new() { Name = "kept" }],
-                            Error = new ProviderNotIndexedException(),
-                        }
-                    )
+            new Fake("partial", [Capabilities.TextSearch], (_, _) =>
+                Task.FromResult(
+                    new ProviderResult { Items = [new() { Name = "kept" }], Error = new ProviderNotIndexedException() }
+                )
             )
         );
-        registry.Register(
-            new Fake(
-                "cancel",
-                [Capabilities.TextSearch],
-                async (_, token) =>
-                {
-                    await Task.Delay(Timeout.InfiniteTimeSpan, token);
-                    return new();
-                }
-            )
-        );
+        registry.Register(new Fake("cancel", [Capabilities.TextSearch], async (_, token) =>
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                return new();
+            }));
         var release = new TaskCompletionSource<ProviderResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         registry.Register(new Fake("ignores", [Capabilities.TextSearch], (_, _) => release.Task));
         var results = await registry
@@ -135,18 +122,12 @@ public sealed class ProviderRegistryTests
     {
         await using var registry = new ProviderRegistry(TimeSpan.FromSeconds(20));
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        registry.Register(
-            new Fake(
-                "a",
-                [Capabilities.Context],
-                async (_, token) =>
-                {
-                    started.SetResult();
-                    await Task.Delay(Timeout.InfiniteTimeSpan, token);
-                    return new();
-                }
-            )
-        );
+        registry.Register(new Fake("a", [Capabilities.Context], async (_, token) =>
+            {
+                started.SetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                return new();
+            }));
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var call = registry.CallAsync(new(Capabilities.Context), cancellationToken: cancellation.Token);
         await started.Task.WaitAsync(Token);
@@ -199,22 +180,19 @@ public sealed class ProviderRegistryTests
     {
         await using var registry = new ProviderRegistry();
         registry.Register(
-            new Fake(
-                "a",
-                [Capabilities.TextSearch],
-                (_, _) =>
-                    Task.FromResult(
-                        new ProviderResult
-                        {
-                            Items =
-                            [
-                                new() { Path = "src/a.cs" },
-                                new() { Path = ".claude/worktrees/x/src/a.cs" },
-                                new() { Name = "pathless" },
-                            ],
-                            Bytes = 100,
-                        }
-                    )
+            new Fake("a", [Capabilities.TextSearch], (_, _) =>
+                Task.FromResult(
+                    new ProviderResult
+                    {
+                        Items =
+                        [
+                            new() { Path = "src/a.cs" },
+                            new() { Path = ".claude/worktrees/x/src/a.cs" },
+                            new() { Name = "pathless" },
+                        ],
+                        Bytes = 100,
+                    }
+                )
             )
         );
         registry.SetPathFilter(path => path.StartsWith(".claude/worktrees/", StringComparison.Ordinal));
@@ -237,19 +215,16 @@ public sealed class ProviderRegistryTests
     {
         await using var registry = new ProviderRegistry();
         registry.Register(
-            new Fake(
-                "a",
-                [Capabilities.Overview],
-                (_, _) =>
-                    Task.FromResult(
-                        new ProviderResult
+            new Fake("a", [Capabilities.Overview], (_, _) =>
+                Task.FromResult(
+                    new ProviderResult
+                    {
+                        Summary = new Dictionary<string, JsonElement>
                         {
-                            Summary = new Dictionary<string, JsonElement>
-                            {
-                                ["name"] = JsonSerializer.SerializeToElement("project"),
-                            },
-                        }
-                    )
+                            ["name"] = JsonSerializer.SerializeToElement("project"),
+                        },
+                    }
+                )
             )
         );
         registry.Register(

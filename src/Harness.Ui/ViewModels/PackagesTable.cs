@@ -126,7 +126,7 @@ public sealed partial class PackagesTable(UiServices services, string projectId,
     [ObservableProperty]
     public partial string Summary { get; private set; } = "";
 
-    /// <summary>The sources that could not be read, each with why and how to fix it.</summary>
+    /// <summary>The sources that could not be read (or packages without one), each with why and how to fix it.</summary>
     public ObservableCollection<PackageSourceFailure> Problems { get; } = [];
 
     public bool HasProblems => Problems.Count > 0;

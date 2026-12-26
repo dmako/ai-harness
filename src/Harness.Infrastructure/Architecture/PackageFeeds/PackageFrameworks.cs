@@ -202,10 +202,10 @@ public static partial class PackageFrameworks
         }
 
         return known
-                .Where(pair => pair.Framework.Platform.Length is 0)
-                .OrderByDescending(pair => Rank(pair.Framework))
-                .Select(pair => pair.Folder)
-                .FirstOrDefault()
+            .Where(pair => pair.Framework.Platform.Length is 0)
+            .OrderByDescending(pair => Rank(pair.Framework))
+            .Select(pair => pair.Folder)
+            .FirstOrDefault()
             ?? known.OrderByDescending(pair => Rank(pair.Framework)).Select(pair => pair.Folder).FirstOrDefault()
             ?? folders.Order(StringComparer.OrdinalIgnoreCase).LastOrDefault();
     }

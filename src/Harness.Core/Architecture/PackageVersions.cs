@@ -350,8 +350,8 @@ public static class PackageCheck
                 continue;
             }
 
-            var fixedIn =
-                versions.FirstOrDefault(version => !range.Contains(version))?.Text ?? range.ExclusiveMax?.Text;
+            var fixedIn = versions.FirstOrDefault(version => !range.Contains(version))?.Text
+                ?? range.ExclusiveMax?.Text;
             found.Add(new(advisory.SeverityName, advisory.Link, advisory.Versions, fixedIn));
         }
 

@@ -46,9 +46,8 @@ internal sealed record GoTemplate(string Name, string File, GoNode[] Body)
 {
     /// <summary>Only white space and comments: Go lets such a definition not replace another.</summary>
     public bool Empty =>
-        Array.TrueForAll(
-            Body,
-            node => node is GoTextNode { Text: var text } && text.Trim(" \t\r\n\v\f\u0085\u00A0").Length is 0
+        Array.TrueForAll(Body, node =>
+            node is GoTextNode { Text: var text } && text.Trim(" \t\r\n\v\f\u0085\u00A0").Length is 0
         );
 }
 
@@ -487,34 +486,26 @@ internal sealed class GoParser
     private static GoConstant Number(GoLexeme token)
     {
         var text = token.Text.Replace("_", "", StringComparison.Ordinal);
-        if (Integer(text) is { } integer)
+        if (GoReal.Separated(token.Text) && Integer(text) is { } integer)
         {
-            return integer >= long.MinValue && integer <= long.MaxValue
-                ? new((long)integer, (long)integer, token.Line)
-                : throw GoLexer.Bad(token.Line, $"{token.Text} overflows int");
+            if (integer < long.MinValue || integer > long.MaxValue)
+            {
+                throw GoLexer.Bad(token.Line, $"{token.Text} overflows int");
+            }
+
+            // Go takes the digit e behind a signed 0x for an exponent and makes a float64 of it
+            return text is ['+' or '-', '0', 'x' or 'X', ..] && text.AsSpan().ContainsAny('e', 'E')
+                ? new((double)(long)integer, (long)integer, token.Line)
+                : new((long)integer, (long)integer, token.Line);
         }
 
-        if (text.AsSpan().ContainsAny('p', 'P'))
-        {
-            throw HelmException.Unsupported("a hexadecimal fraction");
-        }
-
-        if (
-            text.AsSpan().IndexOfAny("xX") >= 0
-            || text.AsSpan().IndexOfAny(".eE") < 0
-            || !double.TryParse(
-                text,
-                NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent,
-                CultureInfo.InvariantCulture,
-                out var number
-            )
-            || !double.IsFinite(number)
-        )
+        if (!text.AsSpan().ContainsAny(".eEpP") || GoReal.Parse(token.Text) is not { } number)
         {
             throw GoLexer.Bad(token.Line, $"bad number syntax: \"{token.Text}\"");
         }
 
-        return new(number, double.IsInteger(number) && Math.Abs(number) < 1L << 62 ? (long)number : null, token.Line);
+        var whole = double.IsInteger(number) && number is >= long.MinValue and < -(double)long.MinValue;
+        return new(number, whole ? (long)number : null, token.Line);
     }
 
     /// <summary>An integer in Go's notation: 0x, 0o, 0b, and octal for a leading zero.</summary>

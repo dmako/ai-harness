@@ -28,8 +28,8 @@ internal sealed class UiAutoIndex(
         internal HashSet<string> Projects { get; } = new(StringComparer.Ordinal);
     }
 
-    private readonly Func<ProviderConfiguration, CancellationToken, Task<AutoIndexState>> _read =
-        read ?? CodebaseMemoryAutoIndex.ReadAsync;
+    private readonly Func<ProviderConfiguration, CancellationToken, Task<AutoIndexState>> _read = read
+        ?? CodebaseMemoryAutoIndex.ReadAsync;
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Setting> _settings = new(StringComparer.Ordinal);
@@ -50,10 +50,7 @@ internal sealed class UiAutoIndex(
         {
             var setting = Of(provider);
             setting.Projects.Add(project);
-            if (
-                setting.Reading is null
-                && (setting.ReadAt is not { } at || _clock.GetUtcNow() - at >= Lifetime)
-            )
+            if (setting.Reading is null && (setting.ReadAt is not { } at || _clock.GetUtcNow() - at >= Lifetime))
             {
                 Start(setting, provider);
             }

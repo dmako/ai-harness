@@ -36,8 +36,7 @@ public static class FileEditor
             FileSystemInfo item = Directory.Exists(root) ? new DirectoryInfo(root) : new FileInfo(root);
             if (item.LinkTarget is not null)
             {
-                root =
-                    item.ResolveLinkTarget(returnFinalTarget: true)?.FullName
+                root = item.ResolveLinkTarget(returnFinalTarget: true)?.FullName
                     ?? throw new IOException("Cannot resolve link: " + root);
             }
         }

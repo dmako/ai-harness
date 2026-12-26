@@ -5,7 +5,8 @@ namespace Harness.Infrastructure.Architecture.PackageFeeds;
 
 /// <summary>
 /// harness doctor's 'package-sources' check (TASK-0141): whether the package sources the repository's NuGet
-/// configuration names can be read for newer versions and vulnerabilities, and how to fix one that cannot.
+/// configuration names can be read for newer versions and vulnerabilities, and how to fix one that cannot; also
+/// whether package source mapping leaves packages the projects reference without a source (TASK-0316).
 /// </summary>
 public static class PackageSourcesCheck
 {
@@ -26,13 +27,59 @@ public static class PackageSourcesCheck
         }
 
         var settings = NuGetSettings.Load(root, userFile);
-        var read = settings.Sources.Where(source => source.Enabled).ToArray();
-        var problems = await PackageMetadata
-            .For(globalConfigurationPath, http)
-            .CheckSourcesAsync(settings, token)
-            .ConfigureAwait(false);
-        return Health(read.Select(source => source.Key).ToArray(), problems);
+        var read = settings.Sources.Where(source => source.Enabled).Select(source => source.Key).ToArray();
+        List<PackageSourceProblem> problems = [];
+        if (settings.Mapping.Count > 0)
+        {
+            var packages = Referenced(root);
+            if (PackageSourceProblem.Unmapped(settings, packages) is { } unmapped)
+            {
+                problems.Add(unmapped);
+            }
+
+            read = Mapped(settings, packages);
+        }
+
+        problems.AddRange(
+            await PackageMetadata
+                .For(globalConfigurationPath, http)
+                .CheckSourcesAsync(settings, token)
+                .ConfigureAwait(false)
+        );
+        return Health(read, problems);
     }
+
+    /// <summary>The ids the repository's projects reference directly; none when they cannot be read.</summary>
+    private static string[] Referenced(string root)
+    {
+        try
+        {
+            return [.. PackageReferences.Direct(root).Select(package => package.Id)];
+        }
+        catch (Exception error)
+            when (Workspaces.WorkspaceEvidenceReader.ReadError(error) || error is InvalidOperationException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// The enabled sources package source mapping lets a referenced package come from (without a referenced package,
+    /// those it names).
+    /// </summary>
+    private static string[] Mapped(NuGetSettings settings, string[] packages) =>
+        [
+            .. settings
+                .Sources.Where(source =>
+                    source.Enabled
+                    && (
+                        packages.Length is 0
+                            ? settings.Mapping.ContainsKey(source.Key)
+                            : packages.Any(id => settings.SourcesFor(id).Contains(source))
+                    )
+                )
+                .Select(source => source.Key),
+        ];
 
     /// <summary>The check from what reading the sources gave.</summary>
     public static HealthCheck Health(IReadOnlyList<string> sources, IReadOnlyList<PackageSourceProblem> problems)
@@ -50,14 +97,26 @@ public static class PackageSourcesCheck
             );
         }
 
-        return new(
-            Name,
-            "warn",
-            "package metadata cannot be read from "
-                + string.Join("; ", problems.Select(problem => problem.Text))
-                + "; Architecture shows no upgrades or vulnerabilities from it",
-            Fixes(problems)
-        );
+        return new(Name, "warn", Warning(problems), Fixes(problems));
+    }
+
+    /// <summary>What Architecture cannot show and why: packages without a source, then sources that cannot be read.</summary>
+    private static string Warning(IReadOnlyList<PackageSourceProblem> problems)
+    {
+        var unread = problems.Where(problem => !problem.IsMapping).Select(problem => problem.Text).ToArray();
+        var parts = problems
+            .Where(problem => problem.IsMapping)
+            .Select(problem => problem.Text + "; Architecture shows no upgrades or vulnerabilities for them");
+        if (unread.Length > 0)
+        {
+            parts = parts.Append(
+                "package metadata cannot be read from "
+                    + string.Join("; ", unread)
+                    + "; Architecture shows no upgrades or vulnerabilities from it"
+            );
+        }
+
+        return string.Join("; ", parts);
     }
 
     /// <summary>Each source's fix on its own line, named when there are several.</summary>

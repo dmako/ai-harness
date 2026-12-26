@@ -11,7 +11,12 @@ namespace Harness.Ui.ViewModels;
 /// <summary>This page's settings kept for its user: the theme and the view a project opens on (app.js store).</summary>
 public static class PageSettings
 {
-    public static readonly IReadOnlyList<Choice> Themes = [new("system", "System"), new("light", "Light"), new("dark", "Dark")];
+    public static readonly IReadOnlyList<Choice> Themes =
+    [
+        new("system", "System"),
+        new("light", "Light"),
+        new("dark", "Dark"),
+    ];
 
     /// <summary>Applies the stored theme to the application (System follows the operating system).</summary>
     public static void ApplyTheme(IPreferences preferences)
@@ -29,7 +34,9 @@ public static class PageSettings
 
     /// <summary>The view a project opens on from the sidebar (Overview unless chosen).</summary>
     public static string ProjectView(IPreferences preferences) =>
-        preferences.Get("projectView") is { Length: > 0 } view && Route.ProjectViews.Any(v => v.View == view) ? view : "overview";
+        preferences.Get("projectView") is { Length: > 0 } view && Route.ProjectViews.Any(v => v.View == view)
+            ? view
+            : "overview";
 }
 
 /// <summary>An SCM connection as Machine lists it (app.js scmConnections row).</summary>
@@ -97,7 +104,13 @@ public sealed partial class ScmRow(ScmEntry entry) : ObservableObject
     }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(TestLine), nameof(TestOk), nameof(TestFailed), nameof(TestHint), nameof(HasTestHint))]
+    [NotifyPropertyChangedFor(
+        nameof(TestLine),
+        nameof(TestOk),
+        nameof(TestFailed),
+        nameof(TestHint),
+        nameof(HasTestHint)
+    )]
     public partial ScmTest? Test { get; set; } = entry.LastTest;
 
     [ObservableProperty]
@@ -120,7 +133,10 @@ public sealed partial class ScmRow(ScmEntry entry) : ObservableObject
             }
             if (t.Ok)
             {
-                return "Connected" + (t.Version is { Length: > 0 } v ? $" to version {v}" : "") + (t.User is { Length: > 0 } u ? $" as {u}" : "") + ".";
+                return "Connected"
+                    + (t.Version is { Length: > 0 } v ? $" to version {v}" : "")
+                    + (t.User is { Length: > 0 } u ? $" as {u}" : "")
+                    + ".";
             }
             var failure = t.Failure is { } f ? Failures.GetValueOrDefault(f, "Failed") : "Failed";
             return t.Message is { Length: > 0 } m ? $"{failure}: {m}" : failure;
@@ -136,7 +152,12 @@ public sealed partial class ScmRow(ScmEntry entry) : ObservableObject
 /// <summary>The SCM server types and their names.</summary>
 public static class ScmTypes
 {
-    public static readonly IReadOnlyList<Choice> All = [new("gitlab", "GitLab"), new("forgejo", "Forgejo"), new("github", "GitHub")];
+    public static readonly IReadOnlyList<Choice> All =
+    [
+        new("gitlab", "GitLab"),
+        new("forgejo", "Forgejo"),
+        new("github", "GitHub"),
+    ];
 
     public static string Label(string type) => All.FirstOrDefault(c => c.Value == type)?.Label ?? type;
 }
@@ -144,9 +165,10 @@ public static class ScmTypes
 /// <summary>A shared provider server: its solution, state, detail and actions.</summary>
 public sealed record SharedServerRow(SharedServer Server)
 {
-    public string Solution => Server.ProjectName is { Length: > 0 } name
-        ? name
-        : Path.GetFileName(Server.Root.Replace('\\', '/').TrimEnd('/'));
+    public string Solution =>
+        Server.ProjectName is { Length: > 0 } name
+            ? name
+            : Path.GetFileName(Server.Root.Replace('\\', '/').TrimEnd('/'));
     public string Href => Server.ProjectId is { } id ? Route.ProjectHref(id, "agents", "tools") : "";
     public bool HasProject => Server.ProjectId is not null;
     public string StateWord => (Server.Summary ?? Server.State ?? "").Split(", ")[0];
@@ -237,7 +259,8 @@ public sealed partial class MachinePage : PageViewModel
     public TelemetrySection Telemetry { get; }
     public SharedServerSection Servers { get; }
     public static IReadOnlyList<Choice> Themes => PageSettings.Themes;
-    public IReadOnlyList<Choice> ProjectViews { get; } = [.. Route.ProjectViews.Select(v => new Choice(v.View, v.Label))];
+    public IReadOnlyList<Choice> ProjectViews { get; } =
+    [.. Route.ProjectViews.Select(v => new Choice(v.View, v.Label))];
 
     [ObservableProperty]
     public partial Choice Theme { get; set; }
@@ -273,7 +296,8 @@ public sealed partial class MachinePage : PageViewModel
 }
 
 /// <summary>Where the machine's state lives and the build (GET /api/machine); Telemetry shows its opt-in.</summary>
-public sealed partial class MachineState(UiServices services) : SectionViewModel("State", null, ["registry", "workspaces"])
+public sealed partial class MachineState(UiServices services)
+    : SectionViewModel("State", null, ["registry", "workspaces"])
 {
     [ObservableProperty]
     public partial MachineInfo? Machine { get; private set; }
@@ -289,7 +313,9 @@ public sealed partial class MachineState(UiServices services) : SectionViewModel
         Machine = m;
         var global = m.Paths.Global;
         string Inside(string? path) =>
-            path is { Length: > 0 } p && p.StartsWith(global, StringComparison.Ordinal) && p.Length > global.Length ? p[(global.Length + 1)..] : path ?? "";
+            path is { Length: > 0 } p && p.StartsWith(global, StringComparison.Ordinal) && p.Length > global.Length
+                ? p[(global.Length + 1)..]
+                : path ?? "";
         Lists.Sync(
             Paths,
             new[]
@@ -420,7 +446,12 @@ public sealed partial class UpdateSection(UiServices services) : SectionViewMode
             }
             var line =
                 (
-                    DateTimeOffset.TryParse(info.Published, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var date)
+                    DateTimeOffset.TryParse(
+                        info.Published,
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.AssumeUniversal,
+                        out var date
+                    )
                         ? $"Published {date.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture)} · "
                         : ""
                 ) + $"you have {info.Current}";
@@ -442,7 +473,19 @@ public sealed partial class UpdateSection(UiServices services) : SectionViewMode
 
     /// <summary>What the update did and that harness ui must be restarted; null until it ran.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanApply), nameof(Heading), nameof(IsUpToDate), nameof(StatusIcon), nameof(ShowBanner), nameof(BannerTitle), nameof(BannerLine), nameof(Notes), nameof(HasNotes), nameof(CanCheck), nameof(ShowsCheck))]
+    [NotifyPropertyChangedFor(
+        nameof(CanApply),
+        nameof(Heading),
+        nameof(IsUpToDate),
+        nameof(StatusIcon),
+        nameof(ShowBanner),
+        nameof(BannerTitle),
+        nameof(BannerLine),
+        nameof(Notes),
+        nameof(HasNotes),
+        nameof(CanCheck),
+        nameof(ShowsCheck)
+    )]
     public partial string? Applied { get; private set; }
 
     public bool Available => Info?.Newer is true;
@@ -547,9 +590,21 @@ public sealed partial class BoardDefaultsSection(UiServices services) : SectionV
     private bool _applying;
 
     public IReadOnlyList<Choice> Sorts { get; } =
-        [new("priority", "Priority"), new("id", "Id"), new("name", "Name"), new("created", "Created"), new("changed", "Last changed")];
+    [
+        new("priority", "Priority"),
+        new("id", "Id"),
+        new("name", "Name"),
+        new("created", "Created"),
+        new("changed", "Last changed"),
+    ];
 
-    public IReadOnlyList<Choice> Ages { get; } = [.. new[] { 1, 3, 7, 14 }.Select(n => new Choice(n.ToString(System.Globalization.CultureInfo.InvariantCulture), Shell.Plural(n, "day")))];
+    public IReadOnlyList<Choice> Ages { get; } =
+    [
+        .. new[] { 1, 3, 7, 14 }.Select(n => new Choice(
+            n.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            Shell.Plural(n, "day")
+        )),
+    ];
 
     [ObservableProperty]
     public partial Choice? Sort { get; set; }
@@ -557,7 +612,8 @@ public sealed partial class BoardDefaultsSection(UiServices services) : SectionV
     [ObservableProperty]
     public partial Choice? Age { get; set; }
 
-    protected override async Task LoadCoreAsync(CancellationToken token) => Show((await services.Api.BoardDefaultsAsync(token)).Defaults);
+    protected override async Task LoadCoreAsync(CancellationToken token) =>
+        Show((await services.Api.BoardDefaultsAsync(token)).Defaults);
 
     partial void OnSortChanged(Choice? value)
     {
@@ -571,7 +627,12 @@ public sealed partial class BoardDefaultsSection(UiServices services) : SectionV
     {
         if (!_applying && value is not null)
         {
-            _ = SaveAsync(new BoardDefaultsChange { HideDoneDays = int.Parse(value.Value, System.Globalization.CultureInfo.InvariantCulture) });
+            _ = SaveAsync(
+                new BoardDefaultsChange
+                {
+                    HideDoneDays = int.Parse(value.Value, System.Globalization.CultureInfo.InvariantCulture),
+                }
+            );
         }
     }
 
@@ -579,7 +640,9 @@ public sealed partial class BoardDefaultsSection(UiServices services) : SectionV
     {
         _applying = true;
         Sort = Sorts.FirstOrDefault(c => c.Value == defaults.Sort);
-        Age = Ages.FirstOrDefault(c => c.Value == defaults.HideDoneDays.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Age = Ages.FirstOrDefault(c =>
+            c.Value == defaults.HideDoneDays.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        );
         _applying = false;
     }
 
@@ -621,7 +684,15 @@ public sealed partial class ScmSection(UiServices services) : SectionViewModel("
         row.Testing = true;
         try
         {
-            row.Test = await services.Api.TestScmAsync(new ScmForm { Name = row.Entry.Name, Type = "", Address = "" }, CancellationToken.None);
+            row.Test = await services.Api.TestScmAsync(
+                new ScmForm
+                {
+                    Name = row.Entry.Name,
+                    Type = "",
+                    Address = "",
+                },
+                CancellationToken.None
+            );
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
@@ -658,7 +729,8 @@ public sealed partial class ScmSection(UiServices services) : SectionViewModel("
         {
             Title = $"Remove SCM {row.Entry.Name}?",
             Sub = row.Entry.Address,
-            Message = "• Its token is deleted from this machine.\n• Projects on this server lose the merge request tools until it is added again.",
+            Message =
+                "• Its token is deleted from this machine.\n• Projects on this server lose the merge request tools until it is added again.",
             AcceptLabel = "Remove",
             Danger = true,
             Trash = true,
@@ -710,7 +782,10 @@ public sealed partial class ScmFormDialog : FormDialog<bool>
 
     public static IReadOnlyList<Choice> Types => ScmTypes.All;
     public bool Editing => _entry is not null;
-    public string TokenHint => Editing ? "Leave empty to keep the stored token." : "A personal or project access token with API access (GitLab: api; GitHub: pull requests read and write).";
+    public string TokenHint =>
+        Editing
+            ? "Leave empty to keep the stored token."
+            : "A personal or project access token with API access (GitLab: api; GitHub: pull requests read and write).";
     public string TokenPlaceholder => Editing ? "(unchanged)" : "";
     public ObservableCollection<LineItem> Aliases { get; }
 
@@ -748,7 +823,15 @@ public sealed partial class ScmFormDialog : FormDialog<bool>
         {
             var test = await _services.Api.TestScmAsync(Form(), CancellationToken.None);
             TestOk = test.Ok;
-            TestLine = new ScmRow(new ScmEntry { Name = Name, Type = Type?.Value ?? "", Address = Address, LastTest = test }).TestLine;
+            TestLine = new ScmRow(
+                new ScmEntry
+                {
+                    Name = Name,
+                    Type = Type?.Value ?? "",
+                    Address = Address,
+                    LastTest = test,
+                }
+            ).TestLine;
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
@@ -789,7 +872,14 @@ public sealed partial class ScmFormDialog : FormDialog<bool>
         return true;
     }
 
-    private ScmForm Form() => new() { Name = _entry?.Name ?? Name.Trim(), Type = Type?.Value ?? "", Address = Address.Trim(), Token = Token.Trim() };
+    private ScmForm Form() =>
+        new()
+        {
+            Name = _entry?.Name ?? Name.Trim(),
+            Type = Type?.Value ?? "",
+            Address = Address.Trim(),
+            Token = Token.Trim(),
+        };
 }
 
 /// <summary>The developer telemetry opt-in as a switch (app.js telemetryCard): on asks for the collector's endpoint.</summary>
@@ -845,7 +935,8 @@ public sealed partial class TelemetrySection : ObservableObject
     }
 
     public string SaveLabel => Enabled ? "Save" : "Turn on";
-    public string TokenPlaceholder => State?.Endpoint is { Length: > 0 } ? "(unchanged)" : "if the collector asks for one";
+    public string TokenPlaceholder =>
+        State?.Endpoint is { Length: > 0 } ? "(unchanged)" : "if the collector asks for one";
     public bool CanChange => Enabled && !Editing;
 
     /// <summary>The switch: on opens the form, off stops sending.</summary>
@@ -880,7 +971,15 @@ public sealed partial class TelemetrySection : ObservableObject
     }
 
     [RelayCommand]
-    private Task SaveAsync() => SendAsync(new TelemetryChange { Enabled = true, Endpoint = Endpoint.Trim(), Token = Token });
+    private Task SaveAsync() =>
+        SendAsync(
+            new TelemetryChange
+            {
+                Enabled = true,
+                Endpoint = Endpoint.Trim(),
+                Token = Token,
+            }
+        );
 
     private async Task SendAsync(TelemetryChange change)
     {
@@ -899,7 +998,17 @@ public sealed partial class TelemetrySection : ObservableObject
 
     private void Notify()
     {
-        foreach (var name in new[] { nameof(Enabled), nameof(Heading), nameof(Note), nameof(SaveLabel), nameof(TokenPlaceholder), nameof(CanChange) })
+        foreach (
+            var name in new[]
+            {
+                nameof(Enabled),
+                nameof(Heading),
+                nameof(Note),
+                nameof(SaveLabel),
+                nameof(TokenPlaceholder),
+                nameof(CanChange),
+            }
+        )
         {
             OnPropertyChanged(name);
         }
@@ -916,9 +1025,7 @@ public sealed partial class SharedServerSection(UiServices services, string? pro
     public bool ForProject => ProjectId is not null;
 
     public string EmptyText =>
-        ForProject
-            ? "No shared provider server serves this project."
-            : "No C# sessions on this machine.";
+        ForProject ? "No shared provider server serves this project." : "No C# sessions on this machine.";
 
     protected override async Task LoadCoreAsync(CancellationToken token)
     {
@@ -983,7 +1090,8 @@ public sealed partial class SharedServerSection(UiServices services, string? pro
         }
 
         // a broker does not say when its server's state changes: follow the row until the start settles
-        var poll = services.Host.SessionSettle > TimeSpan.Zero ? services.Host.SessionSettle : TimeSpan.FromMilliseconds(50);
+        var poll =
+            services.Host.SessionSettle > TimeSpan.Zero ? services.Host.SessionSettle : TimeSpan.FromMilliseconds(50);
         var until = DateTime.UtcNow + StartFollowed;
         while (!_disposed && DateTime.UtcNow < until)
         {
@@ -1184,7 +1292,13 @@ public sealed partial class SearchPage : PageViewModel
             .Select(k =>
             {
                 var hits = answer.Hits.Where(h => h.Kind == k.Kind).Select(h => new HitRow(h)).ToArray();
-                return new HitGroup(k.Label, hits.Length >= answer.PerKind ? $"{hits.Length}+" : hits.Length.ToString(System.Globalization.CultureInfo.InvariantCulture), hits);
+                return new HitGroup(
+                    k.Label,
+                    hits.Length >= answer.PerKind
+                        ? $"{hits.Length}+"
+                        : hits.Length.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    hits
+                );
             })
             .ToArray();
         Groups.Clear();
@@ -1266,7 +1380,8 @@ public sealed partial class DocsPage : PageViewModel
     private void Draw(string slug)
     {
         var list = _list!;
-        string Title(string doc) => list.Docs.FirstOrDefault(d => d.Name.Equals(doc, StringComparison.OrdinalIgnoreCase))?.Title ?? doc;
+        string Title(string doc) =>
+            list.Docs.FirstOrDefault(d => d.Name.Equals(doc, StringComparison.OrdinalIgnoreCase))?.Title ?? doc;
         Lists.Sync(
             Groups,
             list.Sections.GroupBy(s => s.Doc)
@@ -1279,7 +1394,10 @@ public sealed partial class DocsPage : PageViewModel
         );
         var at = list.Sections.ToList().FindIndex(s => s.Slug == slug);
         Previous = at > 0 ? new DocLink(list.Sections[at - 1].Slug, list.Sections[at - 1].Title, false) : null;
-        Next = at >= 0 && at < list.Sections.Count - 1 ? new DocLink(list.Sections[at + 1].Slug, list.Sections[at + 1].Title, false) : null;
+        Next =
+            at >= 0 && at < list.Sections.Count - 1
+                ? new DocLink(list.Sections[at + 1].Slug, list.Sections[at + 1].Title, false)
+                : null;
     }
 }
 
@@ -1419,7 +1537,14 @@ public sealed partial class MachineToolRow(ToolEntry entry) : ObservableObject
 
     /// <summary>The newest stable version of the pinned package above the configured one; null when there is none.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(PinLine), nameof(CanUpdate), nameof(ShowsUpdate), nameof(UpdateLabel), nameof(ReleaseFix), nameof(HasReleaseFix))]
+    [NotifyPropertyChangedFor(
+        nameof(PinLine),
+        nameof(CanUpdate),
+        nameof(ShowsUpdate),
+        nameof(UpdateLabel),
+        nameof(ReleaseFix),
+        nameof(HasReleaseFix)
+    )]
     public partial string? Latest { get; set; }
 
     /// <summary>
@@ -1492,7 +1617,8 @@ public sealed partial class MachineToolRow(ToolEntry entry) : ObservableObject
 /// install it). Not using one is a choice, so none of those is shown as a warning; a broken one (still configured,
 /// but it cannot run: a removed pack) is, with what to do instead and a button that turns it off.
 /// </summary>
-public sealed partial class MachineToolsSection(UiServices services) : SectionViewModel("Agents and providers", null, [])
+public sealed partial class MachineToolsSection(UiServices services)
+    : SectionViewModel("Agents and providers", null, [])
 {
     public ObservableCollection<MachineToolRow> Rows { get; } = [];
 
@@ -1549,7 +1675,8 @@ public sealed partial class MachineToolsSection(UiServices services) : SectionVi
                 row.Latest = Latest(row.Entry);
             }
         }
-        catch (Exception exception) when (exception is HarnessApiException or HttpRequestException or OperationCanceledException)
+        catch (Exception exception)
+            when (exception is HarnessApiException or HttpRequestException or OperationCanceledException)
         {
             // no newer version is offered when the sources cannot be read; the rows stay as they are
         }
@@ -1574,7 +1701,12 @@ public sealed partial class MachineToolsSection(UiServices services) : SectionVi
     private static int Compare(string left, string right)
     {
         static long[] Numbers(string text) =>
-            [.. text.Split('-', 2)[0].Split('+', 2)[0].Split('.').Select(part => long.TryParse(part, out var n) ? n : 0)];
+            [
+                .. text.Split('-', 2)[0]
+                    .Split('+', 2)[0]
+                    .Split('.')
+                    .Select(part => long.TryParse(part, out var n) ? n : 0),
+            ];
         var (a, b) = (Numbers(left), Numbers(right));
         for (var i = 0; i < Math.Max(a.Length, b.Length); i++)
         {
@@ -1595,7 +1727,12 @@ public sealed partial class MachineToolsSection(UiServices services) : SectionVi
             tools,
             t => t.Name,
             r => r.Entry.Name,
-            t => new MachineToolRow(t) { Released = Released(t), Latest = Latest(t), RestartOffered = t.Name == restart },
+            t => new MachineToolRow(t)
+            {
+                Released = Released(t),
+                Latest = Latest(t),
+                RestartOffered = t.Name == restart,
+            },
             (r, t) =>
             {
                 r.Update(t);

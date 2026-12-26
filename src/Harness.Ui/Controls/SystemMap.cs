@@ -39,11 +39,15 @@ public sealed record SystemLine(string From, string To, string Style, string Tip
 /// </summary>
 public sealed class SystemMap : Panel, IPausedWhileHidden
 {
-    public static readonly StyledProperty<IReadOnlyList<SystemColumn>?> ColumnsProperty =
-        AvaloniaProperty.Register<SystemMap, IReadOnlyList<SystemColumn>?>(nameof(Columns));
+    public static readonly StyledProperty<IReadOnlyList<SystemColumn>?> ColumnsProperty = AvaloniaProperty.Register<
+        SystemMap,
+        IReadOnlyList<SystemColumn>?
+    >(nameof(Columns));
 
-    public static readonly StyledProperty<IReadOnlyList<SystemLine>?> LinesProperty =
-        AvaloniaProperty.Register<SystemMap, IReadOnlyList<SystemLine>?>(nameof(Lines));
+    public static readonly StyledProperty<IReadOnlyList<SystemLine>?> LinesProperty = AvaloniaProperty.Register<
+        SystemMap,
+        IReadOnlyList<SystemLine>?
+    >(nameof(Lines));
 
     public static readonly StyledProperty<string?> SelectedProperty = AvaloniaProperty.Register<SystemMap, string?>(
         nameof(Selected),
@@ -172,13 +176,23 @@ public sealed class SystemMap : Panel, IPausedWhileHidden
             for (var i = 0; i < columns.Count; i++)
             {
                 grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-                var stack = new StackPanel { Spacing = 12, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+                var stack = new StackPanel
+                {
+                    Spacing = 12,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                };
                 foreach (var node in columns[i].Nodes)
                 {
                     stack.Children.Add(Node(node));
                 }
                 var column = new DockPanel();
-                var label = new TextBlock { Text = columns[i].Label.ToUpperInvariant(), Classes = { "syslabel" }, HorizontalAlignment = HorizontalAlignment.Center };
+                var label = new TextBlock
+                {
+                    Text = columns[i].Label.ToUpperInvariant(),
+                    Classes = { "syslabel" },
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                };
                 DockPanel.SetDock(label, Dock.Top);
                 column.Children.Add(label);
                 column.Children.Add(stack);
@@ -195,13 +209,24 @@ public sealed class SystemMap : Panel, IPausedWhileHidden
             var rows = new StackPanel { Spacing = 24 };
             for (var i = 0; i < columns.Count; i++)
             {
-                var nodes = new WrapPanel { ItemSpacing = 14, LineSpacing = 10, HorizontalAlignment = HorizontalAlignment.Center };
+                var nodes = new WrapPanel
+                {
+                    ItemSpacing = 14,
+                    LineSpacing = 10,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                };
                 foreach (var node in columns[i].Nodes)
                 {
                     nodes.Children.Add(Node(node));
                 }
                 var row = new DockPanel();
-                var label = new TextBlock { Text = columns[i].Label.ToUpperInvariant(), Classes = { "syslabel" }, Width = 84, VerticalAlignment = VerticalAlignment.Center };
+                var label = new TextBlock
+                {
+                    Text = columns[i].Label.ToUpperInvariant(),
+                    Classes = { "syslabel" },
+                    Width = 84,
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
                 DockPanel.SetDock(label, Dock.Left);
                 row.Children.Add(label);
                 row.Children.Add(nodes);
@@ -219,23 +244,57 @@ public sealed class SystemMap : Panel, IPausedWhileHidden
     private Button Node(SystemCard node)
     {
         var body = new StackPanel { Spacing = 4 };
-        body.Children.Add(new TextBlock { Text = node.Name, Classes = { "sysname" }, TextWrapping = TextWrapping.Wrap });
+        body.Children.Add(
+            new TextBlock
+            {
+                Text = node.Name,
+                Classes = { "sysname" },
+                TextWrapping = TextWrapping.Wrap,
+            }
+        );
         var meta = new DockPanel();
         if (node.Mark is { Length: > 0 } mark)
         {
-            var badge = new Border { Classes = { "language-mark", "small" }, Child = new TextBlock { Text = mark }, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            var badge = new Border
+            {
+                Classes = { "language-mark", "small" },
+                Child = new TextBlock { Text = mark },
+                Margin = new Thickness(8, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+            };
             DockPanel.SetDock(badge, Dock.Right);
             meta.Children.Add(badge);
         }
-        meta.Children.Add(new TextBlock { Text = node.Meta, Classes = { "sysmeta" }, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
+        meta.Children.Add(
+            new TextBlock
+            {
+                Text = node.Meta,
+                Classes = { "sysmeta" },
+                TextWrapping = TextWrapping.Wrap,
+                VerticalAlignment = VerticalAlignment.Center,
+            }
+        );
         body.Children.Add(meta);
         if (node.Hub)
         {
-            body.Children.Add(new TextBlock { Text = "every other service calls it", Classes = { "syshub" }, TextWrapping = TextWrapping.Wrap });
+            body.Children.Add(
+                new TextBlock
+                {
+                    Text = "every other service calls it",
+                    Classes = { "syshub" },
+                    TextWrapping = TextWrapping.Wrap,
+                }
+            );
         }
         if (node.Databases is { Count: > 0 } databases)
         {
-            body.Children.Add(new Border { Classes = { "sysdbhead" }, Child = new TextBlock { Text = "DATABASES" } });
+            body.Children.Add(
+                new Border
+                {
+                    Classes = { "sysdbhead" },
+                    Child = new TextBlock { Text = "DATABASES" },
+                }
+            );
             var chips = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
             foreach (var database in databases)
             {
@@ -246,7 +305,12 @@ public sealed class SystemMap : Panel, IPausedWhileHidden
         // its outline (style.css .anode.sys-*): a 1 px line with its kind's colour (service, front-end, outside,
         // broker) as its 3 px left edge
         var card = new NodeFrame { Child = body };
-        var button = new Button { Content = card, Classes = { "syscard", "sys-" + node.Kind }, Tag = node.Id };
+        var button = new Button
+        {
+            Content = card,
+            Classes = { "syscard", "sys-" + node.Kind },
+            Tag = node.Id,
+        };
         button.Classes.Set("hub", node.Hub);
         ToolTip.SetTip(button, node.Tip);
         Avalonia.Automation.AutomationProperties.SetName(button, node.Name);
@@ -279,10 +343,24 @@ public sealed class SystemMap : Panel, IPausedWhileHidden
         row.Children.Add(new Border { Classes = { "dbicon" }, VerticalAlignment = VerticalAlignment.Center });
         if (name is not null)
         {
-            row.Children.Add(new TextBlock { Text = name, Classes = { "dbname" }, VerticalAlignment = VerticalAlignment.Center });
+            row.Children.Add(
+                new TextBlock
+                {
+                    Text = name,
+                    Classes = { "dbname" },
+                    VerticalAlignment = VerticalAlignment.Center,
+                }
+            );
             if (perTenant)
             {
-                row.Children.Add(new TextBlock { Text = "per tenant", Classes = { "dbnote" }, VerticalAlignment = VerticalAlignment.Center });
+                row.Children.Add(
+                    new TextBlock
+                    {
+                        Text = "per tenant",
+                        Classes = { "dbnote" },
+                        VerticalAlignment = VerticalAlignment.Center,
+                    }
+                );
             }
         }
         var chip = new Border { Classes = { "dbchip" }, Child = row };
@@ -309,14 +387,21 @@ public sealed class SystemMap : Panel, IPausedWhileHidden
     {
         var selected = Selected;
         var lines = Lines ?? [];
-        var outs = selected is null ? [] : lines.Where(l => l.From == selected).Select(l => l.To).ToHashSet(StringComparer.Ordinal);
-        var ins = selected is null ? [] : lines.Where(l => l.To == selected).Select(l => l.From).ToHashSet(StringComparer.Ordinal);
+        var outs = selected is null
+            ? []
+            : lines.Where(l => l.From == selected).Select(l => l.To).ToHashSet(StringComparer.Ordinal);
+        var ins = selected is null
+            ? []
+            : lines.Where(l => l.To == selected).Select(l => l.From).ToHashSet(StringComparer.Ordinal);
         foreach (var (id, button) in _nodes)
         {
             button.Classes.Set("sel", id == selected);
             button.Classes.Set("rel-out", outs.Contains(id));
             button.Classes.Set("rel-in", ins.Contains(id));
-            button.Classes.Set("dim", selected is not null && id != selected && !outs.Contains(id) && !ins.Contains(id));
+            button.Classes.Set(
+                "dim",
+                selected is not null && id != selected && !outs.Contains(id) && !ins.Contains(id)
+            );
         }
         var focus = selected ?? _hover;
         var flowing = focus is not null && lines.Any(l => l.From == focus || l.To == focus) && VisualRoot is not null;
@@ -406,7 +491,12 @@ public sealed class SystemMap : Panel, IPausedWhileHidden
         var drawn = new List<(SystemLine, Pen, bool, bool)>();
         foreach (var line in Lines ?? [])
         {
-            if (!_nodes.TryGetValue(line.From, out var from) || !_nodes.TryGetValue(line.To, out var to) || !from.IsVisible || !to.IsVisible)
+            if (
+                !_nodes.TryGetValue(line.From, out var from)
+                || !_nodes.TryGetValue(line.To, out var to)
+                || !from.IsVisible
+                || !to.IsVisible
+            )
             {
                 continue;
             }
@@ -509,7 +599,10 @@ public sealed class SystemMap : Panel, IPausedWhileHidden
 /// </summary>
 public sealed class SystemLegend : WrapPanel
 {
-    public static readonly StyledProperty<IReadOnlyList<string>?> KindsProperty = AvaloniaProperty.Register<SystemLegend, IReadOnlyList<string>?>(nameof(Kinds));
+    public static readonly StyledProperty<IReadOnlyList<string>?> KindsProperty = AvaloniaProperty.Register<
+        SystemLegend,
+        IReadOnlyList<string>?
+    >(nameof(Kinds));
 
     public SystemLegend()
     {
@@ -539,7 +632,9 @@ public sealed class SystemLegend : WrapPanel
         Children.Clear();
         foreach (var kind in Kinds ?? [])
         {
-            Children.Add(Entry(new LineSample { StyleKind = kind, VerticalAlignment = VerticalAlignment.Center }, Label(kind)));
+            Children.Add(
+                Entry(new LineSample { StyleKind = kind, VerticalAlignment = VerticalAlignment.Center }, Label(kind))
+            );
         }
         Children.Add(Entry(SystemMap.DatabaseChip(null, false), "database"));
         Children.Add(Entry(SystemMap.DatabaseChip(null, true), "one database per tenant"));
@@ -557,7 +652,14 @@ public sealed class SystemLegend : WrapPanel
     {
         var entry = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         entry.Children.Add(mark);
-        entry.Children.Add(new TextBlock { Text = text, Classes = { "syslegend" }, VerticalAlignment = VerticalAlignment.Center });
+        entry.Children.Add(
+            new TextBlock
+            {
+                Text = text,
+                Classes = { "syslegend" },
+                VerticalAlignment = VerticalAlignment.Center,
+            }
+        );
         return entry;
     }
 }
@@ -565,7 +667,10 @@ public sealed class SystemLegend : WrapPanel
 /// <summary>A line sample of a call kind for the legend (app.js .syslegend): 28 × 10, the kind's colour and dashes.</summary>
 public sealed class LineSample : Chart
 {
-    public static readonly StyledProperty<string> StyleKindProperty = AvaloniaProperty.Register<LineSample, string>(nameof(StyleKind), "grpc");
+    public static readonly StyledProperty<string> StyleKindProperty = AvaloniaProperty.Register<LineSample, string>(
+        nameof(StyleKind),
+        "grpc"
+    );
 
     static LineSample() => AffectsRender<LineSample>(StyleKindProperty);
 
@@ -581,7 +686,11 @@ public sealed class LineSample : Chart
     {
         const double Width = 2.2;
         var dashes = SystemMap.Dashes(StyleKind);
-        var pen = new Pen(Brush(SystemMap.Tone(StyleKind)), Width, dashes is null ? null : new DashStyle(dashes.Select(d => d / Width), 0));
+        var pen = new Pen(
+            Brush(SystemMap.Tone(StyleKind)),
+            Width,
+            dashes is null ? null : new DashStyle(dashes.Select(d => d / Width), 0)
+        );
         context.DrawLine(pen, new Point(1, 5), new Point(27, 5));
     }
 }

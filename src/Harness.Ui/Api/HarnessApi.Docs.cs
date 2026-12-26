@@ -4,5 +4,6 @@ namespace Harness.Ui.Api;
 public sealed partial class HarnessApi
 {
     /// <summary>The documents and their sections (GET /api/docs).</summary>
-    public Task<DocList> DocsAsync(CancellationToken token) => GetAsync("api/docs", UiJsonContext.Default.DocList, token);
+    public Task<DocList> DocsAsync(CancellationToken token) =>
+        GetAsync("api/docs", UiJsonContext.Default.DocList, token);
 }

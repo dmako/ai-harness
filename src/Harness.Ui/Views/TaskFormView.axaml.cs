@@ -42,7 +42,10 @@ public sealed partial class TaskFormView : UserControl
         Dispatcher.UIThread.Post(
             () =>
             {
-                var field = CriteriaField.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(t => ReferenceEquals(t.DataContext, line));
+                var field = CriteriaField
+                    .GetVisualDescendants()
+                    .OfType<TextBox>()
+                    .FirstOrDefault(t => ReferenceEquals(t.DataContext, line));
                 field?.Focus(NavigationMethod.Tab);
                 field?.CaretIndex = field.Text?.Length ?? 0;
             },

@@ -12,45 +12,62 @@ public static class PreviewData
     private static readonly HttpClient Client = new(new PreviewApiHandler()) { BaseAddress = Address };
 
     // Every preview has its own preferences, dialogs and live-update registrations.
-    private static UiServices Services => new(
-        new HarnessApi(Client),
-        new UiHostContext
+    private static UiServices Services =>
+        new(
+            new HarnessApi(Client),
+            new UiHostContext
+            {
+                Server = Address,
+                Navigation = new InMemoryNavigation(),
+                Preferences = new InMemoryPreferences(),
+            }
+        );
+
+    private static ProjectInfo Project =>
+        new()
         {
-            Server = Address,
-            Navigation = new InMemoryNavigation(),
-            Preferences = new InMemoryPreferences(),
-        }
-    );
+            Id = "prj_fixture",
+            Title = "Fixture project",
+            Root = "/home/example/fixture",
+            Live = new ProjectLive
+            {
+                State = "ok",
+                PendingProposals = 1,
+                PendingArchProposals = 0,
+                PendingTaskProposals = 1,
+                PendingBlueprintProposals = 0,
+                RemovedFromProject = 0,
+                ChecksFailed = 0,
+                ChecksWarned = 0,
+                Branch = "main",
+                Commit = "1234567",
+            },
+        };
 
-    private static ProjectInfo Project => new()
-    {
-        Id = "prj_fixture",
-        Title = "Fixture project",
-        Root = "/home/example/fixture",
-        Live = new ProjectLive
+    private static WorkspaceInfo Workspace =>
+        new()
         {
-            State = "ok", PendingProposals = 1, PendingArchProposals = 0, PendingTaskProposals = 1,
-            PendingBlueprintProposals = 0, RemovedFromProject = 0, ChecksFailed = 0, ChecksWarned = 0,
-            Branch = "main", Commit = "1234567",
-        },
-    };
+            Id = "ws_fixture",
+            Name = "example",
+            Title = "Example workspace",
+            Members =
+            [
+                new WorkspaceMember { ProjectId = "prj_fixture", Project = "fixture" },
+                new WorkspaceMember { ProjectId = "prj_api", Project = "api" },
+                new WorkspaceMember { ProjectId = "prj_worker", Project = "worker" },
+                new WorkspaceMember { ProjectId = "prj_core", Project = "core" },
+            ],
+        };
 
-    private static WorkspaceInfo Workspace => new()
-    {
-        Id = "ws_fixture", Name = "example", Title = "Example workspace",
-        Members =
-        [
-            new WorkspaceMember { ProjectId = "prj_fixture", Project = "fixture" },
-            new WorkspaceMember { ProjectId = "prj_api", Project = "api" },
-            new WorkspaceMember { ProjectId = "prj_worker", Project = "worker" },
-            new WorkspaceMember { ProjectId = "prj_core", Project = "core" },
-        ],
-    };
-
-    private static ProjectInfo Member(string id, string name) => new()
-    {
-        Id = id, Name = name, Title = name, Root = "/home/example/" + name, Live = Project.Live,
-    };
+    private static ProjectInfo Member(string id, string name) =>
+        new()
+        {
+            Id = id,
+            Name = name,
+            Title = name,
+            Root = "/home/example/" + name,
+            Live = Project.Live,
+        };
 
     private static IReadOnlyList<ProjectInfo> Projects =>
         [Project, Member("prj_api", "Api"), Member("prj_worker", "Worker"), Member("prj_core", "Core")];
@@ -148,8 +165,7 @@ public static class PreviewData
     public static WorkspaceMembersViewModel WorkspaceMembers => new(WorkspaceContext);
     public static WorkspaceArchitectureViewModel WorkspaceArchitecture =>
         new(WorkspaceContext, Route.Parse("#/w/example/architecture"));
-    public static WorkspaceIssuesViewModel WorkspaceIssues =>
-        new(WorkspaceContext, Route.Parse("#/w/example/issues"));
+    public static WorkspaceIssuesViewModel WorkspaceIssues => new(WorkspaceContext, Route.Parse("#/w/example/issues"));
     public static WorkspaceOverviewViewModel WorkspaceOverview
     {
         get
@@ -160,18 +176,33 @@ public static class PreviewData
         }
     }
 
-    public static TaskCardViewModel TaskCard => new(
-        new BoardItem(
-            "TASK-0001", "ready", 0, "Add a useful preview", "high", "feature", "BP-010", "UI parity", "teal"
-        ),
-        "#/p/prj_fixture/work/TASK-0001"
-    );
+    public static TaskCardViewModel TaskCard =>
+        new(
+            new BoardItem(
+                "TASK-0001",
+                "ready",
+                0,
+                "Add a useful preview",
+                "high",
+                "feature",
+                "BP-010",
+                "UI parity",
+                "teal"
+            ),
+            "#/p/prj_fixture/work/TASK-0001"
+        );
 
-    private static Memory Memory => new()
-    {
-        Id = "mem_preview", Type = "decision", Content = "Keep previews independent of live project state.",
-        Scope = "project", SourceType = "user", CreatedAt = "2026-01-01T00:00:00Z", SourceRef = "Example",
-    };
+    private static Memory Memory =>
+        new()
+        {
+            Id = "mem_preview",
+            Type = "decision",
+            Content = "Keep previews independent of live project state.",
+            Scope = "project",
+            SourceType = "user",
+            CreatedAt = "2026-01-01T00:00:00Z",
+            SourceRef = "Example",
+        };
 
     public static MemoryCard MemoryCard => new(Memory, new KnowledgeActions(Services, Project.Id, []), false);
     public static MemoryGroup MemoryGroup => new("decision", [MemoryCard]);
@@ -192,10 +223,15 @@ public static class PreviewData
         {
             var board = WorkspaceContext.Board();
             board.Show(
-                [new Finding
-                {
-                    Kind = "complexity", Level = "warn", Title = "Example has many paths", Why = "Consider splitting it.",
-                }],
+                [
+                    new Finding
+                    {
+                        Kind = "complexity",
+                        Level = "warn",
+                        Title = "Example has many paths",
+                        Why = "Consider splitting it.",
+                    },
+                ],
                 null,
                 false
             );
@@ -206,12 +242,26 @@ public static class PreviewData
     public static SectionViewModel Section => Health;
     public static TaskDialog TaskDialog => new(Services, Project.Id, "TASK-0001") { Title = "TASK-0001 · Ready one" };
     public static RejectDialog Reject => new(Services, Project.Id, "task", "example") { Title = "Reject proposal" };
-    public static ArchApproveDialog ArchApprove => new(Services, Project.Id, new ArchProposal
-    {
-        Id = "arch-preview", Status = "pending", ProposedBy = "agent", ProposedAt = "2026-01-01T00:00:00Z",
-        Kind = "task", Scope = "project", Basis = "observation", Title = "Simplify the boundary",
-        Body = "Review the dependency."
-    }) { Title = "Review proposal" };
+    public static ArchApproveDialog ArchApprove =>
+        new(
+            Services,
+            Project.Id,
+            new ArchProposal
+            {
+                Id = "arch-preview",
+                Status = "pending",
+                ProposedBy = "agent",
+                ProposedAt = "2026-01-01T00:00:00Z",
+                Kind = "task",
+                Scope = "project",
+                Basis = "observation",
+                Title = "Simplify the boundary",
+                Body = "Review the dependency.",
+            }
+        )
+        {
+            Title = "Review proposal",
+        };
 
     private static UiServices DialogServices() => Services;
 
@@ -220,18 +270,29 @@ public static class PreviewData
         get
         {
             var services = DialogServices();
-            _ = TaskFormDialog.EditAsync(services, Project.Id, [], [], new TaskSummary
-            {
-                Id = "TASK-0001", Title = "Add a useful preview", Status = "ready", Goal = "Show representative data.",
-                Acceptance =
-                [
-                    new AcceptanceCriterion
-                    {
-                        Index = 1, Criterion = "The preview shows sample content", Result = "pending",
-                    },
-                ],
-                Scope = ["src/Harness.Ui"],
-            });
+            _ = TaskFormDialog.EditAsync(
+                services,
+                Project.Id,
+                [],
+                [],
+                new TaskSummary
+                {
+                    Id = "TASK-0001",
+                    Title = "Add a useful preview",
+                    Status = "ready",
+                    Goal = "Show representative data.",
+                    Acceptance =
+                    [
+                        new AcceptanceCriterion
+                        {
+                            Index = 1,
+                            Criterion = "The preview shows sample content",
+                            Result = "pending",
+                        },
+                    ],
+                    Scope = ["src/Harness.Ui"],
+                }
+            );
             return (TaskFormDialog)services.Dialogs.Current!;
         }
     }
@@ -241,11 +302,19 @@ public static class PreviewData
         get
         {
             var services = DialogServices();
-            _ = BlueprintFormDialog.EditAsync(services, Project.Id, new BlueprintInfo
-            {
-                Id = "BP-010", Title = "UI parity", Goal = "Make the UI clear and accessible.",
-                Exit = ["The key views can be previewed."], Color = "teal", Defined = true,
-            });
+            _ = BlueprintFormDialog.EditAsync(
+                services,
+                Project.Id,
+                new BlueprintInfo
+                {
+                    Id = "BP-010",
+                    Title = "UI parity",
+                    Goal = "Make the UI clear and accessible.",
+                    Exit = ["The key views can be previewed."],
+                    Color = "teal",
+                    Defined = true,
+                }
+            );
             return (BlueprintFormDialog)services.Dialogs.Current!;
         }
     }
@@ -257,8 +326,17 @@ public static class PreviewData
 #pragma warning disable CA2000 // The returned dialog retains its preview services for its lifetime.
             var services = DialogServices();
 #pragma warning restore CA2000
-            _ = RemoveBlueprintDialog.AskAsync(services, Project.Id,
-                new BlueprintInfo { Id = "BP-010", Title = "UI parity", Total = 3 }, []);
+            _ = RemoveBlueprintDialog.AskAsync(
+                services,
+                Project.Id,
+                new BlueprintInfo
+                {
+                    Id = "BP-010",
+                    Title = "UI parity",
+                    Total = 3,
+                },
+                []
+            );
             return (RemoveBlueprintDialog)services.Dialogs.Current!;
         }
     }
@@ -279,10 +357,9 @@ public static class PreviewData
         get
         {
             var service = new DialogService();
-            _ = service.ShowAsync(new ConfirmDialog
-            {
-                Title = "Confirm change", Message = "Review the change before continuing.",
-            });
+            _ = service.ShowAsync(
+                new ConfirmDialog { Title = "Confirm change", Message = "Review the change before continuing." }
+            );
             return service;
         }
     }

@@ -844,6 +844,34 @@ reference's *When a package source cannot be read* lists them. `harness
 doctor` (`package-sources`, `npm-registries`, `pub-registry`), Machine › Agents and
 providers and `package_api` give the same reason and fix.
 
+NuGet's package source mapping can leave packages without any source:
+typically the user-level `NuGet.Config` maps `*` to `nuget.org`, while the
+repository's `nuget.config` clears the sources and adds its own feed, but not
+the mapping. `dotnet restore` refuses such packages (NU1100), so harness reads
+no source the mapping excludes. Architecture › Packages says instead how many
+packages have no source, which file the mapping comes from and how to fix it,
+and `harness doctor` (`package-sources`) warns with the same text:
+
+> **12 packages have no source**
+> package source mapping in C:\Users\you\AppData\Roaming\NuGet\NuGet.Config gives
+> Acme.Core, Acme.Http, Acme.Json and 9 more no source; it names nuget.org
+> (not a source here)
+> Fix: add `<packageSourceMapping><clear /></packageSourceMapping>` to the
+> repository's nuget.config, or map the packages to one of its sources there
+
+To map them instead, add this to the repository's `nuget.config`, with the key
+of one of its sources:
+
+```xml
+<packageSourceMapping>
+  <packageSource key="your-feed"><package pattern="*" /></packageSource>
+</packageSourceMapping>
+```
+
+When the mapping is in the repository's own file, add the pattern there. A
+mapping that names a disabled source says so, with `dotnet nuget enable
+source`. Packages that are mapped to a source keep their marks.
+
 Architecture › Packages lists every package referenced directly once per
 ecosystem, with the versions its manifests use; when the repository has
 packages of several ecosystems, each row names its ecosystem under the

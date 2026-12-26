@@ -305,6 +305,176 @@ public sealed class PackageFeedTests : IDisposable
             .Be("ok");
     }
 
+    /// <summary>The user-level mapping of TASK-0316: every package from a source the repository clears.</summary>
+    private const string EverythingFromNuGetOrg = """
+        <packageSources><add key="nuget.org" value="https://api.nuget.org/v3/index.json" /></packageSources>
+        <packageSourceMapping>
+          <packageSource key="nuget.org"><package pattern="*" /></packageSource>
+        </packageSourceMapping>
+        """;
+
+    private static readonly (string, string)[] Used = [("Acme.Json", "8.0.1"), ("Acme.Http", "1.0.0")];
+
+    [Fact]
+    public async Task PackagesAUserLevelMappingLeavesWithoutASourceAreOneProblemWithTheFix()
+    {
+        var settings = Mapped(EverythingFromNuGetOrg);
+
+        var lookup = await Metadata().LookupAsync(settings, Used, PackageLookupMode.Network, Token);
+
+        lookup.Packages.Should().BeEmpty();
+        lookup.Notes.Should().BeEmpty();
+        _feed.Requests.Should().BeEmpty("a source the mapping excludes is never read");
+        var problem = lookup.Problems.Should().ContainSingle().Subject;
+        problem.Kind.Should().Be("mapping");
+        problem.Label.Should().Be("2 packages have no source");
+        problem
+            .Reason.Should()
+            .Be(
+                $"package source mapping in {UserFile} gives Acme.Http, Acme.Json no source; "
+                    + "it names nuget.org (not a source here)"
+            );
+        var own = Path.Combine(_root, "nuget.config");
+        problem
+            .Fix.Should()
+            .Be(
+                $"add <packageSourceMapping><clear /></packageSourceMapping> to {own}, or map the packages to one of "
+                    + "the sources (feed) there: <packageSourceMapping><packageSource key=\"feed\">"
+                    + "<package pattern=\"*\" /></packageSource></packageSourceMapping>"
+            );
+    }
+
+    [Theory]
+    [InlineData("<packageSourceMapping><clear /></packageSourceMapping>")]
+    [InlineData(
+        """<packageSourceMapping><packageSource key="feed"><package pattern="*" /></packageSource></packageSourceMapping>"""
+    )]
+    public async Task EitherSuggestedFixGivesThePackagesTheirVersions(string fix)
+    {
+        var settings = Mapped(EverythingFromNuGetOrg, fix);
+
+        var lookup = await Metadata().LookupAsync(settings, Used, PackageLookupMode.Network, Token);
+
+        lookup.Problems.Should().BeEmpty();
+        lookup.Packages["acme.json@8.0.1"].Latest.Should().Be("9.0.3");
+        lookup.Packages["acme.http@1.0.0"].Latest.Should().Be("2.0.0");
+    }
+
+    [Fact]
+    public async Task MappedPackagesStillGetVersionsAndAdvisoriesBesideOnesWithoutASource()
+    {
+        var settings = Mapped(
+            EverythingFromNuGetOrg,
+            """
+            <packageSourceMapping>
+              <packageSource key="feed"><package pattern="Acme.Json" /></packageSource>
+            </packageSourceMapping>
+            """
+        );
+
+        var lookup = await Metadata().LookupAsync(settings, Used, PackageLookupMode.Network, Token);
+
+        var status = lookup.Packages.Should().ContainSingle().Which.Value;
+        (status.Name, status.Latest).Should().Be(("Acme.Json", "9.0.3"));
+        status.Vulnerabilities.Should().ContainSingle();
+        var problem = lookup.Problems.Should().ContainSingle().Subject;
+        problem.Label.Should().Be("1 package has no source");
+        problem.Reason.Should().Contain("Acme.Http").And.NotContain("Acme.Json");
+        problem
+            .Fix.Should()
+            .StartWith($"in {Path.Combine(_root, "nuget.config")}, map the packages to one of the sources (feed)");
+    }
+
+    [Fact]
+    public async Task ADisabledSourceTheMappingNamesAndNoMatchingPatternAreToldApart()
+    {
+        var disabled = Mapped(
+            "",
+            """
+            <disabledPackageSources><add key="Old" value="true" /></disabledPackageSources>
+            <packageSourceMapping>
+              <packageSource key="Old"><package pattern="Acme.*" /></packageSource>
+            </packageSourceMapping>
+            """,
+            """<add key="Old" value="https://old.test/v3/index.json" />"""
+        );
+        var lookup = await Metadata().LookupAsync(disabled, Used, PackageLookupMode.CacheOnly, Token);
+        var problem = lookup.Problems.Should().ContainSingle().Subject;
+        problem.Reason.Should().EndWith("it names Old (disabled)");
+        problem.Fix.Should().EndWith("; or enable it: dotnet nuget enable source Old");
+
+        var unmatched = Mapped(
+            "",
+            """
+            <packageSourceMapping>
+              <packageSource key="feed"><package pattern="Other.*" /></packageSource>
+            </packageSourceMapping>
+            """
+        );
+        lookup = await Metadata()
+            .LookupAsync(
+                unmatched,
+                [.. Used, ("Acme.Three", "1.0.0"), ("Acme.Four", "1.0.0")],
+                PackageLookupMode.CacheOnly,
+                Token
+            );
+        lookup
+            .Problems.Should()
+            .ContainSingle()
+            .Which.Reason.Should()
+            .EndWith("gives Acme.Four, Acme.Http, Acme.Json and 1 more no source; no pattern there matches");
+
+        var none = Mapped(
+            EverythingFromNuGetOrg,
+            """<disabledPackageSources><add key="feed" value="true" /></disabledPackageSources>"""
+        );
+        lookup = await Metadata().LookupAsync(none, Used, PackageLookupMode.Network, Token);
+        lookup.Problems.Should().BeEmpty("with no enabled source at all the mapping is not the cause");
+    }
+
+    [Theory]
+    [InlineData("", "warn")]
+    [InlineData("<packageSourceMapping><clear /></packageSourceMapping>", "ok")]
+    [InlineData(
+        """<packageSourceMapping><packageSource key="feed"><package pattern="Acme.Json" /></packageSource></packageSourceMapping>""",
+        "warn"
+    )]
+    public async Task DoctorWarnsAboutReferencedPackagesWithoutASource(string extra, string level)
+    {
+        Mapped(EverythingFromNuGetOrg, extra);
+        await File.WriteAllTextAsync(
+            Path.Combine(_root, "App.csproj"),
+            """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <ItemGroup>
+                <PackageReference Include="Acme.Json" Version="8.0.1" />
+                <PackageReference Include="Acme.Http" Version="1.0.0" />
+              </ItemGroup>
+            </Project>
+            """,
+            Token
+        );
+
+        var check = await PackageSourcesCheck.CheckAsync(
+            _root,
+            Path.Combine(_root, "global", "config.toml"),
+            UserFile,
+            _http,
+            Token
+        );
+
+        check!.Level.Should().Be(level);
+        if (level is "ok")
+        {
+            check.Detail.Should().Be("upgrades and vulnerabilities are read from feed");
+            return;
+        }
+
+        check.Detail.Should().Contain("no source").And.Contain("Acme.Http").And.NotContain("are read from");
+        check.Detail.Should().EndWith("Architecture shows no upgrades or vulnerabilities for them");
+        check.Fix.Should().Contain("<packageSource key=\"feed\">");
+    }
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     private PackageMetadata Metadata() =>
@@ -327,6 +497,29 @@ public sealed class PackageFeedTests : IDisposable
             """
         );
         return NuGetSettings.Load(_root, "");
+    }
+
+    private string UserFile => Path.Combine(_root, "user", "NuGet.Config");
+
+    /// <summary>A user-level file beside the repository's nuget.config, which clears its sources for the fake feed.</summary>
+    private NuGetSettings Mapped(string user, string repository = "", string sources = "")
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(UserFile)!);
+        File.WriteAllText(UserFile, $"<configuration>{user}</configuration>");
+        File.WriteAllText(
+            Path.Combine(_root, "nuget.config"),
+            $"""
+            <configuration>
+              <packageSources>
+                <clear />
+                <add key="feed" value="{Source}" />
+                {sources}
+              </packageSources>
+              {repository}
+            </configuration>
+            """
+        );
+        return NuGetSettings.Load(_root, UserFile);
     }
 
     /// <summary>Answers recorded bodies by URL and records what was asked, with the Authorization header.</summary>

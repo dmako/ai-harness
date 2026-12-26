@@ -43,10 +43,7 @@ internal sealed class AgentServer : IAsyncDisposable
     {
         AgentHostFiles.Prepare(options.State);
         // before this host's own state is written, so a resumed session finds the mode it was started with
-        options = options with
-        {
-            Start = options.Start with { PermissionMode = PermissionMode(options) },
-        };
+        options = options with { Start = options.Start with { PermissionMode = PermissionMode(options) } };
         _options = options;
         _error = error;
         _database = options.Database.Length > 0 ? HarnessDatabase.OpenExisting(options.Database) : null;

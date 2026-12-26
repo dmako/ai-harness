@@ -29,13 +29,8 @@ internal static class CliCommands
             (settings, token) =>
                 ActivatorUtilities.CreateInstance<Harness.Cli.UpdateCommand>(services).ExecuteAsync(settings, token)
         );
-        Add(
-            root,
-            "init",
-            "Initialize project state",
-            CommandBindings.BindInitSettings,
-            (settings, token) =>
-                ActivatorUtilities.CreateInstance<Harness.Cli.InitCommand>(services).ExecuteAsync(settings, token)
+        Add(root, "init", "Initialize project state", CommandBindings.BindInitSettings, (settings, token) =>
+            ActivatorUtilities.CreateInstance<Harness.Cli.InitCommand>(services).ExecuteAsync(settings, token)
         );
         Add(
             root,
@@ -53,13 +48,8 @@ internal static class CliCommands
             (settings, token) =>
                 ActivatorUtilities.CreateInstance<Harness.Cli.DoctorCommand>(services).ExecuteAsync(settings, token)
         );
-        Add(
-            root,
-            "ui",
-            "Open the local harness UI",
-            CommandBindings.BindUiSettings,
-            (settings, token) =>
-                ActivatorUtilities.CreateInstance<Harness.Cli.Ui.UiCommand>(services).ExecuteAsync(settings, token)
+        Add(root, "ui", "Open the local harness UI", CommandBindings.BindUiSettings, (settings, token) =>
+            ActivatorUtilities.CreateInstance<Harness.Cli.Ui.UiCommand>(services).ExecuteAsync(settings, token)
         );
         Add(
             root,
@@ -87,35 +77,18 @@ internal static class CliCommands
                     .CreateInstance<Harness.Cli.Migrate.MigrateCommand>(services)
                     .ExecuteAsync(settings, token)
         );
-        Add(
-            root,
-            "install",
-            null,
-            CommandBindings.BindInstallSettings,
-            (settings, token) =>
-                ActivatorUtilities
-                    .CreateInstance<Harness.Cli.Setup.InstallCommand>(services)
-                    .ExecuteAsync(settings, token)
+        Add(root, "install", null, CommandBindings.BindInstallSettings, (settings, token) =>
+            ActivatorUtilities.CreateInstance<Harness.Cli.Setup.InstallCommand>(services).ExecuteAsync(settings, token)
         );
-        Add(
-            root,
-            "uninstall",
-            null,
-            CommandBindings.BindUninstallSettings,
-            (settings, token) =>
-                ActivatorUtilities
-                    .CreateInstance<Harness.Cli.Setup.UninstallCommand>(services)
-                    .ExecuteAsync(settings, token)
+        Add(root, "uninstall", null, CommandBindings.BindUninstallSettings, (settings, token) =>
+            ActivatorUtilities
+                .CreateInstance<Harness.Cli.Setup.UninstallCommand>(services)
+                .ExecuteAsync(settings, token)
         );
-        Add(
-            root,
-            "instructions",
-            null,
-            CommandBindings.BindInstructionsSettings,
-            (settings, token) =>
-                ActivatorUtilities
-                    .CreateInstance<Harness.Cli.Setup.InstructionsCommand>(services)
-                    .ExecuteAsync(settings, token)
+        Add(root, "instructions", null, CommandBindings.BindInstructionsSettings, (settings, token) =>
+            ActivatorUtilities
+                .CreateInstance<Harness.Cli.Setup.InstructionsCommand>(services)
+                .ExecuteAsync(settings, token)
         );
         Add(
             Group(root, groups, "hooks"),
@@ -157,15 +130,10 @@ internal static class CliCommands
                     .CreateInstance<Harness.Cli.Hooks.HooksStatusCommand>(services)
                     .ExecuteAsync(settings, token)
         );
-        Add(
-            Group(root, groups, "completion"),
-            "status",
-            null,
-            CommandBindings.BindCommandSettings,
-            (settings, token) =>
-                ActivatorUtilities
-                    .CreateInstance<Harness.Cli.Hooks.CompletionStatusCommand>(services)
-                    .ExecuteAsync(settings, token)
+        Add(Group(root, groups, "completion"), "status", null, CommandBindings.BindCommandSettings, (settings, token) =>
+            ActivatorUtilities
+                .CreateInstance<Harness.Cli.Hooks.CompletionStatusCommand>(services)
+                .ExecuteAsync(settings, token)
         );
         Add(
             Group(root, groups, "completion"),
@@ -187,55 +155,30 @@ internal static class CliCommands
                     .CreateInstance<Harness.Cli.Hooks.CompletionUninstallCommand>(services)
                     .ExecuteAsync(settings, token)
         );
-        Add(
-            Group(root, groups, "telemetry"),
-            "status",
-            null,
-            CommandBindings.BindExportSettings,
-            (settings, token) =>
-                ActivatorUtilities
-                    .CreateInstance<Harness.Cli.Telemetry.ExportStatusCommand>(services)
-                    .ExecuteAsync(settings, token)
+        Add(Group(root, groups, "telemetry"), "status", null, CommandBindings.BindExportSettings, (settings, token) =>
+            ActivatorUtilities
+                .CreateInstance<Harness.Cli.Telemetry.ExportStatusCommand>(services)
+                .ExecuteAsync(settings, token)
         );
-        Add(
-            Group(root, groups, "telemetry"),
-            "enable",
-            null,
-            CommandBindings.BindExportSettings,
-            (settings, token) =>
-                ActivatorUtilities
-                    .CreateInstance<Harness.Cli.Telemetry.ExportEnableCommand>(services)
-                    .ExecuteAsync(settings, token)
+        Add(Group(root, groups, "telemetry"), "enable", null, CommandBindings.BindExportSettings, (settings, token) =>
+            ActivatorUtilities
+                .CreateInstance<Harness.Cli.Telemetry.ExportEnableCommand>(services)
+                .ExecuteAsync(settings, token)
         );
-        Add(
-            Group(root, groups, "telemetry"),
-            "disable",
-            null,
-            CommandBindings.BindExportSettings,
-            (settings, token) =>
-                ActivatorUtilities
-                    .CreateInstance<Harness.Cli.Telemetry.ExportDisableCommand>(services)
-                    .ExecuteAsync(settings, token)
+        Add(Group(root, groups, "telemetry"), "disable", null, CommandBindings.BindExportSettings, (settings, token) =>
+            ActivatorUtilities
+                .CreateInstance<Harness.Cli.Telemetry.ExportDisableCommand>(services)
+                .ExecuteAsync(settings, token)
         );
-        Add(
-            Group(root, groups, "telemetry"),
-            "preview",
-            null,
-            CommandBindings.BindExportSettings,
-            (settings, token) =>
-                ActivatorUtilities
-                    .CreateInstance<Harness.Cli.Telemetry.ExportPreviewCommand>(services)
-                    .ExecuteAsync(settings, token)
+        Add(Group(root, groups, "telemetry"), "preview", null, CommandBindings.BindExportSettings, (settings, token) =>
+            ActivatorUtilities
+                .CreateInstance<Harness.Cli.Telemetry.ExportPreviewCommand>(services)
+                .ExecuteAsync(settings, token)
         );
-        Add(
-            Group(root, groups, "telemetry"),
-            "send",
-            null,
-            CommandBindings.BindExportSettings,
-            (settings, token) =>
-                ActivatorUtilities
-                    .CreateInstance<Harness.Cli.Telemetry.ExportSendCommand>(services)
-                    .ExecuteAsync(settings, token)
+        Add(Group(root, groups, "telemetry"), "send", null, CommandBindings.BindExportSettings, (settings, token) =>
+            ActivatorUtilities
+                .CreateInstance<Harness.Cli.Telemetry.ExportSendCommand>(services)
+                .ExecuteAsync(settings, token)
         );
         Add(
             root,
@@ -298,15 +241,10 @@ internal static class CliCommands
                 ActivatorUtilities.CreateInstance<Harness.Cli.MeasureCommand>(services).ExecuteAsync(settings, token)
         );
         providers.Subcommands.Single(command => command.Name is "measure").Hidden = true;
-        Add(
-            root,
-            "report",
-            null,
-            CommandBindings.BindReportSettings,
-            (settings, token) =>
-                ActivatorUtilities
-                    .CreateInstance<Harness.Cli.Telemetry.ReportCommand>(services)
-                    .ExecuteAsync(settings, token)
+        Add(root, "report", null, CommandBindings.BindReportSettings, (settings, token) =>
+            ActivatorUtilities
+                .CreateInstance<Harness.Cli.Telemetry.ReportCommand>(services)
+                .ExecuteAsync(settings, token)
         );
         Add(
             Group(root, groups, "tasks"),
@@ -318,15 +256,10 @@ internal static class CliCommands
                     .CreateInstance<Harness.Cli.Tasks.TaskListCommand>(services)
                     .ExecuteAsync(settings, token)
         );
-        Add(
-            Group(root, groups, "tasks"),
-            "blueprints",
-            null,
-            CommandBindings.BindInspectSettings,
-            (settings, token) =>
-                ActivatorUtilities
-                    .CreateInstance<Harness.Cli.Tasks.TaskBlueprintsCommand>(services)
-                    .ExecuteAsync(settings, token)
+        Add(Group(root, groups, "tasks"), "blueprints", null, CommandBindings.BindInspectSettings, (settings, token) =>
+            ActivatorUtilities
+                .CreateInstance<Harness.Cli.Tasks.TaskBlueprintsCommand>(services)
+                .ExecuteAsync(settings, token)
         );
         // 'tasks blueprints' lists them and holds the commands that change them
         groups["tasks blueprints"] = Group(root, groups, "tasks").Subcommands.Single(c => c.Name is "blueprints");
@@ -360,105 +293,49 @@ internal static class CliCommands
                     .CreateInstance<Harness.Cli.Tasks.TaskBlueprintRemoveCommand>(services)
                     .ExecuteAsync(settings, token)
         );
-        Add(
-            Group(root, groups, "tasks"),
-            "show",
-            null,
-            CommandBindings.BindTaskShowSettings,
-            (settings, token) =>
-                ActivatorUtilities
-                    .CreateInstance<Harness.Cli.Tasks.TaskShowCommand>(services)
-                    .ExecuteAsync(settings, token)
+        Add(Group(root, groups, "tasks"), "show", null, CommandBindings.BindTaskShowSettings, (settings, token) =>
+            ActivatorUtilities.CreateInstance<Harness.Cli.Tasks.TaskShowCommand>(services).ExecuteAsync(settings, token)
         );
-        Add(
-            Group(root, groups, "tasks"),
-            "next",
-            null,
-            CommandBindings.BindTaskNextSettings,
-            (settings, token) =>
-                ActivatorUtilities
-                    .CreateInstance<Harness.Cli.Tasks.TaskNextCommand>(services)
-                    .ExecuteAsync(settings, token)
+        Add(Group(root, groups, "tasks"), "next", null, CommandBindings.BindTaskNextSettings, (settings, token) =>
+            ActivatorUtilities.CreateInstance<Harness.Cli.Tasks.TaskNextCommand>(services).ExecuteAsync(settings, token)
         );
-        Add(
-            Group(root, groups, "tasks"),
-            "import",
-            null,
-            CommandBindings.BindTaskFileSettings,
-            (settings, token) =>
-                ActivatorUtilities
-                    .CreateInstance<Harness.Cli.Tasks.TaskImportCommand>(services)
-                    .ExecuteAsync(settings, token)
+        Add(Group(root, groups, "tasks"), "import", null, CommandBindings.BindTaskFileSettings, (settings, token) =>
+            ActivatorUtilities
+                .CreateInstance<Harness.Cli.Tasks.TaskImportCommand>(services)
+                .ExecuteAsync(settings, token)
         );
-        Add(
-            Group(root, groups, "tasks"),
-            "export",
-            null,
-            CommandBindings.BindTaskFileSettings,
-            (settings, token) =>
-                ActivatorUtilities
-                    .CreateInstance<Harness.Cli.Tasks.TaskExportCommand>(services)
-                    .ExecuteAsync(settings, token)
+        Add(Group(root, groups, "tasks"), "export", null, CommandBindings.BindTaskFileSettings, (settings, token) =>
+            ActivatorUtilities
+                .CreateInstance<Harness.Cli.Tasks.TaskExportCommand>(services)
+                .ExecuteAsync(settings, token)
         );
-        Add(
-            Group(root, groups, "tasks"),
-            "add",
-            null,
-            CommandBindings.BindTaskAddSettings,
-            (settings, token) =>
-                ActivatorUtilities
-                    .CreateInstance<Harness.Cli.Tasks.TaskAddCommand>(services)
-                    .ExecuteAsync(settings, token)
+        Add(Group(root, groups, "tasks"), "add", null, CommandBindings.BindTaskAddSettings, (settings, token) =>
+            ActivatorUtilities.CreateInstance<Harness.Cli.Tasks.TaskAddCommand>(services).ExecuteAsync(settings, token)
         );
-        Add(
-            Group(root, groups, "tasks"),
-            "block",
-            null,
-            CommandBindings.BindTaskReasonSettings,
-            (settings, token) =>
-                ActivatorUtilities
-                    .CreateInstance<Harness.Cli.Tasks.TaskBlockCommand>(services)
-                    .ExecuteAsync(settings, token)
+        Add(Group(root, groups, "tasks"), "block", null, CommandBindings.BindTaskReasonSettings, (settings, token) =>
+            ActivatorUtilities
+                .CreateInstance<Harness.Cli.Tasks.TaskBlockCommand>(services)
+                .ExecuteAsync(settings, token)
         );
-        Add(
-            Group(root, groups, "tasks"),
-            "defer",
-            null,
-            CommandBindings.BindTaskReasonSettings,
-            (settings, token) =>
-                ActivatorUtilities
-                    .CreateInstance<Harness.Cli.Tasks.TaskDeferCommand>(services)
-                    .ExecuteAsync(settings, token)
+        Add(Group(root, groups, "tasks"), "defer", null, CommandBindings.BindTaskReasonSettings, (settings, token) =>
+            ActivatorUtilities
+                .CreateInstance<Harness.Cli.Tasks.TaskDeferCommand>(services)
+                .ExecuteAsync(settings, token)
         );
-        Add(
-            Group(root, groups, "tasks"),
-            "ready",
-            null,
-            CommandBindings.BindTaskReadySettings,
-            (settings, token) =>
-                ActivatorUtilities
-                    .CreateInstance<Harness.Cli.Tasks.TaskReadyCommand>(services)
-                    .ExecuteAsync(settings, token)
+        Add(Group(root, groups, "tasks"), "ready", null, CommandBindings.BindTaskReadySettings, (settings, token) =>
+            ActivatorUtilities
+                .CreateInstance<Harness.Cli.Tasks.TaskReadyCommand>(services)
+                .ExecuteAsync(settings, token)
         );
-        Add(
-            Group(root, groups, "tasks"),
-            "claim",
-            null,
-            CommandBindings.BindTaskClaimSettings,
-            (settings, token) =>
-                ActivatorUtilities
-                    .CreateInstance<Harness.Cli.Tasks.TaskClaimCommand>(services)
-                    .ExecuteAsync(settings, token)
+        Add(Group(root, groups, "tasks"), "claim", null, CommandBindings.BindTaskClaimSettings, (settings, token) =>
+            ActivatorUtilities
+                .CreateInstance<Harness.Cli.Tasks.TaskClaimCommand>(services)
+                .ExecuteAsync(settings, token)
         );
-        Add(
-            Group(root, groups, "tasks"),
-            "release",
-            null,
-            CommandBindings.BindTaskReasonSettings,
-            (settings, token) =>
-                ActivatorUtilities
-                    .CreateInstance<Harness.Cli.Tasks.TaskReleaseCommand>(services)
-                    .ExecuteAsync(settings, token)
+        Add(Group(root, groups, "tasks"), "release", null, CommandBindings.BindTaskReasonSettings, (settings, token) =>
+            ActivatorUtilities
+                .CreateInstance<Harness.Cli.Tasks.TaskReleaseCommand>(services)
+                .ExecuteAsync(settings, token)
         );
         Add(
             Group(root, groups, "tasks"),
@@ -480,25 +357,15 @@ internal static class CliCommands
                     .CreateInstance<Harness.Cli.Tasks.TaskProposalsCommand>(services)
                     .ExecuteAsync(settings, token)
         );
-        Add(
-            Group(root, groups, "tasks"),
-            "approve",
-            null,
-            CommandBindings.BindTaskApproveSettings,
-            (settings, token) =>
-                ActivatorUtilities
-                    .CreateInstance<Harness.Cli.Tasks.TaskApproveCommand>(services)
-                    .ExecuteAsync(settings, token)
+        Add(Group(root, groups, "tasks"), "approve", null, CommandBindings.BindTaskApproveSettings, (settings, token) =>
+            ActivatorUtilities
+                .CreateInstance<Harness.Cli.Tasks.TaskApproveCommand>(services)
+                .ExecuteAsync(settings, token)
         );
-        Add(
-            Group(root, groups, "tasks"),
-            "reject",
-            null,
-            CommandBindings.BindTaskReadySettings,
-            (settings, token) =>
-                ActivatorUtilities
-                    .CreateInstance<Harness.Cli.Tasks.TaskRejectCommand>(services)
-                    .ExecuteAsync(settings, token)
+        Add(Group(root, groups, "tasks"), "reject", null, CommandBindings.BindTaskReadySettings, (settings, token) =>
+            ActivatorUtilities
+                .CreateInstance<Harness.Cli.Tasks.TaskRejectCommand>(services)
+                .ExecuteAsync(settings, token)
         );
         Add(
             Group(root, groups, "memory"),
@@ -590,15 +457,10 @@ internal static class CliCommands
                     .CreateInstance<Harness.Cli.Memory.ProposalsRejectCommand>(services)
                     .ExecuteAsync(settings, token)
         );
-        Add(
-            Group(root, groups, "workspace"),
-            "list",
-            null,
-            CommandBindings.BindInspectSettings,
-            (settings, token) =>
-                ActivatorUtilities
-                    .CreateInstance<Harness.Cli.Workspaces.WorkspaceListCommand>(services)
-                    .ExecuteAsync(settings, token)
+        Add(Group(root, groups, "workspace"), "list", null, CommandBindings.BindInspectSettings, (settings, token) =>
+            ActivatorUtilities
+                .CreateInstance<Harness.Cli.Workspaces.WorkspaceListCommand>(services)
+                .ExecuteAsync(settings, token)
         );
         Add(
             Group(root, groups, "workspace"),
@@ -620,35 +482,20 @@ internal static class CliCommands
                     .CreateInstance<Harness.Cli.Workspaces.WorkspaceDiscoverCommand>(services)
                     .ExecuteAsync(settings, token)
         );
-        Add(
-            Group(root, groups, "workspace"),
-            "show",
-            null,
-            CommandBindings.BindWorkspaceSettings,
-            (settings, token) =>
-                ActivatorUtilities
-                    .CreateInstance<Harness.Cli.Workspaces.WorkspaceShowCommand>(services)
-                    .ExecuteAsync(settings, token)
+        Add(Group(root, groups, "workspace"), "show", null, CommandBindings.BindWorkspaceSettings, (settings, token) =>
+            ActivatorUtilities
+                .CreateInstance<Harness.Cli.Workspaces.WorkspaceShowCommand>(services)
+                .ExecuteAsync(settings, token)
         );
-        Add(
-            Group(root, groups, "workspace"),
-            "join",
-            null,
-            CommandBindings.BindWorkspaceSettings,
-            (settings, token) =>
-                ActivatorUtilities
-                    .CreateInstance<Harness.Cli.Workspaces.WorkspaceJoinCommand>(services)
-                    .ExecuteAsync(settings, token)
+        Add(Group(root, groups, "workspace"), "join", null, CommandBindings.BindWorkspaceSettings, (settings, token) =>
+            ActivatorUtilities
+                .CreateInstance<Harness.Cli.Workspaces.WorkspaceJoinCommand>(services)
+                .ExecuteAsync(settings, token)
         );
-        Add(
-            Group(root, groups, "workspace"),
-            "leave",
-            null,
-            CommandBindings.BindWorkspaceSettings,
-            (settings, token) =>
-                ActivatorUtilities
-                    .CreateInstance<Harness.Cli.Workspaces.WorkspaceLeaveCommand>(services)
-                    .ExecuteAsync(settings, token)
+        Add(Group(root, groups, "workspace"), "leave", null, CommandBindings.BindWorkspaceSettings, (settings, token) =>
+            ActivatorUtilities
+                .CreateInstance<Harness.Cli.Workspaces.WorkspaceLeaveCommand>(services)
+                .ExecuteAsync(settings, token)
         );
         Add(
             Group(root, groups, "workspace"),
@@ -670,15 +517,10 @@ internal static class CliCommands
                     .CreateInstance<Harness.Cli.Workspaces.WorkspaceRenameCommand>(services)
                     .ExecuteAsync(settings, token)
         );
-        Add(
-            Group(root, groups, "projects"),
-            "list",
-            null,
-            CommandBindings.BindInspectSettings,
-            (settings, token) =>
-                ActivatorUtilities
-                    .CreateInstance<Harness.Cli.Workspaces.ProjectsListCommand>(services)
-                    .ExecuteAsync(settings, token)
+        Add(Group(root, groups, "projects"), "list", null, CommandBindings.BindInspectSettings, (settings, token) =>
+            ActivatorUtilities
+                .CreateInstance<Harness.Cli.Workspaces.ProjectsListCommand>(services)
+                .ExecuteAsync(settings, token)
         );
         Add(
             Group(root, groups, "projects"),
@@ -690,15 +532,10 @@ internal static class CliCommands
                     .CreateInstance<Harness.Cli.Workspaces.ProjectsForgetCommand>(services)
                     .ExecuteAsync(settings, token)
         );
-        Add(
-            Group(root, groups, "projects"),
-            "rename",
-            null,
-            CommandBindings.BindRenameSettings,
-            (settings, token) =>
-                ActivatorUtilities
-                    .CreateInstance<Harness.Cli.Workspaces.ProjectsRenameCommand>(services)
-                    .ExecuteAsync(settings, token)
+        Add(Group(root, groups, "projects"), "rename", null, CommandBindings.BindRenameSettings, (settings, token) =>
+            ActivatorUtilities
+                .CreateInstance<Harness.Cli.Workspaces.ProjectsRenameCommand>(services)
+                .ExecuteAsync(settings, token)
         );
         AddScm(root, groups, services);
         groups["hooks"].Aliases.Add("hook");
@@ -785,15 +622,8 @@ internal static class CliCommands
                     .ExecuteAsync(settings, token)
         );
         AddScmAlias(Group(root, groups, "scm alias"), services);
-        Add(
-            scm,
-            "remove",
-            "Remove an SCM",
-            Harness.Cli.Scm.ScmBindings.BindRemove,
-            (settings, token) =>
-                ActivatorUtilities
-                    .CreateInstance<Harness.Cli.Scm.ScmRemoveCommand>(services)
-                    .ExecuteAsync(settings, token)
+        Add(scm, "remove", "Remove an SCM", Harness.Cli.Scm.ScmBindings.BindRemove, (settings, token) =>
+            ActivatorUtilities.CreateInstance<Harness.Cli.Scm.ScmRemoveCommand>(services).ExecuteAsync(settings, token)
         );
     }
 
@@ -801,12 +631,8 @@ internal static class CliCommands
     private static void AddScmAlias(Command alias, IServiceProvider services)
     {
         alias.Description = "Manage an SCM's aliases: other host names or base URLs its repositories are cloned from";
-        Add(
-            alias,
-            "list",
-            "List an SCM's aliases",
-            Harness.Cli.Scm.ScmBindings.BindRemove,
-            (settings, token) => Run<Harness.Cli.Scm.ScmAliasListCommand>(services).ExecuteAsync(settings, token)
+        Add(alias, "list", "List an SCM's aliases", Harness.Cli.Scm.ScmBindings.BindRemove, (settings, token) =>
+            Run<Harness.Cli.Scm.ScmAliasListCommand>(services).ExecuteAsync(settings, token)
         );
         Add(
             alias,
@@ -822,12 +648,8 @@ internal static class CliCommands
             Harness.Cli.Scm.ScmBindings.BindAliasSet,
             (settings, token) => Run<Harness.Cli.Scm.ScmAliasSetCommand>(services).ExecuteAsync(settings, token)
         );
-        Add(
-            alias,
-            "remove",
-            "Remove an alias",
-            Harness.Cli.Scm.ScmBindings.BindAlias,
-            (settings, token) => Run<Harness.Cli.Scm.ScmAliasRemoveCommand>(services).ExecuteAsync(settings, token)
+        Add(alias, "remove", "Remove an alias", Harness.Cli.Scm.ScmBindings.BindAlias, (settings, token) =>
+            Run<Harness.Cli.Scm.ScmAliasRemoveCommand>(services).ExecuteAsync(settings, token)
         );
     }
 

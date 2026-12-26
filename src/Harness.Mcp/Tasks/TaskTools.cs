@@ -420,8 +420,7 @@ internal static class TaskTools
         var current = new BlueprintDefinition(target, "");
         if (target.Length is not 0)
         {
-            current =
-                (await session.BlueprintsAsync(token)).FirstOrDefault(b => b.Definition.Id == target)?.Definition
+            current = (await session.BlueprintsAsync(token)).FirstOrDefault(b => b.Definition.Id == target)?.Definition
                 ?? throw new ArgumentException($"unknown blueprint {target}");
         }
 

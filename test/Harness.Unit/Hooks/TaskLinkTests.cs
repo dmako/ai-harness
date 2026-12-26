@@ -102,8 +102,8 @@ public sealed class TaskLinkTests
     [InlineData("""{"Err":"tool call failed"}""")]
     [InlineData(
         """
-            "{\"isError\":true}"
-            """
+        "{\"isError\":true}"
+        """
     )]
     public void FailedCallsLinkNoTask(string response) =>
         Parse("mcp__harness__task_claim", """{"id":"TASK-0007"}""", response).TaskId.Should().BeEmpty();

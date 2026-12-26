@@ -12,15 +12,21 @@ namespace Harness.Ui.Controls;
 /// </summary>
 public sealed class LayerMatrix : Panel
 {
-    public static readonly StyledProperty<IReadOnlyList<GraphRow>?> RowsProperty =
-        AvaloniaProperty.Register<LayerMatrix, IReadOnlyList<GraphRow>?>(nameof(Rows));
-    public static readonly StyledProperty<IReadOnlyList<GraphEdge>?> EdgesProperty =
-        AvaloniaProperty.Register<LayerMatrix, IReadOnlyList<GraphEdge>?>(nameof(Edges));
+    public static readonly StyledProperty<IReadOnlyList<GraphRow>?> RowsProperty = AvaloniaProperty.Register<
+        LayerMatrix,
+        IReadOnlyList<GraphRow>?
+    >(nameof(Rows));
+    public static readonly StyledProperty<IReadOnlyList<GraphEdge>?> EdgesProperty = AvaloniaProperty.Register<
+        LayerMatrix,
+        IReadOnlyList<GraphEdge>?
+    >(nameof(Edges));
     public static readonly StyledProperty<string?> SelectedProperty = AvaloniaProperty.Register<LayerMatrix, string?>(
-        nameof(Selected), defaultBindingMode: BindingMode.TwoWay
+        nameof(Selected),
+        defaultBindingMode: BindingMode.TwoWay
     );
     public static readonly StyledProperty<string> DashedWordProperty = AvaloniaProperty.Register<LayerMatrix, string>(
-        nameof(DashedWord), "builds first"
+        nameof(DashedWord),
+        "builds first"
     );
 
     private const double LabelWidth = 180;
@@ -38,17 +44,37 @@ public sealed class LayerMatrix : Panel
 
     static LayerMatrix() => AffectsMeasure<LayerMatrix>(RowsProperty, EdgesProperty);
 
-    public IReadOnlyList<GraphRow>? Rows { get => GetValue(RowsProperty); set => SetValue(RowsProperty, value); }
-    public IReadOnlyList<GraphEdge>? Edges { get => GetValue(EdgesProperty); set => SetValue(EdgesProperty, value); }
-    public string? Selected { get => GetValue(SelectedProperty); set => SetValue(SelectedProperty, value); }
+    public IReadOnlyList<GraphRow>? Rows
+    {
+        get => GetValue(RowsProperty);
+        set => SetValue(RowsProperty, value);
+    }
+    public IReadOnlyList<GraphEdge>? Edges
+    {
+        get => GetValue(EdgesProperty);
+        set => SetValue(EdgesProperty, value);
+    }
+    public string? Selected
+    {
+        get => GetValue(SelectedProperty);
+        set => SetValue(SelectedProperty, value);
+    }
 
     /// <summary>What a hollow mark's row does to its column, in the mark's description.</summary>
-    public string DashedWord { get => GetValue(DashedWordProperty); set => SetValue(DashedWordProperty, value); }
+    public string DashedWord
+    {
+        get => GetValue(DashedWordProperty);
+        set => SetValue(DashedWordProperty, value);
+    }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == RowsProperty || change.Property == EdgesProperty || change.Property == DashedWordProperty)
+        if (
+            change.Property == RowsProperty
+            || change.Property == EdgesProperty
+            || change.Property == DashedWordProperty
+        )
         {
             Build();
         }
@@ -68,13 +94,23 @@ public sealed class LayerMatrix : Panel
         var offset = 0;
         foreach (var group in Rows ?? [])
         {
-            var label = new TextBlock { Text = group.Label.StartsWith("layer ", StringComparison.Ordinal) ? "L" + group.Label[6..] : group.Label, Classes = { "muted", "small", "matrix-group" }, TextAlignment = TextAlignment.Center, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
+            var label = new TextBlock
+            {
+                Text = group.Label.StartsWith("layer ", StringComparison.Ordinal)
+                    ? "L" + group.Label[6..]
+                    : group.Label,
+                Classes = { "muted", "small", "matrix-group" },
+                TextAlignment = TextAlignment.Center,
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            };
             Children.Add(label);
             _groups.Add((label, offset, group.Nodes.Count));
             offset += group.Nodes.Count;
         }
         var nodes = (Rows ?? []).SelectMany(row => row.Nodes).ToArray();
-        var index = nodes.Select((node, i) => (node.Id, Index: i)).ToDictionary(item => item.Id, item => item.Index, StringComparer.Ordinal);
+        var index = nodes
+            .Select((node, i) => (node.Id, Index: i))
+            .ToDictionary(item => item.Id, item => item.Index, StringComparer.Ordinal);
         for (var i = 0; i < nodes.Length; i++)
         {
             var node = nodes[i];
@@ -85,7 +121,11 @@ public sealed class LayerMatrix : Panel
                 _bands.Add((band, i));
             }
             var row = Label(node, node.Label, "matrix-row");
-            var column = Label(node, (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), "matrix-column");
+            var column = Label(
+                node,
+                (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                "matrix-column"
+            );
             Children.Add(row);
             Children.Add(column);
             _labels.Add((row, column));
@@ -100,7 +140,12 @@ public sealed class LayerMatrix : Panel
             var to = nodes[column];
             var detail = $"{from.Label} {(edge.Dashed ? DashedWord : "references")} {to.Label}";
             var isBack = !edge.Dashed && column < row && from.Role is not "test";
-            var mark = new Border { Width = 18, Height = 18, Classes = { "matrix-mark" } };
+            var mark = new Border
+            {
+                Width = 18,
+                Height = 18,
+                Classes = { "matrix-mark" },
+            };
             mark.Classes.Set("build", edge.Dashed);
             mark.Classes.Set("back", isBack);
             var button = new Button
@@ -124,7 +169,11 @@ public sealed class LayerMatrix : Panel
     {
         var button = new Button
         {
-            Content = new TextBlock { Text = style is "matrix-column" ? "" : text, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis },
+            Content = new TextBlock
+            {
+                Text = style is "matrix-column" ? "" : text,
+                TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis,
+            },
             Tag = node.Id,
             Classes = { style },
         };
@@ -179,6 +228,7 @@ public sealed class LayerMatrix : Panel
         }
         return finalSize;
     }
+
     internal IReadOnlyList<(Point Start, Point End, bool Dashed)> Guides()
     {
         var count = _labels.Count;

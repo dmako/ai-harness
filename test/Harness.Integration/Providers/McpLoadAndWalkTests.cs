@@ -55,7 +55,8 @@ public sealed class McpLoadAndWalkTests
                     {
                         ["filePath"] = handler,
                         ["startLine"] = 12,
-                        ["containingMember"] = "App.Web.Handler.Handle(App.Request, System.Threading.CancellationToken)",
+                        ["containingMember"] =
+                            "App.Web.Handler.Handle(App.Request, System.Threading.CancellationToken)",
                         ["previewText"] = "    service.Run();",
                         ["classification"] = "Read",
                     }
@@ -74,8 +75,16 @@ public sealed class McpLoadAndWalkTests
                     ["App.Core.Service.Run"] = new JsonObject
                     {
                         ["callers"] = new JsonArray(
-                            Call("App.Web.Handler.Handle(App.Request, System.Threading.CancellationToken)", handler, 12),
-                            Call("App.Web.Handler.Handle(App.Request, System.Threading.CancellationToken)", handler, 20),
+                            Call(
+                                "App.Web.Handler.Handle(App.Request, System.Threading.CancellationToken)",
+                                handler,
+                                12
+                            ),
+                            Call(
+                                "App.Web.Handler.Handle(App.Request, System.Threading.CancellationToken)",
+                                handler,
+                                20
+                            ),
                             Call("App.Jobs.Job.Execute()", Path.Combine(fixture.Root, "src", "Jobs", "Job.cs"), 5)
                         ),
                         ["hasMoreCallers"] = false,
@@ -90,7 +99,11 @@ public sealed class McpLoadAndWalkTests
                     {
                         ["callers"] = new JsonArray(
                             Call("App.Core.Service.Run()", Path.Combine(fixture.Root, "src", "Core", "Service.cs"), 9),
-                            Call("App.Jobs.Scheduler.Tick()", Path.Combine(fixture.Root, "src", "Jobs", "Scheduler.cs"), 8)
+                            Call(
+                                "App.Jobs.Scheduler.Tick()",
+                                Path.Combine(fixture.Root, "src", "Jobs", "Scheduler.cs"),
+                                8
+                            )
                         ),
                     },
                     ["App.Web.Api.Post"] = new JsonObject { ["callers"] = new JsonArray() },
@@ -116,7 +129,10 @@ public sealed class McpLoadAndWalkTests
                 ("code.references", "exact")
             );
 
-        var references = await provider.ExecuteAsync(new(Capabilities.References, "App.Core.Service.Run", Limit: 5), Token);
+        var references = await provider.ExecuteAsync(
+            new(Capabilities.References, "App.Core.Service.Run", Limit: 5),
+            Token
+        );
         references.Error.Should().BeNull();
         references.Truncated.Should().BeTrue();
         var reference = references.Items.Should().ContainSingle().Subject;
@@ -126,18 +142,30 @@ public sealed class McpLoadAndWalkTests
         reference.StartLine.Should().Be(12);
         reference.Snippet.Should().Be("service.Run();");
         reference.Label.Should().Be("Read");
-        var loadArguments = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(fixture.Root, "workspace_load.args"), Token))!;
+        var loadArguments = JsonNode.Parse(
+            await File.ReadAllTextAsync(Path.Combine(fixture.Root, "workspace_load.args"), Token)
+        )!;
         loadArguments["path"]!.GetValue<string>().Should().Be(Path.Combine(fixture.Root, "App.slnx"));
-        var referenceArguments = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(fixture.Root, "find_references.args"), Token))!;
+        var referenceArguments = JsonNode.Parse(
+            await File.ReadAllTextAsync(Path.Combine(fixture.Root, "find_references.args"), Token)
+        )!;
         referenceArguments["workspaceId"]!.GetValue<string>().Should().Be("ws-1");
         referenceArguments["metadataName"]!.GetValue<string>().Should().Be("App.Core.Service.Run");
         referenceArguments["limit"]!.GetValue<long>().Should().Be(5);
 
         var callers = await provider.ExecuteAsync(new(Capabilities.Callers, "App.Core.Service.Run"), Token);
         callers.Error.Should().BeNull();
-        callers.Items.Select(item => (item.Name, item.Path, item.StartLine)).Should()
-            .Equal(("Handle", "src/Web/Handler.cs", 12), ("Handle", "src/Web/Handler.cs", 20), ("Execute", "src/Jobs/Job.cs", 5));
-        var callerArguments = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(fixture.Root, "callers_callees.args"), Token))!;
+        callers
+            .Items.Select(item => (item.Name, item.Path, item.StartLine))
+            .Should()
+            .Equal(
+                ("Handle", "src/Web/Handler.cs", 12),
+                ("Handle", "src/Web/Handler.cs", 20),
+                ("Execute", "src/Jobs/Job.cs", 5)
+            );
+        var callerArguments = JsonNode.Parse(
+            await File.ReadAllTextAsync(Path.Combine(fixture.Root, "callers_callees.args"), Token)
+        )!;
         callerArguments["workspaceId"]!.GetValue<string>().Should().Be("ws-1");
         callerArguments["callersLimit"]!.GetValue<long>().Should().Be(20);
         callerArguments["calleesLimit"]!.GetValue<long>().Should().Be(1);
@@ -148,7 +176,9 @@ public sealed class McpLoadAndWalkTests
         var impact = await provider.ExecuteAsync(new(Capabilities.Impact, "App.Core.Service.Run"), Token);
         // each hop's question is a call harness makes itself (TASK-0265)
         observed.Where(request => request.Capability == "harness:impact.hop").Should().HaveCountGreaterThan(1);
-        observed.Should().Contain(request => request.Capability == "harness:impact.hop" && request.Query == "App.Core.Service.Run");
+        observed
+            .Should()
+            .Contain(request => request.Capability == "harness:impact.hop" && request.Query == "App.Core.Service.Run");
         ((IProviderCallSource)provider).SetCallObserver(null);
         impact.Error.Should().BeNull();
         impact.Truncated.Should().BeFalse();
@@ -165,12 +195,12 @@ public sealed class McpLoadAndWalkTests
         limited.Truncated.Should().BeTrue();
 
         // A name the workspace does not know is no callers and no impact, not an error.
-        (await provider.ExecuteAsync(new(Capabilities.Callers, "Run"), Token)).Should().Match<ProviderResult>(
-            result => result.Error == null && result.Items.Count == 0
-        );
-        (await provider.ExecuteAsync(new(Capabilities.Impact, "Run"), Token)).Should().Match<ProviderResult>(
-            result => result.Error == null && result.Items.Count == 0
-        );
+        (await provider.ExecuteAsync(new(Capabilities.Callers, "Run"), Token))
+            .Should()
+            .Match<ProviderResult>(result => result.Error == null && result.Items.Count == 0);
+        (await provider.ExecuteAsync(new(Capabilities.Impact, "Run"), Token))
+            .Should()
+            .Match<ProviderResult>(result => result.Error == null && result.Items.Count == 0);
     }
 
     [Fact]
@@ -180,7 +210,12 @@ public sealed class McpLoadAndWalkTests
         fixture.Write("App.slnx", "<Solution />");
         fixture.Write("workspace_load.json", """{"workspaceId":"ws-1"}""");
         var service = Path.Combine(fixture.Root, "src", "Service.cs");
-        static JsonObject Found(params JsonObject[] calls) => new() { ["items"] = new JsonArray(calls), ["callers"] = new JsonArray(calls.Select(call => call.DeepClone()).ToArray()) };
+        static JsonObject Found(params JsonObject[] calls) =>
+            new()
+            {
+                ["items"] = new JsonArray(calls),
+                ["callers"] = new JsonArray(calls.Select(call => call.DeepClone()).ToArray()),
+            };
         var notFound = new JsonObject { ["error"] = true, ["category"] = "NotFound" };
         var answers = new JsonObject
         {
@@ -209,26 +244,33 @@ public sealed class McpLoadAndWalkTests
         {
             var overloaded = await provider.ExecuteAsync(new(capability, "App.Service.Save"), Token);
             overloaded.Error.Should().BeNull();
-            overloaded.Items.Select(item => (item.Name, item.StartLine)).Should().Equal(("Put", 3), ("Post", 7), ("Patch", 9));
+            overloaded
+                .Items.Select(item => (item.Name, item.StartLine))
+                .Should()
+                .Equal(("Put", 3), ("Post", 7), ("Patch", 9));
             var single = await provider.ExecuteAsync(new(capability, "App.Service.Run"), Token);
             single.Items.Select(item => item.Name).Should().Equal("Get");
-            (await provider.ExecuteAsync(new(capability, "App.Service.Missing"), Token)).Should().Match<ProviderResult>(
-                result => result.Error == null && result.Items.Count == 0
-            );
+            (await provider.ExecuteAsync(new(capability, "App.Service.Missing"), Token))
+                .Should()
+                .Match<ProviderResult>(result => result.Error == null && result.Items.Count == 0);
         }
 
         // Each overload is asked by its handle alone, not by the name that listed it.
         var limited = await provider.ExecuteAsync(new(Capabilities.Callers, "App.Service.Save", Limit: 2), Token);
         limited.Items.Should().HaveCount(2);
         limited.Truncated.Should().BeTrue();
-        var arguments = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(fixture.Root, "callers_callees.args"), Token))!.AsObject();
+        var arguments = JsonNode
+            .Parse(await File.ReadAllTextAsync(Path.Combine(fixture.Root, "callers_callees.args"), Token))!
+            .AsObject();
         arguments["symbolHandle"]!.GetValue<string>().Should().Be("h2");
         arguments.ContainsKey("metadataName").Should().BeFalse();
         arguments["workspaceId"]!.GetValue<string>().Should().Be("ws-1");
 
         // The walk asks each caller by its name again, so a member's overloads are walked too.
         (await provider.ExecuteAsync(new(Capabilities.Impact, "App.Service.Save"), Token))
-            .Items.Select(item => (item.Name, item.Depth)).Should().Equal(("Put", 1), ("Post", 1), ("Patch", 1));
+            .Items.Select(item => (item.Name, item.Depth))
+            .Should()
+            .Equal(("Put", 1), ("Post", 1), ("Patch", 1));
     }
 
     [Fact]
@@ -238,14 +280,17 @@ public sealed class McpLoadAndWalkTests
         fixture.Write("App.slnx", "<Solution />");
         fixture.Write("workspace_load.json", """{"workspaceId":"ws-1"}""");
         var service = Path.Combine(fixture.Root, "src", "Service.cs");
-        static JsonObject Found(JsonObject call) => new() { ["items"] = new JsonArray(call), ["callers"] = new JsonArray(call.DeepClone()) };
+        static JsonObject Found(JsonObject call) =>
+            new() { ["items"] = new JsonArray(call), ["callers"] = new JsonArray(call.DeepClone()) };
         static JsonObject Page(int offset, int? next, params string[] handles) =>
             new()
             {
                 ["ambiguous"] = true,
                 ["count"] = 3,
                 ["candidateOffset"] = offset,
-                ["candidates"] = new JsonArray([.. handles.Select(handle => (JsonNode)new JsonObject { ["symbolHandle"] = handle })]),
+                ["candidates"] = new JsonArray([
+                    .. handles.Select(handle => (JsonNode)new JsonObject { ["symbolHandle"] = handle }),
+                ]),
                 ["hasMore"] = next is not null,
                 ["nextCandidateOffset"] = next,
             };
@@ -271,7 +316,10 @@ public sealed class McpLoadAndWalkTests
         {
             var overloaded = await provider.ExecuteAsync(new(capability, "App.Service.Save"), Token);
             overloaded.Error.Should().BeNull();
-            overloaded.Items.Select(item => (item.Name, item.StartLine)).Should().Equal(("Put", 3), ("Post", 7), ("Patch", 9));
+            overloaded
+                .Items.Select(item => (item.Name, item.StartLine))
+                .Should()
+                .Equal(("Put", 3), ("Post", 7), ("Patch", 9));
         }
     }
 
@@ -355,7 +403,10 @@ public sealed class McpLoadAndWalkTests
         await using (var provider = Provider(fixture, configuration))
         {
             (await provider.ExecuteAsync(new(Capabilities.References, "x"), Token)).Error.Should().BeNull();
-            JsonNode.Parse(await File.ReadAllTextAsync(loads, Token))!["path"]!.GetValue<string>().Should().Be(fixture.Root);
+            JsonNode.Parse(await File.ReadAllTextAsync(loads, Token))!["path"]!
+                .GetValue<string>()
+                .Should()
+                .Be(fixture.Root);
             File.Delete(loads);
             (await provider.ExecuteAsync(new(Capabilities.References, "x"), Token)).Error.Should().BeNull();
             File.Exists(loads).Should().BeFalse("the running server keeps what it loaded");

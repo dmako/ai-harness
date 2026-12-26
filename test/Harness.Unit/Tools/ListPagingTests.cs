@@ -77,25 +77,33 @@ public sealed class ListPagingTests
             {
                 ["where"] = $"src/Area{i}/",
                 ["summary"] = "complexity",
-                ["findings"] = new JsonArray(
-                    [
-                        .. Enumerable
-                            .Range(0, i == 5 ? 400 : 3)
-                            .Select(f => (JsonNode)new JsonObject
-                            {
-                                ["key"] = $"complexity:Area{i}.Method{f}",
-                                ["severity"] = "warn",
-                                ["message"] = $"Method{f} has cyclomatic complexity 2{f % 10}",
-                            }),
-                    ]
-                ),
+                ["findings"] = new JsonArray([
+                    .. Enumerable
+                        .Range(0, i == 5 ? 400 : 3)
+                        .Select(f =>
+                            (JsonNode)
+                                new JsonObject
+                                {
+                                    ["key"] = $"complexity:Area{i}.Method{f}",
+                                    ["severity"] = "warn",
+                                    ["message"] = $"Method{f} has cyclomatic complexity 2{f % 10}",
+                                }
+                        ),
+                ]),
             });
         var pages = PageAll("architecture_findings", Result("groups", groups, ("rule", "ok")));
-        pages.SelectMany(page => page["groups"]!.AsArray()).Select(g => g!["where"]!.GetValue<string>())
+        pages
+            .SelectMany(page => page["groups"]!.AsArray())
+            .Select(g => g!["where"]!.GetValue<string>())
             .Should()
             .Equal(Enumerable.Range(0, 12).Select(i => $"src/Area{i}/"));
-        var big = pages.SelectMany(page => page["groups"]!.AsArray()).Single(g => g!["where"]!.GetValue<string>() == "src/Area5/")!;
-        big["findings"]!.AsArray().Count.Should().BeInRange(1, 399, "the group alone exceeded the budget and was trimmed");
+        var big = pages
+            .SelectMany(page => page["groups"]!.AsArray())
+            .Single(g => g!["where"]!.GetValue<string>() == "src/Area5/")!;
+        big["findings"]!
+            .AsArray()
+            .Count.Should()
+            .BeInRange(1, 399, "the group alone exceeded the budget and was trimmed");
         pages.Should().AllSatisfy(page => page["rule"]!.GetValue<string>().Should().Be("ok"));
     }
 
@@ -113,7 +121,9 @@ public sealed class ListPagingTests
             });
         var pages = PageAll("task_blueprints", Result("blueprints", blueprints));
         pages.Count.Should().BeGreaterThan(1);
-        pages.SelectMany(page => page["blueprints"]!.AsArray()).Select(b => b!["id"]!.GetValue<string>())
+        pages
+            .SelectMany(page => page["blueprints"]!.AsArray())
+            .Select(b => b!["id"]!.GetValue<string>())
             .Should()
             .Equal(Enumerable.Range(0, 30).Select(i => $"BP-{i:D3}"));
     }
@@ -121,7 +131,14 @@ public sealed class ListPagingTests
     [Fact]
     public void ScmMergeRequestsPageAndADiffTooBigForAPageIsCutAndMarked()
     {
-        var requests = Enumerable.Range(1, 60).Select(i => new JsonObject { ["id"] = i, ["title"] = "Merge request number " + i, ["web_url"] = $"https://example.invalid/mr/{i}" });
+        var requests = Enumerable
+            .Range(1, 60)
+            .Select(i => new JsonObject
+            {
+                ["id"] = i,
+                ["title"] = "Merge request number " + i,
+                ["web_url"] = $"https://example.invalid/mr/{i}",
+            });
         PageAll("scm_list_merge_requests", Result("merge_requests", requests, ("scm", "work")))
             .SelectMany(page => page["merge_requests"]!.AsArray())
             .Select(r => r!["id"]!.GetValue<int>())
@@ -136,7 +153,9 @@ public sealed class ListPagingTests
             ["truncated"] = false,
         });
         var pages = PageAll("scm_get_merge_request_diff", Result("files", files, ("truncated", false)));
-        var huge = pages.SelectMany(page => page["files"]!.AsArray()).Single(f => f!["new_path"]!.GetValue<string>() == "huge.cs")!;
+        var huge = pages
+            .SelectMany(page => page["files"]!.AsArray())
+            .Single(f => f!["new_path"]!.GetValue<string>() == "huge.cs")!;
         huge["truncated"]!.GetValue<bool>().Should().BeTrue();
         huge["diff"]!.GetValue<string>().Should().EndWith("…");
         pages.SelectMany(page => page["files"]!.AsArray()).Should().HaveCount(3);
@@ -160,7 +179,12 @@ public sealed class ListPagingTests
             using var stream = assembly.GetManifestResourceStream($"Harness.Mcp.Schemas.{tool}.json")!;
             using var reader = new StreamReader(stream);
             var schema = JsonElement.Parse(reader.ReadToEnd());
-            schema.GetProperty("inputSchema").GetProperty("properties").TryGetProperty("cursor", out _).Should().BeTrue(tool);
+            schema
+                .GetProperty("inputSchema")
+                .GetProperty("properties")
+                .TryGetProperty("cursor", out _)
+                .Should()
+                .BeTrue(tool);
             var output = schema.GetProperty("outputSchema").GetProperty("properties");
             foreach (var field in new[] { paged.List, "total", "next_cursor", "truncated" })
             {
@@ -190,7 +214,11 @@ public sealed class ListPagingTests
         return pages;
     }
 
-    private static JsonObject Result(string list, IEnumerable<JsonObject> items, params (string Name, JsonNode? Value)[] rest)
+    private static JsonObject Result(
+        string list,
+        IEnumerable<JsonObject> items,
+        params (string Name, JsonNode? Value)[] rest
+    )
     {
         var result = new JsonObject { [list] = new JsonArray([.. items]) };
         foreach (var (name, value) in rest)
@@ -243,22 +271,37 @@ public sealed class ListPagingTests
         public Task<MemoryPutResult> PutMemoryAsync(MemoryInput input, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
-        public Task<MemoryPutResult> SupersedeMemoryAsync(string id, MemoryInput input, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
+        public Task<MemoryPutResult> SupersedeMemoryAsync(
+            string id,
+            MemoryInput input,
+            CancellationToken cancellationToken
+        ) => throw new NotSupportedException();
 
         public Task<MemoryDetail> ReadMemoryAsync(string id, bool history, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
-        public Task<MemoryProposalResult> ProposeMemoryAsync(MemoryProposalInput input, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
+        public Task<MemoryProposalResult> ProposeMemoryAsync(
+            MemoryProposalInput input,
+            CancellationToken cancellationToken
+        ) => throw new NotSupportedException();
 
-        public Task<IReadOnlyList<MemoryProposal>> ListProposalsAsync(string status, int limit, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
+        public Task<IReadOnlyList<MemoryProposal>> ListProposalsAsync(
+            string status,
+            int limit,
+            CancellationToken cancellationToken
+        ) => throw new NotSupportedException();
 
-        public Task<MemoryApprovalResult> ApproveMemoryAsync(string id, MemoryApprovalInput input, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
+        public Task<MemoryApprovalResult> ApproveMemoryAsync(
+            string id,
+            MemoryApprovalInput input,
+            CancellationToken cancellationToken
+        ) => throw new NotSupportedException();
 
-        public Task<MemoryProposal> RejectMemoryAsync(string id, string by, string note, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
+        public Task<MemoryProposal> RejectMemoryAsync(
+            string id,
+            string by,
+            string note,
+            CancellationToken cancellationToken
+        ) => throw new NotSupportedException();
     }
 }

@@ -13,11 +13,20 @@ public sealed partial class HarnessApi
         GetAsync(Project(projectId, "complexity"), UiJsonContext.Default.ComplexityAnswer, token);
 
     /// <summary>A page of one language's functions, most complex first: <paramref name="limit"/> from <paramref name="offset"/>.</summary>
-    public Task<ComplexityAnswer> ComplexityAsync(string projectId, string language, int offset, int limit, CancellationToken token) =>
+    public Task<ComplexityAnswer> ComplexityAsync(
+        string projectId,
+        string language,
+        int offset,
+        int limit,
+        CancellationToken token
+    ) =>
         GetAsync(
             Project(
                 projectId,
-                string.Create(System.Globalization.CultureInfo.InvariantCulture, $"complexity?language={Uri.EscapeDataString(language)}&offset={offset}&limit={limit}")
+                string.Create(
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    $"complexity?language={Uri.EscapeDataString(language)}&offset={offset}&limit={limit}"
+                )
             ),
             UiJsonContext.Default.ComplexityAnswer,
             token
@@ -53,15 +62,21 @@ public sealed partial class HarnessApi
         request.Headers.Add("X-Harness-UI", "1");
         using var response = await SendAsync(request, token);
         await EnsureAsync(response, token);
-        return System.Text.Json.JsonSerializer.Deserialize(await response.Content.ReadAsStringAsync(token), UiJsonContext.Default.CouplingAnswer)
-            ?? throw new HarnessApiException("coupling: empty answer");
+        return System.Text.Json.JsonSerializer.Deserialize(
+            await response.Content.ReadAsStringAsync(token),
+            UiJsonContext.Default.CouplingAnswer
+        ) ?? throw new HarnessApiException("coupling: empty answer");
     }
 
     /// <summary>
     /// Newer stable versions, deprecations and known vulnerabilities of these packages: name@version (NuGet) or
     /// npm:name@version (npm), pub:name@version (pub) each.
     /// </summary>
-    public Task<PackageMarks> PackageMarksAsync(string projectId, IEnumerable<string> packages, CancellationToken token) =>
+    public Task<PackageMarks> PackageMarksAsync(
+        string projectId,
+        IEnumerable<string> packages,
+        CancellationToken token
+    ) =>
         GetAsync(
             Project(projectId, "packages?packages=" + Uri.EscapeDataString(string.Join(',', packages))),
             UiJsonContext.Default.PackageMarks,
@@ -82,10 +97,8 @@ public sealed partial class HarnessApi
             token
         );
         return answer.ValueKind is System.Text.Json.JsonValueKind.Object
-            ? System.Text.Json.JsonSerializer.Deserialize(
-                answer,
-                UiJsonContext.Default.PackageTaskAnswer
-            ) ?? throw new HarnessApiException("packages/task: empty answer")
+            ? System.Text.Json.JsonSerializer.Deserialize(answer, UiJsonContext.Default.PackageTaskAnswer)
+                ?? throw new HarnessApiException("packages/task: empty answer")
             : throw new HarnessApiException("packages/task: empty answer");
     }
 

@@ -104,24 +104,21 @@ public sealed class ContextIntegrationTests
             )
         );
         registry.Register(
-            new ProviderRegistryTests.Fake(
-                "live",
-                [Capabilities.SymbolSearch],
-                execute: (_, _) =>
-                    Task.FromResult(
-                        new ProviderResult
-                        {
-                            Items =
-                            [
-                                new()
-                                {
-                                    Name = "Live",
-                                    Path = "b.cs",
-                                    Provider = "live",
-                                },
-                            ],
-                        }
-                    )
+            new ProviderRegistryTests.Fake("live", [Capabilities.SymbolSearch], execute: (_, _) =>
+                Task.FromResult(
+                    new ProviderResult
+                    {
+                        Items =
+                        [
+                            new()
+                            {
+                                Name = "Live",
+                                Path = "b.cs",
+                                Provider = "live",
+                            },
+                        ],
+                    }
+                )
             )
         );
         var tools = new ContextTools(registry, session);
@@ -177,11 +174,8 @@ public sealed class ContextIntegrationTests
         );
         await using var registry = new ProviderRegistry();
         registry.Register(
-            new ProviderRegistryTests.Fake(
-                "files",
-                [Capabilities.FileSearch],
-                execute: (_, _) =>
-                    Task.FromResult(new ProviderResult { Items = [new() { Path = "src", Provider = "files" }] })
+            new ProviderRegistryTests.Fake("files", [Capabilities.FileSearch], execute: (_, _) =>
+                Task.FromResult(new ProviderResult { Items = [new() { Path = "src", Provider = "files" }] })
             )
         );
         var answer = await Call(new(registry, session), """{"task":"order templates","tokens":500,"budget":9000}""");

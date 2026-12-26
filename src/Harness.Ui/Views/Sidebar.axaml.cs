@@ -139,7 +139,13 @@ public sealed partial class Sidebar : UserControl
     }
 
     /// <summary>A workspace dragged onto another workspace's block: before or after it.</summary>
-    private Drop? WorkspaceDrop(Point point, MainViewModel model, NavWorkspace workspace, Control? block, NavWorkspace? target)
+    private Drop? WorkspaceDrop(
+        Point point,
+        MainViewModel model,
+        NavWorkspace workspace,
+        Control? block,
+        NavWorkspace? target
+    )
     {
         if (block is null || target is null || target.Name == workspace.Name)
         {
@@ -226,7 +232,10 @@ public sealed partial class Sidebar : UserControl
     /// <summary>Shows where the drop lands: a bar on one row, or one workspace tinted; nothing for no drop.</summary>
     private void Show(Drop? drop)
     {
-        if (drop?.Mark != _marked || (drop?.Mark is { } same && AdornerLayer.GetAdorner(same) is DropMarker m && m.After != drop.After))
+        if (
+            drop?.Mark != _marked
+            || (drop?.Mark is { } same && AdornerLayer.GetAdorner(same) is DropMarker m && m.After != drop.After)
+        )
         {
             if (_marked is not null)
             {
@@ -309,7 +318,12 @@ public sealed partial class Sidebar : UserControl
                 {
                     (NavWorkspace a, NavWorkspace b) => l.Classes.Contains("ws") && a.Name == b.Name,
                     (NavProject a, NavProject b) => a.Id == b.Id
-                        && (l.GetVisualAncestors().OfType<StackPanel>().FirstOrDefault(p => p.Classes.Contains("wsblock"))?.DataContext as NavWorkspace)?.Name == row.Workspace,
+                        && (
+                            l.GetVisualAncestors()
+                                .OfType<StackPanel>()
+                                .FirstOrDefault(p => p.Classes.Contains("wsblock"))
+                                ?.DataContext as NavWorkspace
+                        )?.Name == row.Workspace,
                     _ => false,
                 }
             );

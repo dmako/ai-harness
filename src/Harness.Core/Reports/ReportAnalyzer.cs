@@ -364,7 +364,9 @@ public static class ReportAnalyzer
         var prefix = provider + " ";
         var others = ordered
             .Skip(1)
-            .Select(f => f.Message.StartsWith(prefix, StringComparison.Ordinal) ? f.Message[prefix.Length..] : f.Message);
+            .Select(f =>
+                f.Message.StartsWith(prefix, StringComparison.Ordinal) ? f.Message[prefix.Length..] : f.Message
+            );
         var actions = ordered
             .Select(f => f.Action)
             .Where(a => !string.IsNullOrEmpty(a))

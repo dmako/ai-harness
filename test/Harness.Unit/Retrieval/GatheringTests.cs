@@ -22,42 +22,40 @@ public sealed class GatheringTests
     public async Task ExpandsDefinedSymbolsQualifiersVariantsAndRelations()
     {
         await using var registry = new ProviderRegistry();
-        var provider = new Fake(
-            "code",
-            request =>
-                request.Capability is Capabilities.SymbolSearch
-                    ? request.Query switch
-                    {
-                        "OrderService.Copy" =>
-                        [
-                            new()
-                            {
-                                Name = "Copy",
-                                QualifiedName = "OrderService.Copy",
-                                Path = "src/OrderService.cs",
-                                StartLine = 1,
-                            },
-                            new()
-                            {
-                                Name = "Copy",
-                                QualifiedName = "Other.Copy",
-                                Path = "src/Other.cs",
-                                StartLine = 1,
-                            },
-                        ],
-                        "order_template" => [],
-                        "orderTemplate" =>
-                        [
-                            new()
-                            {
-                                Name = "orderTemplate",
-                                Path = "src/template.cs",
-                                StartLine = 1,
-                            },
-                        ],
-                        _ => [],
-                    }
-                    : []
+        var provider = new Fake("code", request =>
+            request.Capability is Capabilities.SymbolSearch
+                ? request.Query switch
+                {
+                    "OrderService.Copy" =>
+                    [
+                        new()
+                        {
+                            Name = "Copy",
+                            QualifiedName = "OrderService.Copy",
+                            Path = "src/OrderService.cs",
+                            StartLine = 1,
+                        },
+                        new()
+                        {
+                            Name = "Copy",
+                            QualifiedName = "Other.Copy",
+                            Path = "src/Other.cs",
+                            StartLine = 1,
+                        },
+                    ],
+                    "order_template" => [],
+                    "orderTemplate" =>
+                    [
+                        new()
+                        {
+                            Name = "orderTemplate",
+                            Path = "src/template.cs",
+                            StartLine = 1,
+                        },
+                    ],
+                    _ => [],
+                }
+                : []
         );
         registry.Register(provider);
         var gathered = await RetrievalGatherer.GatherAsync(
@@ -110,12 +108,10 @@ public sealed class GatheringTests
         registry.Register(broken);
         registry.Register(unindexed);
         registry.Register(
-            new Fake(
-                "healthy",
-                request =>
-                    request.Capability is Capabilities.SymbolSearch
-                        ? [new() { Name = "OrderService", Path = "src/OrderService.cs" }]
-                        : []
+            new Fake("healthy", request =>
+                request.Capability is Capabilities.SymbolSearch
+                    ? [new() { Name = "OrderService", Path = "src/OrderService.cs" }]
+                    : []
             )
         );
         var gathered = await RetrievalGatherer.GatherAsync(new(registry), new("fix OrderService"), Token);
@@ -174,15 +170,13 @@ public sealed class GatheringTests
     {
         await using var registry = new ProviderRegistry();
         registry.Register(
-            new Fake(
-                "code",
-                request =>
-                    request.Query is "fix OrderService" && request.Capability is Capabilities.SymbolSearch
-                        ? Enumerable
-                            .Range(0, 12)
-                            .Select(i => new ProviderItem { Name = "Other", Path = $"src/{i}.cs" })
-                            .ToArray()
-                        : []
+            new Fake("code", request =>
+                request.Query is "fix OrderService" && request.Capability is Capabilities.SymbolSearch
+                    ? Enumerable
+                        .Range(0, 12)
+                        .Select(i => new ProviderItem { Name = "Other", Path = $"src/{i}.cs" })
+                        .ToArray()
+                    : []
             )
         );
         var queries = new List<MemoryQuery>();
@@ -231,12 +225,10 @@ public sealed class GatheringTests
     {
         await using var registry = new ProviderRegistry();
         registry.Register(
-            new Fake(
-                "code",
-                request =>
-                    request.Capability is Capabilities.SymbolSearch
-                        ? [new ProviderItem { Name = "Router", Path = "src/router.cs" }]
-                        : []
+            new Fake("code", request =>
+                request.Capability is Capabilities.SymbolSearch
+                    ? [new ProviderItem { Name = "Router", Path = "src/router.cs" }]
+                    : []
             )
         );
         var queries = new List<MemoryQuery>();
@@ -276,18 +268,16 @@ public sealed class GatheringTests
     {
         await using var registry = new ProviderRegistry();
         registry.Register(
-            new Fake(
-                "code",
-                request =>
-                    (request.Capability, request.Query) switch
-                    {
-                        (Capabilities.SymbolSearch, "OrderTemplate") => Enumerable
-                            .Range(0, 4)
-                            .Select(i => new ProviderItem { Name = "OrderTemplate", Path = $"test/{i}.cs" })
-                            .ToArray(),
-                        (Capabilities.FileSearch, "template") => [new() { Path = "src/template.json" }],
-                        _ => [],
-                    }
+            new Fake("code", request =>
+                (request.Capability, request.Query) switch
+                {
+                    (Capabilities.SymbolSearch, "OrderTemplate") => Enumerable
+                        .Range(0, 4)
+                        .Select(i => new ProviderItem { Name = "OrderTemplate", Path = $"test/{i}.cs" })
+                        .ToArray(),
+                    (Capabilities.FileSearch, "template") => [new() { Path = "src/template.json" }],
+                    _ => [],
+                }
             )
         );
         var gathered = await RetrievalGatherer.GatherAsync(new(registry), new("order templates"), Token);
@@ -341,18 +331,11 @@ public sealed class GatheringTests
         try
         {
             var gathered = await RetrievalGatherer
-                .GatherAsync(
-                    new(
-                        registry,
-                        (_, _) =>
-                        {
-                            memoryCalls++;
-                            return Task.FromResult(new RetrievalMemories([]));
-                        }
-                    ),
-                    new("fix OrderService", CodeTimeout: TimeSpan.FromMilliseconds(100)),
-                    Token
-                )
+                .GatherAsync(new(registry, (_, _) =>
+                    {
+                        memoryCalls++;
+                        return Task.FromResult(new RetrievalMemories([]));
+                    }), new("fix OrderService", CodeTimeout: TimeSpan.FromMilliseconds(100)), Token)
                 .WaitAsync(TimeSpan.FromSeconds(3), Token);
             gathered.Notes.Should().ContainSingle().Which.Should().Contain("stopped after 100ms");
             memoryCalls.Should().Be(2);

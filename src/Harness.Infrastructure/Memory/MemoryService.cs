@@ -348,8 +348,7 @@ public sealed partial class MemoryService(
         }
 
         var database = await existingDatabase(cancellationToken);
-        var project =
-            ProjectStore.Load(database)
+        var project = ProjectStore.Load(database)
             ?? throw new InvalidOperationException("project is not registered ('harness init')");
         var store = new MemoryStore(database);
         var memory = store.Get(id, cancellationToken);

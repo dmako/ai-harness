@@ -32,10 +32,7 @@ public sealed class SharedServers(SharedServerFiles files, ProviderProcessOption
             "dotnet",
             StringComparison.OrdinalIgnoreCase
         );
-        return new(
-            process,
-            underDotnet ? [Path.Combine(AppContext.BaseDirectory, "harness.dll")] : []
-        );
+        return new(process, underDotnet ? [Path.Combine(AppContext.BaseDirectory, "harness.dll")] : []);
     }
 
     /// <summary>
@@ -230,7 +227,8 @@ public sealed class SharedServers(SharedServerFiles files, ProviderProcessOption
     /// <summary>The spec a broker was started from: the server's process options, sharing included.</summary>
     internal static ProviderProcessOptions ReadSpec(string path)
     {
-        var json = JsonNode.Parse(File.ReadAllText(path)) as JsonObject
+        var json =
+            JsonNode.Parse(File.ReadAllText(path)) as JsonObject
             ?? throw new InvalidDataException(path + ": not a shared server spec");
         string Text(string name) => json[name]?.GetValue<string>() ?? "";
         long Number(string name) => json[name]?.GetValue<long>() ?? 0;
@@ -261,7 +259,12 @@ public sealed class SharedServers(SharedServerFiles files, ProviderProcessOption
     {
         try
         {
-            using var stream = new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream = new FileStream(
+                log,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete
+            );
             using var reader = new StreamReader(stream);
             var text = reader.ReadToEnd().Trim();
             if (text.Length is 0)
@@ -325,7 +328,10 @@ internal sealed class SharedServerConnection : IProviderProcess
         public override int Read(byte[] buffer, int offset, int count) =>
             ReadAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
 
-        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        public override async ValueTask<int> ReadAsync(
+            Memory<byte> buffer,
+            CancellationToken cancellationToken = default
+        )
         {
             try
             {
@@ -344,8 +350,12 @@ internal sealed class SharedServerConnection : IProviderProcess
             }
         }
 
-        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
-            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+        public override Task<int> ReadAsync(
+            byte[] buffer,
+            int offset,
+            int count,
+            CancellationToken cancellationToken
+        ) => ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
 
         public override void Write(byte[] buffer, int offset, int count) =>
             WriteAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();

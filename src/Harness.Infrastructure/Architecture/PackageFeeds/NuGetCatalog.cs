@@ -214,8 +214,8 @@ public sealed class NuGetCatalog(
         if (sources.Count is 0)
         {
             throw new PackageNotFoundException(
-                settings.Mapping.Count > 0 && settings.SourcesFor(id).Count is 0
-                    ? $"package source mapping in {string.Join(", ", settings.MappingFiles)} gives {id} no source"
+                PackageSourceProblem.Unmapped(settings, [id]) is { } unmapped
+                    ? unmapped.Reason + ". Fix: " + unmapped.Fix
                     : $"no enabled http(s) package source for {id} in {Configured()}"
             );
         }
@@ -390,10 +390,9 @@ public sealed class NuGetCatalog(
             + Uri.EscapeDataString(version)
             + ".nupkg";
         var credential = settings.Credentials.GetValueOrDefault(found.Source.Key);
-        var content =
-            await PackageMetadata
-                .Shared("package " + location, () => metadata.Feed.BytesAsync(location, credential, token))
-                .ConfigureAwait(false)
+        var content = await PackageMetadata
+            .Shared("package " + location, () => metadata.Feed.BytesAsync(location, credential, token))
+            .ConfigureAwait(false)
             ?? throw new PackageNotFoundException(
                 $"{found.Source.Key} lists {id} {found.Version} but has no .nupkg for it"
             );

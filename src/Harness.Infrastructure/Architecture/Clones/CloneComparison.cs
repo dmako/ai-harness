@@ -86,18 +86,14 @@ public static class CloneComparison
         var pairs = Candidates(input, _ => true, function => function.Shape, 6, Math.Max(100, input.Length / 4));
         // Checked side by side, joined in the pairs' order (TASK-0107); a copy is no template.
         var similarities = new double[pairs.Length];
-        Parallel.For(
-            0,
-            pairs.Length,
-            at =>
-            {
-                var (left, right) = (input[pairs[at].Left], input[pairs[at].Right]);
-                similarities[at] =
-                    Nested(left, right) || Overrides(left, right) || Check(left, right, options).Copied
-                        ? -1
-                        : Alike(left.Shape, right.Shape);
-            }
-        );
+        Parallel.For(0, pairs.Length, at =>
+        {
+            var (left, right) = (input[pairs[at].Left], input[pairs[at].Right]);
+            similarities[at] =
+                Nested(left, right) || Overrides(left, right) || Check(left, right, options).Copied
+                    ? -1
+                    : Alike(left.Shape, right.Shape);
+        });
         for (var at = 0; at < pairs.Length; at++)
         {
             if (similarities[at] >= options.Shape)

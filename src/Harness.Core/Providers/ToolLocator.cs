@@ -30,8 +30,8 @@ public sealed class ToolLocator
     {
         ArgumentNullException.ThrowIfNull(names);
         return ((configured ?? "").Length > 0 ? [configured!] : names)
-                .Select(Locate)
-                .FirstOrDefault(found => found is not null)
+            .Select(Locate)
+            .FirstOrDefault(found => found is not null)
             ?? "";
     }
 

@@ -68,11 +68,9 @@ public static class PackageReferences
     {
         ArgumentNullException.ThrowIfNull(references);
         return references
-                .Where(package =>
-                    package.Version.Length > 0 && package.Id.Equals(id, StringComparison.OrdinalIgnoreCase)
-                )
-                .MaxBy(package => NuGetVersion.Parse(package.Version))
-                ?.Version
+            .Where(package => package.Version.Length > 0 && package.Id.Equals(id, StringComparison.OrdinalIgnoreCase))
+            .MaxBy(package => NuGetVersion.Parse(package.Version))
+            ?.Version
             ?? "";
     }
 }

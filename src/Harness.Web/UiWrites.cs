@@ -33,16 +33,13 @@ internal static class UiWrites
         foreach (var route in UiRoutes.Writes)
         {
             var endpoint = route;
-            app.MapPost(
-                route,
-                async (HttpContext context, IUiWriteApi service) =>
-                {
-                    Check(context.Request);
-                    var body = await BodyAsync(context.Request);
-                    var result = await service.WriteAsync(new(Route(context, endpoint), body), context.RequestAborted);
-                    return Results.Text(result?.ToJsonString() ?? "null", "application/json; charset=utf-8");
-                }
-            );
+            app.MapPost(route, async (HttpContext context, IUiWriteApi service) =>
+            {
+                Check(context.Request);
+                var body = await BodyAsync(context.Request);
+                var result = await service.WriteAsync(new(Route(context, endpoint), body), context.RequestAborted);
+                return Results.Text(result?.ToJsonString() ?? "null", "application/json; charset=utf-8");
+            });
         }
     }
 

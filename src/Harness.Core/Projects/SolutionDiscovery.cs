@@ -34,11 +34,7 @@ public static class SolutionDiscovery
     {
         try
         {
-            return Directory
-                .EnumerateFiles(root)
-                .Where(IsInput)
-                .Order(StringComparer.Ordinal)
-                .ToArray();
+            return Directory.EnumerateFiles(root).Where(IsInput).Order(StringComparer.Ordinal).ToArray();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {

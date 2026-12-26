@@ -52,8 +52,11 @@ public sealed class ProviderComplexityTests
             };
         fixture.Write(
             "get_complexity_metrics.json",
-            new JsonObject { ["count"] = 2, ["metrics"] = new JsonArray(Item(".ctor", 3, 2, 71.5), Item("Run", 7, 12, 40.2)) }
-                .ToJsonString()
+            new JsonObject
+            {
+                ["count"] = 2,
+                ["metrics"] = new JsonArray(Item(".ctor", 3, 2, 71.5), Item("Run", 7, 12, 40.2)),
+            }.ToJsonString()
         );
         return fixture;
     }
@@ -97,8 +100,14 @@ public sealed class ProviderComplexityTests
             repository.Root,
             new ProviderProcessFactory()
         );
-        var observed = new System.Collections.Concurrent.ConcurrentQueue<(ProviderResult Result, ProviderRequest Request)>();
-        provider.Should().BeAssignableTo<IProviderCallSource>().Subject.SetCallObserver((result, request) => observed.Enqueue((result, request)));
+        var observed = new System.Collections.Concurrent.ConcurrentQueue<(
+            ProviderResult Result,
+            ProviderRequest Request
+        )>();
+        provider
+            .Should()
+            .BeAssignableTo<IProviderCallSource>()
+            .Subject.SetCallObserver((result, request) => observed.Enqueue((result, request)));
         await ((IProviderWarmup)provider).WarmAsync(Token);
 
         _ = await ((IComplexityProvider)provider).ComplexityAsync(["src/A.cs", "src/B.cs"], Token);

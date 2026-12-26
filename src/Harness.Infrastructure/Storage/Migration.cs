@@ -54,8 +54,7 @@ internal static partial class MigrationCatalog
                 .Where(name => name.StartsWith(Prefix, StringComparison.Ordinal))
                 .Select(name =>
                 {
-                    using var stream =
-                        assembly.GetManifestResourceStream(name)
+                    using var stream = assembly.GetManifestResourceStream(name)
                         ?? throw new InvalidDataException($"Missing migration resource '{name}'.");
                     using var reader = new StreamReader(stream, new UTF8Encoding(false, true));
                     return (name[Prefix.Length..], reader.ReadToEnd());

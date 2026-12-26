@@ -29,8 +29,7 @@ public static class Motion
     }
 
     /// <summary>Whether <paramref name="target"/> has the motion styles.</summary>
-    public static bool IsApplied(StyledElement target) =>
-        target?.Styles.OfType<Styles.MotionStyles>().Any() is true;
+    public static bool IsApplied(StyledElement target) => target?.Styles.OfType<Styles.MotionStyles>().Any() is true;
 
     /// <summary>Whether motion is on for <paramref name="element"/>: the motion styles are on it or an ancestor.</summary>
     public static bool IsOn(StyledElement? element)

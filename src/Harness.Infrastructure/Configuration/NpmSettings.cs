@@ -632,38 +632,35 @@ public sealed partial class NpmSettings
         List<string> errors
     ) =>
         Variable()
-            .Replace(
-                value,
-                match =>
+            .Replace(value, match =>
+            {
+                var escapes = match.Groups[1].Value;
+                if (escapes.Length % 2 is 1)
                 {
-                    var escapes = match.Groups[1].Value;
-                    if (escapes.Length % 2 is 1)
-                    {
-                        return match.Value[((escapes.Length + 1) / 2)..];
-                    }
+                    return match.Value[((escapes.Length + 1) / 2)..];
+                }
 
-                    var name = match.Groups[2].Value;
-                    var optional = match.Groups[3].Success;
-                    if (environment.TryGetValue(name, out var set))
-                    {
-                        return escapes[..(escapes.Length / 2)] + set;
-                    }
+                var name = match.Groups[2].Value;
+                var optional = match.Groups[3].Success;
+                if (environment.TryGetValue(name, out var set))
+                {
+                    return escapes[..(escapes.Length / 2)] + set;
+                }
 
-                    if (!optional)
+                if (!optional)
+                {
+                    lock (errors)
                     {
-                        lock (errors)
+                        var error = $"{name} is not set (named in {origin})";
+                        if (!errors.Contains(error))
                         {
-                            var error = $"{name} is not set (named in {origin})";
-                            if (!errors.Contains(error))
-                            {
-                                errors.Add(error);
-                            }
+                            errors.Add(error);
                         }
                     }
-
-                    return escapes[..(escapes.Length / 2)] + (optional ? "" : Unset + "${" + name + "}");
                 }
-            );
+
+                return escapes[..(escapes.Length / 2)] + (optional ? "" : Unset + "${" + name + "}");
+            });
 
     private static NpmSettings Build(
         IReadOnlyList<string> files,

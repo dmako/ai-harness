@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Harness.Core.Providers;
 using Harness.Infrastructure.Configuration;
+using Harness.Infrastructure.Storage;
 
 namespace Harness.Infrastructure.Processes.Shared;
 
@@ -167,21 +168,7 @@ public sealed class SharedServerFiles(string directory)
         System.IO.Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporary = path + "." + Environment.ProcessId + ".tmp";
         File.WriteAllText(temporary, content);
-        for (var attempt = 0; attempt < 4; attempt++)
-        {
-            try
-            {
-                File.Move(temporary, path, overwrite: true);
-                return;
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-            {
-                // A reader holds the file for a moment (Windows).
-                Thread.Sleep(20);
-            }
-        }
-
-        File.Move(temporary, path, overwrite: true);
+        StorageFiles.Replace(temporary, path);
     }
 }
 

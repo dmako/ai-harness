@@ -55,8 +55,7 @@ public static class ConfiguredProviders
         var search = builtInSearch || explicitSearch ? SearchTools.Status(providers, searchTools) : null;
         if (search is { Active: true })
         {
-            var settings =
-                providers.GetValueOrDefault(SearchTools.ProviderName)
+            var settings = providers.GetValueOrDefault(SearchTools.ProviderName)
                 ?? new ProviderConfiguration { Type = SearchTools.ProviderType };
             configured.Add(new(SearchTools.ProviderName, settings with { Type = SearchTools.ProviderType }));
         }

@@ -30,8 +30,8 @@ internal static class Ui
 {
     public static readonly Uri Server = new("http://127.0.0.1:17477/");
 
-    private static readonly Lazy<HeadlessUnitTestSession> Session = new(
-        () => HeadlessUnitTestSession.StartNew(typeof(TestApp))
+    private static readonly Lazy<HeadlessUnitTestSession> Session = new(() =>
+        HeadlessUnitTestSession.StartNew(typeof(TestApp))
     );
 
     /// <summary>The windows <see cref="Show"/> opened that are not closed yet (used on the UI thread only).</summary>
@@ -101,7 +101,13 @@ internal static class Ui
         var http = new HttpClient(api) { BaseAddress = Server };
 #pragma warning restore CA2000
 #pragma warning disable CA2000 // disposed by the window's Closed handler
-        var services = Services(http, fastLive, new InMemoryNavigation(address ?? $"#/p/{Fixtures.ProjectId}/board"), preferences, reducedMotion);
+        var services = Services(
+            http,
+            fastLive,
+            new InMemoryNavigation(address ?? $"#/p/{Fixtures.ProjectId}/board"),
+            preferences,
+            reducedMotion
+        );
 #pragma warning restore CA2000
         var model = new MainViewModel(services);
         var window = Show(new MainView { DataContext = model }, width, height);
@@ -114,7 +120,9 @@ internal static class Ui
         await model.StartAsync(TestContext.Current.CancellationToken);
         await UntilAsync(() =>
             model.Page is not null
-            && (model.Page is not ProjectPage { View: "board" } || model.Board is { Loading: false, Columns.Count: > 0 })
+            && (
+                model.Page is not ProjectPage { View: "board" } || model.Board is { Loading: false, Columns.Count: > 0 }
+            )
         );
         return (window, api, model);
     }

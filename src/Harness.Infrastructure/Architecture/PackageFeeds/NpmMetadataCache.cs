@@ -42,14 +42,11 @@ public sealed class NpmMetadataCache(string directory)
         Path.Combine(directory, Hash(registry.Trim().ToLowerInvariant()));
 
     public CachedPackument? Packument(string registry, string name) =>
-        Read(
-            NamePath(registry, "packuments", name),
-            node => new CachedPackument(
-                Time(node),
-                node["found"]?.GetValue<bool>() ?? false,
-                new(name, Strings(node["versions"]), Map(node["tags"]), Map(node["deprecations"]))
-            )
-        );
+        Read(NamePath(registry, "packuments", name), node => new CachedPackument(
+            Time(node),
+            node["found"]?.GetValue<bool>() ?? false,
+            new(name, Strings(node["versions"]), Map(node["tags"]), Map(node["deprecations"]))
+        ));
 
     public void SavePackument(string registry, CachedPackument packument)
     {
@@ -69,23 +66,20 @@ public sealed class NpmMetadataCache(string directory)
     }
 
     public CachedNpmAdvisories? Advisories(string registry, string name) =>
-        Read(
-            NamePath(registry, "advisories", name),
-            node => new CachedNpmAdvisories(
-                Time(node),
-                Strings(node["versions"]),
-                node["advisories"] is JsonArray list
-                    ? list.OfType<JsonObject>()
-                        .Select(item => new NpmAdvisory(
-                            Text(item, "severity"),
-                            Text(item, "url"),
-                            Text(item, "title"),
-                            Text(item, "versions")
-                        ))
-                        .ToArray()
-                    : []
-            )
-        );
+        Read(NamePath(registry, "advisories", name), node => new CachedNpmAdvisories(
+            Time(node),
+            Strings(node["versions"]),
+            node["advisories"] is JsonArray list
+                ? list.OfType<JsonObject>()
+                    .Select(item => new NpmAdvisory(
+                        Text(item, "severity"),
+                        Text(item, "url"),
+                        Text(item, "title"),
+                        Text(item, "versions")
+                    ))
+                    .ToArray()
+                : []
+        ));
 
     public void SaveAdvisories(string registry, string name, CachedNpmAdvisories advisories)
     {
@@ -115,10 +109,10 @@ public sealed class NpmMetadataCache(string directory)
 
     /// <summary>Whether the registry answered the advisories endpoint, and when that was learnt; null when unknown.</summary>
     public (DateTimeOffset Fetched, bool Offered)? AdvisoriesOffered(string registry) =>
-        Read(
-            Path.Combine(RegistryDirectory(registry), "registry.json"),
-            node => new Offered(Time(node), node["advisories"]?.GetValue<bool>() ?? false)
-        )
+        Read(Path.Combine(RegistryDirectory(registry), "registry.json"), node => new Offered(
+            Time(node),
+            node["advisories"]?.GetValue<bool>() ?? false
+        ))
             is { } read
             ? (read.Fetched, read.Answers)
             : null;

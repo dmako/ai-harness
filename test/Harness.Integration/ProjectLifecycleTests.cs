@@ -933,10 +933,7 @@ public sealed class ProjectLifecycleTests
         File.Exists(Path.Combine(fixture.ClaudeDirectory, "settings.json")).Should().BeFalse();
         (await File.ReadAllTextAsync(claude, token)).Should().NotContain("/gone/harness");
         // the missing project stays registered
-        fixture.Lifecycle.Registry.Load()["projects"]!
-            .AsArray()
-            .Count.Should()
-            .Be(4);
+        fixture.Lifecycle.Registry.Load()["projects"]!.AsArray().Count.Should().Be(4);
 
         // again: nothing left to change apart from the syncs it runs (the databases, the registry's sync note)
         var before = fixture.Snapshot().Where(Unsynced).ToArray();

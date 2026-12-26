@@ -177,6 +177,7 @@ public sealed class ExactComplexityTests
         public List<string[]> Calls { get; } = [];
         public bool Running { get; set; } = true;
         public ProviderException? Failure { get; init; }
+
         /// <summary>Calls answered per sync; a later call waits until it is cancelled. Null answers every call.</summary>
         public int? AnswersPerSync { get; init; }
         public int Answered { get; set; }
@@ -229,8 +230,10 @@ public sealed class ExactComplexityTests
         public ValueTask<ProviderHealth> HealthAsync(bool probe, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult(new ProviderHealth("ok"));
 
-        public Task<ProviderResult> ExecuteAsync(ProviderRequest request, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
+        public Task<ProviderResult> ExecuteAsync(
+            ProviderRequest request,
+            CancellationToken cancellationToken = default
+        ) => throw new NotSupportedException();
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
@@ -288,7 +291,10 @@ public sealed class ExactComplexityTests
             provider.Answered = 0;
             await using var registry = new ProviderRegistry();
             registry.Register(provider);
-            return await new ProjectSynchronizer(inner.Lifecycle, providers: registry).RunAsync(inner.Root, token: Token);
+            return await new ProjectSynchronizer(inner.Lifecycle, providers: registry).RunAsync(
+                inner.Root,
+                token: Token
+            );
         }
 
         public async Task<Finding> RouteAsync()

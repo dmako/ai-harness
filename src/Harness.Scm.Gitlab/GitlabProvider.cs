@@ -24,11 +24,8 @@ public sealed class GitlabProvider(HttpMessageHandler? handler = null, ScmLimits
 /// <summary>One GitLab server and token. Projects are named by full path, merge requests by iid.</summary>
 internal sealed class GitlabClient(ScmConnection connection, HttpMessageHandler handler, ScmLimits limits) : IScmClient
 {
-    private readonly ScmHttpClient _http = new(
-        connection,
-        handler,
-        limits,
-        headers => headers.Add("PRIVATE-TOKEN", connection.Token)
+    private readonly ScmHttpClient _http = new(connection, handler, limits, headers =>
+        headers.Add("PRIVATE-TOKEN", connection.Token)
     );
 
     private static GitlabJsonContext Json => GitlabJsonContext.Default;
@@ -185,15 +182,13 @@ internal sealed class GitlabClient(ScmConnection connection, HttpMessageHandler 
         ArgumentNullException.ThrowIfNull(comment);
         var request = await GetRawAsync(project, number, cancellationToken).ConfigureAwait(false);
         var files = await RawDiffsAsync(project, number, cancellationToken).ConfigureAwait(false);
-        var file =
-            files.FirstOrDefault(diff => diff.NewPath == comment.FilePath)
+        var file = files.FirstOrDefault(diff => diff.NewPath == comment.FilePath)
             ?? files.FirstOrDefault(diff => diff.OldPath == comment.FilePath)
             ?? throw new ScmException(
                 ScmErrorKind.Invalid,
                 $"'{comment.FilePath}' is not changed by merge request !{number}; comment on a file in its diff."
             );
-        var line =
-            UnifiedDiff.Locate(file.Diff ?? "", comment.Line, comment.LineType)
+        var line = UnifiedDiff.Locate(file.Diff ?? "", comment.Line, comment.LineType)
             ?? throw new ScmException(
                 ScmErrorKind.Invalid,
                 $"Line {comment.Line} ({ScmNames.Name(comment.LineType)}) of '{comment.FilePath}' is not in merge request "
@@ -222,8 +217,7 @@ internal sealed class GitlabClient(ScmConnection connection, HttpMessageHandler 
                 cancellationToken
             )
             .ConfigureAwait(false);
-        var note =
-            discussion.Notes?.FirstOrDefault()
+        var note = discussion.Notes?.FirstOrDefault()
             ?? throw new ScmException(ScmErrorKind.Server, "GitLab created the discussion without a note.");
         return Comment(note, discussion.Id);
     }

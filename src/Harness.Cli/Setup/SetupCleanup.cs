@@ -15,9 +15,8 @@ internal static class SetupCleanup
         SourceArray
             .SelectMany(client => ClientHookCleanup.Targets(paths, client, "all", root ?? ""))
             .Where(target => root is not null || target.Scope is "user")
-            .Select(target => new Removal(
-                target.Path,
-                () => ClientHookCleanup.Remove(target.Path, target.Client, dryRun)
+            .Select(target => new Removal(target.Path, () =>
+                ClientHookCleanup.Remove(target.Path, target.Client, dryRun)
             ));
 
     public static async Task<IReadOnlyList<Removal>> GitHooksAsync(
@@ -28,9 +27,8 @@ internal static class SetupCleanup
     {
         var hooks = await GitHooks.ForAsync(repository, token);
         return GitHooks
-            .Names.Select(name => new Removal(
-                Path.Combine(hooks.DirectoryPath, name),
-                () => hooks.Set(name, false, dryRun: dryRun)
+            .Names.Select(name => new Removal(Path.Combine(hooks.DirectoryPath, name), () =>
+                hooks.Set(name, false, dryRun: dryRun)
             ))
             .ToArray();
     }

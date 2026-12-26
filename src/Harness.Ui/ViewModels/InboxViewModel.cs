@@ -50,7 +50,13 @@ public sealed partial class InboxViewModel : SectionViewModel
         _services = services;
         Hint =
             "Tasks, blueprints, architectural tasks and by-design marks agents proposed. Nothing changes until you approve one (it creates the task, the blueprint or the mark, or restates the blueprint) or reject it. Agents are told not to create these themselves; that is steered, not enforced: one editing a backlog file still could.";
-        StatusChips = [.. new[] { "pending", "approved", "rejected", "all" }.Select(s => new FilterChip(s, s, 0, Chosen) { On = s is "pending" })];
+        StatusChips =
+        [
+            .. new[] { "pending", "approved", "rejected", "all" }.Select(s => new FilterChip(s, s, 0, Chosen)
+            {
+                On = s is "pending",
+            }),
+        ];
     }
 
     public IReadOnlyList<FilterChip> StatusChips { get; }
@@ -229,7 +235,12 @@ public sealed partial class InboxViewModel : SectionViewModel
             isNew ? [] : [x.Changes!],
             d.Title ?? "",
             Lines(
-                ("Same title as", x.SameTitle is { Length: > 0 } same && x.Status is "pending" ? $"{same} (approving asks: merge into it, or a separate one)" : null),
+                (
+                    "Same title as",
+                    x.SameTitle is { Length: > 0 } same && x.Status is "pending"
+                        ? $"{same} (approving asks: merge into it, or a separate one)"
+                        : null
+                ),
                 ("Goal", d.Goal),
                 ("Why proposed", x.Reason),
                 ("Notes", d.Notes)

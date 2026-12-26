@@ -37,11 +37,7 @@ internal static class SharedServerListing
     /// <summary>"ready, 2 sessions, 1.2 GB": the state first, then what it says.</summary>
     public static string Summary(SharedServerRecord record)
     {
-        List<string> parts =
-        [
-            State(record),
-            record.Clients is 1 ? "1 session" : record.Clients + " sessions",
-        ];
+        List<string> parts = [State(record), record.Clients is 1 ? "1 session" : record.Clients + " sessions"];
         if (record.MemoryBytes > 0)
         {
             parts.Add((record.MemoryBytes / (double)(1L << 30)).ToString("F1", CultureInfo.InvariantCulture) + " GB");

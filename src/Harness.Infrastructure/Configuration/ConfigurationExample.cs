@@ -519,24 +519,27 @@ public static partial class ConfigurationExample
     public const string ProjectHeader =
         "# Harness project configuration. Values here override the global config\n"
         + "# (see 'harness docs configuration'). Everything is optional; uncomment to change\n"
-        + "# a default. 'harness init' adds options new harness versions bring and removes\n"
-        + "# the ones they drop; your other lines stay as they are.\n";
+        + "# a default. 'harness init' adds options new harness versions bring, refreshes\n"
+        + "# old examples and removes dropped options; your other lines stay as they are.\n";
 
     public const string GlobalHeader =
         "# Harness configuration for every project on this machine; a project's\n"
         + "# .harness/config.toml overrides it (see 'harness docs configuration'). Providers\n"
         + "# belong here: their paths are this machine's. Everything is optional; uncomment\n"
-        + "# to change a default. 'harness init' adds options new harness versions bring and\n"
-        + "# removes the ones they drop; your other lines stay as they are.\n";
+        + "# to change a default. 'harness init' adds options new harness versions bring,\n"
+        + "# refreshes old examples and removes dropped options; your other lines stay as\n"
+        + "# they are.\n";
 
     private static IEnumerable<string> Lines(ExampleTable table, IEnumerable<ExampleKey> keys)
     {
         yield return Commented("[" + table.Name + "]", table.Note);
         foreach (var key in keys)
         {
-            yield return Commented(key.Name + " = " + key.Value, key.Note);
+            yield return Example(key);
         }
     }
+
+    private static string Example(ExampleKey key) => Commented(key.Name + " = " + key.Value, key.Note);
 
     private static string Commented(string text, string note) =>
         note.Length is 0 ? "# " + text : ("# " + text).PadRight(36) + " # " + note;

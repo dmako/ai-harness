@@ -90,9 +90,8 @@ public sealed class SyncGitStartsTests
     {
         using var fixture = await ProjectAsync();
         ProjectSyncResult? result = null;
-        var starts = await CountAsync(
-            fixture.Root,
-            async () => result = await fixture.RunAsync(new() { Mode = "full" })
+        var starts = await CountAsync(fixture.Root, async () =>
+            result = await fixture.RunAsync(new() { Mode = "full" })
         );
 
         result!.Files!.Mode.Should().Be("full");
@@ -105,15 +104,12 @@ public sealed class SyncGitStartsTests
     {
         using var fixture = await SyncFixture.CreateAsync();
         var repository = await GitRepository.DiscoverAsync(fixture.Root, TestContext.Current.CancellationToken);
-        var starts = await CountAsync(
-            fixture.Root,
-            async () =>
-            {
-                await repository.ListFilesAsync(TestContext.Current.CancellationToken);
-                fixture.Write("later.cs", "x");
-                (await repository.ListFilesAsync(TestContext.Current.CancellationToken)).Should().Contain("later.cs");
-            }
-        );
+        var starts = await CountAsync(fixture.Root, async () =>
+        {
+            await repository.ListFilesAsync(TestContext.Current.CancellationToken);
+            fixture.Write("later.cs", "x");
+            (await repository.ListFilesAsync(TestContext.Current.CancellationToken)).Should().Contain("later.cs");
+        });
         starts.Should().HaveCount(2);
     }
 }

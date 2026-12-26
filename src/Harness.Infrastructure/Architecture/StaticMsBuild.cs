@@ -424,15 +424,13 @@ public sealed partial class StaticMsBuild(AnalysisRepository repository)
     {
         for (var i = 0; i < 6 && value.Contains("$(", StringComparison.Ordinal); i++)
         {
-            var next = Property.Replace(
-                value,
-                match =>
-                    match.Groups[1].Value.ToUpperInvariant() switch
-                    {
-                        "MSBUILDTHISFILEDIRECTORY" => directory + Path.DirectorySeparatorChar,
-                        "MSBUILDTHISFILE" => "",
-                        var name => context.Properties.GetValueOrDefault(name) ?? match.Value,
-                    }
+            var next = Property.Replace(value, match =>
+                match.Groups[1].Value.ToUpperInvariant() switch
+                {
+                    "MSBUILDTHISFILEDIRECTORY" => directory + Path.DirectorySeparatorChar,
+                    "MSBUILDTHISFILE" => "",
+                    var name => context.Properties.GetValueOrDefault(name) ?? match.Value,
+                }
             );
             if (next == value)
             {

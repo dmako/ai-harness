@@ -100,8 +100,8 @@ public static class PackageTools
     {
         ArgumentNullException.ThrowIfNull(providers);
         ArgumentNullException.ThrowIfNull(provider);
-        var table =
-            providers.GetValueOrDefault(provider.Name) ?? new ProviderConfiguration { Type = SearchTools.ProviderType };
+        var table = providers.GetValueOrDefault(provider.Name)
+            ?? new ProviderConfiguration { Type = SearchTools.ProviderType };
         return table with
         {
             Type = SearchTools.ProviderType,

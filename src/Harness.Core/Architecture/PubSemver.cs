@@ -236,15 +236,17 @@ public sealed partial class PubConstraint : IPackageVersionRange
             return new(value, null, false, null, false);
         }
 
-        if (value[0] is '^')
-        {
-            return PubVersion.Parse(value[1..]) is { } from ? new(value, from, true, from.NextBreaking(), false) : null;
-        }
+        return value[0] is '^' ? Caret(value) : Comparisons(value);
+    }
 
-        PubVersion? min = null;
-        PubVersion? max = null;
-        var includeMin = false;
-        var includeMax = false;
+    private static PubConstraint? Caret(string value) =>
+        PubVersion.Parse(value[1..]) is { } from ? new(value, from, true, from.NextBreaking(), false) : null;
+
+    /// <summary>A version or comparisons, together the narrowest bounds they name.</summary>
+    private static PubConstraint? Comparisons(string value)
+    {
+        (PubVersion? Version, bool Included) min = (null, false);
+        (PubVersion? Version, bool Included) max = (null, false);
         var at = 0;
         while (at < value.Length)
         {
@@ -259,26 +261,44 @@ public sealed partial class PubConstraint : IPackageVersionRange
             // a bare version bounds both sides, inclusively
             if (comparison is "" or ">" or ">=")
             {
-                var inclusive = comparison is not ">";
-                if (min is null || version > min || version == min && !inclusive)
-                {
-                    (min, includeMin) = (version, inclusive);
-                }
+                min = Higher(min, version, comparison is not ">");
             }
 
             if (comparison is "" or "<" or "<=")
             {
-                var inclusive = comparison is not "<";
-                if (max is null || version < max || version == max && !inclusive)
-                {
-                    (max, includeMax) = (version, inclusive);
-                }
+                max = Lower(max, version, comparison is not "<");
             }
         }
 
-        var empty = min is not null && max is not null && (min > max || min == max && !(includeMin && includeMax));
-        return new(value, min, includeMin, max, includeMax, empty);
+        var empty = Excludes(min, max);
+        return new(value, min.Version, min.Included, max.Version, max.Included, empty);
     }
+
+    /// <summary>The narrower of two lower bounds: of equal versions the exclusive one.</summary>
+    private static (PubVersion?, bool) Higher(
+        (PubVersion? Version, bool Included) bound,
+        PubVersion version,
+        bool included
+    ) =>
+        bound.Version is null || version > bound.Version || version == bound.Version && !included
+            ? (version, included)
+            : bound;
+
+    /// <summary>The narrower of two upper bounds: of equal versions the exclusive one.</summary>
+    private static (PubVersion?, bool) Lower(
+        (PubVersion? Version, bool Included) bound,
+        PubVersion version,
+        bool included
+    ) =>
+        bound.Version is null || version < bound.Version || version == bound.Version && !included
+            ? (version, included)
+            : bound;
+
+    /// <summary>Whether no version lies between the bounds.</summary>
+    private static bool Excludes((PubVersion? Version, bool Included) min, (PubVersion? Version, bool Included) max) =>
+        min.Version is not null
+        && max.Version is not null
+        && (min.Version > max.Version || min.Version == max.Version && !(min.Included && max.Included));
 
     public bool Contains(PackageVersion version) => version is PubVersion pub && Contains(pub);
 

@@ -220,8 +220,9 @@ public sealed partial class BoundaryRules
 
     private bool In(BuildUnit unit, string name)
     {
-        var patterns =
-            Groups.FirstOrDefault(group => group.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.Patterns
+        var patterns = Groups
+            .FirstOrDefault(group => group.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+            ?.Patterns
             ?? (Identifier.IsMatch(name) ? [name, "*." + name, "*/" + name] : new[] { name });
         foreach (var pattern in patterns)
         {

@@ -23,9 +23,8 @@ public sealed class FileReadCache(
     {
         cancellationToken.ThrowIfCancellationRequested();
         var read = _files
-            .GetOrAdd(
-                path,
-                key => new(() => LoadAsync(key, cancellationToken), LazyThreadSafetyMode.ExecutionAndPublication)
+            .GetOrAdd(path, key =>
+                new(() => LoadAsync(key, cancellationToken), LazyThreadSafetyMode.ExecutionAndPublication)
             )
             .Value;
         _ = read.ContinueWith(

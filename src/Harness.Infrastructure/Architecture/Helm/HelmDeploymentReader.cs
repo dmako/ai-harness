@@ -128,14 +128,12 @@ public sealed partial class HelmDeploymentReader(IHelmRenderer renderer, HelmCha
     )
     {
         ArgumentNullException.ThrowIfNull(repository);
-        var info =
-            renderer.Charts(repository).FirstOrDefault(one => one.Path == chart)
+        var info = renderer.Charts(repository).FirstOrDefault(one => one.Path == chart)
             ?? throw new ArgumentException($"There is no chart in '{chart}'.", nameof(chart));
         var wanted = environment.Length is 0 ? HelmEnvironments.Default : environment;
-        var found =
-            HelmEnvironments
-                .Find(repository, info, new HelmBudget(new(), token))
-                .FirstOrDefault(one => one.Id == wanted)
+        var found = HelmEnvironments
+            .Find(repository, info, new HelmBudget(new(), token))
+            .FirstOrDefault(one => one.Id == wanted)
             ?? throw new ArgumentException(
                 $"The chart in '{chart}' has no environment '{wanted}'.",
                 nameof(environment)

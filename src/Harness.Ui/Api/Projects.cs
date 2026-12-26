@@ -81,8 +81,13 @@ public sealed class ProjectInfo
     public static string MarkFor(string name)
     {
         var words = name.Split([' ', '.', '_', '-'], StringSplitOptions.RemoveEmptyEntries)
-            .Where(w => !new[] { "webapi", "api", "web", "service", "services", "app" }
-                .Contains(w, StringComparer.OrdinalIgnoreCase)).ToArray();
+            .Where(w =>
+                !new[] { "webapi", "api", "web", "service", "services", "app" }.Contains(
+                    w,
+                    StringComparer.OrdinalIgnoreCase
+                )
+            )
+            .ToArray();
         if (words.Length >= 2)
         {
             return string.Concat(words[0][0], words[1][0]).ToUpperInvariant();
@@ -152,23 +157,25 @@ public sealed class ProjectLive
         };
 
     [JsonIgnore]
-    public string HealthKind => (State, ChecksFailed, Stale, ChecksWarned) switch
-    {
-        (not "ok", _, _, _) => Kind,
-        (_, > 0, _, _) => "bad",
-        (_, _, { Length: > 0 }, _) or (_, _, _, > 0) => "warn",
-        _ => "ok",
-    };
+    public string HealthKind =>
+        (State, ChecksFailed, Stale, ChecksWarned) switch
+        {
+            (not "ok", _, _, _) => Kind,
+            (_, > 0, _, _) => "bad",
+            (_, _, { Length: > 0 }, _) or (_, _, _, > 0) => "warn",
+            _ => "ok",
+        };
 
     [JsonIgnore]
-    public string HealthWords => (State, ChecksFailed, Stale, ChecksWarned) switch
-    {
-        (not "ok", _, _, _) => Words,
-        (_, > 0, _, _) => $"{HealthCount(ChecksFailed, "check")} failing",
-        (_, _, { Length: > 0 }, _) => "index stale",
-        (_, _, _, > 0) => HealthCount(ChecksWarned, "warning"),
-        _ => "healthy",
-    };
+    public string HealthWords =>
+        (State, ChecksFailed, Stale, ChecksWarned) switch
+        {
+            (not "ok", _, _, _) => Words,
+            (_, > 0, _, _) => $"{HealthCount(ChecksFailed, "check")} failing",
+            (_, _, { Length: > 0 }, _) => "index stale",
+            (_, _, _, > 0) => HealthCount(ChecksWarned, "warning"),
+            _ => "healthy",
+        };
 
     private static string HealthCount(int count, string word) => $"{count} {word}{(count == 1 ? "" : "s")}";
 

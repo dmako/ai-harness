@@ -258,7 +258,8 @@ public sealed class ProjectLifecycle(string? globalConfigurationPath = null, str
 
     /// <summary>
     /// A config.toml as init leaves it: a new one with every option commented out, an existing one brought up to
-    /// date (options new to this harness added as comments, ones it dropped removed), or left as it is.
+    /// date (options new to this harness added as comments, examples of old defaults refreshed, ones it dropped
+    /// removed), or left as it is.
     /// </summary>
     private static (InitAction Action, string? Content) ConfigurationFile(string path, string header, string note)
     {
@@ -288,6 +289,11 @@ public sealed class ProjectLifecycle(string? globalConfigurationPath = null, str
         if (update.Added.Count > 0)
         {
             changes.Add("added " + Listed(update.Added));
+        }
+
+        if (update.Refreshed.Count > 0)
+        {
+            changes.Add("refreshed " + Listed(update.Refreshed));
         }
 
         if (update.Removed.Count > 0)

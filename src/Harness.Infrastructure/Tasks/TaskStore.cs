@@ -126,7 +126,7 @@ public sealed partial class TaskStore(
                 );
                 var stale =
                     Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture)
-                        is not 0;
+                    is not 0;
                 refresh = stale && !database.IsReadOnly;
                 return refresh ? default! : read(c, t);
             },

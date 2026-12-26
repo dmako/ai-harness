@@ -48,7 +48,8 @@ public sealed class RouteTests
         route.Option("chart").Should().Be("deploy/a&b");
         route.Option("environment").Should().Be("", "it is there, and empty");
         route.Option("compare").Should().BeNull();
-        Route.OptionsOf(("chart", "deploy/a&b"), ("environment", ""), ("compare", null))
+        Route
+            .OptionsOf(("chart", "deploy/a&b"), ("environment", ""), ("compare", null))
             .Should()
             .Be("chart=deploy%2Fa%26b&environment=");
     }
@@ -64,7 +65,17 @@ public sealed class RouteTests
     public void ProjectItemsAreEncodedAsOnePieceAndWorkspaceItemsKeptAsWritten()
     {
         Route.ProjectHref("prj 1", "work", "tasks/TASK-1").Should().Be("#/p/prj%201/work/tasks%2FTASK-1");
-        Route.Parse("#/p/prj%201/work/tasks%2FTASK-1").Should().BeEquivalentTo(new { Id = "prj 1", View = "work", Item = "tasks/TASK-1" });
+        Route
+            .Parse("#/p/prj%201/work/tasks%2FTASK-1")
+            .Should()
+            .BeEquivalentTo(
+                new
+                {
+                    Id = "prj 1",
+                    View = "work",
+                    Item = "tasks/TASK-1",
+                }
+            );
         Route.WorkspaceHref("main", "issues", "shared").Should().Be("#/w/main/issues/shared");
     }
 
@@ -81,7 +92,17 @@ public sealed class RouteTests
     [Fact]
     public void WorkspaceViewsThatMovedOpenWhereTheyAreNow()
     {
-        Route.Parse("#/w/main/shared").Should().BeEquivalentTo(new { Page = "workspace", View = "issues", Item = "shared" });
+        Route
+            .Parse("#/w/main/shared")
+            .Should()
+            .BeEquivalentTo(
+                new
+                {
+                    Page = "workspace",
+                    View = "issues",
+                    Item = "shared",
+                }
+            );
         Route.Parse("#/w/main/libraries").Should().BeEquivalentTo(new { View = "architecture", Item = "libraries" });
     }
 

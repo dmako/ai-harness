@@ -107,13 +107,10 @@ internal static partial class HelmFunctions
     private static void AddTemplate(Dictionary<string, HelmFunction> table)
     {
         table.Add("not", "a", (_, given) => GoTypes.Empty(given[0]));
-        table.Add(
-            "eq",
-            "aa*",
-            (_, given) =>
-                given.Length > 1
-                    ? given.Skip(1).Any(one => Equal(given[0], one))
-                    : throw Bad("missing argument for comparison")
+        table.Add("eq", "aa*", (_, given) =>
+            given.Length > 1
+                ? given.Skip(1).Any(one => Equal(given[0], one))
+                : throw Bad("missing argument for comparison")
         );
         table.Add("ne", "aa", (_, given) => !Equal(given[0], given[1]));
         table.Add("lt", "aa", (_, given) => Less(given[0], given[1]));
@@ -121,11 +118,8 @@ internal static partial class HelmFunctions
         table.Add("gt", "aa", (_, given) => !Less(given[0], given[1]) && !Equal(given[0], given[1]));
         table.Add("ge", "aa", (_, given) => !Less(given[0], given[1]));
         table.Add("len", "a", (_, given) => Length(given[0]));
-        table.Add(
-            "index",
-            "aa*",
-            (_, given) =>
-                given[0] is null ? throw Bad("index of untyped nil") : given.Skip(1).Aggregate(given[0], Index)
+        table.Add("index", "aa*", (_, given) =>
+            given[0] is null ? throw Bad("index of untyped nil") : given.Skip(1).Aggregate(given[0], Index)
         );
         table.Add("print", "a*", (frame, given) => GoFormat.Print(given, frame.Budget));
         table.Add("println", "a*", (frame, given) => GoFormat.PrintLine(given, frame.Budget));
@@ -309,16 +303,12 @@ internal static partial class HelmFunctions
         table.Add("toToml", "a", (frame, given) => GoToml.Write(given[0], frame.Budget));
         table.Add("toJson", "a", (frame, given) => GoJson.Write(given[0], frame.Budget) ?? "");
         table.Add("mustToJson", "a", (frame, given) => GoJson.Write(given[0], frame.Budget) ?? throw NoJson());
-        table.AddMust(
-            "toRawJson",
-            "a",
-            (frame, given) => GoJson.Write(given[0], frame.Budget, raw: true) ?? throw NoJson()
+        table.AddMust("toRawJson", "a", (frame, given) =>
+            GoJson.Write(given[0], frame.Budget, raw: true) ?? throw NoJson()
         );
         table.Add("toPrettyJson", "a", (frame, given) => GoJson.Write(given[0], frame.Budget, indent: "  ") ?? "");
-        table.Add(
-            "mustToPrettyJson",
-            "a",
-            (frame, given) => GoJson.Write(given[0], frame.Budget, indent: "  ") ?? throw NoJson()
+        table.Add("mustToPrettyJson", "a", (frame, given) =>
+            GoJson.Write(given[0], frame.Budget, indent: "  ") ?? throw NoJson()
         );
         table.Add("fromJson", "s", (frame, given) => Parsed<Dictionary<string, object?>>(ReadJson(frame, given)));
         table.Add("fromJsonArray", "s", (frame, given) => Parsed<List<object?>>(ReadJson(frame, given)));

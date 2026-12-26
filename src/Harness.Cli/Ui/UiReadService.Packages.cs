@@ -226,8 +226,7 @@ internal sealed partial class UiReadService
             .Where(package => ids.Contains(PackageUpdates.Id(package.Ecosystem, package.Name)))
             .Distinct()
             .ToArray();
-        var lookup =
-            await LookupAsync(root, inventory, wanted, token)
+        var lookup = await LookupAsync(root, inventory, wanted, token)
             ?? throw new UiRequestException(400, NoAnswer.Replace("no marks", "no task", StringComparison.Ordinal));
         List<PackageUpdate> due = [];
         foreach (var ecosystem in inventory.Ecosystems())

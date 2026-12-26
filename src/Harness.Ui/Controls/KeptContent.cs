@@ -25,9 +25,10 @@ public sealed class KeptContent : Panel
         nameof(Content)
     );
 
-    public static readonly StyledProperty<IEnumerable?> KeptProperty = AvaloniaProperty.Register<KeptContent, IEnumerable?>(
-        nameof(Kept)
-    );
+    public static readonly StyledProperty<IEnumerable?> KeptProperty = AvaloniaProperty.Register<
+        KeptContent,
+        IEnumerable?
+    >(nameof(Kept));
 
     private readonly Dictionary<object, Control> _built = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Control, SectionViewModel[]> _held = [];
@@ -168,7 +169,12 @@ public sealed class KeptContent : Panel
         {
             return;
         }
-        var sections = root.GetVisualDescendants().OfType<SectionView>().Select(v => v.DataContext).OfType<SectionViewModel>().Distinct().ToArray();
+        var sections = root.GetVisualDescendants()
+            .OfType<SectionView>()
+            .Select(v => v.DataContext)
+            .OfType<SectionViewModel>()
+            .Distinct()
+            .ToArray();
         foreach (var section in sections)
         {
             section.Hold();

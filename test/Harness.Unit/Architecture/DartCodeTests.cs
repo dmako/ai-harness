@@ -329,39 +329,38 @@ public sealed class DartCodeTests
     [Fact]
     public void KeepsWhatFlutterAndDataClassesRepeatOut()
     {
-        static string Screen(string name) =>
-            $$"""
-                class {{name}} extends StatefulWidget {
-                  @override
-                  State<{{name}}> createState() => _{{name}}State();
-                }
-                class _{{name}}State extends State<{{name}}> {
-                  @override
-                  void initState() {
-                    super.initState();
-                    _controller.addListener(_changed);
-                  }
-                  @override
-                  Widget build(BuildContext context) {
-                    final theme = Theme.of(context);
-                    final l10n = AppLocalizations.of(context);
-                    final styles = theme.extension<Styles>();
-                    return {{name}}View(title: l10n.title{{name}}, color: theme.primaryColor);
-                  }
-                }
-                class {{name}}Data extends Equatable {
-                  factory {{name}}Data.fromJson(Map<String, dynamic> json) =>
-                      {{name}}Data(id: json['id'] as int, name: json['name'] as String, tags: json['tags'] as List);
-                  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'tags': tags, 'kind': 'data'};
-                  {{name}}Data copyWith({int? id, String? name, List? tags}) {
-                    return {{name}}Data(id: id ?? this.id, name: name ?? this.name, tags: tags ?? this.tags);
-                  }
-                  @override
-                  List<Object?> get props => [id, name, tags, owner, created, updated, version];
-                  @override
-                  String toString() => 'Data(id: $id, name: $name)' + tags.join(', ') + owner.toString();
-                }
-                """;
+        static string Screen(string name) => $$"""
+            class {{name}} extends StatefulWidget {
+              @override
+              State<{{name}}> createState() => _{{name}}State();
+            }
+            class _{{name}}State extends State<{{name}}> {
+              @override
+              void initState() {
+                super.initState();
+                _controller.addListener(_changed);
+              }
+              @override
+              Widget build(BuildContext context) {
+                final theme = Theme.of(context);
+                final l10n = AppLocalizations.of(context);
+                final styles = theme.extension<Styles>();
+                return {{name}}View(title: l10n.title{{name}}, color: theme.primaryColor);
+              }
+            }
+            class {{name}}Data extends Equatable {
+              factory {{name}}Data.fromJson(Map<String, dynamic> json) =>
+                  {{name}}Data(id: json['id'] as int, name: json['name'] as String, tags: json['tags'] as List);
+              Map<String, dynamic> toJson() => {'id': id, 'name': name, 'tags': tags, 'kind': 'data'};
+              {{name}}Data copyWith({int? id, String? name, List? tags}) {
+                return {{name}}Data(id: id ?? this.id, name: name ?? this.name, tags: tags ?? this.tags);
+              }
+              @override
+              List<Object?> get props => [id, name, tags, owner, created, updated, version];
+              @override
+              String toString() => 'Data(id: $id, name: $name)' + tags.join(', ') + owner.toString();
+            }
+            """;
 
         Findings(
                 new()
@@ -379,27 +378,25 @@ public sealed class DartCodeTests
     [Fact]
     public void ReportsOneWidgetWrittenTwiceAndStatementsRepeated()
     {
-        static string Row(string name) =>
-            $$"""
-                class {{name}} extends StatelessWidget {
-                  @override
-                  Widget build(BuildContext context) {
-                    return Padding(
-                      padding: EdgeInsets.all(16),
-                      child: Row(children: [Expanded(child: Text(label)), Icon(Icons.chevron_right), child]),
-                    );
-                  }
-                }
-                """;
-        static string Save(string name, string around) =>
-            $$"""
-                Future<void> {{name}}() async {
-                  {{around}}
-                  final token = await storage.read(key: 'access-token');
-                  client.options.headers['Authorization'] = 'Bearer $token';
-                  await client.refresh(retries: 3);
-                }
-                """;
+        static string Row(string name) => $$"""
+            class {{name}} extends StatelessWidget {
+              @override
+              Widget build(BuildContext context) {
+                return Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Row(children: [Expanded(child: Text(label)), Icon(Icons.chevron_right), child]),
+                );
+              }
+            }
+            """;
+        static string Save(string name, string around) => $$"""
+            Future<void> {{name}}() async {
+              {{around}}
+              final token = await storage.read(key: 'access-token');
+              client.options.headers['Authorization'] = 'Bearer $token';
+              await client.refresh(retries: 3);
+            }
+            """;
 
         var findings = Findings(
             new()

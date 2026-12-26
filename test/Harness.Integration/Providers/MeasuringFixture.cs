@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using Harness.Core.Architecture;
+using Harness.Infrastructure.Architecture.Measuring;
 using Harness.Infrastructure.Architecture.Metrics;
 using Harness.Infrastructure.Architecture.Mutations;
 using Harness.Infrastructure.Findings;
@@ -19,7 +20,11 @@ namespace Harness.Integration.Providers;
 /// </summary>
 internal sealed class MeasuringFixture : IDisposable
 {
-    private MeasuringFixture(SyncFixture sync) => Sync = sync;
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(60);
+
+    private readonly List<SyncFixture> _projects;
+
+    private MeasuringFixture(SyncFixture sync) => (Sync, _projects) = (sync, [sync]);
 
     public SyncFixture Sync { get; }
     public ProviderFixture Server { get; } = new();
@@ -84,6 +89,7 @@ internal sealed class MeasuringFixture : IDisposable
                 project.Root,
                 cancellationToken: Token
             );
+            _projects.Add(project);
             return project;
         }
         catch
@@ -172,15 +178,94 @@ internal sealed class MeasuringFixture : IDisposable
 
     public async Task UntilMeasuredAsync(SyncFixture? project = null)
     {
-        await EventuallyAsync(() => Complete(project));
+        await UntilCompleteAsync(project ?? Sync);
         await IdleAsync();
     }
 
-    /// <summary>Waits until no measurer and no server it started runs.</summary>
-    public Task IdleAsync() => EventuallyAsync(() => !Measurer.IsRunning() && Servers.Running().Count is 0);
+    /// <summary>Waits until every file of the projects is asked and measured.</summary>
+    public Task UntilCompleteAsync(params SyncFixture[] projects) =>
+        UntilAsync(() => Array.TrueForAll(projects, Complete), "every file is measured");
 
-    public static Task EventuallyAsync(Func<bool> condition) =>
-        ProviderFixture.EventuallyAsync(condition, TimeSpan.FromSeconds(60));
+    /// <summary>Waits until no measurer and no server it started runs.</summary>
+    public Task IdleAsync() =>
+        UntilAsync(() => !Measurer.IsRunning() && Servers.Running().Count is 0, "neither a measurer nor a server runs");
+
+    public Task UntilMeasurerEndedAsync() => UntilAsync(() => !Measurer.IsRunning(), "the measurer ended");
+
+    /// <summary>
+    /// Waits for a condition; when it does not come, fails with what each project still misses and what the measurer was
+    /// doing (<see cref="Report"/>).
+    /// </summary>
+    /// <param name="condition">What to wait for.</param>
+    /// <param name="what">The condition in words.</param>
+    /// <param name="meanwhile">What to do between two looks, instead of only waiting.</param>
+    /// <param name="patience">How long it may take; a minute by default.</param>
+    public async Task UntilAsync(
+        Func<bool> condition,
+        string what,
+        Func<Task>? meanwhile = null,
+        TimeSpan? patience = null
+    )
+    {
+        var limit = patience ?? Patience;
+        var since = Stopwatch.GetTimestamp();
+        while (!condition())
+        {
+            if (Stopwatch.GetElapsedTime(since) >= limit)
+            {
+                Assert.Fail($"waited {limit.TotalSeconds:0} s until {what}\n{Report()}");
+            }
+
+            await (meanwhile?.Invoke() ?? Task.CompletedTask);
+            await Task.Delay(10, Token);
+        }
+    }
+
+    /// <summary>What each project still misses, and what the measurer and its servers were last doing.</summary>
+    public string Report()
+    {
+        var queue = new MeasureQueue(Measurer.Directory);
+        var measurer = Measurer.IsRunning() ? "runs" : "does not run";
+        return string.Join(
+            '\n',
+            [
+                .. _projects.Select(project => Describe(project, queue)),
+                $"measurer: {measurer}, recorded {Measurer.Read()?.ToString() ?? "nothing"}",
+                $"its files: {string.Join(", ", Names(Measurer.Directory))}",
+                .. Servers.Records().Select(server => $"server {server.Key}: {server.State}, {server.Root}"),
+                $"servers started: {Starts.Length}; tools called: {string.Join(", ", Calls.TakeLast(10))}",
+                "the last measurer's log:",
+                .. Measurer.LastLines(),
+            ]
+        );
+    }
+
+    private string Describe(SyncFixture project, MeasureQueue queue)
+    {
+        var mutations = Mutations(project);
+        var complexity = Complexity(project);
+        var id = ProjectId(project);
+        return $"{(Complete(project) ? "measured" : "NOT MEASURED")} {project.Root} ({id}): "
+            + $"side effects {Part(mutations?.Files.Count, mutations?.Total, mutations?.Waiting, mutations?.Failed)}, "
+            + $"complexity {Part(complexity?.Files.Count, complexity?.Total, complexity?.Waiting, complexity?.Failed)}, "
+            + $"queue: {queue.State(id)}";
+
+        static string Part(int? files, int? total, string? waiting, bool? failed)
+        {
+            if (files is null)
+            {
+                return "never stored";
+            }
+
+            var end = failed is true ? "failed: " : "";
+            return $"{files} of {total} files" + (waiting is null ? "" : $" ({end}{waiting})");
+        }
+    }
+
+    private static string[] Names(string directory) =>
+        Directory.Exists(directory)
+            ? [.. new DirectoryInfo(directory).GetFiles().Select(file => file.Name).Order(StringComparer.Ordinal)]
+            : [];
 
     /// <summary>What the last measurer logged, for a failure's message.</summary>
     public string Log => string.Join('\n', Measurer.LastLines());

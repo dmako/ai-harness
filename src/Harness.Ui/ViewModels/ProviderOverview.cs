@@ -71,10 +71,16 @@ public static class ProviderOverview
             if (counts is { Count: > 0 })
             {
                 var top = Math.Max(1, counts.Max(c => c.Count));
-                bars.Add(new OverviewBars(
-                    Title(property.Name),
-                    [.. counts.Take(Shown).Select(c => new OverviewBar(Kind(c.Name), c.Count, c.Count / (double)top))]
-                ));
+                bars.Add(
+                    new OverviewBars(
+                        Title(property.Name),
+                        [
+                            .. counts
+                                .Take(Shown)
+                                .Select(c => new OverviewBar(Kind(c.Name), c.Count, c.Count / (double)top)),
+                        ]
+                    )
+                );
             }
         }
         return bars;
@@ -86,13 +92,18 @@ public static class ProviderOverview
         {
             JsonValueKind.Null or JsonValueKind.Undefined => new TreeText("—", Muted: true),
             JsonValueKind.String => new TreeText(value.GetString()!),
-            JsonValueKind.Object or JsonValueKind.Array when depth >= TreeDepth => new TreeText(Code(value), Code: true),
+            JsonValueKind.Object or JsonValueKind.Array when depth >= TreeDepth => new TreeText(
+                Code(value),
+                Code: true
+            ),
             JsonValueKind.Array when value.GetArrayLength() is 0 => new TreeText("none", Muted: true),
             JsonValueKind.Array => new TreeList(
                 [.. value.EnumerateArray().Take(ListCut).Select(item => Tree(item, depth + 1))],
                 value.GetArrayLength() > ListCut ? $"… {value.GetArrayLength() - ListCut} more" : null
             ),
-            JsonValueKind.Object => new TreeObject([.. value.EnumerateObject().Select(p => new TreeEntry(p.Name, Tree(p.Value, depth + 1)))]),
+            JsonValueKind.Object => new TreeObject([
+                .. value.EnumerateObject().Select(p => new TreeEntry(p.Name, Tree(p.Value, depth + 1))),
+            ]),
             _ => new TreeText(value.GetRawText()),
         };
 
@@ -119,7 +130,11 @@ public static class ProviderOverview
             var items = new List<(string, int)>();
             foreach (var item in list.EnumerateArray())
             {
-                if (item.ValueKind is not JsonValueKind.Object || !item.TryGetProperty("count", out var count) || !count.TryGetInt32(out var n))
+                if (
+                    item.ValueKind is not JsonValueKind.Object
+                    || !item.TryGetProperty("count", out var count)
+                    || !count.TryGetInt32(out var n)
+                )
                 {
                     return null;
                 }
@@ -155,7 +170,9 @@ public static class ProviderOverview
         {
             return null;
         }
-        var names = cols.EnumerateArray().Select(c => c.ValueKind is JsonValueKind.String ? c.GetString() : "").ToList();
+        var names = cols.EnumerateArray()
+            .Select(c => c.ValueKind is JsonValueKind.String ? c.GetString() : "")
+            .ToList();
         var countAt = names.IndexOf("count");
         if (countAt < 0)
         {
@@ -173,7 +190,14 @@ public static class ProviderOverview
             {
                 return null;
             }
-            items.Add((row[nameAt].ValueKind is JsonValueKind.String ? row[nameAt].GetString() ?? "" : row[nameAt].GetRawText(), n));
+            items.Add(
+                (
+                    row[nameAt].ValueKind is JsonValueKind.String
+                        ? row[nameAt].GetString() ?? ""
+                        : row[nameAt].GetRawText(),
+                    n
+                )
+            );
         }
         return items;
     }

@@ -241,8 +241,7 @@ public static class ConfigurationLoader
             }
 
             var pack = PackOf(name, table);
-            var command =
-                table["command"]?.GetValue<string>()
+            var command = table["command"]?.GetValue<string>()
                 ?? (Packs.Contains(pack, StringComparer.Ordinal) ? PackDefaults(pack)?.Command : null)
                 ?? "";
             found.Add(

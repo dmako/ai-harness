@@ -1,8 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Harness.Cli.Memory;
-using Harness.Core.Serialization;
 using Harness.Core.Projects;
+using Harness.Core.Serialization;
 using Harness.Infrastructure.Git;
 using Harness.Infrastructure.Processes.Shared;
 using Harness.Infrastructure.Projects;
@@ -144,8 +144,7 @@ internal sealed class SessionCommandRunner(ProjectLifecycle lifecycle, TextWrite
 
     private async Task<int> StopIdAsync(IReadOnlyList<SharedServerRecord> shared, string id, CancellationToken token)
     {
-        var server =
-            shared.FirstOrDefault(server => server.Key.StartsWith(id, StringComparison.Ordinal))
+        var server = shared.FirstOrDefault(server => server.Key.StartsWith(id, StringComparison.Ordinal))
             ?? throw new InvalidOperationException("no shared server " + id);
         if (!await SharedServerListing.ChangeAsync(server, "stop", token))
         {

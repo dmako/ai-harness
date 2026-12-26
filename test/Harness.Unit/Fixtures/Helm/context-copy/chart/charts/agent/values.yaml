@@ -1,0 +1,11 @@
+mode: daemon
+extra: false
+resources:
+  limits:
+    memory: 1.5Gi
+config:
+  receivers:
+    http: {port: 4318}
+  service:
+    level: info
+    pipelines: [traces, logs]

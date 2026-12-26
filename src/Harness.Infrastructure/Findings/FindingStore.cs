@@ -158,8 +158,7 @@ public sealed partial class FindingStore(HarnessDatabase database, TimeProvider?
         Dictionary<string, Row> rows = new(StringComparer.Ordinal);
         while (reader.Read())
         {
-            var f =
-                HarnessJson.Deserialize<ArchitectureFinding>(reader.GetString(1))
+            var f = HarnessJson.Deserialize<ArchitectureFinding>(reader.GetString(1))
                 ?? throw new InvalidDataException("invalid finding " + reader.GetString(0));
             rows.Add(
                 reader.GetString(0),

@@ -277,10 +277,8 @@ public sealed partial class EcosystemReader(AnalysisRepository repository)
             )
             {
                 var line =
-                    Array.FindIndex(
-                        lines,
-                        start,
-                        text => text.Contains('"' + dependency.Name + '"', StringComparison.Ordinal)
+                    Array.FindIndex(lines, start, text =>
+                        text.Contains('"' + dependency.Name + '"', StringComparison.Ordinal)
                     ) + 1;
                 var version = dependency.Value.GetString()!;
                 result.Add(new(dependency.Name, NpmVersion.IsMatch(version) ? version : "", path, line));

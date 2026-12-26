@@ -89,13 +89,16 @@ public sealed partial class MainView : UserControl
     {
         if (FindBar.IsVisible && e.PropertyName is nameof(Services.DialogService.Current))
         {
-            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-            {
-                if (FindBar.IsVisible)
+            Avalonia.Threading.Dispatcher.UIThread.Post(
+                () =>
                 {
-                    Search();
-                }
-            }, Avalonia.Threading.DispatcherPriority.Loaded);
+                    if (FindBar.IsVisible)
+                    {
+                        Search();
+                    }
+                },
+                Avalonia.Threading.DispatcherPriority.Loaded
+            );
         }
     }
 
@@ -178,8 +181,10 @@ public sealed partial class MainView : UserControl
 
     private void FindKeys(object? sender, KeyEventArgs e)
     {
-        if ((e.Key is Key.F && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0)
-            || (e.Source == OpenFind && e.Key is Key.Enter))
+        if (
+            (e.Key is Key.F && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0)
+            || (e.Source == OpenFind && e.Key is Key.Enter)
+        )
         {
             e.Handled = true;
             ShowFind();
@@ -209,7 +214,7 @@ public sealed partial class MainView : UserControl
         foreach (var control in root.GetVisualDescendants().OfType<Control>().Where(t => t.IsEffectivelyVisible))
         {
             var content = TextOf(control);
-            for (var offset = 0; offset <= content.Length - query.Length;)
+            for (var offset = 0; offset <= content.Length - query.Length; )
             {
                 var found = content.IndexOf(query, offset, StringComparison.CurrentCultureIgnoreCase);
                 if (found < 0)
@@ -231,19 +236,21 @@ public sealed partial class MainView : UserControl
         }
     }
 
-    private static string TextOf(Control control) => control switch
-    {
-        TextBlock text => text.Text ?? string.Concat(text.Inlines?.Select(InlineText) ?? []),
-        TextBox { PasswordChar: '\0' } input => input.Text ?? "",
-        _ => "",
-    };
+    private static string TextOf(Control control) =>
+        control switch
+        {
+            TextBlock text => text.Text ?? string.Concat(text.Inlines?.Select(InlineText) ?? []),
+            TextBox { PasswordChar: '\0' } input => input.Text ?? "",
+            _ => "",
+        };
 
-    private static string InlineText(Inline inline) => inline switch
-    {
-        Run run => run.Text ?? "",
-        Span span => string.Concat(span.Inlines.Select(InlineText)),
-        _ => "",
-    };
+    private static string InlineText(Inline inline) =>
+        inline switch
+        {
+            Run run => run.Text ?? "",
+            Span span => string.Concat(span.Inlines.Select(InlineText)),
+            _ => "",
+        };
 
     private void StepFind(int direction)
     {
@@ -279,7 +286,9 @@ public sealed partial class MainView : UserControl
             highlighted.Foreground = ink;
         }
         FindPreview.Inlines.Add(highlighted);
-        FindPreview.Inlines.Add(new Run(match.Text[(match.Offset + match.Length)..end] + (end < match.Text.Length ? "…" : "")));
+        FindPreview.Inlines.Add(
+            new Run(match.Text[(match.Offset + match.Length)..end] + (end < match.Text.Length ? "…" : ""))
+        );
     }
 
     private void ClearFind()
@@ -342,7 +351,9 @@ public sealed partial class MainView : UserControl
         Sidebar.Classes.Add("placed");
         Sidebar.Classes.Set("overlay", narrow);
         Grid.SetColumnSpan(Sidebar, narrow ? 2 : 1);
-        Sidebar.HorizontalAlignment = narrow ? Avalonia.Layout.HorizontalAlignment.Left : Avalonia.Layout.HorizontalAlignment.Stretch;
+        Sidebar.HorizontalAlignment = narrow
+            ? Avalonia.Layout.HorizontalAlignment.Left
+            : Avalonia.Layout.HorizontalAlignment.Stretch;
         Menu.IsChecked = !narrow;
         Sidebar.IsVisible = Menu.IsChecked is true;
         Grid.SetColumn(Sidebar, 0);

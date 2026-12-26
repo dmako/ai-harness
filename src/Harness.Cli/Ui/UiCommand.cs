@@ -39,8 +39,7 @@ internal sealed class UiCommand(
             _ => ServeAsync(settings, null, cancellationToken),
         };
 
-    private UiBackground Background() =>
-        new(ServersDirectory(), ServerCommand, output, error.Writer, TryOpenBrowser);
+    private UiBackground Background() => new(ServersDirectory(), ServerCommand, output, error.Writer, TryOpenBrowser);
 
     private string ServersDirectory() =>
         Path.Combine(Path.GetDirectoryName(Path.GetFullPath(lifecycle.GlobalConfigurationPath))!, "ui-servers");

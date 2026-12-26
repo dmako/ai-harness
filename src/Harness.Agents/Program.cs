@@ -11,16 +11,11 @@ ConsoleCancelEventHandler interrupt = (_, signal) =>
     lifetime.Cancel();
 };
 Console.CancelKeyPress += interrupt;
-using var terminate = OperatingSystem.IsWindows()
-    ? null
-    : PosixSignalRegistration.Create(
-        PosixSignal.SIGTERM,
-        signal =>
-        {
-            signal.Cancel = true;
-            lifetime.Cancel();
-        }
-    );
+using var terminate = OperatingSystem.IsWindows() ? null : PosixSignalRegistration.Create(PosixSignal.SIGTERM, signal =>
+    {
+        signal.Cancel = true;
+        lifetime.Cancel();
+    });
 try
 {
     return await AgentHost.RunAsync(args, Console.In, Console.Out, Console.Error, lifetime.Token);

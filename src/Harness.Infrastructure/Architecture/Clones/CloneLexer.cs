@@ -371,10 +371,9 @@ internal static class CloneLexer
                 return;
             }
 
-            var punctuation =
-                (_go ? GoOperators : CLikeOperators).FirstOrDefault(op =>
-                    source.AsSpan(_index).StartsWith(op, StringComparison.Ordinal)
-                ) ?? character.ToString();
+            var punctuation = (_go ? GoOperators : CLikeOperators).FirstOrDefault(op =>
+                source.AsSpan(_index).StartsWith(op, StringComparison.Ordinal)
+            ) ?? character.ToString();
             // A conditional index's ? is kind 'c', so complexity tells it from a ternary's (TASK-0245).
             Tokens.Add(new(ConditionalIndex() ? 'c' : 'p', punctuation, _line));
             _index += punctuation.Length;

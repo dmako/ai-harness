@@ -42,10 +42,7 @@ public sealed class BlueprintMatchingTests
             .Equal(["BP-001", "BP-001"], "a pending proposal names its blueprint as the blueprints are now");
         store.Approve(first.Id, null, "", "author", Token).Task.Definition.Blueprint.Should().Be("BP-001");
         // the form sends the name the proposal had when the author leaves the box as it was
-        var edited = store.GetProposal(second.Id, Token).Task with
-        {
-            Blueprint = Title,
-        };
+        var edited = store.GetProposal(second.Id, Token).Task with { Blueprint = Title };
         store.Approve(second.Id, edited, "", "author", Token).Task.Definition.Blueprint.Should().Be("BP-001");
         store.Blueprints(Token).Should().ContainSingle().Which.Definition.Id.Should().Be("BP-001");
     }
@@ -88,7 +85,11 @@ public sealed class BlueprintMatchingTests
         store.Blueprints(Token).Single().Total.Should().Be(2, "its tasks stay");
 
         store.ApproveBlueprint(separate.Id, null, "author", "new", Token).Blueprint.Id.Should().Be("BP-002");
-        store.Blueprints(Token).Select(b => b.Definition.Id).Should().Equal(["BP-002", "BP-001"], "the new one goes first");
+        store
+            .Blueprints(Token)
+            .Select(b => b.Definition.Id)
+            .Should()
+            .Equal(["BP-002", "BP-001"], "the new one goes first");
     }
 
     [Fact]

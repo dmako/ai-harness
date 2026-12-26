@@ -53,7 +53,12 @@ internal sealed partial class UiReadService
             throw new UiRequestException(400, "give workspaces, projects, members or clear");
         }
 
-        await Settings.SetSidebarAsync(fields.OptionalList("workspaces"), fields.OptionalList("projects"), members, token);
+        await Settings.SetSidebarAsync(
+            fields.OptionalList("workspaces"),
+            fields.OptionalList("projects"),
+            members,
+            token
+        );
         return SidebarOrderView();
     }
 }

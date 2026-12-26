@@ -96,7 +96,10 @@ public sealed partial class TelemetryStore
     private static string Verb(string memoryEvent) => memoryEvent is "created" ? "recorded" : memoryEvent;
 
     /// <summary>Changes of one key each within <see cref="BurstGap"/> of the last, <see cref="BurstSize"/> or more, as one line.</summary>
-    private static List<ActivityItem> Collapse(IEnumerable<Change> changes, Func<IReadOnlyList<Change>, ActivityItem> burst)
+    private static List<ActivityItem> Collapse(
+        IEnumerable<Change> changes,
+        Func<IReadOnlyList<Change>, ActivityItem> burst
+    )
     {
         List<ActivityItem> result = [];
         foreach (var key in changes.GroupBy(c => c.Key, StringComparer.Ordinal))
@@ -141,13 +144,7 @@ public sealed partial class TelemetryStore
         };
         var ids = run.Select(c => c.Item.Ref).Distinct(StringComparer.Ordinal).ToArray();
         var named = string.Join(", ", ids.Take(5)) + (ids.Length > 5 ? ", …" : "");
-        return run[^1].Item with
-        {
-            Title = what + ": " + named,
-            Detail = null,
-            Ref = null,
-            Count = run.Count,
-        };
+        return run[^1].Item with { Title = what + ": " + named, Detail = null, Ref = null, Count = run.Count };
     }
 
     /// <summary>"145 decisions superseded", or "145 memories superseded" with the types as the detail.</summary>
@@ -165,7 +162,12 @@ public sealed partial class TelemetryStore
             Title = types.Length is 1 ? $"{n} {types[0].Type}s {verb}" : $"{n} memories {verb}",
             Detail = types.Length is 1
                 ? null
-                : string.Join(", ", types.Select(t => t.Count.ToString(CultureInfo.InvariantCulture) + " " + t.Type + (t.Count is 1 ? "" : "s"))),
+                : string.Join(
+                    ", ",
+                    types.Select(t =>
+                        t.Count.ToString(CultureInfo.InvariantCulture) + " " + t.Type + (t.Count is 1 ? "" : "s")
+                    )
+                ),
             Ref = null,
             Count = run.Count,
         };

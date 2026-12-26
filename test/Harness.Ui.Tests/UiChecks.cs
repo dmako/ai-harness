@@ -84,11 +84,15 @@ internal static class UiChecks
             var (visible, cutBy) = Visible(control, window);
             if (visible.Right > size.Width + 1 || visible.X < -1)
             {
-                problems.Add($"{Describe(control)} reaches past the page's side ({visible.X:0}–{visible.Right:0} of {size.Width:0} px)");
+                problems.Add(
+                    $"{Describe(control)} reaches past the page's side ({visible.X:0}–{visible.Right:0} of {size.Width:0} px)"
+                );
             }
             if (Interactive(control) && (control.Bounds.Height < 24 - 0.5 || control.Bounds.Width < 24 - 0.5))
             {
-                problems.Add($"{Describe(control)} is {control.Bounds.Width:0.#}x{control.Bounds.Height:0.#} px, under 24 px");
+                problems.Add(
+                    $"{Describe(control)} is {control.Bounds.Width:0.#}x{control.Bounds.Height:0.#} px, under 24 px"
+                );
             }
             if (control is not TextBlock { Text.Length: > 0 } text)
             {
@@ -251,7 +255,12 @@ internal static class UiChecks
         };
 
     private static Color WithAlpha(Color color, double opacity) =>
-        Color.FromArgb((byte)Math.Round(color.A * Math.Clamp(opacity, 0, 1), MidpointRounding.AwayFromZero), color.R, color.G, color.B);
+        Color.FromArgb(
+            (byte)Math.Round(color.A * Math.Clamp(opacity, 0, 1), MidpointRounding.AwayFromZero),
+            color.R,
+            color.G,
+            color.B
+        );
 
     private static Color Over(Color top, Color bottom)
     {

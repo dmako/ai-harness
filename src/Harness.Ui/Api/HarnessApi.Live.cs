@@ -28,15 +28,20 @@ public sealed partial class HarnessApi
             {
                 connected?.Invoke();
             }
-            else if (name is "change" && JsonSerializer.Deserialize(data, UiJsonContext.Default.LiveChange) is { } change)
+            else if (
+                name is "change"
+                && JsonSerializer.Deserialize(data, UiJsonContext.Default.LiveChange) is { } change
+            )
             {
                 yield return change;
             }
-            else if (name is "agent" && JsonSerializer.Deserialize(data, UiJsonContext.Default.AgentBatchEventArgs) is { } batch)
+            else if (
+                name is "agent"
+                && JsonSerializer.Deserialize(data, UiJsonContext.Default.AgentBatchEventArgs) is { } batch
+            )
             {
                 agent?.Invoke(batch);
             }
         }
     }
-
 }

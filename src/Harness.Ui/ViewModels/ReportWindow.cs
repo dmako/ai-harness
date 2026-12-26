@@ -8,13 +8,20 @@ public static class ReportWindow
 {
     public const int Default = 30;
 
-    public static readonly IReadOnlyList<Choice> Choices = [new("7", "7 days"), new("30", "30 days"), new("90", "90 days")];
+    public static readonly IReadOnlyList<Choice> Choices =
+    [
+        new("7", "7 days"),
+        new("30", "30 days"),
+        new("90", "90 days"),
+    ];
 
     public static bool Offered(int days) => Choices.Any(c => c.Value == days.ToString(CultureInfo.InvariantCulture));
 
     /// <summary>The kept window: <paramref name="stored"/> when the picker offers it, else <see cref="Default"/>.</summary>
     public static int Days(string? stored) =>
-        int.TryParse(stored, NumberStyles.None, CultureInfo.InvariantCulture, out var days) && Offered(days) ? days : Default;
+        int.TryParse(stored, NumberStyles.None, CultureInfo.InvariantCulture, out var days) && Offered(days)
+            ? days
+            : Default;
 
     public static Choice Choice(int days) => Choices.First(c => c.Value == days.ToString(CultureInfo.InvariantCulture));
 

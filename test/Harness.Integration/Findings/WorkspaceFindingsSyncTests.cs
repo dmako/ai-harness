@@ -76,9 +76,7 @@ public sealed class WorkspaceFindingsSyncTests
         await StoredAreFullAsync();
 
         // Nothing changed: another member's sync keeps them.
-        (await SyncAsync(1))
-            .Workspace.Kept.Should()
-            .Be(first.Result.Found);
+        (await SyncAsync(1)).Workspace.Kept.Should().Be(first.Result.Found);
 
         // An uncommitted edit in a member, not yet synced there.
         fixture

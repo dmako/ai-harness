@@ -41,9 +41,9 @@ public sealed class BackgroundMeasuring(MeasureQueue queue, ProviderProcessOptio
                 return null;
             }
 
-            // whoever holds it is starting a measurer, which will find this request
-            using var starting = await Queue.Measurer.LockCommandAsync(TimeSpan.Zero, token).ConfigureAwait(false);
-            if (starting is not null && !Runs())
+            // whoever holds it is starting a measurer, which finds this request, unless it has already ended by then
+            using var starting = await Queue.Measurer.LockCommandAsync(StartLimit, token).ConfigureAwait(false);
+            if (starting is not null && Queue.Any() && !Runs())
             {
                 await StartAsync(token).ConfigureAwait(false);
             }

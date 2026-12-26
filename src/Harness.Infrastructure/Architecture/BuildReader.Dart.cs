@@ -337,18 +337,15 @@ public sealed partial class BuildReader
         var name = folder.Length is 0 ? top : folder;
         // what lies below lib is the package's public API, except lib/src
         var published = top is "lib" && !package.App && folder.Split('/')[0] is not "src" ? package.Pubspec.Name : null;
-        var unit = graph.Unit(
-            path,
-            package,
-            () =>
-                new()
-                {
-                    Name = name,
-                    Path = path,
-                    Kind = DartTestName.IsMatch(Path.GetFileName(name)) ? "test" : "library",
-                    Package = published,
-                    Version = published is null ? null : Empty(package.Pubspec.Version),
-                }
+        var unit = graph.Unit(path, package, () =>
+            new()
+            {
+                Name = name,
+                Path = path,
+                Kind = DartTestName.IsMatch(Path.GetFileName(name)) ? "test" : "library",
+                Package = published,
+                Version = published is null ? null : Empty(package.Pubspec.Version),
+            }
         );
         if (
             unit.Build.Kind is "library"
@@ -397,8 +394,7 @@ public sealed partial class BuildReader
             {
                 var (target, name) = DartTarget(graph, graph.Files[file], file, uri);
                 // a package that is here but not the file, which is generated and not committed: the package's unit
-                var to =
-                    graph.UnitOf.GetValueOrDefault(target)
+                var to = graph.UnitOf.GetValueOrDefault(target)
                     ?? (
                         graph.ByName.TryGetValue(name, out var package) && package != graph.Main
                             ? graph.Units.GetValueOrDefault(package.Path)

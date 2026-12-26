@@ -25,28 +25,19 @@ public sealed class ProviderDeadlineTests
     {
         await using var registry = new ProviderRegistry(TimeSpan.FromSeconds(1));
         registry.Register(
-            new ProviderRegistryTests.Fake(
-                "fast",
-                [Capabilities.Overview],
-                execute: (_, _) =>
-                    Task.FromResult(
-                        new ProviderResult { Summary = new Dictionary<string, JsonElement> { ["files"] = Number(3) } }
-                    )
+            new ProviderRegistryTests.Fake("fast", [Capabilities.Overview], execute: (_, _) =>
+                Task.FromResult(
+                    new ProviderResult { Summary = new Dictionary<string, JsonElement> { ["files"] = Number(3) } }
+                )
             )
         );
         foreach (var name in new[] { "slow-a", "slow-b" })
         {
-            registry.Register(
-                new ProviderRegistryTests.Fake(
-                    name,
-                    [Capabilities.Overview],
-                    execute: async (_, token) =>
-                    {
-                        await Task.Delay(TimeSpan.FromSeconds(10), token);
-                        return new ProviderResult();
-                    }
-                )
-            );
+            registry.Register(new ProviderRegistryTests.Fake(name, [Capabilities.Overview], execute: async (_, token) =>
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(10), token);
+                    return new ProviderResult();
+                }));
         }
 
         registry.Register(new Stuck("stuck"));

@@ -16,8 +16,7 @@ public sealed partial class MachineRegistry(string path)
     {
         try
         {
-            var registry =
-                JsonNode.Parse(File.ReadAllText(path, StrictUtf8))?.AsObject()
+            var registry = JsonNode.Parse(File.ReadAllText(path, StrictUtf8))?.AsObject()
                 ?? throw new InvalidDataException("Registry is null.");
             registry["projects"] ??= new JsonArray();
             if (registry["projects"] is not JsonArray projects || projects.Any(item => item is not JsonObject))
@@ -136,11 +135,10 @@ public sealed partial class MachineRegistry(string path)
                 Load,
                 registry =>
                 {
-                    var row =
-                        registry["projects"]!
-                            .AsArray()
-                            .OfType<JsonObject>()
-                            .FirstOrDefault(row => row["id"]?.GetValue<string>() == id)
+                    var row = registry["projects"]!
+                        .AsArray()
+                        .OfType<JsonObject>()
+                        .FirstOrDefault(row => row["id"]?.GetValue<string>() == id)
                         ?? throw new InvalidOperationException("project " + id + " is not registered on this machine");
                     if (name is not null)
                     {

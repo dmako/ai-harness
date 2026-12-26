@@ -6,8 +6,9 @@ using Tomlyn.Parsing;
 namespace Harness.Infrastructure.Configuration;
 
 /// <summary>
-/// What bringing a config.toml up to date changed: the options added as commented examples and the options (or
-/// whole tables) removed because this harness no longer has them. Problem says why a file was left alone.
+/// What bringing a config.toml up to date changed: the options added as commented examples, the options (or
+/// whole tables) removed because this harness no longer has them, and the examples of an earlier version's
+/// defaults refreshed. Problem says why a file was left alone.
 /// </summary>
 public sealed record ConfigurationUpdate(
     string Text,
@@ -16,7 +17,10 @@ public sealed record ConfigurationUpdate(
     string Problem = ""
 )
 {
-    public bool Changed => Added.Count + Removed.Count > 0;
+    /// <summary>The commented examples ("table.key", "[table]") rewritten as this version writes them.</summary>
+    public IReadOnlyList<string> Refreshed { get; init; } = [];
+
+    public bool Changed => Added.Count + Removed.Count + Refreshed.Count > 0;
 }
 
 public static partial class ConfigurationExample
@@ -33,7 +37,9 @@ public static partial class ConfigurationExample
     /// <summary>
     /// Brings a config.toml up to date line by line, keeping its layout: an option missing from a table is added as
     /// a commented example under it (a missing table at the end), an option or table this harness no longer has is
-    /// removed, commented or not. Everything else stays as written. A file that is not valid TOML is left alone.
+    /// removed, commented or not, and a commented example that is still as an earlier version wrote it
+    /// (<see cref="Former"/>) is rewritten on its line. Everything else stays as written. A file that is not valid
+    /// TOML is left alone.
     /// </summary>
     public static ConfigurationUpdate Update(string text) => Update(text, Dropped);
 
@@ -53,9 +59,11 @@ public static partial class ConfigurationExample
         var lines = Classify(ending ? raw[..^1] : raw);
         List<string> removed = [];
         Remove(lines, dropped, RetiredNuGetPack.PackOnly(text) ? RetiredNuGetPack.Table : "", removed);
+        List<string> refreshed = [];
+        Refresh(lines, refreshed);
         List<string> added = [];
         var after = Add(lines, added);
-        if (added.Count + removed.Count is 0)
+        if (added.Count + removed.Count + refreshed.Count is 0)
         {
             return new(text, [], []);
         }
@@ -82,7 +90,7 @@ public static partial class ConfigurationExample
 
         return SyntaxParser.Parse(updated).HasErrors
             ? new(text, [], [], "could not be brought up to date safely; it is left as it was")
-            : new(updated, added, removed);
+            : new(updated, added, removed) { Refreshed = refreshed };
     }
 
     /// <summary>
@@ -133,7 +141,7 @@ public static partial class ConfigurationExample
 
     private sealed class Line(string text, Kind kind, string table, string key)
     {
-        public string Source { get; } = text;
+        public string Source { get; set; } = text;
         public Kind Kind { get; } = kind;
         public string Table { get; } = table;
         public string Key { get; } = key;
@@ -246,23 +254,80 @@ public static partial class ConfigurationExample
         }
     }
 
+    /// <summary>
+    /// Rewrites each commented example whose value and comment an earlier harness version wrote (<see cref="Former"/>)
+    /// as this version writes it, keeping its indentation. One the user edited matches no former text and stays, as
+    /// does every line that is not a comment.
+    /// </summary>
+    private static void Refresh(List<Line> lines, List<string> refreshed)
+    {
+        foreach (var line in lines)
+        {
+            if (line.Removed || line.Kind is not (Kind.CommentedKey or Kind.CommentedHeader) || !Outdated(line))
+            {
+                continue;
+            }
+
+            var table = Tables.Single(example => example.Name == line.Table);
+            line.Source =
+                Indent(line.Source)
+                + (
+                    line.Kind is Kind.CommentedHeader
+                        ? Commented("[" + table.Name + "]", table.Note)
+                        : Example(table.Keys.Single(key => key.Name == line.Key))
+                );
+            var name = line.Kind is Kind.CommentedHeader ? "[" + line.Table + "]" : Qualified(line.Table, line.Key);
+            if (!refreshed.Contains(name))
+            {
+                refreshed.Add(name);
+            }
+        }
+    }
+
+    /// <summary>Whether a commented line is, padding aside, one of its key's (or header's) former texts.</summary>
+    private static bool Outdated(Line line)
+    {
+        var body = line.Source.Trim()[1..].Trim();
+        return Former.Any(former =>
+            former.Table == line.Table
+            && former.Key.Name == line.Key
+            && Wrote(
+                body,
+                line.Key.Length is 0 ? "[" + former.Table + "]" : former.Key.Name + " = " + former.Key.Value,
+                former.Key.Note
+            )
+        );
+    }
+
+    private static bool Wrote(string body, string text, string note)
+    {
+        if (!body.StartsWith(text, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var rest = body[text.Length..];
+        return note.Length is 0
+            ? rest.Length is 0
+            : rest.Length > 0 && char.IsWhiteSpace(rest[0]) && rest.TrimStart() == "# " + note;
+    }
+
     private static Dictionary<int, List<string>> Add(List<Line> lines, List<string> added)
     {
         Dictionary<int, List<string>> after = [];
+        List<string> appended = [];
         foreach (var table in Tables)
         {
             var start = lines.FindIndex(line => !line.Removed && IsHeader(line) && line.Table == table.Name);
             if (start < 0)
             {
                 var last = lines.FindLastIndex(line => !line.Removed);
-                List<string> block = last >= 0 && lines[last].Source.Trim().Length > 0 ? [""] : [];
-                block.AddRange(Lines(table, table.Keys));
-                if (!after.TryGetValue(lines.Count - 1, out var end))
+                if (last >= 0 && lines[last].Source.Trim().Length > 0)
                 {
-                    after[lines.Count - 1] = end = [];
+                    appended.Add("");
                 }
 
-                end.AddRange(block);
+                appended.AddRange(Lines(table, table.Keys));
                 added.Add("[" + table.Name + "]");
                 continue;
             }
@@ -303,6 +368,8 @@ public static partial class ConfigurationExample
             added.AddRange(missing.Select(key => Qualified(table.Name, key.Name)));
         }
 
+        // after the keys a table ending the file got, so they stay under it
+        after[lines.Count - 1] = [.. after.GetValueOrDefault(lines.Count - 1, []), .. appended];
         return after;
     }
 

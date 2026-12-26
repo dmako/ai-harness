@@ -6,12 +6,28 @@ namespace Harness.Ui.Api;
 public sealed partial class HarnessApi
 {
     /// <summary>The seven memory types, in the page's order.</summary>
-    public static readonly IReadOnlyList<string> MemoryTypes = ["goal", "constraint", "decision", "convention", "warning", "fact", "open_question"];
+    public static readonly IReadOnlyList<string> MemoryTypes =
+    [
+        "goal",
+        "constraint",
+        "decision",
+        "convention",
+        "warning",
+        "fact",
+        "open_question",
+    ];
 
     /// <summary>A project's memories of every type (with the wider levels'), matching <paramref name="query"/>.</summary>
-    public Task<MemoryList> MemoriesAsync(string projectId, string? query, bool inactive, CancellationToken token, bool removed = false)
+    public Task<MemoryList> MemoriesAsync(
+        string projectId,
+        string? query,
+        bool inactive,
+        CancellationToken token,
+        bool removed = false
+    )
     {
-        var path = string.Create(CultureInfo.InvariantCulture, $"memories?type={string.Join(',', MemoryTypes)}&limit=500")
+        var path =
+            string.Create(CultureInfo.InvariantCulture, $"memories?type={string.Join(',', MemoryTypes)}&limit=500")
             + (removed ? "&shared=removed" : "&levels=1")
             + (query is { Length: > 0 } q ? "&q=" + Uri.EscapeDataString(q) : "")
             + (inactive ? "&inactive=1" : "");
@@ -29,10 +45,18 @@ public sealed partial class HarnessApi
         );
 
     public Task<Applies> AppliesAsync(string projectId, string scope, CancellationToken token) =>
-        GetAsync(Project(projectId, "applies?scope=" + Uri.EscapeDataString(scope)), UiJsonContext.Default.Applies, token);
+        GetAsync(
+            Project(projectId, "applies?scope=" + Uri.EscapeDataString(scope)),
+            UiJsonContext.Default.Applies,
+            token
+        );
 
     public Task<MemoryProposalList> MemoryProposalsAsync(string projectId, string status, CancellationToken token) =>
-        GetAsync(Project(projectId, "proposals?status=" + Uri.EscapeDataString(status)), UiJsonContext.Default.MemoryProposalList, token);
+        GetAsync(
+            Project(projectId, "proposals?status=" + Uri.EscapeDataString(status)),
+            UiJsonContext.Default.MemoryProposalList,
+            token
+        );
 
     public Task<LevelKnowledge> LevelAsync(string level, CancellationToken token) =>
         GetAsync("api/knowledge?level=" + Uri.EscapeDataString(level), UiJsonContext.Default.LevelKnowledge, token);
@@ -60,7 +84,12 @@ public sealed partial class HarnessApi
         return PostAsync(path, change, UiJsonContext.Default.MemoryChange, token);
     }
 
-    public async Task<Promoted> PromoteAsync(string projectId, string memoryId, Promotion promotion, CancellationToken token)
+    public async Task<Promoted> PromoteAsync(
+        string projectId,
+        string memoryId,
+        Promotion promotion,
+        CancellationToken token
+    )
     {
         var answer = await PostAsync(
             Project(projectId, $"memories/{Uri.EscapeDataString(memoryId)}/promote"),
@@ -87,9 +116,19 @@ public sealed partial class HarnessApi
 
     /// <summary>Keeps a memory a Git change took out of project knowledge as a local one.</summary>
     public Task KeepMemoryAsync(string projectId, string memoryId, CancellationToken token) =>
-        PostAsync(Project(projectId, $"memories/{Uri.EscapeDataString(memoryId)}/keep"), Nothing, UiJsonContext.Default.DictionaryStringString, token);
+        PostAsync(
+            Project(projectId, $"memories/{Uri.EscapeDataString(memoryId)}/keep"),
+            Nothing,
+            UiJsonContext.Default.DictionaryStringString,
+            token
+        );
 
-    public async Task<ProposalApproved> ApproveMemoryAsync(string projectId, string proposalId, ProposalApproval approval, CancellationToken token)
+    public async Task<ProposalApproved> ApproveMemoryAsync(
+        string projectId,
+        string proposalId,
+        ProposalApproval approval,
+        CancellationToken token
+    )
     {
         var answer = await PostAsync(
             Project(projectId, $"proposals/{Uri.EscapeDataString(proposalId)}/approve"),

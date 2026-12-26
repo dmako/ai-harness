@@ -291,20 +291,18 @@ public sealed partial class StaticMsBuild
     {
         var path = item.Identity.Replace('\\', '/');
         return ItemMetadata
-            .Replace(
-                transform,
-                match =>
-                    match.Groups[1].Value.ToUpperInvariant() switch
-                    {
-                        "FULLPATH" => Full(path, items.ProjectDirectory) ?? item.Identity,
-                        "IDENTITY" => item.Identity,
-                        "FILENAME" => Path.GetFileNameWithoutExtension(path),
-                        "EXTENSION" => Path.GetExtension(path),
-                        "RELATIVEDIR" => path.LastIndexOf('/', StringComparison.Ordinal) is var slash and >= 0
-                            ? path[..(slash + 1)]
-                            : "",
-                        _ => item.Metadata.GetValueOrDefault(match.Groups[1].Value, ""),
-                    }
+            .Replace(transform, match =>
+                match.Groups[1].Value.ToUpperInvariant() switch
+                {
+                    "FULLPATH" => Full(path, items.ProjectDirectory) ?? item.Identity,
+                    "IDENTITY" => item.Identity,
+                    "FILENAME" => Path.GetFileNameWithoutExtension(path),
+                    "EXTENSION" => Path.GetExtension(path),
+                    "RELATIVEDIR" => path.LastIndexOf('/', StringComparison.Ordinal) is var slash and >= 0
+                        ? path[..(slash + 1)]
+                        : "",
+                    _ => item.Metadata.GetValueOrDefault(match.Groups[1].Value, ""),
+                }
             )
             .Trim();
     }
@@ -437,10 +435,7 @@ public sealed partial class StaticMsBuild
     {
         try
         {
-            return Path.GetFullPath(
-                path.Replace('\\', '/').Replace('/', Path.DirectorySeparatorChar),
-                directory
-            );
+            return Path.GetFullPath(path.Replace('\\', '/').Replace('/', Path.DirectorySeparatorChar), directory);
         }
         catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
         {

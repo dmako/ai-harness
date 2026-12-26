@@ -207,8 +207,7 @@ internal sealed partial class UiReadService
             review.Unmark(key, human, token);
             return new JsonObject { ["mark"] = null };
         }
-        var finding =
-            found.FirstOrDefault(f => f.Key == key)
+        var finding = found.FirstOrDefault(f => f.Key == key)
             ?? throw new UiRequestException(400, "no such finding now (it may be gone): " + key);
         if (action is "mark")
         {
@@ -315,9 +314,7 @@ internal sealed partial class UiReadService
             var root = GitRepository.PhysicalPath(
                 UiProjectCatalog.Text(await catalog.FindAsync(fields.Text("project"), token), "root")
             );
-            chosen = running.Where(r =>
-                PathIdentity.Comparer.Equals(GitRepository.PhysicalPath(r.Root), root)
-            );
+            chosen = running.Where(r => PathIdentity.Comparer.Equals(GitRepository.PhysicalPath(r.Root), root));
         }
         var changed = 0;
         foreach (var record in chosen)

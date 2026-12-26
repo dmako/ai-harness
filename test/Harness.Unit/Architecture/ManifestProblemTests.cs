@@ -24,19 +24,18 @@ public sealed class ManifestProblemTests
             ).ReadAsync(fixture.Repository, TestContext.Current.CancellationToken)
         ).Findings;
 
-    private static string Web(string image, string name = "web") =>
-        $$"""
-            apiVersion: apps/v1
-            kind: Deployment
-            metadata: { name: {{name}} }
-            spec:
-              selector: { matchLabels: { app: {{name}} } }
-              template:
-                metadata: { labels: { app: {{name}} } }
-                spec: { containers: [{ name: web, image: "{{image}}" }] }
-            ---
+    private static string Web(string image, string name = "web") => $$"""
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata: { name: {{name}} }
+        spec:
+          selector: { matchLabels: { app: {{name}} } }
+          template:
+            metadata: { labels: { app: {{name}} } }
+            spec: { containers: [{ name: web, image: "{{image}}" }] }
+        ---
 
-            """;
+        """;
 
     private static string Service(string name, string app) =>
         $"apiVersion: v1\nkind: Service\nmetadata: {{ name: {name} }}\nspec: {{ selector: {{ app: {app} }}, ports: [{{ port: 80 }}] }}\n---\n";

@@ -92,8 +92,7 @@ internal sealed class KubernetesComparer
         List<(KubernetesResource One, KubernetesResource? Other)> pairs = [];
         foreach (var one in from)
         {
-            var other =
-                to.GetValueOrDefault(one.Id)
+            var other = to.GetValueOrDefault(one.Id)
                 ?? (alone[Named(one)].Count() is 1 && free[Named(one)].Count() is 1 ? free[Named(one)].Single() : null);
             pairs.Add((one, other));
         }

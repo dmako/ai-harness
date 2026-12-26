@@ -293,18 +293,13 @@ public sealed partial class SystemReader(IReadOnlyList<SystemMember> members)
         SystemMember member,
         string file,
         Dictionary<string, (string Owner, string At)> declarations
-    ) =>
-        Each(
-            member,
-            file,
-            (line, text) =>
+    ) => Each(member, file, (line, text) =>
+        {
+            if (Proto.Match(text) is { Success: true } proto)
             {
-                if (Proto.Match(text) is { Success: true } proto)
-                {
-                    declarations[proto.Groups[1].Value] = (member.Id, At(file, line));
-                }
+                declarations[proto.Groups[1].Value] = (member.Id, At(file, line));
             }
-        );
+        });
 
     /// <summary>An interface within six lines after a [ServiceContract] attribute.</summary>
     private static void ServiceContractDeclarations(
@@ -314,23 +309,19 @@ public sealed partial class SystemReader(IReadOnlyList<SystemMember> members)
     )
     {
         var pending = 0;
-        Each(
-            member,
-            file,
-            (line, text) =>
+        Each(member, file, (line, text) =>
+        {
+            if (text.Contains("[ServiceContract", StringComparison.Ordinal))
             {
-                if (text.Contains("[ServiceContract", StringComparison.Ordinal))
-                {
-                    pending = 6;
-                }
-
-                if (pending-- > 0 && Interface.Match(text) is { Success: true } match)
-                {
-                    declarations[match.Groups[1].Value] = (member.Id, At(file, line));
-                    pending = 0;
-                }
+                pending = 6;
             }
-        );
+
+            if (pending-- > 0 && Interface.Match(text) is { Success: true } match)
+            {
+                declarations[match.Groups[1].Value] = (member.Id, At(file, line));
+                pending = 0;
+            }
+        });
     }
 
     /// <summary>
@@ -341,50 +332,46 @@ public sealed partial class SystemReader(IReadOnlyList<SystemMember> members)
     {
         var pending = "";
         var pendingAt = 0;
-        Each(
-            member,
-            file,
-            (line, original) =>
+        Each(member, file, (line, original) =>
+        {
+            var text = original.Trim();
+            if (
+                text.StartsWith("//", StringComparison.Ordinal)
+                || text.StartsWith('*', StringComparison.Ordinal)
+                || text.StartsWith("using ", StringComparison.Ordinal)
+            )
             {
-                var text = original.Trim();
+                return;
+            }
+
+            if (pending.Length is 0 && ClassWord.IsMatch(original) && original.IndexOfAny(['{', ';']) < 0)
+            {
+                pending = original;
+                pendingAt = line;
+                return;
+            }
+            if (pending.Length is 0)
+            {
+                // without a class or a contract's name a line declares, implements and uses nothing
                 if (
-                    text.StartsWith("//", StringComparison.Ordinal)
-                    || text.StartsWith('*', StringComparison.Ordinal)
-                    || text.StartsWith("using ", StringComparison.Ordinal)
+                    original.Contains("class", StringComparison.Ordinal)
+                    || original.AsSpan().IndexOfAny(usage.Mentioned) >= 0
                 )
                 {
-                    return;
+                    ContractUses(member, file, line, original, usage);
                 }
-
-                if (pending.Length is 0 && ClassWord.IsMatch(original) && original.IndexOfAny(['{', ';']) < 0)
-                {
-                    pending = original;
-                    pendingAt = line;
-                    return;
-                }
-                if (pending.Length is 0)
-                {
-                    // without a class or a contract's name a line declares, implements and uses nothing
-                    if (
-                        original.Contains("class", StringComparison.Ordinal)
-                        || original.AsSpan().IndexOfAny(usage.Mentioned) >= 0
-                    )
-                    {
-                        ContractUses(member, file, line, original, usage);
-                    }
-                    return;
-                }
-
-                pending += " " + text;
-                if (text.IndexOfAny(['{', ';']) < 0 && pending.Length < 2000)
-                {
-                    return;
-                }
-
-                ContractUses(member, file, pendingAt, pending, usage);
-                pending = "";
+                return;
             }
-        );
+
+            pending += " " + text;
+            if (text.IndexOfAny(['{', ';']) < 0 && pending.Length < 2000)
+            {
+                return;
+            }
+
+            ContractUses(member, file, pendingAt, pending, usage);
+            pending = "";
+        });
     }
 
     /// <summary>

@@ -24,7 +24,9 @@ public sealed class AgentAvailabilityTests
             windows: true,
             exists: files.Contains
         );
-        (claude.Available, claude.Command, claude.Path, claude.Hint).Should().Be((true, "claude", @"C:\tools\claude.cmd", ""));
+        (claude.Available, claude.Command, claude.Path, claude.Hint)
+            .Should()
+            .Be((true, "claude", @"C:\tools\claude.cmd", ""));
         AgentAvailability
             .Detect(AgentClients.Codex, Variables([]), @"C:\bin;C:\tools", windows: true, exists: files.Contains)
             .Path.Should()
@@ -34,7 +36,13 @@ public sealed class AgentAvailabilityTests
     [Fact]
     public void AMissingClientIsNotAvailableAndSaysHowToFixIt()
     {
-        var codex = AgentAvailability.Detect(AgentClients.Codex, Variables([]), "/usr/bin:/opt/bin", windows: false, exists: _ => false);
+        var codex = AgentAvailability.Detect(
+            AgentClients.Codex,
+            Variables([]),
+            "/usr/bin:/opt/bin",
+            windows: false,
+            exists: _ => false
+        );
         codex.Available.Should().BeFalse();
         codex.Path.Should().BeEmpty();
         codex.Label.Should().Be("Codex");
@@ -45,12 +53,8 @@ public sealed class AgentAvailabilityTests
     public void TheOverrideVariableNamesTheExecutableInsteadOfTheClientsOwnName()
     {
         var variables = Variables(new() { ["HARNESS_CLAUDE_COMMAND"] = "/opt/agents/claude-wrapper" });
-        var found = AgentAvailability.Detect(
-            AgentClients.Claude,
-            variables,
-            "/usr/bin",
-            windows: false,
-            exists: path => path is "/opt/agents/claude-wrapper"
+        var found = AgentAvailability.Detect(AgentClients.Claude, variables, "/usr/bin", windows: false, exists: path =>
+            path is "/opt/agents/claude-wrapper"
         );
         (found.Available, found.Command).Should().Be((true, "/opt/agents/claude-wrapper"));
         AgentAvailability.Command(AgentClients.Claude, variables).Should().Be("/opt/agents/claude-wrapper");

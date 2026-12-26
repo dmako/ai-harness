@@ -209,8 +209,8 @@ public sealed class UpdateChecker(
         }
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         return await JsonSerializer
-                .DeserializeAsync(stream, UpdateJsonContext.Default.ListGithubRelease, cancellationToken)
-                .ConfigureAwait(false)
+            .DeserializeAsync(stream, UpdateJsonContext.Default.ListGithubRelease, cancellationToken)
+            .ConfigureAwait(false)
             ?? throw new InvalidDataException("GitHub answered no releases");
     }
 

@@ -28,8 +28,7 @@ internal sealed partial class UiReadService
                 Measuring.Withdraw(id);
                 break;
             case "start":
-                var background =
-                    BackgroundMeasuring.Machine
+                var background = BackgroundMeasuring.Machine
                     ?? throw new UiRequestException(409, "this harness ui cannot start the background measuring");
                 var location = await lifecycle.LocateAsync(
                     UiProjectCatalog.Text(project, "root"),

@@ -179,7 +179,9 @@ public sealed partial class BoardViewModel : SectionViewModel, Controls.IHoverIn
                 Wide = true,
                 HasCancel = false,
                 AcceptLabel = "Close",
-                Preview = item.HasValue ? new TaskPreview(item.Value.Status, item.Value.Priority, item.Value.Type) : null,
+                Preview = item.HasValue
+                    ? new TaskPreview(item.Value.Status, item.Value.Priority, item.Value.Type)
+                    : null,
             }
         );
     }
@@ -211,7 +213,10 @@ public sealed partial class BoardViewModel : SectionViewModel, Controls.IHoverIn
                 Blueprints,
                 [
                     new Choice("", "all blueprints"),
-                    .. board.Blueprints.Select(b => new Choice(b.Id, b.Title is { Length: > 0 } t ? $"{b.Id} · {t}" : b.Id)),
+                    .. board.Blueprints.Select(b => new Choice(
+                        b.Id,
+                        b.Title is { Length: > 0 } t ? $"{b.Id} · {t}" : b.Id
+                    )),
                     new Choice("—", "no blueprint"),
                 ]
             );

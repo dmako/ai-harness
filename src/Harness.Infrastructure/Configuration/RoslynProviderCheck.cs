@@ -117,7 +117,11 @@ public static partial class RoslynProviderCheck
     /// </summary>
     public static IReadOnlyList<RoslynSetting> Settings { get; } =
     [
-        new(SanctionedRoots, "(none)", "the only folders a path may name; unset, every path is refused and nothing loads"),
+        new(
+            SanctionedRoots,
+            "(none)",
+            "the only folders a path may name; unset, every path is refused and nothing loads"
+        ),
         new(MaxWorkspaces, "16", "solutions one server holds at once; a load past it is refused"),
         new(RequestTimeout, "120", "seconds any one call may take, the solution's load included"),
         new(BuildTimeout, "300", "seconds a build may take, and the budget of a load's restore"),
@@ -156,8 +160,8 @@ public static partial class RoslynProviderCheck
             return value;
         }
 
-        return Settings.FirstOrDefault(setting => setting.Name == key) is { } known
-            && known.Default.All(char.IsAsciiDigit)
+        return
+            Settings.FirstOrDefault(setting => setting.Name == key) is { } known && known.Default.All(char.IsAsciiDigit)
             ? known.Default
             : "";
     }
@@ -274,10 +278,16 @@ public static partial class RoslynProviderCheck
         var needed = seconds * 1000;
         var current = provider.TimeoutMs > 0 ? provider.TimeoutMs : 30000;
         var harness = findings.FindIndex(finding => finding.Key is "timeout_ms");
-        var proposed = harness >= 0
-            && long.TryParse(findings[harness].Proposed, NumberStyles.Integer, CultureInfo.InvariantCulture, out var given)
-            ? Math.Max(given, needed)
-            : needed;
+        var proposed =
+            harness >= 0
+            && long.TryParse(
+                findings[harness].Proposed,
+                NumberStyles.Integer,
+                CultureInfo.InvariantCulture,
+                out var given
+            )
+                ? Math.Max(given, needed)
+                : needed;
         if (proposed <= current)
         {
             return findings;
@@ -336,9 +346,7 @@ public static partial class RoslynProviderCheck
         }
 
         var worktrees = context.Worktrees.Count > 0 ? context.Worktrees : [context.Root];
-        var outside = worktrees
-            .Where(worktree => !Covered(value, worktree, provider.Dir is "project"))
-            .ToArray();
+        var outside = worktrees.Where(worktree => !Covered(value, worktree, provider.Dir is "project")).ToArray();
         if (outside.Length > 0)
         {
             yield return new(
@@ -392,7 +400,11 @@ public static partial class RoslynProviderCheck
         var refused = context.Observed.Any(call =>
             !call.Ok && call.Error.Contains("already tracking", StringComparison.OrdinalIgnoreCase)
         );
-        if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var max) && max >= needed && !refused)
+        if (
+            int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var max)
+            && max >= needed
+            && !refused
+        )
         {
             yield break;
         }
@@ -426,7 +438,10 @@ public static partial class RoslynProviderCheck
             .Max();
         return measured > 0
             ? (measured, $"measured {Seconds(measured)} s")
-            : (context.Projects * LoadSecondsPerProject, $"about {Seconds(context.Projects * LoadSecondsPerProject)} s for {context.Projects} projects");
+            : (
+                context.Projects * LoadSecondsPerProject,
+                $"about {Seconds(context.Projects * LoadSecondsPerProject)} s for {context.Projects} projects"
+            );
     }
 
     private static (double Seconds, string How) Longest(RoslynContext context, Func<ProviderObservedCall, bool> which)
@@ -485,7 +500,9 @@ public static partial class RoslynProviderCheck
         context
             .Observed.Where(call => !call.Ok)
             .SelectMany(call => NamedSetting.Matches(call.Error).Select(match => match.Value))
-            .Where(key => key is not (RequestTimeout or BuildTimeout) && key.Contains("TIMEOUT", StringComparison.Ordinal))
+            .Where(key =>
+                key is not (RequestTimeout or BuildTimeout) && key.Contains("TIMEOUT", StringComparison.Ordinal)
+            )
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
             .Select(key =>
@@ -625,9 +642,10 @@ public static partial class RoslynProviderCheck
         }
         else if (needed >= provider.MemoryMb * Near)
         {
-            var how = peak >= estimate
-                ? $"its shared server uses up to {Math.Ceiling(peak)} MB"
-                : $"{context.Projects} projects need about {estimate} MB";
+            var how =
+                peak >= estimate
+                    ? $"its shared server uses up to {Math.Ceiling(peak)} MB"
+                    : $"{context.Projects} projects need about {estimate} MB";
             yield return new(
                 "memory-mb",
                 "warn",
@@ -641,13 +659,14 @@ public static partial class RoslynProviderCheck
 
     private static string Id(string key) =>
         string.Concat(
-                key[Prefix.Length..]
-                    .Replace("_SECONDS", "", StringComparison.Ordinal)
-                    .Select(letter => letter is '_' ? '-' : char.ToLower(letter, CultureInfo.InvariantCulture))
-            );
+            key[Prefix.Length..]
+                .Replace("_SECONDS", "", StringComparison.Ordinal)
+                .Select(letter => letter is '_' ? '-' : char.ToLower(letter, CultureInfo.InvariantCulture))
+        );
 
     private static string RoundUp(double value, int step) =>
         ((long)Math.Ceiling(value / step) * step).ToString(CultureInfo.InvariantCulture);
 
-    private static string Milliseconds(double seconds) => ((long)Math.Ceiling(seconds / 60) * 60000).ToString(CultureInfo.InvariantCulture);
+    private static string Milliseconds(double seconds) =>
+        ((long)Math.Ceiling(seconds / 60) * 60000).ToString(CultureInfo.InvariantCulture);
 }

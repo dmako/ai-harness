@@ -26,7 +26,10 @@ public static class CallStyles
     /// <summary>A contract's short name: IOrdersGrpcService is Orders.</summary>
     public static string Brief(string contract)
     {
-        var name = contract.StartsWith('I', StringComparison.Ordinal) && contract.Length > 1 && char.IsUpper(contract[1]) ? contract[1..] : contract;
+        var name =
+            contract.StartsWith('I', StringComparison.Ordinal) && contract.Length > 1 && char.IsUpper(contract[1])
+                ? contract[1..]
+                : contract;
         foreach (var end in new[] { "GrpcService", "Service" })
         {
             if (name.EndsWith(end, StringComparison.Ordinal) && name.Length > end.Length)
@@ -48,7 +51,9 @@ public sealed record CallRow(string Other, string Name, SystemLink Link)
     public string Tone => CallStyles.Tone(Link.Style);
 
     public string? ContractsLine =>
-        Link.Contracts is { Count: > 0 } cs ? $"{Shell.Plural(cs.Count, "contract")}: {Cut(cs.Select(CallStyles.Brief).ToArray(), 4)}" : null;
+        Link.Contracts is { Count: > 0 } cs
+            ? $"{Shell.Plural(cs.Count, "contract")}: {Cut(cs.Select(CallStyles.Brief).ToArray(), 4)}"
+            : null;
 
     public bool HasContracts => ContractsLine is not null;
 
@@ -69,8 +74,7 @@ public sealed record CallRow(string Other, string Name, SystemLink Link)
     public bool HasDeclared => DeclaredLine is not null;
     public bool HasEvidence => Link.Evidence.Count > 0;
     public string EvidenceHead => $"evidence ({Link.Evidence.Count})";
-    public IReadOnlyList<string> EvidencePlaces =>
-        EvidenceText.Places(Link.Evidence);
+    public IReadOnlyList<string> EvidencePlaces => EvidenceText.Places(Link.Evidence);
 
     /// <summary>The first <paramref name="n"/> of a list and how many more (app.js listCut).</summary>
     public static string Cut(IReadOnlyList<string> xs, int n) =>
@@ -106,7 +110,8 @@ public sealed partial class SystemSection : SectionViewModel
     {
         _context = context;
         Board = context.Board(this);
-        Board.Okay = "✓ No system smells: no circle of synchronous calls, every contract has both sides, no database is shared.";
+        Board.Okay =
+            "✓ No system smells: no circle of synchronous calls, every contract has both sides, no database is shared.";
     }
 
     public FindingsBoard Board { get; }
@@ -147,12 +152,15 @@ public sealed partial class SystemSection : SectionViewModel
     public string SelectedName => SelectedNode?.Name ?? "";
 
     public string SelectedKind =>
-        SelectedNode is { Kind: "external" } n ? $"outside the workspace, declared by {n.Detail}" : SelectedNode?.Kind ?? "";
+        SelectedNode is { Kind: "external" } n
+            ? $"outside the workspace, declared by {n.Detail}"
+            : SelectedNode?.Kind ?? "";
 
     public string? SelectedHref => SelectedNode?.MemberId is { } id ? Route.ProjectHref(id, "architecture") : null;
     public bool HasSelectedHref => SelectedHref is not null;
     public string CallsHead => $"Calls ({Calls.Count})";
-    public string CalledByHead => SelectedNode?.Kind is "broker" ? $"Used by ({CalledBy.Count})" : $"Called by ({CalledBy.Count})";
+    public string CalledByHead =>
+        SelectedNode?.Kind is "broker" ? $"Used by ({CalledBy.Count})" : $"Called by ({CalledBy.Count})";
     public string DatabasesHead => $"Databases ({Databases.Count})";
     public bool HasCalls => Calls.Count > 0;
     public bool HasCalledBy => CalledBy.Count > 0;
@@ -198,7 +206,12 @@ public sealed partial class SystemSection : SectionViewModel
     private static IEnumerable<SystemLink> CallsOf(SystemAnswer s) => s.Links.Where(l => l.Style is not "database");
 
     private static IReadOnlyList<SystemNode> DatabasesOf(SystemAnswer s, string id) =>
-        [.. s.Links.Where(l => l.From == id && l.Style is "database").Select(l => s.Nodes.FirstOrDefault(n => n.Id == l.To)).OfType<SystemNode>()];
+        [
+            .. s
+                .Links.Where(l => l.From == id && l.Style is "database")
+                .Select(l => s.Nodes.FirstOrDefault(n => n.Id == l.To))
+                .OfType<SystemNode>(),
+        ];
 
     /// <summary>What pointing at a database chip says (app.js dbchip title).</summary>
     private static string DatabaseTip(SystemNode d)
@@ -229,12 +242,18 @@ public sealed partial class SystemSection : SectionViewModel
         Columns = columns;
         Lines =
         [
-            .. calls.Select(l =>
-                new SystemLine(l.From, l.To, l.Style, $"{Label(l.From)} → {Label(l.To)} ({CallStyles.Label(l.Style)}): {string.Join(", ", l.What)}")
-            ),
+            .. calls.Select(l => new SystemLine(
+                l.From,
+                l.To,
+                l.Style,
+                $"{Label(l.From)} → {Label(l.To)} ({CallStyles.Label(l.Style)}): {string.Join(", ", l.What)}"
+            )),
         ];
         CallKinds = [.. new[] { "grpc", "http", "messaging" }.Where(st => calls.Any(l => l.Style == st))];
-        Silent = silent.Length > 0 ? $"Services with no call, configured address or database found: {string.Join(", ", silent.Select(n => n.Name))}." : null;
+        Silent =
+            silent.Length > 0
+                ? $"Services with no call, configured address or database found: {string.Join(", ", silent.Select(n => n.Name))}."
+                : null;
         Lists.Sync(Services, members.Select(n => ServiceLineOf(s, calls, n)));
         Contracts(s);
         OnPropertyChanged(nameof(HasSilent));
@@ -244,7 +263,11 @@ public sealed partial class SystemSection : SectionViewModel
     /// <summary>A member's card: its calls, its callers (all the others: a hub), language mark and databases.</summary>
     private SystemCard MemberCard(SystemAnswer s, SystemLink[] calls, SystemNode[] members, int others, SystemNode n)
     {
-        var callers = calls.Where(l => l.To == n.Id && members.Any(m => m.Id == l.From)).Select(l => l.From).Distinct().Count();
+        var callers = calls
+            .Where(l => l.To == n.Id && members.Any(m => m.Id == l.From))
+            .Select(l => l.From)
+            .Distinct()
+            .Count();
         var mark = n.MemberId is { } member && _stacks?.GetValueOrDefault(member) is { } stack ? stack.Mark : null;
         return new SystemCard(
             n.Id,
@@ -265,7 +288,9 @@ public sealed partial class SystemSection : SectionViewModel
         var columns = new List<SystemColumn>();
         for (var i = 0; i < layers.Length; i++)
         {
-            columns.Add(new SystemColumn(LayerLabel(i, layers.Length), [.. shown.Where(n => n.Layer == layers[i]).Select(card)]));
+            columns.Add(
+                new SystemColumn(LayerLabel(i, layers.Length), [.. shown.Where(n => n.Layer == layers[i]).Select(card)])
+            );
         }
         return columns;
     }
@@ -315,22 +340,33 @@ public sealed partial class SystemSection : SectionViewModel
     /// <summary>The contracts used between members by who uses whom (one line per pair), the rest folded.</summary>
     private void Contracts(SystemAnswer s)
     {
-        string Names(IReadOnlyList<string> ids, string none) => ids.Count > 0 ? string.Join(", ", ids.Select(Label)) : none;
+        string Names(IReadOnlyList<string> ids, string none) =>
+            ids.Count > 0 ? string.Join(", ", ids.Select(Label)) : none;
         var used = s.Contracts.Where(c => c.Clients.Count > 0 || c.Servers.Count is 0).ToArray();
         var idle = s.Contracts.Where(c => c.Clients.Count is 0 && c.Servers.Count > 0).ToArray();
         Lists.Sync(
             Pairs,
-            used.GroupBy(c => (Clients: Names(c.Clients, "no member"), Servers: Names(c.Servers, "nobody"), Owner: Label(c.Owner)))
-                .Select(g =>
-                    new ContractPair(
-                        g.Key.Clients,
-                        g.Key.Servers,
-                        $" · {Shell.Plural(g.Count(), "contract")}" + (g.Key.Owner != g.Key.Servers ? $", declared in {g.Key.Owner}" : ""),
-                        [.. g.Select(c => CallStyles.Brief(c.Name))]
-                    )
+            used.GroupBy(c =>
+                    (Clients: Names(c.Clients, "no member"), Servers: Names(c.Servers, "nobody"), Owner: Label(c.Owner))
                 )
+                .Select(g => new ContractPair(
+                    g.Key.Clients,
+                    g.Key.Servers,
+                    $" · {Shell.Plural(g.Count(), "contract")}"
+                        + (g.Key.Owner != g.Key.Servers ? $", declared in {g.Key.Owner}" : ""),
+                    [.. g.Select(c => CallStyles.Brief(c.Name))]
+                ))
         );
-        Lists.Sync(Idle, idle.Select(c => new ContractRow(c.Name, c.Declared ?? "", Label(c.Owner), Names(c.Servers, "none"), Names(c.Clients, "no member"))));
+        Lists.Sync(
+            Idle,
+            idle.Select(c => new ContractRow(
+                c.Name,
+                c.Declared ?? "",
+                Label(c.Owner),
+                Names(c.Servers, "none"),
+                Names(c.Clients, "no member")
+            ))
+        );
         OnPropertyChanged(nameof(HasContracts));
         OnPropertyChanged(nameof(HasIdle));
         OnPropertyChanged(nameof(IdleHead));
@@ -341,24 +377,45 @@ public sealed partial class SystemSection : SectionViewModel
         var s = _system;
         var id = SelectedNode?.Id;
         var calls = s is null ? [] : CallsOf(s).ToArray();
-        Lists.Sync(Calls, id is null ? [] : calls.Where(l => l.From == id).Select(l => new CallRow(l.To, Label(l.To), l)));
-        Lists.Sync(CalledBy, id is null ? [] : calls.Where(l => l.To == id).Select(l => new CallRow(l.From, Label(l.From), l)));
+        Lists.Sync(
+            Calls,
+            id is null ? [] : calls.Where(l => l.From == id).Select(l => new CallRow(l.To, Label(l.To), l))
+        );
+        Lists.Sync(
+            CalledBy,
+            id is null ? [] : calls.Where(l => l.To == id).Select(l => new CallRow(l.From, Label(l.From), l))
+        );
         Lists.Sync(
             Databases,
             id is null || s is null
                 ? []
-                : DatabasesOf(s, id).Select(d =>
-                {
-                    var link = s.Links.FirstOrDefault(x => x.From == id && x.To == d.Id);
-                    var detail = d.Detail is "per tenant" ? "one per tenant" : d.Detail;
-                    return new DatabaseRow(d.Name, detail, link is { What.Count: > 0 } ? CallRow.Cut(link.What, 3) : null);
-                })
+                : DatabasesOf(s, id)
+                    .Select(d =>
+                    {
+                        var link = s.Links.FirstOrDefault(x => x.From == id && x.To == d.Id);
+                        var detail = d.Detail is "per tenant" ? "one per tenant" : d.Detail;
+                        return new DatabaseRow(
+                            d.Name,
+                            detail,
+                            link is { What.Count: > 0 } ? CallRow.Cut(link.What, 3) : null
+                        );
+                    })
         );
         foreach (
             var name in new[]
             {
-                nameof(HasSelection), nameof(NoSelection), nameof(SelectedNode), nameof(SelectedName), nameof(SelectedKind), nameof(SelectedHref),
-                nameof(HasSelectedHref), nameof(CallsHead), nameof(CalledByHead), nameof(DatabasesHead), nameof(HasCalls), nameof(HasCalledBy),
+                nameof(HasSelection),
+                nameof(NoSelection),
+                nameof(SelectedNode),
+                nameof(SelectedName),
+                nameof(SelectedKind),
+                nameof(SelectedHref),
+                nameof(HasSelectedHref),
+                nameof(CallsHead),
+                nameof(CalledByHead),
+                nameof(DatabasesHead),
+                nameof(HasCalls),
+                nameof(HasCalledBy),
                 nameof(HasDatabases),
             }
         )
@@ -428,7 +485,8 @@ public sealed partial class BuildSection : SectionViewModel
     public string? CycleNote { get; private set; }
     public bool HasCycleNote => CycleNote is not null;
     public string UsesHead => $"Uses {Uses.Count}";
-    public string UsesNote => Indirect ? " · their packages it references, directly or through others" : " · their packages it references";
+    public string UsesNote =>
+        Indirect ? " · their packages it references, directly or through others" : " · their packages it references";
     public string UsedByHead => $"Used by {UsedBy.Count}";
     public bool HasCyclesHint => _model?.Cycles.Count > 0;
 
@@ -442,13 +500,20 @@ public sealed partial class BuildSection : SectionViewModel
     [RelayCommand]
     private void Clear() => Focused = null;
 
-    private string Label(string id) => _context.Projects.FirstOrDefault(p => p.Id == id)?.DisplayName ?? _model?.Label(id) ?? id;
+    private string Label(string id) =>
+        _context.Projects.FirstOrDefault(p => p.Id == id)?.DisplayName ?? _model?.Label(id) ?? id;
 
     protected override async Task LoadCoreAsync(CancellationToken token)
     {
         var g = await _context.Services.Api.DependenciesAsync(_context.Name, token);
         var model = new DependencyModel(
-            [.. g.Nodes.Select(n => new DepNode(n.ProjectId, _context.Projects.FirstOrDefault(p => p.Id == n.ProjectId)?.DisplayName ?? n.Project, n.Library))],
+            [
+                .. g.Nodes.Select(n => new DepNode(
+                    n.ProjectId,
+                    _context.Projects.FirstOrDefault(p => p.Id == n.ProjectId)?.DisplayName ?? n.Project,
+                    n.Library
+                )),
+            ],
             [.. g.Edges.Select(e => new DepEdge(e.From, e.To, e.Packages, Via(e)))]
         );
         _model = model;
@@ -463,14 +528,36 @@ public sealed partial class BuildSection : SectionViewModel
         }
         MapHint =
             "Which members compile against another member's packages (NuGet, npm, Go modules, pub), read from their manifests: what has to be upgraded and rebuilt when one changes. "
-            + (model.Nodes.Count <= 12
-                ? "Read it on two axes: down is depth (users above what they use, as in Runtime), right is how many members use it. A member three or more others use gets a bus: where their lines run together, they draw as one heavier line. A library on a bus stands at the right, level with the middle of its users, whose lines meet and run in together."
-                : "Users above what they use, as in Runtime; select a member to follow its lines.")
+            + (
+                model.Nodes.Count <= 12
+                    ? "Read it on two axes: down is depth (users above what they use, as in Runtime), right is how many members use it. A member three or more others use gets a bus: where their lines run together, they draw as one heavier line. A library on a bus stands at the right, level with the middle of its users, whose lines meet and run in together."
+                    : "Users above what they use, as in Runtime; select a member to follow its lines."
+            )
             + " Libraries (no host or app of their own) are dashed.";
-        Lists.Sync(Foundations, model.Foundation.OrderByDescending(id => model.UsedBy[id].Count).Select(id => new DepChip(id, $"{Label(id)}  used by {model.UsedBy[id].Count}")));
-        Lists.Sync(Cycles, model.Cycles.Select(c => new DepChip(c[0], "▲ " + string.Join(" ⇄ ", c.Select(Label).Order(StringComparer.OrdinalIgnoreCase)))));
+        Lists.Sync(
+            Foundations,
+            model
+                .Foundation.OrderByDescending(id => model.UsedBy[id].Count)
+                .Select(id => new DepChip(id, $"{Label(id)}  used by {model.UsedBy[id].Count}"))
+        );
+        Lists.Sync(
+            Cycles,
+            model.Cycles.Select(c => new DepChip(
+                c[0],
+                "▲ " + string.Join(" ⇄ ", c.Select(Label).Order(StringComparer.OrdinalIgnoreCase))
+            ))
+        );
         Model = model;
-        foreach (var name in new[] { nameof(HasMap), nameof(HasEmpty), nameof(HasFoundations), nameof(HasCycles), nameof(HasCyclesHint) })
+        foreach (
+            var name in new[]
+            {
+                nameof(HasMap),
+                nameof(HasEmpty),
+                nameof(HasFoundations),
+                nameof(HasCycles),
+                nameof(HasCyclesHint),
+            }
+        )
         {
             OnPropertyChanged(name);
         }
@@ -480,8 +567,13 @@ public sealed partial class BuildSection : SectionViewModel
     /// <summary>The using member's projects (manifests) naming the packages, without the prefix their names share.</summary>
     private static string Via(DependencyEdge e)
     {
-        var names = e.Via.Select(r => System.IO.Path.GetFileName(r.Path))
-            .Select(n => System.IO.Path.GetExtension(n) is ".csproj" or ".json" or ".mod" ? System.IO.Path.GetFileNameWithoutExtension(n) : n)
+        var names = e
+            .Via.Select(r => System.IO.Path.GetFileName(r.Path))
+            .Select(n =>
+                System.IO.Path.GetExtension(n) is ".csproj" or ".json" or ".mod"
+                    ? System.IO.Path.GetFileNameWithoutExtension(n)
+                    : n
+            )
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
             .ToArray();
@@ -530,8 +622,15 @@ public sealed partial class BuildSection : SectionViewModel
         foreach (
             var name in new[]
             {
-                nameof(HasFocus), nameof(NoFocus), nameof(FocusName), nameof(FocusHref), nameof(CycleNote), nameof(HasCycleNote), nameof(UsesHead),
-                nameof(UsesNote), nameof(UsedByHead),
+                nameof(HasFocus),
+                nameof(NoFocus),
+                nameof(FocusName),
+                nameof(FocusHref),
+                nameof(CycleNote),
+                nameof(HasCycleNote),
+                nameof(UsesHead),
+                nameof(UsesNote),
+                nameof(UsedByHead),
             }
         )
         {
@@ -555,7 +654,14 @@ public sealed partial class LibraryChoice(DependencyNode node, string label, int
 /// A package in the library's matrix (app.js libraryView): its name, the prefix all the library's packages share (shown
 /// muted, app.js pkgName) and the rest, a cell per member using any, and how many of the other members use it.
 /// </summary>
-public sealed record PackageUseRow(string Name, string Prefix, string Rest, IReadOnlyList<PackageCell> Cells, string UsedBy, bool Unused)
+public sealed record PackageUseRow(
+    string Name,
+    string Prefix,
+    string Rest,
+    IReadOnlyList<PackageCell> Cells,
+    string UsedBy,
+    bool Unused
+)
 {
     public bool HasPrefix => Prefix.Length > 0;
 }
@@ -578,7 +684,8 @@ public sealed record CopiesCell(int Count, string Names, string Href)
 /// a matrix of the library's packages by the members using any, how many code files import it, their own copies of
 /// its types.
 /// </summary>
-public sealed partial class LibrariesSection(WorkspaceContext context) : SectionViewModel("", null, ["sync", "findings", "levels"])
+public sealed partial class LibrariesSection(WorkspaceContext context)
+    : SectionViewModel("", null, ["sync", "findings", "levels"])
 {
     private int _total;
     private int _load;
@@ -623,10 +730,15 @@ public sealed partial class LibrariesSection(WorkspaceContext context) : Section
         var g = await context.Services.Api.DependenciesAsync(context.Name, token);
         int Users(string id) => g.Edges.Count(e => e.To == id);
         _total = g.Nodes.Count;
-        var libs = g.Nodes.Where(n => n.Packages.Count > 0 && Users(n.ProjectId) > 0)
+        var libs = g
+            .Nodes.Where(n => n.Packages.Count > 0 && Users(n.ProjectId) > 0)
             .OrderByDescending(n => Users(n.ProjectId))
             .ThenBy(n => n.Project, StringComparer.OrdinalIgnoreCase)
-            .Select(n => new LibraryChoice(n, context.Projects.FirstOrDefault(p => p.Id == n.ProjectId)?.DisplayName ?? n.Project, Users(n.ProjectId)))
+            .Select(n => new LibraryChoice(
+                n,
+                context.Projects.FirstOrDefault(p => p.Id == n.ProjectId)?.DisplayName ?? n.Project,
+                Users(n.ProjectId)
+            ))
             .ToArray();
         var keep = Library?.Node.Project;
         Lists.Sync(Libraries, libs);
@@ -667,8 +779,15 @@ public sealed partial class LibrariesSection(WorkspaceContext context) : Section
     private void Draw(LibraryAdoption r)
     {
         var others = _total - 1;
-        var consumers = r.Consumers.OrderByDescending(c => c.Packages?.Count ?? 0).ThenByDescending(c => c.ImportFiles).ToArray();
-        var users = r.Packages.ToDictionary(p => p, _ => new HashSet<string>(StringComparer.Ordinal), StringComparer.Ordinal);
+        var consumers = r
+            .Consumers.OrderByDescending(c => c.Packages?.Count ?? 0)
+            .ThenByDescending(c => c.ImportFiles)
+            .ToArray();
+        var users = r.Packages.ToDictionary(
+            p => p,
+            _ => new HashSet<string>(StringComparer.Ordinal),
+            StringComparer.Ordinal
+        );
         foreach (var c in consumers)
         {
             foreach (var matched in (c.Packages ?? []).Select(p => p.Matched).OfType<string>())
@@ -683,7 +802,11 @@ public sealed partial class LibrariesSection(WorkspaceContext context) : Section
         var used = r.Packages.Count(p => users[p].Count > 0);
         Summary =
             $"Offers {Shell.Plural(r.Packages.Count, "package")}; {consumers.Length} of {Shell.Plural(others, "other project")} use it"
-            + (used < r.Packages.Count ? $", {Shell.Plural(r.Packages.Count - used, "package")} nobody here uses." : ".");
+            + (
+                used < r.Packages.Count
+                    ? $", {Shell.Plural(r.Packages.Count - used, "package")} nobody here uses."
+                    : "."
+            );
         Lists.Sync(Columns, consumers.Select(c => context.Folder(c.Project)));
         // the prefix every package shares: the shortest name, when the others start with it and a dot (app.js pkgName)
         var root = r.Packages.OrderBy(p => p.Length).FirstOrDefault() ?? "";
@@ -700,19 +823,27 @@ public sealed partial class LibrariesSection(WorkspaceContext context) : Section
                         p,
                         shared ? root : "",
                         shared ? p[root.Length..] : p,
-                        [.. consumers.Select(c => new PackageCell(users[p].Contains(c.Project), $"{context.Folder(c.Project)} uses {p}"))],
+                        [
+                            .. consumers.Select(c => new PackageCell(
+                                users[p].Contains(c.Project),
+                                $"{context.Folder(c.Project)} uses {p}"
+                            )),
+                        ],
                         users[p].Count > 0 ? $"{users[p].Count} of {others}" : "nobody",
                         users[p].Count is 0
                     );
                 })
         );
         Lists.Sync(Imports, consumers.Select(c => c.ImportFiles.ToString(CultureInfo.InvariantCulture)));
-        var twins = r.PossibleLocalImplementations.GroupBy(t => t.Project)
+        var twins = r
+            .PossibleLocalImplementations.GroupBy(t => t.Project)
             .ToDictionary(g => g.Key, g => g.Select(t => t.Declared.Name).ToArray(), StringComparer.Ordinal);
         Lists.Sync(
             Copies,
             consumers.Select(c =>
-                twins.TryGetValue(c.Project, out var names) ? new CopiesCell(names.Length, string.Join(", ", names), SharedHref) : new CopiesCell(0, "", SharedHref)
+                twins.TryGetValue(c.Project, out var names)
+                    ? new CopiesCell(names.Length, string.Join(", ", names), SharedHref)
+                    : new CopiesCell(0, "", SharedHref)
             )
         );
         NotUsing = r.NonConsumers.Count > 0 ? $"Not using it: {string.Join(", ", r.NonConsumers)}." : null;
@@ -756,8 +887,14 @@ public sealed partial class WorkspaceArchitectureViewModel : ObservableObject, I
         Lens = route.Item is "build" or "libraries" ? route.Item : "runtime";
         Lists.Sync(
             Sections,
-            new[] { ("runtime", "Runtime: calls"), ("build", "Build: packages"), ("libraries", "Libraries") }.Select(s =>
-                new TabItem(s.Item1, s.Item2, Route.WorkspaceHref(_context.Name, "architecture", s.Item1 is "runtime" ? null : s.Item1), 0, s.Item1 == Lens)
+            new[] { ("runtime", "Runtime: calls"), ("build", "Build: packages"), ("libraries", "Libraries") }.Select(
+                s => new TabItem(
+                    s.Item1,
+                    s.Item2,
+                    Route.WorkspaceHref(_context.Name, "architecture", s.Item1 is "runtime" ? null : s.Item1),
+                    0,
+                    s.Item1 == Lens
+                )
             )
         );
         if (_started.Add(Lens))

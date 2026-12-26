@@ -154,7 +154,9 @@ internal sealed partial class UiReadService
             new Dictionary<string, ProviderConfiguration>(StringComparer.Ordinal) { [name] = provider },
             location.Root,
             new ProviderProcessFactory(),
-            observations: new ProviderObservations(ProviderObservations.DirectoryFor(lifecycle.GlobalConfigurationPath)),
+            observations: new ProviderObservations(
+                ProviderObservations.DirectoryFor(lifecycle.GlobalConfigurationPath)
+            ),
             workspaces: new ProviderWorkspaces(ProviderWorkspaces.DirectoryFor(lifecycle.GlobalConfigurationPath))
         );
         if (!registry.Wake())

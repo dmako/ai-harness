@@ -72,15 +72,11 @@ public static class CompanionHost
                 }
             }
         );
-        app.MapMethods(
-            "/logo.svg",
-            ["GET", "HEAD"],
-            () => Results.Bytes(UiAssets.Read("Assets/logo.svg"), "image/svg+xml")
+        app.MapMethods("/logo.svg", ["GET", "HEAD"], () =>
+            Results.Bytes(UiAssets.Read("Assets/logo.svg"), "image/svg+xml")
         );
-        app.MapMethods(
-            "/favicon.png",
-            ["GET", "HEAD"],
-            () => Results.Bytes(UiAssets.Read("Assets/logo.png"), "image/png")
+        app.MapMethods("/favicon.png", ["GET", "HEAD"], () =>
+            Results.Bytes(UiAssets.Read("Assets/logo.png"), "image/png")
         );
         return app;
     }

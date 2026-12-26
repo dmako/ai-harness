@@ -241,9 +241,7 @@ public sealed class ScmCliTests : IDisposable
         (await RunAsync("", "scm", "alias", "list", "work")).Output.Trim().Should().Be("ssh://ssh-alias:2222");
 
         // a rename keeps them
-        (await RunAsync("", "scm", "set", "work", "--rename", "corp"))
-            .Code.Should()
-            .Be(0);
+        (await RunAsync("", "scm", "set", "work", "--rename", "corp")).Code.Should().Be(0);
         (await RunAsync("", "scm", "alias", "list", "corp")).Output.Trim().Should().Be("ssh://ssh-alias:2222");
     }
 

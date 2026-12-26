@@ -186,6 +186,13 @@ internal static partial class PlainCredentials
     /// </summary>
     public static string[] Hide(string[] lines)
     {
+        var redaction = new Redaction(Read(lines));
+        return Array.ConvertAll(lines, redaction.Line);
+    }
+
+    /// <summary>The credentials of the lines read as one YAML file.</summary>
+    private static List<(string Key, string Value)> Read(string[] lines)
+    {
         List<(string Key, string Value)> values = [];
         try
         {
@@ -201,96 +208,131 @@ internal static partial class PlainCredentials
             // as above
         }
 
-        var pieces = values
-            .SelectMany(one => one.Value.Split('\n'))
-            .Select(piece => piece.Trim())
-            .Where(piece => piece.Length >= Telling)
-            .Distinct(StringComparer.Ordinal)
-            .OrderByDescending(piece => piece.Length)
-            .ToArray();
-        var keys = values
-            .Select(one => one.Key)
-            .Where(key => key is not ("" or "value"))
-            .ToHashSet(StringComparer.Ordinal);
-        // too short to be looked for everywhere: the whole line of the key goes
-        var small = values.Where(one => one.Key.Length > 0 && one.Value.Trim().Length < Telling).ToArray();
-        var (variable, armoured, block) = (false, false, -1);
-        return Array.ConvertAll(lines, Line);
+        return values;
+    }
 
-        string Line(string line)
+    /// <summary>Hides the credentials line by line, in order: what a line starts can go on in the next ones.</summary>
+    private sealed class Redaction
+    {
+        private readonly string[] _pieces;
+        private readonly HashSet<string> _keys;
+        private readonly (string Key, string Value)[] _small;
+
+        /// <summary>The line before named a variable that holds a credential.</summary>
+        private bool _variable;
+
+        /// <summary>Inside a private key written out between its BEGIN and END lines.</summary>
+        private bool _armoured;
+
+        /// <summary>The indent of the key whose text block is hidden; -1 outside one.</summary>
+        private int _block = -1;
+
+        public Redaction(List<(string Key, string Value)> values)
+        {
+            _pieces = values
+                .SelectMany(one => one.Value.Split('\n'))
+                .Select(piece => piece.Trim())
+                .Where(piece => piece.Length >= Telling)
+                .Distinct(StringComparer.Ordinal)
+                .OrderByDescending(piece => piece.Length)
+                .ToArray();
+            _keys = values
+                .Select(one => one.Key)
+                .Where(key => key is not ("" or "value"))
+                .ToHashSet(StringComparer.Ordinal);
+            // too short to be looked for everywhere: the whole line of the key goes
+            _small = values.Where(one => one.Key.Length > 0 && one.Value.Trim().Length < Telling).ToArray();
+        }
+
+        public string Line(string line)
         {
             var indent = line.Length - line.AsSpan().TrimStart().Length;
-            if (armoured)
+            if (_armoured)
             {
-                armoured = !line.Contains("-----END", StringComparison.Ordinal);
+                _armoured = !line.Contains("-----END", StringComparison.Ordinal);
                 return line[..indent] + Hidden;
             }
 
             // the lines of a text under a key whose value was hidden
-            if (block >= 0 && (string.IsNullOrWhiteSpace(line) || indent > block))
+            if (_block >= 0 && (string.IsNullOrWhiteSpace(line) || indent > _block))
             {
                 return line[..indent] + (string.IsNullOrWhiteSpace(line) ? "" : Hidden);
             }
 
-            block = -1;
-            if (
-                Array.Exists(
-                    small,
-                    one =>
-                        line.Contains(one.Key, StringComparison.Ordinal)
-                        && line.Contains(one.Value.Trim(), StringComparison.Ordinal)
-                )
-            )
+            _block = -1;
+            if (HasShortValue(line))
             {
                 return line[..indent] + Hidden;
             }
 
-            foreach (var piece in pieces)
+            line = WithoutPieces(line);
+            if (line.Contains("-----BEGIN", StringComparison.Ordinal) && line.Contains("KEY", StringComparison.Ordinal))
+            {
+                _armoured = !line.Contains("-----END", StringComparison.Ordinal);
+                return line[..line.IndexOf("-----BEGIN", StringComparison.Ordinal)] + Hidden;
+            }
+
+            return WithoutEntry(WithoutForms(line), indent);
+        }
+
+        private bool HasShortValue(string line) =>
+            Array.Exists(_small, one =>
+                line.Contains(one.Key, StringComparison.Ordinal)
+                && line.Contains(one.Value.Trim(), StringComparison.Ordinal)
+            );
+
+        private string WithoutPieces(string line)
+        {
+            foreach (var piece in _pieces)
             {
                 line = line.Replace(piece, Hidden, StringComparison.Ordinal);
             }
 
-            if (line.Contains("-----BEGIN", StringComparison.Ordinal) && line.Contains("KEY", StringComparison.Ordinal))
-            {
-                armoured = !line.Contains("-----END", StringComparison.Ordinal);
-                return line[..line.IndexOf("-----BEGIN", StringComparison.Ordinal)] + Hidden;
-            }
+            return line;
+        }
 
-            line = Form()
-                .Replace(
-                    line,
-                    match =>
-                        match.Groups["value"] is { Success: true } group
-                            ? match.Value[..(group.Index - match.Index)]
-                                + Hidden
-                                + match.Value[(group.Index - match.Index + group.Length)..]
-                            : Hidden
+        /// <summary>Without what is a credential by its form.</summary>
+        private static string WithoutForms(string line) =>
+            Form()
+                .Replace(line, match =>
+                    match.Groups["value"] is { Success: true } group
+                        ? match.Value[..(group.Index - match.Index)]
+                            + Hidden
+                            + match.Value[(group.Index - match.Index + group.Length)..]
+                        : Hidden
                 );
+
+        /// <summary>Without the value of a <c>key: value</c> line whose key may have a credential.</summary>
+        private string WithoutEntry(string line, int indent)
+        {
             if (Entry().Match(line) is not { Success: true } entry)
             {
                 return line;
             }
 
             var (key, value) = (entry.Groups["key"].Value, entry.Groups["value"].Value);
-            var hide =
-                keys.Contains(key)
-                || (variable && key is "value")
-                || Strength(key) switch
-                {
-                    Word.Password => true,
-                    Word.Maybe => Random(value.Trim('"', '\'')),
-                    _ => false,
-                };
+            var hide = MayHold(key, value);
             // the name of a variable tells of the value on the next line
-            variable = key is Name && Strength(value.Trim().Trim('"', '\'')) is not Word.None;
+            _variable = key is Name && Strength(value.Trim().Trim('"', '\'')) is not Word.None;
             if (!hide || value.Length is 0 || value.StartsWith("{{", StringComparison.Ordinal))
             {
                 return line;
             }
 
-            block = value[0] is '|' or '>' ? indent : -1;
-            return block >= 0 ? line : line[..entry.Groups["value"].Index] + Hidden;
+            _block = value[0] is '|' or '>' ? indent : -1;
+            return _block >= 0 ? line : line[..entry.Groups["value"].Index] + Hidden;
         }
+
+        /// <summary>Whether what stands under this key on this line is to be taken for a credential.</summary>
+        private bool MayHold(string key, string value) =>
+            _keys.Contains(key)
+            || (_variable && key is "value")
+            || Strength(key) switch
+            {
+                Word.Password => true,
+                Word.Maybe => Random(value.Trim('"', '\'')),
+                _ => false,
+            };
     }
 
     /// <summary>A key or name as it may be repeated: one that looks like a credential itself is not.</summary>

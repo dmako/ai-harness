@@ -24,9 +24,9 @@ public static class TomlConfigurationEditor
         }
 
         return TomlSerializer.Deserialize(
-                source,
-                Harness.Infrastructure.Configuration.ConfigurationTomlContext.Default.TomlTable
-            ) ?? new();
+            source,
+            Harness.Infrastructure.Configuration.ConfigurationTomlContext.Default.TomlTable
+        ) ?? new();
     }
 
     private static JsonObject Json(TomlTable table) => HarnessJson.SerializeToNode(table)!.AsObject();

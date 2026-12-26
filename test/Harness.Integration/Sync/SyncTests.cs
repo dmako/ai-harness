@@ -252,34 +252,28 @@ public sealed class SyncTests
         await using var index = new Index { Pause = TimeSpan.FromMilliseconds(300) };
         List<bool> askedAfterRefresh = [];
         await using var providers = new ProviderRegistry();
-        providers.Register(
-            new ProviderRegistryTests.Fake(
-                "fixture",
-                [Capabilities.ArchCycles],
-                execute: (_, _) =>
+        providers.Register(new ProviderRegistryTests.Fake("fixture", [Capabilities.ArchCycles], execute: (_, _) =>
+            {
+                lock (askedAfterRefresh)
                 {
-                    lock (askedAfterRefresh)
-                    {
-                        askedAfterRefresh.Add(index.Finished);
-                    }
-
-                    return Task.FromResult(
-                        new ProviderResult
-                        {
-                            Items =
-                            [
-                                new()
-                                {
-                                    Provider = "fixture",
-                                    Tool = "cycles",
-                                    Members = ["A", "B"],
-                                },
-                            ],
-                        }
-                    );
+                    askedAfterRefresh.Add(index.Finished);
                 }
-            )
-        );
+
+                return Task.FromResult(
+                    new ProviderResult
+                    {
+                        Items =
+                        [
+                            new()
+                            {
+                                Provider = "fixture",
+                                Tool = "cycles",
+                                Members = ["A", "B"],
+                            },
+                        ],
+                    }
+                );
+            }));
         var sync = new ProjectSynchronizer(fixture.Lifecycle, providers: providers);
         fixture.Write("a.cs", "edited");
         var refreshed = await sync.RunAsync(fixture.Root, new() { Refreshers = [index] }, Token);
@@ -448,10 +442,8 @@ public sealed class SyncTests
             )
         );
         registry.Register(
-            new ProviderRegistryTests.Fake(
-                "live",
-                [Capabilities.SymbolSearch],
-                execute: (_, _) => Task.FromResult(new ProviderResult { Items = [new() { Name = "live" }] })
+            new ProviderRegistryTests.Fake("live", [Capabilities.SymbolSearch], execute: (_, _) =>
+                Task.FromResult(new ProviderResult { Items = [new() { Name = "live" }] })
             )
         );
         var tools = new ProviderTools(registry, session);

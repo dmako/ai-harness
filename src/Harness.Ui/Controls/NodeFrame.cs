@@ -19,13 +19,25 @@ public sealed class NodeFrame : Decorator
     /// <summary>The other sides' width (CSS border: 1px).</summary>
     public const double EdgeWidth = 1;
 
-    public static readonly StyledProperty<IBrush?> BackgroundProperty = AvaloniaProperty.Register<NodeFrame, IBrush?>(nameof(Background));
-    public static readonly StyledProperty<IBrush?> EdgeProperty = AvaloniaProperty.Register<NodeFrame, IBrush?>(nameof(Edge));
-    public static readonly StyledProperty<IBrush?> StripeProperty = AvaloniaProperty.Register<NodeFrame, IBrush?>(nameof(Stripe));
-    public static readonly StyledProperty<IBrush?> RingProperty = AvaloniaProperty.Register<NodeFrame, IBrush?>(nameof(Ring));
-    public static readonly StyledProperty<double> RadiusProperty = AvaloniaProperty.Register<NodeFrame, double>(nameof(Radius), 8);
+    public static readonly StyledProperty<IBrush?> BackgroundProperty = AvaloniaProperty.Register<NodeFrame, IBrush?>(
+        nameof(Background)
+    );
+    public static readonly StyledProperty<IBrush?> EdgeProperty = AvaloniaProperty.Register<NodeFrame, IBrush?>(
+        nameof(Edge)
+    );
+    public static readonly StyledProperty<IBrush?> StripeProperty = AvaloniaProperty.Register<NodeFrame, IBrush?>(
+        nameof(Stripe)
+    );
+    public static readonly StyledProperty<IBrush?> RingProperty = AvaloniaProperty.Register<NodeFrame, IBrush?>(
+        nameof(Ring)
+    );
+    public static readonly StyledProperty<double> RadiusProperty = AvaloniaProperty.Register<NodeFrame, double>(
+        nameof(Radius),
+        8
+    );
 
-    static NodeFrame() => AffectsRender<NodeFrame>(BackgroundProperty, EdgeProperty, StripeProperty, RingProperty, RadiusProperty);
+    static NodeFrame() =>
+        AffectsRender<NodeFrame>(BackgroundProperty, EdgeProperty, StripeProperty, RingProperty, RadiusProperty);
 
     /// <summary>The fill under the content and the border (opaque: the inside is filled with it again over the edge).</summary>
     public IBrush? Background

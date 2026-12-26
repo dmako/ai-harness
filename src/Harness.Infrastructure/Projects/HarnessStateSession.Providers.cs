@@ -209,8 +209,7 @@ public sealed partial class HarnessStateSession
                         ["id"] = "runtime-dir",
                         ["level"] = check.Level,
                         ["setting"] = CodebaseMemoryRuntime.Variable,
-                        ["value"] =
-                            found.Provider.Env.GetValueOrDefault(CodebaseMemoryRuntime.Variable)
+                        ["value"] = found.Provider.Env.GetValueOrDefault(CodebaseMemoryRuntime.Variable)
                             ?? security.Environment(CodebaseMemoryRuntime.Variable)
                             ?? "",
                         ["proposed"] = CodebaseMemoryRuntime.Suggested,

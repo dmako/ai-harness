@@ -221,9 +221,7 @@ public sealed class HelmDownloadTests : IDisposable
         }
 
         // asked again, there is nothing to do
-        (await Download())
-            .Downloaded.Should()
-            .BeEmpty();
+        (await Download()).Downloaded.Should().BeEmpty();
         _hosts.Requests.Should().BeEmpty();
     }
 
@@ -684,16 +682,12 @@ public sealed class HelmDownloadTests : IDisposable
         }
 
         var api = Registry + "/v2/team/charts/kit/";
-        _hosts.Answers[api + "tags/list?n=1000"] = request =>
-            Guarded(
-                request,
-                () =>
-                {
-                    var page = FakeHosts.Text("""{"tags":["latest","1.4.0","1.4.9.1","2.0.0"]}""");
-                    page.Headers.Add("Link", "</v2/team/charts/kit/tags/list?last=2.0.0&n=3>; rel=\"next\"");
-                    return page;
-                }
-            );
+        _hosts.Answers[api + "tags/list?n=1000"] = request => Guarded(request, () =>
+            {
+                var page = FakeHosts.Text("""{"tags":["latest","1.4.0","1.4.9.1","2.0.0"]}""");
+                page.Headers.Add("Link", "</v2/team/charts/kit/tags/list?last=2.0.0&n=3>; rel=\"next\"");
+                return page;
+            });
         _hosts.Answers[api + "tags/list?last=2.0.0&n=3"] = request =>
             Guarded(request, () => FakeHosts.Text("""{"tags":["1.4.2_build.7","1.4","1","1.5.0-rc.1"]}"""));
         _hosts.Serve(
@@ -701,11 +695,9 @@ public sealed class HelmDownloadTests : IDisposable
             """{"token":"given"}"""
         );
         _hosts.Answers[api + "manifests/1.4.2_build.7"] = request =>
-            Guarded(
-                request,
-                () =>
-                    FakeHosts.Text(
-                        $$"""
+            Guarded(request, () =>
+                FakeHosts.Text(
+                    $$"""
                         {"schemaVersion":2,"config":{"mediaType":"application/vnd.cncf.helm.config.v1+json","digest":"sha256:0"},
                          "layers":[{"mediaType":"application/vnd.cncf.helm.chart.provenance.v1.prov","digest":"sha256:{{new string(
                             '0',
@@ -713,7 +705,7 @@ public sealed class HelmDownloadTests : IDisposable
                         )}}"},
                           {"mediaType":"application/vnd.cncf.helm.chart.content.v1.tar+gzip","digest":"sha256:{{digest}}"}]}
                         """
-                    )
+                )
             );
         _hosts.Answers[api + "blobs/sha256:" + digest] = request =>
             Guarded(request, () => FakeHosts.Moved("https://store.example.test/blob"));

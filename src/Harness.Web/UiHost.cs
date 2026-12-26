@@ -139,35 +139,32 @@ public static class UiHost
         foreach (var route in UiRoutes.Reads)
         {
             var endpoint = route;
-            app.MapMethods(
-                route,
-                ["GET", "HEAD"],
-                async (HttpContext context, IUiReadApi service) =>
-                {
-                    var request = new UiReadRequest(
-                        endpoint,
-                        context.Request.RouteValues.ToDictionary(
-                            v => v.Key,
-                            v => v.Value?.ToString() ?? "",
-                            StringComparer.Ordinal
-                        ),
-                        context.Request.Query.ToDictionary(v => v.Key, v => v.Value.ToString(), StringComparer.Ordinal),
-                        context.Request.Headers["X-Harness-UI"] is var value && value.Count is 1 && value[0] is "1"
-                    );
-                    var response = await service.ReadAsync(request, context.RequestAborted);
-                    return Results.Text(response?.ToJsonString() ?? "null", "application/json; charset=utf-8");
-                }
-            );
+            app.MapMethods(route, ["GET", "HEAD"], async (HttpContext context, IUiReadApi service) =>
+            {
+                var request = new UiReadRequest(
+                    endpoint,
+                    context.Request.RouteValues.ToDictionary(
+                        v => v.Key,
+                        v => v.Value?.ToString() ?? "",
+                        StringComparer.Ordinal
+                    ),
+                    context.Request.Query.ToDictionary(v => v.Key, v => v.Value.ToString(), StringComparer.Ordinal),
+                    context.Request.Headers["X-Harness-UI"] is var value && value.Count is 1 && value[0] is "1"
+                );
+                var response = await service.ReadAsync(request, context.RequestAborted);
+                return Results.Text(response?.ToJsonString() ?? "null", "application/json; charset=utf-8");
+            });
         }
         // Asked by the desktop app to know harness ui, however busy it is: no service, project or provider behind it.
         var identity = new JsonObject { ["app"] = UiRoutes.App, ["version"] = version }.ToJsonString();
-        app.MapMethods(
-            UiRoutes.Version,
-            ["GET", "HEAD"],
-            () => Results.Text(identity, "application/json; charset=utf-8")
+        app.MapMethods(UiRoutes.Version, ["GET", "HEAD"], () =>
+            Results.Text(identity, "application/json; charset=utf-8")
         );
         UiAssets.Map(app);
-        UiBundleAssets.Map(app, assetsDirectory ?? Path.Combine(AppContext.BaseDirectory, UiBundleAssets.DirectoryName));
+        UiBundleAssets.Map(
+            app,
+            assetsDirectory ?? Path.Combine(AppContext.BaseDirectory, UiBundleAssets.DirectoryName)
+        );
         if (writes is not null)
         {
             UiWrites.Map(app);
@@ -176,10 +173,8 @@ public static class UiHost
         {
             app.MapGet("/api/events", (HttpContext context, UiLiveHub hub) => hub.ServeAsync(context));
         }
-        app.MapMethods(
-            "/api/{**rest}",
-            ["GET", "HEAD"],
-            (HttpContext context) => ErrorAsync(context, 404, "unknown endpoint")
+        app.MapMethods("/api/{**rest}", ["GET", "HEAD"], (HttpContext context) =>
+            ErrorAsync(context, 404, "unknown endpoint")
         );
         app.MapFallback((HttpContext context) => ErrorAsync(context, 404, "404 page not found"));
         return app;

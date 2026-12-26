@@ -55,8 +55,11 @@ providers measure`:
 - **One process:** `BackgroundMeasurer` holds `measure.lock`; a second one ends
   at once. It takes one project after another and ends when none waits. One of
   another harness version is asked to stop, so an updated harness goes on with
-  its own rules. On Unix it has its own session and none of the caller's
-  descriptors, so a Git client that reads a hook's output is not kept waiting.
+  its own rules; it waits until the lock is free, also once the old one's record
+  is gone. A sync that finds a measurer being started waits for that start, and
+  starts one itself if the other has already ended. On Unix it has its own
+  session and none of the caller's descriptors, so a Git client that reads a
+  hook's output is not kept waiting.
 - **Servers:** `ProjectMeasurer` notes whether the project's shared server
   already runs. If not, it starts it, and stops it when the project is done
   (`stop-unused`: the broker refuses while a client is connected). A server that
@@ -69,14 +72,18 @@ providers measure`:
   takes half, evenly spaced; the other half is the agents'. After a refusal it
   asks nothing for a whole window, then asks only the refused question again. A
   refusal is never a failure.
-- **Failures:** a question that fails is asked once more, then left out. More
-  failures in a row than can be under way at once (plus three) end the project as
-  `failed`, and so does a workspace that does not load. A server someone stopped
-  is not started again: the rest waits for the next sync.
+- **Failures:** a project whose measuring breaks off with an error (its database
+  is locked) is tried once more after the others, then waits for the next sync;
+  `measure.log` says why. A question that fails is asked once more, then left
+  out. More failures in a row than can be under way at once (plus three) end the
+  project as `failed`, and so does a workspace that does not load. A server
+  someone stopped is not started again: the rest waits for the next sync.
 - **Results:** answers are saved every 5 seconds and at the end, so stopping
-  loses little. When the project is done its findings are taken again.
-  `measuring/measure.log` has the files, calls, seconds and refused calls of each
-  project of the last run.
+  loses little. Windows replaces no file that is open, so a save waits up to a
+  second for a reader (harness ui, a sync) to finish (`StorageFiles.Replace`).
+  When the project is done its findings are taken again. `measuring/measure.log`
+  has the files, calls, seconds and refused calls of each project of the last
+  run.
 
 A program that uses harness as a library starts no process: there a sync asks by
 itself, from a running server only and for at most `[architecture.mutations]

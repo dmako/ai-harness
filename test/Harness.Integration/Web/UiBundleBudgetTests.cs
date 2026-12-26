@@ -32,7 +32,10 @@ public sealed class UiBundleBudgetTests
         brotli.Should().BeLessThanOrEqualTo(BudgetBytes, $"the bundle is {brotli / 1e6:0.00} MB with Brotli");
         files
             .Select(Path.GetFileName)
-            .Count(name => name!.StartsWith("dotnet.native.", StringComparison.Ordinal) && name.EndsWith(".wasm", StringComparison.Ordinal))
+            .Count(name =>
+                name!.StartsWith("dotnet.native.", StringComparison.Ordinal)
+                && name.EndsWith(".wasm", StringComparison.Ordinal)
+            )
             .Should()
             .Be(1, "a publish into a used folder leaves the old fingerprinted files beside the new ones");
     }

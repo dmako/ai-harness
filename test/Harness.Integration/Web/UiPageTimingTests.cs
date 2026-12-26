@@ -48,13 +48,20 @@ public sealed class UiPageTimingTests(SharedBrowser browser)
     {
         var output = Environment.GetEnvironmentVariable("HARNESS_UI_PAGE_TIMING") is { Length: > 0 } file
             ? Path.GetFullPath(file)
-            : throw Xunit.Sdk.SkipException.ForSkip("Set HARNESS_UI_PAGE_TIMING to the Markdown file the per-page timing writes.");
-        var executable = Environment.GetEnvironmentVariable("HARNESS_UI_BROWSER") is { Length: > 0 } edge && File.Exists(edge)
-            ? edge
-            : throw Xunit.Sdk.SkipException.ForSkip("Set HARNESS_UI_BROWSER to a Chrome or Edge executable.");
+            : throw Xunit.Sdk.SkipException.ForSkip(
+                "Set HARNESS_UI_PAGE_TIMING to the Markdown file the per-page timing writes."
+            );
+        var executable =
+            Environment.GetEnvironmentVariable("HARNESS_UI_BROWSER") is { Length: > 0 } edge && File.Exists(edge)
+                ? edge
+                : throw Xunit.Sdk.SkipException.ForSkip("Set HARNESS_UI_BROWSER to a Chrome or Edge executable.");
         if (Environment.GetEnvironmentVariable("HARNESS_UI_PAGE_TIMING_URL") is { Length: > 0 } url)
         {
-            await MeasureAsync(executable, new Uri(url.EndsWith('/', StringComparison.Ordinal) ? url : url + "/"), output);
+            await MeasureAsync(
+                executable,
+                new Uri(url.EndsWith('/', StringComparison.Ordinal) ? url : url + "/"),
+                output
+            );
             return;
         }
         using var fixture = await SyncFixture.CreateAsync();
@@ -73,10 +80,13 @@ public sealed class UiPageTimingTests(SharedBrowser browser)
     {
         var output = Environment.GetEnvironmentVariable("HARNESS_UI_PAGE_TIMING") is { Length: > 0 } file
             ? Path.ChangeExtension(Path.GetFullPath(file), null) + "-deployment"
-            : throw Xunit.Sdk.SkipException.ForSkip("Set HARNESS_UI_PAGE_TIMING to the Markdown file the per-page timing writes.");
-        var executable = Environment.GetEnvironmentVariable("HARNESS_UI_BROWSER") is { Length: > 0 } edge && File.Exists(edge)
-            ? edge
-            : throw Xunit.Sdk.SkipException.ForSkip("Set HARNESS_UI_BROWSER to a Chrome or Edge executable.");
+            : throw Xunit.Sdk.SkipException.ForSkip(
+                "Set HARNESS_UI_PAGE_TIMING to the Markdown file the per-page timing writes."
+            );
+        var executable =
+            Environment.GetEnvironmentVariable("HARNESS_UI_BROWSER") is { Length: > 0 } edge && File.Exists(edge)
+                ? edge
+                : throw Xunit.Sdk.SkipException.ForSkip("Set HARNESS_UI_BROWSER to a Chrome or Edge executable.");
         using var fixture = await SyncFixture.CreateAsync();
         WriteLargeChart(fixture);
         await fixture.CommitAsync("a large chart");
@@ -84,26 +94,53 @@ public sealed class UiPageTimingTests(SharedBrowser browser)
         var address = server.Client.BaseAddress!;
         var projects = await server.Client.GetFromJsonAsync<JsonElement>("api/projects", Token);
         var id = projects.GetProperty("projects")[0].GetProperty("id").GetString();
-        var answer = await server.Client.GetFromJsonAsync<JsonElement>($"api/projects/{id}/helm/deployment?chart=deploy", Token);
+        var answer = await server.Client.GetFromJsonAsync<JsonElement>(
+            $"api/projects/{id}/helm/deployment?chart=deploy",
+            Token
+        );
         answer.GetProperty("resources").GetArrayLength().Should().Be(400);
         var route = $"#/p/{id}/architecture/deployment?environment=default";
 
         var first = await FirstAsync(executable, address, route);
         var fromHome = await FromHomeAsync(executable, address, route);
         var report = new StringBuilder()
-            .AppendLine(CultureInfo.InvariantCulture, $"A chart of 400 resources on {Environment.MachineName}, {DateTimeOffset.UtcNow:yyyy-MM-dd HH:mm} UTC.")
+            .AppendLine(
+                CultureInfo.InvariantCulture,
+                $"A chart of 400 resources on {Environment.MachineName}, {DateTimeOffset.UtcNow:yyyy-MM-dd HH:mm} UTC."
+            )
             .AppendLine()
             .AppendLine("| Step | Time | Longest gap between two frames | Stalls over 100 ms after |")
             .AppendLine("| --- | ---: | ---: | --- |")
-            .AppendLine(CultureInfo.InvariantCulture, $"| opened first (runtime to loaded, {first.Visuals} visuals) | {Ms(first.Loaded)} | – | {Stalls(first.Later)} |")
-            .AppendLine(CultureInfo.InvariantCulture, $"| from Home | {Ms(fromHome.Loaded)} | {Ms(fromHome.Longest)} | {Stalls(fromHome.Later)} |")
-            .AppendLine(CultureInfo.InvariantCulture, $"| back again from Home | {Ms(fromHome.Back)} | {Ms(fromHome.BackLongest)} | – |");
+            .AppendLine(
+                CultureInfo.InvariantCulture,
+                $"| opened first (runtime to loaded, {first.Visuals} visuals) | {Ms(first.Loaded)} | – | {Stalls(first.Later)} |"
+            )
+            .AppendLine(
+                CultureInfo.InvariantCulture,
+                $"| from Home | {Ms(fromHome.Loaded)} | {Ms(fromHome.Longest)} | {Stalls(fromHome.Later)} |"
+            )
+            .AppendLine(
+                CultureInfo.InvariantCulture,
+                $"| back again from Home | {Ms(fromHome.Back)} | {Ms(fromHome.BackLongest)} | – |"
+            );
 
         await using var isolated = await browser.OpenAsync(executable, Token);
         var page = isolated.Page;
         await page.CommandAsync("Page.enable", new { });
-        await page.CommandAsync("Emulation.setDeviceMetricsOverride", new { width = 1280, height = 900, deviceScaleFactor = 1, mobile = false });
-        await page.CommandAsync("Page.addScriptToEvaluateOnNewDocument", new { source = StallLog.Replace("> 100", "> 0", StringComparison.Ordinal) });
+        await page.CommandAsync(
+            "Emulation.setDeviceMetricsOverride",
+            new
+            {
+                width = 1280,
+                height = 900,
+                deviceScaleFactor = 1,
+                mobile = false,
+            }
+        );
+        await page.CommandAsync(
+            "Page.addScriptToEvaluateOnNewDocument",
+            new { source = StallLog.Replace("> 100", "> 0", StringComparison.Ordinal) }
+        );
         await page.CommandAsync("Page.navigate", new { url = address + route });
         await page.WaitAsync("Object.keys(globalThis.harnessTimings?.pages || {}).length > 0");
         await Task.Delay(After, Token);
@@ -122,28 +159,41 @@ public sealed class UiPageTimingTests(SharedBrowser browser)
         await StepAsync("wheel down, 120 notches 30 ms apart", () => WheelAsync(page, X, Y, 120, 120));
         await PictureAsync(page, output + "-scrolled.png");
         await StepAsync("wheel back up", () => WheelAsync(page, X, Y, 120, -120));
-        await StepAsync(
-            "a resource selected",
-            async () =>
+        await StepAsync("a resource selected", async () =>
+        {
+            foreach (var type in new[] { "mouseMoved", "mousePressed", "mouseReleased" })
             {
-                foreach (var type in new[] { "mouseMoved", "mousePressed", "mouseReleased" })
-                {
-                    var button = type is "mouseMoved" ? "none" : "left";
-                    await page.CommandAsync("Input.dispatchMouseEvent", new { type, x = X, y = Y, button, clickCount = 1 });
-                }
+                var button = type is "mouseMoved" ? "none" : "left";
+                await page.CommandAsync(
+                    "Input.dispatchMouseEvent",
+                    new
+                    {
+                        type,
+                        x = X,
+                        y = Y,
+                        button,
+                        clickCount = 1,
+                    }
+                );
             }
-        );
+        });
         await PictureAsync(page, output + "-selected.png");
-        await StepAsync(
-            "End, the last resource",
-            async () =>
+        await StepAsync("End, the last resource", async () =>
+        {
+            foreach (var type in new[] { "keyDown", "keyUp" })
             {
-                foreach (var type in new[] { "keyDown", "keyUp" })
-                {
-                    await page.CommandAsync("Input.dispatchKeyEvent", new { type, key = "End", code = "End", windowsVirtualKeyCode = 35 });
-                }
+                await page.CommandAsync(
+                    "Input.dispatchKeyEvent",
+                    new
+                    {
+                        type,
+                        key = "End",
+                        code = "End",
+                        windowsVirtualKeyCode = 35,
+                    }
+                );
             }
-        );
+        });
         await PictureAsync(page, output + "-end.png");
         await File.WriteAllTextAsync(output + ".md", report.ToString(), Token);
         TestContext.Current.SendDiagnosticMessage(report.ToString());
@@ -153,7 +203,17 @@ public sealed class UiPageTimingTests(SharedBrowser browser)
     {
         for (var i = 0; i < notches; i++)
         {
-            await page.CommandAsync("Input.dispatchMouseEvent", new { type = "mouseWheel", x, y, deltaX = 0, deltaY = delta });
+            await page.CommandAsync(
+                "Input.dispatchMouseEvent",
+                new
+                {
+                    type = "mouseWheel",
+                    x,
+                    y,
+                    deltaX = 0,
+                    deltaY = delta,
+                }
+            );
             await Task.Delay(30, Token);
         }
     }
@@ -220,18 +280,27 @@ public sealed class UiPageTimingTests(SharedBrowser browser)
         {
             var first = await TimedAsync(() => FirstAsync(executable, address, route));
             // Home from Home is no navigation
-            var fromHome = route is "#/" ? Timing.None : await TimedAsync(() => FromHomeAsync(executable, address, route));
+            var fromHome = route is "#/"
+                ? Timing.None
+                : await TimedAsync(() => FromHomeAsync(executable, address, route));
             rows.Add(
                 $"| `{route}` | {Ms(first.Runtime)} | {Ms(first.Loaded)} | {Stalls(first.Later)} | {first.Visuals} "
-                + (route is "#/"
-                    ? "| – | – | – | – | – | – |"
-                    : $"| {Ms(fromHome.Loaded)} | {Ms(fromHome.Longest)} | {Stalls(fromHome.Later)} | {fromHome.Visuals} | {Ms(fromHome.Back)} | {Ms(fromHome.BackLongest)} |")
+                    + (
+                        route is "#/"
+                            ? "| – | – | – | – | – | – |"
+                            : $"| {Ms(fromHome.Loaded)} | {Ms(fromHome.Longest)} | {Stalls(fromHome.Later)} | {fromHome.Visuals} | {Ms(fromHome.Back)} | {Ms(fromHome.BackLongest)} |"
+                    )
             );
         }
         var report = new StringBuilder()
-            .AppendLine(CultureInfo.InvariantCulture, $"Per-page timing of {address} on {Environment.MachineName}, {DateTimeOffset.UtcNow:yyyy-MM-dd HH:mm} UTC.")
+            .AppendLine(
+                CultureInfo.InvariantCulture,
+                $"Per-page timing of {address} on {Environment.MachineName}, {DateTimeOffset.UtcNow:yyyy-MM-dd HH:mm} UTC."
+            )
             .AppendLine()
-            .AppendLine("| Page | Opened first: navigation → runtime | runtime → loaded | stalls after | visuals | From Home: address → loaded | longest stall | stalls after | visuals | Back again: address → loaded | longest stall |")
+            .AppendLine(
+                "| Page | Opened first: navigation → runtime | runtime → loaded | stalls after | visuals | From Home: address → loaded | longest stall | stalls after | visuals | Back again: address → loaded | longest stall |"
+            )
             .AppendLine("| --- | ---: | ---: | --- | ---: | ---: | ---: | --- | ---: | ---: | ---: |");
         rows.ForEach(row => report.AppendLine(row));
         Directory.CreateDirectory(Path.GetDirectoryName(output)!);
@@ -248,15 +317,32 @@ public sealed class UiPageTimingTests(SharedBrowser browser)
         var workspaces = await http.GetFromJsonAsync<JsonElement>("api/workspaces", Token);
         var project = Environment.GetEnvironmentVariable("HARNESS_UI_PAGE_TIMING_PROJECT") is { Length: > 0 } p
             ? p
-            : projects.GetProperty("projects").EnumerateArray().First(x => x.GetProperty("live").GetProperty("state").GetString() == "ok").GetProperty("id").GetString();
+            : projects
+                .GetProperty("projects")
+                .EnumerateArray()
+                .First(x => x.GetProperty("live").GetProperty("state").GetString() == "ok")
+                .GetProperty("id")
+                .GetString();
         var workspace = Environment.GetEnvironmentVariable("HARNESS_UI_PAGE_TIMING_WORKSPACE") is { Length: > 0 } w
             ? w
-            : workspaces.GetProperty("workspaces").EnumerateArray().Select(x => x.GetProperty("name").GetString()).FirstOrDefault();
+            : workspaces
+                .GetProperty("workspaces")
+                .EnumerateArray()
+                .Select(x => x.GetProperty("name").GetString())
+                .FirstOrDefault();
         var routes = new List<string> { "#/" };
-        routes.AddRange(new[] { "overview", "architecture", "knowledge", "work", "board", "agents", "health" }.Select(v => $"#/p/{project}/{v}"));
+        routes.AddRange(
+            new[] { "overview", "architecture", "knowledge", "work", "board", "agents", "health" }.Select(v =>
+                $"#/p/{project}/{v}"
+            )
+        );
         if (workspace is not null)
         {
-            routes.AddRange(new[] { "overview", "architecture", "knowledge", "issues", "members" }.Select(v => $"#/w/{Uri.EscapeDataString(workspace)}/{v}"));
+            routes.AddRange(
+                new[] { "overview", "architecture", "knowledge", "issues", "members" }.Select(v =>
+                    $"#/w/{Uri.EscapeDataString(workspace)}/{v}"
+                )
+            );
         }
         routes.AddRange(["#/machine", "#/search", "#/docs/guide"]);
         // HARNESS_UI_PAGE_TIMING_ROUTES: only the routes containing one of these comma-separated words
@@ -301,7 +387,10 @@ public sealed class UiPageTimingTests(SharedBrowser browser)
         await page.WaitAsync("Object.keys(harnessTimings.pages).some(k => k !== '#/')");
         var key = "Object.keys(harnessTimings.pages).find(k => k !== '#/')";
         var loaded = await NumberAsync(page, $"harnessTimings.pages[{key}].at");
-        var longest = await NumberAsync(page, $"Math.max(0, ...__stalls.filter(s => s.end > {Num(start)} && s.end - s.ms < {Num(loaded)}).map(s => s.ms))");
+        var longest = await NumberAsync(
+            page,
+            $"Math.max(0, ...__stalls.filter(s => s.end > {Num(start)} && s.end - s.ms < {Num(loaded)}).map(s => s.ms))"
+        );
         await Task.Delay(After, Token);
         var later = await StallsAsync(page, loaded);
         var visuals = (int)await NumberAsync(page, $"harnessTimings.pages[{key}].visuals");
@@ -321,7 +410,10 @@ public sealed class UiPageTimingTests(SharedBrowser browser)
         var key = JsonSerializer.Serialize(route);
         await page.WaitAsync($"harnessTimings.pages[{key}] !== undefined");
         var loaded = await NumberAsync(page, $"harnessTimings.pages[{key}].at");
-        var longest = await NumberAsync(page, $"Math.max(0, ...__stalls.filter(s => s.end > {Num(start)} && s.end - s.ms < {Num(loaded)}).map(s => s.ms))");
+        var longest = await NumberAsync(
+            page,
+            $"Math.max(0, ...__stalls.filter(s => s.end > {Num(start)} && s.end - s.ms < {Num(loaded)}).map(s => s.ms))"
+        );
         return (loaded - start, longest);
     }
 
@@ -342,7 +434,10 @@ public sealed class UiPageTimingTests(SharedBrowser browser)
     private static async Task<(int Count, double Longest)> StallsAsync(BrowserPage page, double loaded)
     {
         var count = await NumberAsync(page, $"__stalls.filter(s => s.end > {Num(loaded)}).length");
-        var longest = await NumberAsync(page, $"Math.max(0, ...__stalls.filter(s => s.end > {Num(loaded)}).map(s => s.ms))");
+        var longest = await NumberAsync(
+            page,
+            $"Math.max(0, ...__stalls.filter(s => s.end > {Num(loaded)}).map(s => s.ms))"
+        );
         return ((int)count, longest);
     }
 
@@ -360,7 +455,9 @@ public sealed class UiPageTimingTests(SharedBrowser browser)
         };
 
     private static string Stalls((int Count, double Longest) stalls) =>
-        stalls.Count is 0 ? "none" : $"{stalls.Count}, longest {Math.Round(stalls.Longest, MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture)} ms";
+        stalls.Count is 0
+            ? "none"
+            : $"{stalls.Count}, longest {Math.Round(stalls.Longest, MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture)} ms";
 
     private static string Bundle()
     {
@@ -369,10 +466,18 @@ public sealed class UiPageTimingTests(SharedBrowser browser)
             : Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../artifacts/ui/wwwroot"));
         return File.Exists(Path.Combine(folder, "index.html"))
             ? folder
-            : throw Xunit.Sdk.SkipException.ForSkip($"No Avalonia UI bundle at {folder}: publish src/Harness.Ui.Browser first.");
+            : throw Xunit.Sdk.SkipException.ForSkip(
+                $"No Avalonia UI bundle at {folder}: publish src/Harness.Ui.Browser first."
+            );
     }
 
-    private sealed record Timing(double Runtime, double Loaded, double Longest, (int Count, double Longest) Later, int Visuals)
+    private sealed record Timing(
+        double Runtime,
+        double Loaded,
+        double Longest,
+        (int Count, double Longest) Later,
+        int Visuals
+    )
     {
         /// <summary>Back to the page after Home: the address change to its settled mark (a kept page).</summary>
         public double Back { get; init; }

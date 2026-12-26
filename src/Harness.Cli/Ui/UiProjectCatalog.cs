@@ -142,8 +142,7 @@ internal sealed class UiProjectCatalog(ProjectLifecycle lifecycle)
 
     public async Task<JsonObject> FindAsync(string id, CancellationToken token)
     {
-        var project =
-            Registered().FirstOrDefault(p => Text(p, "id") == id)
+        var project = Registered().FirstOrDefault(p => Text(p, "id") == id)
             ?? throw new UiRequestException(404, id + ": project not registered");
         return (JsonObject)(await Refresh(project).Task.WaitAsync(token)).DeepClone();
     }
@@ -247,7 +246,8 @@ internal sealed class UiProjectCatalog(ProjectLifecycle lifecycle)
     {
         lock (_gate)
         {
-            return entry.Stamp == stamp
+            return
+                entry.Stamp == stamp
                 && entry.Generation == run.Generation
                 && DateTimeOffset.UtcNow - entry.At < Lifetime
                 ? entry.Answer
@@ -260,10 +260,9 @@ internal sealed class UiProjectCatalog(ProjectLifecycle lifecycle)
     {
         StringBuilder stamp = new(project.ToJsonString());
         stamp.Append(CultureInfo.InvariantCulture, $"|{AutoIndex.Version}");
-        var database =
-            Text(project, "db_path") is { Length: > 0 } path
-                ? path
-                : Path.Combine(Text(project, "root"), ".harness", "harness.db");
+        var database = Text(project, "db_path") is { Length: > 0 } path
+            ? path
+            : Path.Combine(Text(project, "root"), ".harness", "harness.db");
         var directory = Path.GetDirectoryName(Path.GetFullPath(lifecycle.GlobalConfigurationPath))!;
         foreach (var name in new[] { Path.Combine(directory, "workspaces.json"), database, database + "-wal" })
         {
@@ -294,10 +293,8 @@ internal sealed class UiProjectCatalog(ProjectLifecycle lifecycle)
         if (Directory.Exists(Text(project, "root")))
         {
             var clientChecks = UiReadService.ClientChecks(Text(project, "root"), _ => "");
-            live["checks_warned"] =
-                live["checks_warned"]!.GetValue<int>() + clientChecks.Count(c => c.Level is "warn");
-            live["checks_failed"] =
-                live["checks_failed"]!.GetValue<int>() + clientChecks.Count(c => c.Level is "fail");
+            live["checks_warned"] = live["checks_warned"]!.GetValue<int>() + clientChecks.Count(c => c.Level is "warn");
+            live["checks_failed"] = live["checks_failed"]!.GetValue<int>() + clientChecks.Count(c => c.Level is "fail");
         }
 
         var copy = Copy(project, live);

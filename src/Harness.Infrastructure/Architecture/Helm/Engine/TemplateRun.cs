@@ -587,7 +587,7 @@ internal sealed class TemplateRun(HelmBudget budget)
     {
         if (kind is 'a')
         {
-            return Unwrap(value);
+            return value is HelmKubeVersion version ? version.Pass() : Unwrap(value);
         }
 
         if (value is null)

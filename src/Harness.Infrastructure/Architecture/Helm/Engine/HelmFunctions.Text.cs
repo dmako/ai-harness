@@ -21,18 +21,13 @@ internal static partial class HelmFunctions
         table.Add("camelcase", "s", (_, given) => GoWords.Pascal(Cased(given.Str(0))));
         table.Add("snakecase", "s", (_, given) => GoWords.Lower(Cased(given.Str(0)), '_'));
         table.Add("kebabcase", "s", (_, given) => GoWords.Lower(Cased(given.Str(0)), '-'));
-        table.Add(
-            "abbrev",
-            "is",
-            (_, given) => given.Int(0) < 4 ? given[1] : Abbreviate(given.Str(1), 0, given.Int(0))
+        table.Add("abbrev", "is", (_, given) =>
+            given.Int(0) < 4 ? given[1] : Abbreviate(given.Str(1), 0, given.Int(0))
         );
-        table.Add(
-            "abbrevboth",
-            "iis",
-            (_, given) =>
-                given.Int(1) < 4 || (given.Int(0) > 0 && given.Int(1) < 7)
-                    ? given[2]
-                    : Abbreviate(given.Str(2), given.Int(0), given.Int(1))
+        table.Add("abbrevboth", "iis", (_, given) =>
+            given.Int(1) < 4 || (given.Int(0) > 0 && given.Int(1) < 7)
+                ? given[2]
+                : Abbreviate(given.Str(2), given.Int(0), given.Int(1))
         );
         table.Add("trunc", "is", (_, given) => Truncate(given.Int(0), given.Str(1)));
         table.Add("substr", "iis", (_, given) => Substring(given.Int(0), given.Int(1), given.Str(2)));
@@ -40,50 +35,36 @@ internal static partial class HelmFunctions
         table.Add("trimall", "ss", (_, given) => TrimAll(given.Str(0), given.Str(1)));
         table.Add("trimAll", "ss", (_, given) => TrimAll(given.Str(0), given.Str(1)));
         table.Add("trimSuffix", "ss", (_, given) => given.Str(1).TrimSuffix(given.Str(0)));
-        table.Add(
-            "trimPrefix",
-            "ss",
-            (_, given) =>
-                given.Str(1).StartsWith(given.Str(0), StringComparison.Ordinal)
-                    ? given.Str(1)[given.Str(0).Length..]
-                    : given[1]
+        table.Add("trimPrefix", "ss", (_, given) =>
+            given.Str(1).StartsWith(given.Str(0), StringComparison.Ordinal)
+                ? given.Str(1)[given.Str(0).Length..]
+                : given[1]
         );
         table.Add("nospace", "s", (_, given) => NoSpace(given.Str(0)));
         table.Add("initials", "s", (_, given) => Initials(given.Str(0)));
         table.Add("wrap", "is", (frame, given) => Wrap(given.Str(1), given.Int(0), "\n", false, frame.Budget));
-        table.Add(
-            "wrapWith",
-            "iss",
-            (frame, given) => Wrap(given.Str(2), given.Int(0), given.Str(1), true, frame.Budget)
+        table.Add("wrapWith", "iss", (frame, given) =>
+            Wrap(given.Str(2), given.Int(0), given.Str(1), true, frame.Budget)
         );
         table.Add("contains", "ss", (_, given) => given.Str(1).Contains(given.Str(0), StringComparison.Ordinal));
         table.Add("hasPrefix", "ss", (_, given) => given.Str(1).StartsWith(given.Str(0), StringComparison.Ordinal));
         table.Add("hasSuffix", "ss", (_, given) => given.Str(1).EndsWith(given.Str(0), StringComparison.Ordinal));
-        table.Add(
-            "quote",
-            "a*",
-            (frame, given) =>
-                string.Join(
-                    ' ',
-                    given
-                        .Where(one => one is not null)
-                        .Select(one => GoFormat.Quote(GoFormat.Text(one, frame.Budget), frame.Budget))
-                )
+        table.Add("quote", "a*", (frame, given) =>
+            string.Join(
+                ' ',
+                given
+                    .Where(one => one is not null)
+                    .Select(one => GoFormat.Quote(GoFormat.Text(one, frame.Budget), frame.Budget))
+            )
         );
-        table.Add(
-            "squote",
-            "a*",
-            (frame, given) =>
-                string.Join(
-                    ' ',
-                    given.Where(one => one is not null).Select(one => $"'{GoFormat.Value(one, frame.Budget)}'")
-                )
+        table.Add("squote", "a*", (frame, given) =>
+            string.Join(
+                ' ',
+                given.Where(one => one is not null).Select(one => $"'{GoFormat.Value(one, frame.Budget)}'")
+            )
         );
-        table.Add(
-            "cat",
-            "a*",
-            (frame, given) =>
-                string.Join(' ', given.Where(one => one is not null).Select(one => GoFormat.Value(one, frame.Budget)))
+        table.Add("cat", "a*", (frame, given) =>
+            string.Join(' ', given.Where(one => one is not null).Select(one => GoFormat.Value(one, frame.Budget)))
         );
         table.Add("indent", "is", (frame, given) => Indent(given.Int(0), given.Str(1), frame.Budget));
         table.Add("nindent", "is", (frame, given) => "\n" + Indent(given.Int(0), given.Str(1), frame.Budget));
@@ -91,35 +72,25 @@ internal static partial class HelmFunctions
         table.Add("plural", "ssi", (_, given) => given.Int(2) is 1 ? given[0] : given[1]);
         table.Add("toString", "a", (frame, given) => GoFormat.Text(given[0], frame.Budget));
         table.Add("sha1sum", "s", (_, given) => Sha1(given.Str(0)));
-        table.Add(
-            "sha256sum",
-            "s",
-            (_, given) => Convert.ToHexStringLower(SHA256.HashData(GoText.Encode(given.Str(0))))
+        table.Add("sha256sum", "s", (_, given) =>
+            Convert.ToHexStringLower(SHA256.HashData(GoText.Encode(given.Str(0))))
         );
-        table.Add(
-            "sha512sum",
-            "s",
-            (_, given) => Convert.ToHexStringLower(SHA512.HashData(GoText.Encode(given.Str(0))))
+        table.Add("sha512sum", "s", (_, given) =>
+            Convert.ToHexStringLower(SHA512.HashData(GoText.Encode(given.Str(0))))
         );
-        table.Add(
-            "adler32sum",
-            "s",
-            (_, given) => Adler(GoText.Encode(given.Str(0))).ToString(CultureInfo.InvariantCulture)
+        table.Add("adler32sum", "s", (_, given) =>
+            Adler(GoText.Encode(given.Str(0))).ToString(CultureInfo.InvariantCulture)
         );
         table.Add("b64enc", "s", (frame, given) => Encoded(given.Str(0), frame.Budget));
         table.Add("b64dec", "s", (_, given) => Decoded(given.Str(0)));
         table.Add("b32enc", "s", (frame, given) => Base32(given.Str(0), frame.Budget));
         table.Add("b32dec", "s", (_, given) => FromBase32(given.Str(0)));
-        table.Add(
-            "splitList",
-            "ss",
-            (frame, given) => GoTypedList.Strings(Split(given.Str(1), given.Str(0), -1, frame.Budget))
+        table.Add("splitList", "ss", (frame, given) =>
+            GoTypedList.Strings(Split(given.Str(1), given.Str(0), -1, frame.Budget))
         );
         table.Add("split", "ss", (frame, given) => Numbered(Split(given.Str(1), given.Str(0), -1, frame.Budget)));
-        table.Add(
-            "splitn",
-            "sis",
-            (frame, given) => Numbered(Split(given.Str(2), given.Str(0), given.Int(1), frame.Budget))
+        table.Add("splitn", "sis", (frame, given) =>
+            Numbered(Split(given.Str(2), given.Str(0), given.Int(1), frame.Budget))
         );
         table.Add("join", "sa", (frame, given) => Join(given.Str(0), Strings(given[1], frame.Budget), frame.Budget));
         table.Add("toStrings", "a", (frame, given) => Strings(given[0], frame.Budget));
@@ -135,36 +106,24 @@ internal static partial class HelmFunctions
     {
         table.Add("regexMatch", "ss", (frame, given) => Matches(frame, given));
         table.Add("mustRegexMatch", "ss", (frame, given) => Regex(frame, given).IsMatch(given.Str(1)));
-        table.AddMust(
-            "regexFind",
-            "ss",
-            (frame, given) => Regex(frame, given).All(given.Str(1), 1) is [var match] ? match.Value : ""
+        table.AddMust("regexFind", "ss", (frame, given) =>
+            Regex(frame, given).All(given.Str(1), 1) is [var match] ? match.Value : ""
         );
-        table.AddMust(
-            "regexFindAll",
-            "ssi",
-            (frame, given) =>
-                Regex(frame, given).All(given.Str(1), given.Int(2)) is { Count: > 0 } matches
-                    ? GoTypedList.Strings(matches.Select(match => match.Value))
-                    : GoTypedList.None("string")
+        table.AddMust("regexFindAll", "ssi", (frame, given) =>
+            Regex(frame, given).All(given.Str(1), given.Int(2)) is { Count: > 0 } matches
+                ? GoTypedList.Strings(matches.Select(match => match.Value))
+                : GoTypedList.None("string")
         );
-        table.AddMust(
-            "regexReplaceAll",
-            "sss",
-            (frame, given) => Regex(frame, given).Replace(given.Str(1), given.Str(2), literal: false)
+        table.AddMust("regexReplaceAll", "sss", (frame, given) =>
+            Regex(frame, given).Replace(given.Str(1), given.Str(2), literal: false)
         );
-        table.AddMust(
-            "regexReplaceAllLiteral",
-            "sss",
-            (frame, given) => Regex(frame, given).Replace(given.Str(1), given.Str(2), literal: true)
+        table.AddMust("regexReplaceAllLiteral", "sss", (frame, given) =>
+            Regex(frame, given).Replace(given.Str(1), given.Str(2), literal: true)
         );
-        table.AddMust(
-            "regexSplit",
-            "ssi",
-            (frame, given) =>
-                given.Int(2) is 0
-                    ? GoTypedList.None("string")
-                    : GoTypedList.Strings(Regex(frame, given).Split(given.Str(1), given.Int(2)))
+        table.AddMust("regexSplit", "ssi", (frame, given) =>
+            given.Int(2) is 0
+                ? GoTypedList.None("string")
+                : GoTypedList.Strings(Regex(frame, given).Split(given.Str(1), given.Int(2)))
         );
         table.Add("regexQuoteMeta", "s", (_, given) => GoRegex.Quote(given.Str(0)));
     }
@@ -216,9 +175,8 @@ internal static partial class HelmFunctions
             : text;
 
     private static string Title(string text) =>
-        Mapped(
-            text,
-            (letter, before) => before is not { } last || Separates(last) ? Rune.ToUpperInvariant(letter) : letter
+        Mapped(text, (letter, before) =>
+            before is not { } last || Separates(last) ? Rune.ToUpperInvariant(letter) : letter
         );
 
     private static bool Separates(Rune letter) =>
@@ -227,10 +185,8 @@ internal static partial class HelmFunctions
             : !Rune.IsLetter(letter) && !Rune.IsDigit(letter) && Rune.IsWhiteSpace(letter);
 
     private static string Untitle(string text) =>
-        Mapped(
-            text,
-            (letter, before) =>
-                before is not { } last || Rune.IsWhiteSpace(last) ? Rune.ToLowerInvariant(letter) : letter
+        Mapped(text, (letter, before) =>
+            before is not { } last || Rune.IsWhiteSpace(last) ? Rune.ToLowerInvariant(letter) : letter
         );
 
     /// <summary>Each letter from itself and the one before it.</summary>
@@ -253,9 +209,8 @@ internal static partial class HelmFunctions
             : throw HelmException.Unsupported("changing letters of text that is not UTF-8");
 
     private static string Swap(string text) =>
-        Mapped(
-            text,
-            (letter, _) => Rune.IsUpper(letter) ? Rune.ToLowerInvariant(letter) : Rune.ToUpperInvariant(letter)
+        Mapped(text, (letter, _) =>
+            Rune.IsUpper(letter) ? Rune.ToLowerInvariant(letter) : Rune.ToUpperInvariant(letter)
         );
 
     private static string Truncate(long count, string text)

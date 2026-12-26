@@ -43,8 +43,7 @@ public sealed class RetrievalFileReader
             FileSystemInfo entry = Directory.Exists(actual) ? new DirectoryInfo(actual) : new FileInfo(actual);
             if (entry.LinkTarget is not null)
             {
-                actual =
-                    entry.ResolveLinkTarget(returnFinalTarget: true)?.FullName
+                actual = entry.ResolveLinkTarget(returnFinalTarget: true)?.FullName
                     ?? throw new IOException("Cannot resolve body path link.");
             }
 

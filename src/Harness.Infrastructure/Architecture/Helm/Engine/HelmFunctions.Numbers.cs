@@ -15,16 +15,12 @@ internal static partial class HelmFunctions
         table.Add("atoi", "s", (_, given) => Decimal10(given.Str(0)));
         table.Add("toDecimal", "a", (frame, given) => new GoInt64(Octal(GoFormat.Value(given[0], frame.Budget))));
         table.Add("add1", "a", (_, given) => new GoInt64(unchecked(Whole64(given[0]) + 1)));
-        table.Add(
-            "add",
-            "a*",
-            (_, given) => new GoInt64(given.Aggregate(0L, (sum, one) => unchecked(sum + Whole64(one))))
+        table.Add("add", "a*", (_, given) =>
+            new GoInt64(given.Aggregate(0L, (sum, one) => unchecked(sum + Whole64(one))))
         );
         table.Add("sub", "aa", (_, given) => new GoInt64(unchecked(Whole64(given[0]) - Whole64(given[1]))));
-        table.Add(
-            "mul",
-            "aa*",
-            (_, given) => new GoInt64(given.Aggregate(1L, (product, one) => unchecked(product * Whole64(one))))
+        table.Add("mul", "aa*", (_, given) =>
+            new GoInt64(given.Aggregate(1L, (product, one) => unchecked(product * Whole64(one))))
         );
         table.Add("div", "aa", (_, given) => new GoInt64(Divided(given, (left, right) => left / right)));
         table.Add("mod", "aa", (_, given) => new GoInt64(Divided(given, (left, right) => left % right)));
@@ -40,10 +36,8 @@ internal static partial class HelmFunctions
         table.Add("divf", "aa*", (frame, given) => GoDecimal.Fold(given, frame.Budget, GoDecimal.Divide));
         table.Add("floor", "a", (_, given) => Math.Floor(Real(given[0])));
         table.Add("ceil", "a", (_, given) => Math.Ceiling(Real(given[0])));
-        table.Add(
-            "round",
-            "aif*",
-            (_, given) => Round(Real(given[0]), given.Int(1), given.Length > 2 ? (double)given[2]! : 0.5)
+        table.Add("round", "aif*", (_, given) =>
+            Round(Real(given[0]), given.Int(1), given.Length > 2 ? (double)given[2]! : 0.5)
         );
         table.Add("until", "i", (frame, given) => Until(0, given.Int(0), given.Int(0) < 0 ? -1 : 1, frame.Budget));
         table.Add("untilStep", "iii", (frame, given) => Until(given.Int(0), given.Int(1), given.Int(2), frame.Budget));
@@ -148,23 +142,16 @@ internal static partial class HelmFunctions
                 return flag ? 1 : 0;
             case ulong unsigned:
                 return unsigned;
-            case string text when RealText().IsMatch(text):
-                var parsed = double.Parse(text, CultureInfo.InvariantCulture);
-                return double.IsFinite(parsed) ? parsed : 0;
             case string text when RealName().IsMatch(text):
-                throw HelmException.Unsupported("calculating with infinity or a hexadecimal fraction");
+                throw HelmException.Unsupported("calculating with infinity");
+            case string text:
+                return GoReal.Parse(text) ?? 0;
             default:
                 return GoTypes.Integer(value, out var integer) ? integer : 0;
         }
     }
 
-    [GeneratedRegex(@"^[-+]?(\.[0-9]+|[0-9]+(\.[0-9]*)?)([eE][-+]?[0-9]+)?\z")]
-    private static partial Regex RealText();
-
-    [GeneratedRegex(
-        @"^[-+]?(inf|infinity|nan|0x[0-9a-f_.]*p[-+]?[0-9]+)\z",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant
-    )]
+    [GeneratedRegex(@"^([-+]?inf(inity)?|nan)\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex RealName();
 
     private static long Divided(object?[] given, Func<long, long, long> operation)

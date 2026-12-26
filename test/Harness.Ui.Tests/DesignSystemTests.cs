@@ -19,8 +19,22 @@ public sealed class DesignSystemTests
 {
     private static readonly string[] BlueprintColors =
     [
-        "teal", "orange", "blue", "rose", "green", "violet", "amber", "cyan",
-        "pink", "lime", "indigo", "red", "fuchsia", "yellow", "slate", "purple",
+        "teal",
+        "orange",
+        "blue",
+        "rose",
+        "green",
+        "violet",
+        "amber",
+        "cyan",
+        "pink",
+        "lime",
+        "indigo",
+        "red",
+        "fuchsia",
+        "yellow",
+        "slate",
+        "purple",
     ];
 
     /// <summary>
@@ -31,7 +45,15 @@ public sealed class DesignSystemTests
     {
         ["Surface"] =
         [
-            "Ink", "Ink2", "Muted", "Accent", "GoodInk", "GoldInk", "Critical", "DangerInk", .. BlueprintColors.Select(b => "Bp." + b),
+            "Ink",
+            "Ink2",
+            "Muted",
+            "Accent",
+            "GoodInk",
+            "GoldInk",
+            "Critical",
+            "DangerInk",
+            .. BlueprintColors.Select(b => "Bp." + b),
         ],
         ["Page"] = ["Ink", "Ink2", "Muted", "Accent", "Critical"],
         ["Surface2"] = ["Ink", "Ink2", "Muted", "DangerInk", .. BlueprintColors.Select(b => "Bp." + b)],
@@ -56,89 +78,96 @@ public sealed class DesignSystemTests
 
     [Fact]
     public Task TheStyleGalleryPassesTheUiChecks() =>
-        Ui.RunAsync(() => UiChecks.AssertAsync((width, height) => Task.FromResult(Ui.Show(new StyleGallery(), width, height))));
+        Ui.RunAsync(() =>
+            UiChecks.AssertAsync((width, height) => Task.FromResult(Ui.Show(new StyleGallery(), width, height)))
+        );
 
     [Theory]
     [InlineData("Light")]
     [InlineData("Dark")]
-    public Task EveryTextColourMeetsWcagAaOnTheFillsItIsDrawnOn(string theme) => Ui.RunAsync(() =>
-    {
-        var variant = theme is "Dark" ? ThemeVariant.Dark : ThemeVariant.Light;
-        var problems = new List<string>();
-        foreach (var (surface, inks) in Pairs)
+    public Task EveryTextColourMeetsWcagAaOnTheFillsItIsDrawnOn(string theme) =>
+        Ui.RunAsync(() =>
         {
-            foreach (var ink in inks)
+            var variant = theme is "Dark" ? ThemeVariant.Dark : ThemeVariant.Light;
+            var problems = new List<string>();
+            foreach (var (surface, inks) in Pairs)
             {
-                var ratio = UiChecks.Contrast(Token(ink, variant), Token(surface, variant));
-                if (ratio < 4.5)
+                foreach (var ink in inks)
                 {
-                    problems.Add($"{ink} on {surface}: {ratio:0.00}:1");
+                    var ratio = UiChecks.Contrast(Token(ink, variant), Token(surface, variant));
+                    if (ratio < 4.5)
+                    {
+                        problems.Add($"{ink} on {surface}: {ratio:0.00}:1");
+                    }
                 }
             }
-        }
-        problems.Should().BeEmpty();
-        return Task.CompletedTask;
-    });
+            problems.Should().BeEmpty();
+            return Task.CompletedTask;
+        });
 
     [Fact]
-    public Task CriticalOnSurface2IsUnderAaInDarkWhichIsWhyNoStyleDrawsIt() => Ui.RunAsync(() =>
-    {
-        UiChecks.Contrast(Token("Critical", ThemeVariant.Dark), Token("Surface2", ThemeVariant.Dark))
-            .Should()
-            .BeLessThan(4.5, "if the token changes to pass, Critical may be drawn on Surface2 again");
-        return Task.CompletedTask;
-    });
-
-    [Fact]
-    public Task MainPageUsesThePreviousDarkPaletteInsteadOfTransparency() => Ui.RunAsync(async () =>
-    {
-        var page = Token("Page", ThemeVariant.Dark);
-        var surface = Token("Surface", ThemeVariant.Dark);
-        var inset = Token("Surface2", ThemeVariant.Dark);
-        var ink = Token("Ink", ThemeVariant.Dark);
-        page.Should().Be(Color.Parse("#141413"));
-        surface.Should().Be(Color.Parse("#1c1c1b"));
-        inset.Should().Be(Color.Parse("#252523"));
-        ink.Should().Be(Color.Parse("#f3ecdf"));
-        UiChecks.Contrast(ink, page).Should().BeGreaterThan(4.5);
-        Token("Page", ThemeVariant.Light).Should().Be(Color.Parse("#ffffff"));
-        var (window, _, _) = await Ui.OpenMainAsync(1280, 800, address: "#/");
-        var view = window.GetVisualDescendants().OfType<MainView>().Single();
-        Application.Current!.RequestedThemeVariant = ThemeVariant.Light;
-        Ui.Settle();
-        ((ISolidColorBrush)view.Background!).Color.Should().Be(Token("Page", ThemeVariant.Light));
-        Application.Current.RequestedThemeVariant = ThemeVariant.Dark;
-        Ui.Settle();
-        ((ISolidColorBrush)view.Background).Color.Should().Be(page);
-        ((ISolidColorBrush)view.Foreground!).Color.Should().Be(ink);
-        window.Close();
-        Application.Current.RequestedThemeVariant = ThemeVariant.Default;
-    });
-
-    [Fact]
-    public Task EveryIconResolvesAndDraws() => Ui.RunAsync(() =>
-    {
-        var missing = StyleGallery
-            .IconNames.Where(name =>
-                !Application.Current!.TryGetResource("Icon." + name, ThemeVariant.Light, out _)
-                && !Application.Current.TryGetResource("IconFill." + name, ThemeVariant.Light, out _)
-            )
-            .ToArray();
-        missing.Should().BeEmpty();
-
-        var icon = new Icon
+    public Task CriticalOnSurface2IsUnderAaInDarkWhichIsWhyNoStyleDrawsIt() =>
+        Ui.RunAsync(() =>
         {
-            Kind = "trash",
-            Size = 24,
-            Foreground = Brushes.Black,
-        };
-        var window = Ui.Show(new Avalonia.Controls.Border { Background = Brushes.White, Child = icon }, 48, 48);
-        using var frame = window.CaptureRenderedFrame();
-        frame.Should().NotBeNull();
-        Dark(frame).Should().BeGreaterThan(20, "the trash icon's strokes are drawn");
-        window.Close();
-        return Task.CompletedTask;
-    });
+            UiChecks
+                .Contrast(Token("Critical", ThemeVariant.Dark), Token("Surface2", ThemeVariant.Dark))
+                .Should()
+                .BeLessThan(4.5, "if the token changes to pass, Critical may be drawn on Surface2 again");
+            return Task.CompletedTask;
+        });
+
+    [Fact]
+    public Task MainPageUsesThePreviousDarkPaletteInsteadOfTransparency() =>
+        Ui.RunAsync(async () =>
+        {
+            var page = Token("Page", ThemeVariant.Dark);
+            var surface = Token("Surface", ThemeVariant.Dark);
+            var inset = Token("Surface2", ThemeVariant.Dark);
+            var ink = Token("Ink", ThemeVariant.Dark);
+            page.Should().Be(Color.Parse("#141413"));
+            surface.Should().Be(Color.Parse("#1c1c1b"));
+            inset.Should().Be(Color.Parse("#252523"));
+            ink.Should().Be(Color.Parse("#f3ecdf"));
+            UiChecks.Contrast(ink, page).Should().BeGreaterThan(4.5);
+            Token("Page", ThemeVariant.Light).Should().Be(Color.Parse("#ffffff"));
+            var (window, _, _) = await Ui.OpenMainAsync(1280, 800, address: "#/");
+            var view = window.GetVisualDescendants().OfType<MainView>().Single();
+            Application.Current!.RequestedThemeVariant = ThemeVariant.Light;
+            Ui.Settle();
+            ((ISolidColorBrush)view.Background!).Color.Should().Be(Token("Page", ThemeVariant.Light));
+            Application.Current.RequestedThemeVariant = ThemeVariant.Dark;
+            Ui.Settle();
+            ((ISolidColorBrush)view.Background).Color.Should().Be(page);
+            ((ISolidColorBrush)view.Foreground!).Color.Should().Be(ink);
+            window.Close();
+            Application.Current.RequestedThemeVariant = ThemeVariant.Default;
+        });
+
+    [Fact]
+    public Task EveryIconResolvesAndDraws() =>
+        Ui.RunAsync(() =>
+        {
+            var missing = StyleGallery
+                .IconNames.Where(name =>
+                    !Application.Current!.TryGetResource("Icon." + name, ThemeVariant.Light, out _)
+                    && !Application.Current.TryGetResource("IconFill." + name, ThemeVariant.Light, out _)
+                )
+                .ToArray();
+            missing.Should().BeEmpty();
+
+            var icon = new Icon
+            {
+                Kind = "trash",
+                Size = 24,
+                Foreground = Brushes.Black,
+            };
+            var window = Ui.Show(new Avalonia.Controls.Border { Background = Brushes.White, Child = icon }, 48, 48);
+            using var frame = window.CaptureRenderedFrame();
+            frame.Should().NotBeNull();
+            Dark(frame).Should().BeGreaterThan(20, "the trash icon's strokes are drawn");
+            window.Close();
+            return Task.CompletedTask;
+        });
 
     private static Color Token(string key, ThemeVariant variant) =>
         Application.Current!.Resources.TryGetResource(key, variant, out var value) && value is ISolidColorBrush brush

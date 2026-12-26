@@ -68,10 +68,19 @@ public sealed class ActivityTests
         using var db = HarnessDatabase.Open(Path.Combine(tree.Root, "state.db"), cancellationToken: Token);
         for (var i = 1; i <= 7; i++)
         {
-            Sql(db, $"INSERT INTO tasks(id,title,status,created_at,updated_at) VALUES('T-{i}','Task {i}','ready','{Stamp(Now)}','{Stamp(Now)}')");
-            Sql(db, $"INSERT INTO task_events(task_id,event,to_status,actor,at) VALUES('T-{i}','completed','done','codex','{Stamp(Now.AddSeconds(-30 + i))}')");
+            Sql(
+                db,
+                $"INSERT INTO tasks(id,title,status,created_at,updated_at) VALUES('T-{i}','Task {i}','ready','{Stamp(Now)}','{Stamp(Now)}')"
+            );
+            Sql(
+                db,
+                $"INSERT INTO task_events(task_id,event,to_status,actor,at) VALUES('T-{i}','completed','done','codex','{Stamp(Now.AddSeconds(-30 + i))}')"
+            );
         }
-        Sql(db, $"INSERT INTO task_events(task_id,event,to_status,actor,at) VALUES('T-1','claimed','claimed','codex','{Stamp(Now.AddHours(-1))}')");
+        Sql(
+            db,
+            $"INSERT INTO task_events(task_id,event,to_status,actor,at) VALUES('T-1','claimed','claimed','codex','{Stamp(Now.AddHours(-1))}')"
+        );
         Sql(
             db,
             "INSERT INTO tool_calls(at,tool,kind,client,duration_ms,response_bytes,empty,error) VALUES"
@@ -110,11 +119,15 @@ public sealed class ActivityTests
 
         var days = ActivityDays.Count(items, Now, 7, plusTwo);
 
-        days.Select(d => d.Day).Should().Equal("2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13", "2026-12-14", "2026-12-15", "2026-12-16");
+        days.Select(d => d.Day)
+            .Should()
+            .Equal("2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13", "2026-12-14", "2026-12-15", "2026-12-16");
         days[^1].Should().Be(new ActivityDayTotal("2026-12-16", 12, 2, 1, 146));
         days[3].Should().Be(new ActivityDayTotal("2026-12-13", 4, 0, 1, 0));
         days[4].Changes.Should().Be(1, "it was the 14th at UTC+2");
-        days.Take(3).Should().OnlyContain(d => d.Calls == 0 && d.Changes == 0, "the line 30 days ago is outside the window");
+        days.Take(3)
+            .Should()
+            .OnlyContain(d => d.Calls == 0 && d.Changes == 0, "the line 30 days ago is outside the window");
         ActivityDays.Add(days, days)[^1].Should().Be(new ActivityDayTotal("2026-12-16", 24, 4, 2, 292));
         ActivityDays.Count(items, Now, 7, TimeSpan.Zero)[3].Changes.Should().Be(1, "at UTC it was the 13th");
     }

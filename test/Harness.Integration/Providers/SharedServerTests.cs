@@ -244,7 +244,12 @@ public sealed class SharedServerTests
             var id = (string)(await UiTests.ReadAsync(server.Client, "/api/projects"))["projects"]![0]!["id"]!;
             var path = "/api/shared-servers?project=" + id;
             var stopped = (await UiTests.ReadAsync(server.Client, path))["servers"]!.AsArray().Single()!;
-            ((string?)stopped["provider"], (string?)stopped["state"], (bool?)stopped["startable"], (string?)stopped["project_id"])
+            (
+                (string?)stopped["provider"],
+                (string?)stopped["state"],
+                (bool?)stopped["startable"],
+                (string?)stopped["project_id"]
+            )
                 .Should()
                 .Be(("fake", "stopped", true, id));
             File.Exists(starts).Should().BeFalse("listing starts nothing");
@@ -255,7 +260,9 @@ public sealed class SharedServerTests
             asked.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(2), "Start answers before the server runs");
             ((bool?)started["started"]).Should().BeTrue();
             // a second Start while the first is under way starts nothing
-            ((bool?)(await UiWriteTests.PostAsync(server.Client, "/api/shared-servers/start", body))["started"]).Should().BeFalse();
+            ((bool?)(await UiWriteTests.PostAsync(server.Client, "/api/shared-servers/start", body))["started"])
+                .Should()
+                .BeFalse();
 
             await ProviderFixture.EventuallyAsync(() => files.Running().Count is 1, TimeSpan.FromSeconds(30));
             await ProviderFixture.EventuallyAsync(
@@ -267,7 +274,8 @@ public sealed class SharedServerTests
             running["startable"].Should().BeNull("a running server has Restart and Stop");
             var loaded = Stopwatch.StartNew();
             while (
-                (string?)(await UiTests.ReadAsync(server.Client, path))["servers"]![0]!["workspace"]?["state"] is not "ready"
+                (string?)(await UiTests.ReadAsync(server.Client, path))["servers"]![0]!["workspace"]?["state"]
+                    is not "ready"
             )
             {
                 loaded.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(30), "the workspace loads");
@@ -309,7 +317,8 @@ public sealed class SharedServerTests
                 files.Read(options.Shared!.Key)!.Clients.Should().Be(2);
 
                 // restart on request: the server process ends, the connections close, the next ones load again
-                (await SharedServers.ControlAsync(options.Shared.Key, "restart", Token))!["ok"]!.GetValue<bool>()
+                (await SharedServers.ControlAsync(options.Shared.Key, "restart", Token))!["ok"]!
+                    .GetValue<bool>()
                     .Should()
                     .BeTrue();
                 await first.Completion.WaitAsync(TimeSpan.FromSeconds(10), Token);
@@ -335,7 +344,12 @@ public sealed class SharedServerTests
 
         // past the memory bound (one byte here) the server is restarted as soon as nothing waits for it
         var (bounded, boundedStarts, _) = Shared(fixture, TimeSpan.FromMinutes(5), memoryLimit: 1);
-        using var boundedHost = new SharedServerHost(bounded, files, TextWriter.Null, check: TimeSpan.FromMilliseconds(100));
+        using var boundedHost = new SharedServerHost(
+            bounded,
+            files,
+            TextWriter.Null,
+            check: TimeSpan.FromMilliseconds(100)
+        );
         using var boundedStop = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var boundedRunning = boundedHost.RunAsync(boundedStop.Token);
         try
@@ -383,77 +397,62 @@ public sealed class SharedServerTests
 
         int Loads() => Lines(calls).Count(call => call is "workspace_load");
 
-        await RunBrokerAsync(
-            options,
-            files,
-            log,
-            async () =>
+        await RunBrokerAsync(options, files, log, async () =>
+        {
+            await using (var client = await ClientAsync(brokers, options))
             {
-                await using (var client = await ClientAsync(brokers, options))
-                {
-                    (await LoadAsync(client)).Should().Be("ws-1");
-                }
-
-                (await File.ReadAllTextAsync(files.Load(key), Token)).Should().Be("""{"path":"x"}""");
-                files.Read(key)!.LoadedAt.Should().NotBeNull();
-                Log().Should().NotContain("replaying", "the first server of a key has nothing to replay");
-
-                // a restarted server gets the load replayed; a load asked while it runs waits for it
-                fixture.Write("workspace_load.delay", "1500");
-                await SharedServers.ControlAsync(key, "restart", Token);
-                await ProviderFixture.EventuallyAsync(() =>
-                    files.Read(key) is { Restarts: 1, ServerPid: 0, LoadedAt: null }
-                );
-                await using (var client = await ClientAsync(brokers, options))
-                {
-                    (await LoadAsync(client)).Should().Be("ws-1");
-                }
-
-                Loads().Should().Be(2, "the replay answered the load asked meanwhile");
-                files.Read(key)!.LoadedAt.Should().NotBeNull();
-                // the replay is logged once its answer is handed out, so the line can follow the joined load
-                await ProviderFixture.EventuallyAsync(() =>
-                    Log().Contains("replayed workspace_load in", StringComparison.Ordinal)
-                );
-                Log().Should().Contain("""replaying the last workspace_load {"path":"x"}""");
+                (await LoadAsync(client)).Should().Be("ws-1");
             }
-        );
+
+            (await File.ReadAllTextAsync(files.Load(key), Token)).Should().Be("""{"path":"x"}""");
+            files.Read(key)!.LoadedAt.Should().NotBeNull();
+            Log().Should().NotContain("replaying", "the first server of a key has nothing to replay");
+
+            // a restarted server gets the load replayed; a load asked while it runs waits for it
+            fixture.Write("workspace_load.delay", "1500");
+            await SharedServers.ControlAsync(key, "restart", Token);
+            await ProviderFixture.EventuallyAsync(() =>
+                files.Read(key) is { Restarts: 1, ServerPid: 0, LoadedAt: null }
+            );
+            await using (var client = await ClientAsync(brokers, options))
+            {
+                (await LoadAsync(client)).Should().Be("ws-1");
+            }
+
+            Loads().Should().Be(2, "the replay answered the load asked meanwhile");
+            files.Read(key)!.LoadedAt.Should().NotBeNull();
+            // the replay is logged once its answer is handed out, so the line can follow the joined load
+            await ProviderFixture.EventuallyAsync(() =>
+                Log().Contains("replayed workspace_load in", StringComparison.Ordinal)
+            );
+            Log().Should().Contain("""replaying the last workspace_load {"path":"x"}""");
+        });
 
         // a broker started after the last one stopped (idle) replays it too, with no load asked
         File.Delete(Path.Combine(fixture.Root, "workspace_load.delay"));
-        await RunBrokerAsync(
-            options,
-            files,
-            log,
-            async () =>
-            {
-                await using var client = await ClientAsync(brokers, options);
-                await ProviderFixture.EventuallyAsync(() => files.Read(key)?.LoadedAt is not null);
-                Loads().Should().Be(3);
-                (await LoadAsync(client)).Should().Be("ws-1");
-                Loads().Should().Be(3);
-            }
-        );
+        await RunBrokerAsync(options, files, log, async () =>
+        {
+            await using var client = await ClientAsync(brokers, options);
+            await ProviderFixture.EventuallyAsync(() => files.Read(key)?.LoadedAt is not null);
+            Loads().Should().Be(3);
+            (await LoadAsync(client)).Should().Be("ws-1");
+            Loads().Should().Be(3);
+        });
 
         // a failed replay is logged and dropped: the next load asks the server itself and reports its error
         fixture.Write("workspace_load.json", """{"error":true,"message":"the solution is gone"}""");
         fixture.Write("workspace_load.error", "");
-        await RunBrokerAsync(
-            options,
-            files,
-            log,
-            async () =>
-            {
-                await using var client = await ClientAsync(brokers, options);
-                await ProviderFixture.EventuallyAsync(() =>
-                    Log().Contains("replaying workspace_load failed", StringComparison.Ordinal)
-                );
-                Log().Should().Contain("the solution is gone");
-                files.Read(key)!.LoadedAt.Should().BeNull();
-                (await client.CallToolAsync("workspace_load", Arguments(), Token)).IsError.Should().BeTrue();
-                Loads().Should().Be(5, "the replay and then the load asked");
-            }
-        );
+        await RunBrokerAsync(options, files, log, async () =>
+        {
+            await using var client = await ClientAsync(brokers, options);
+            await ProviderFixture.EventuallyAsync(() =>
+                Log().Contains("replaying workspace_load failed", StringComparison.Ordinal)
+            );
+            Log().Should().Contain("the solution is gone");
+            files.Read(key)!.LoadedAt.Should().BeNull();
+            (await client.CallToolAsync("workspace_load", Arguments(), Token)).IsError.Should().BeTrue();
+            Loads().Should().Be(5, "the replay and then the load asked");
+        });
     }
 
     /// <summary>Runs a broker for <paramref name="options"/> while <paramref name="body"/> runs, then stops it.</summary>
@@ -489,7 +488,9 @@ public sealed class SharedServerTests
         var running = host.RunAsync(Token);
         await ProviderFixture.EventuallyAsync(() => File.Exists(files.Record(options.Shared!.Key)));
 
-        using (var duplicate = new SharedServerHost(options, files, TextWriter.Null, check: TimeSpan.FromMilliseconds(100)))
+        using (
+            var duplicate = new SharedServerHost(options, files, TextWriter.Null, check: TimeSpan.FromMilliseconds(100))
+        )
         {
             (await duplicate.RunAsync(Token).WaitAsync(TimeSpan.FromSeconds(5), Token)).Should().Be(0);
         }
@@ -569,9 +570,9 @@ public sealed class SharedServerTests
                 .Should()
                 .Be(1);
             (await running.WaitAsync(TimeSpan.FromSeconds(20), Token)).Should().Be(0);
-            JsonNode.Parse(
-                await server.Client.GetStringAsync("/api/shared-servers?project=" + project, Token)
-            )!["servers"]!
+            JsonNode.Parse(await server.Client.GetStringAsync("/api/shared-servers?project=" + project, Token))![
+                "servers"
+            ]!
                 .AsArray()
                 .Should()
                 .BeEmpty();
@@ -639,7 +640,9 @@ public sealed class SharedServerTests
             using var reader = new StreamReader(
                 new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)
             );
-            return reader.ReadToEnd().Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            return reader
+                .ReadToEnd()
+                .Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         }
         catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
         {

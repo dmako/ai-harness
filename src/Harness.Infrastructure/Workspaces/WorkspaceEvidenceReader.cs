@@ -40,8 +40,7 @@ public sealed partial class WorkspaceEvidenceReader(IReadOnlyList<WorkspaceMembe
 
     public async Task<LibraryAdoption> AdoptionAsync(string library, CancellationToken token)
     {
-        var member =
-            members.FirstOrDefault(member => member.Name == library)
+        var member = members.FirstOrDefault(member => member.Name == library)
             ?? throw new ArgumentException('"' + library + "\" is not a member of this project's workspaces");
         var (repository, ecosystem) = await RepositoryAsync(member, token).ConfigureAwait(false);
         var offered = ecosystem.Offered();

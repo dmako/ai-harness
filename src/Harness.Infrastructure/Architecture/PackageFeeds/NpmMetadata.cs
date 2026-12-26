@@ -189,9 +189,8 @@ public sealed class NpmMetadata(
         var manifest = await PackageSourceException
             .NamingAsync(
                 () =>
-                    Shared(
-                        "manifest " + registry + " " + key + " " + Trust(settings, registry),
-                        () => _registry.ManifestAsync(settings, registry, name, version, token)
+                    Shared("manifest " + registry + " " + key + " " + Trust(settings, registry), () =>
+                        _registry.ManifestAsync(settings, registry, name, version, token)
                     ),
                 error => PackageSourceProblem.Npm(entry, settings, error)
             )
@@ -298,20 +297,17 @@ public sealed class NpmMetadata(
 
         try
         {
-            return await Shared(
-                    "packument " + registry + " " + name + " " + Trust(settings, registry),
-                    async () =>
-                    {
-                        var packument = await _registry
-                            .PackumentAsync(settings, registry, name, token)
-                            .ConfigureAwait(false);
-                        cache.SavePackument(
-                            registry,
-                            new(Now, packument is not null, packument ?? new(name, [], Empty, Empty))
-                        );
-                        return packument;
-                    }
-                )
+            return await Shared("packument " + registry + " " + name + " " + Trust(settings, registry), async () =>
+                {
+                    var packument = await _registry
+                        .PackumentAsync(settings, registry, name, token)
+                        .ConfigureAwait(false);
+                    cache.SavePackument(
+                        registry,
+                        new(Now, packument is not null, packument ?? new(name, [], Empty, Empty))
+                    );
+                    return packument;
+                })
                 .ConfigureAwait(false);
         }
         catch (PackageSourceException error) when (!reading.Rethrow)

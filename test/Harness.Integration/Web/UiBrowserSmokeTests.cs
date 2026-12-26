@@ -55,10 +55,13 @@ public sealed class UiBrowserSmokeTests(SharedBrowser browser)
         using var fixture = await SyncFixture.CreateAsync();
         UiFixtureShapeTests.Seed(fixture);
         var native = Environment.GetEnvironmentVariable("HARNESS_UI_NATIVE_EXECUTABLE") is { Length: > 0 } path
-            ? path : null;
+            ? path
+            : null;
         var embedded = native is not null || Environment.GetEnvironmentVariable("HARNESS_UI_TEST_EMBEDDED") is "1";
         await using var server = await UiFixture.StartAsync(
-            fixture, uiBundle: embedded ? null : bundle, nativeExecutable: native
+            fixture,
+            uiBundle: embedded ? null : bundle,
+            nativeExecutable: native
         );
         var id = UiWriteTests.ProjectId(fixture);
         await using var isolated = await browser.OpenAsync(executable, Token);
@@ -70,19 +73,39 @@ public sealed class UiBrowserSmokeTests(SharedBrowser browser)
         await page.CommandAsync("Page.navigate", new { url = $"{server.Client.BaseAddress}#/p/{id}/board" });
         await page.WaitAsync("globalThis.harnessTimings?.board > 0");
         await page.WaitAsync("!document.getElementById('startup')");
-        (await ValueAsync(page, "window.__startupSeen === true")).GetBoolean().Should().BeTrue("the splash appeared before the UI");
-        (await ValueAsync(page, "window.__startupAtCanvas === true")).GetBoolean()
-            .Should().BeTrue("the splash stays over the canvas until the first view has loaded");
-        (await ValueAsync(page, "harnessTimings.ready > harnessTimings.runtimeReady")).GetBoolean()
-            .Should().BeTrue("the shell said its first view was loaded before the splash went");
-        (await ValueAsync(page, "harnessTimings.board")).GetDouble().Should().BeLessThan(20_000, "the Board is drawn within 20 s");
+        (await ValueAsync(page, "window.__startupSeen === true"))
+            .GetBoolean()
+            .Should()
+            .BeTrue("the splash appeared before the UI");
+        (await ValueAsync(page, "window.__startupAtCanvas === true"))
+            .GetBoolean()
+            .Should()
+            .BeTrue("the splash stays over the canvas until the first view has loaded");
+        (await ValueAsync(page, "harnessTimings.ready > harnessTimings.runtimeReady"))
+            .GetBoolean()
+            .Should()
+            .BeTrue("the shell said its first view was loaded before the splash went");
+        (await ValueAsync(page, "harnessTimings.board"))
+            .GetDouble()
+            .Should()
+            .BeLessThan(20_000, "the Board is drawn within 20 s");
 
         // The browser shortcut is intercepted for the Avalonia find bar, and the canvas remains in the AX tree.
-        (await ValueAsync(page, "!window.dispatchEvent(new KeyboardEvent('keydown', {key:'f', ctrlKey:true, bubbles:true, cancelable:true}))"))
-            .GetBoolean().Should().BeTrue();
+        (
+            await ValueAsync(
+                page,
+                "!window.dispatchEvent(new KeyboardEvent('keydown', {key:'f', ctrlKey:true, bubbles:true, cancelable:true}))"
+            )
+        )
+            .GetBoolean()
+            .Should()
+            .BeTrue();
         var accessibility = await page.CommandAsync("Accessibility.getFullAXTree", new { });
-        var roles = accessibility.GetProperty("nodes").EnumerateArray()
-            .Select(node => node.GetProperty("role").GetProperty("value").GetString()).ToArray();
+        var roles = accessibility
+            .GetProperty("nodes")
+            .EnumerateArray()
+            .Select(node => node.GetProperty("role").GetProperty("value").GetString())
+            .ToArray();
         roles.Should().Contain("Canvas");
         roles.Should().NotContain("button", "Avalonia 12.2.1 does not expose the Board's buttons to the browser tree");
 
@@ -91,7 +114,12 @@ public sealed class UiBrowserSmokeTests(SharedBrowser browser)
         using (var database = fixture.Database())
         {
             new TaskStore(database).Create(
-                new TaskDefinition { Id = "TASK-0099", Title = "Written while the page is open", Blueprint = "BP-009" },
+                new TaskDefinition
+                {
+                    Id = "TASK-0099",
+                    Title = "Written while the page is open",
+                    Blueprint = "BP-009",
+                },
                 "",
                 new TaskOrigin("test", "test", "fixture"),
                 Token
@@ -112,20 +140,39 @@ public sealed class UiBrowserSmokeTests(SharedBrowser browser)
         var pixels = new List<string>();
         foreach (var scheme in new[] { "light", "dark" })
         {
-            await page.CommandAsync("Emulation.setEmulatedMedia", new { features = new[] { new { name = "prefers-color-scheme", value = scheme } } });
+            await page.CommandAsync(
+                "Emulation.setEmulatedMedia",
+                new { features = new[] { new { name = "prefers-color-scheme", value = scheme } } }
+            );
             await page.WaitAsync($"matchMedia('(prefers-color-scheme: {scheme})').matches");
             await Task.Delay(500, Token);
-            var screenshot = await page.CommandAsync("Page.captureScreenshot", new { format = "png", clip = new { x = 5, y = 5, width = 1, height = 1, scale = 1 } });
+            var screenshot = await page.CommandAsync(
+                "Page.captureScreenshot",
+                new
+                {
+                    format = "png",
+                    clip = new
+                    {
+                        x = 5,
+                        y = 5,
+                        width = 1,
+                        height = 1,
+                        scale = 1,
+                    },
+                }
+            );
             pixels.Add(screenshot.GetProperty("data").GetString()!);
         }
         pixels[0].Should().NotBe(pixels[1], "the rendered UI follows a system theme change");
 
         // Avalonia tries WebGL first and reports each mode the browser cannot give it before falling back to software
         // drawing (a headless browser without a GPU); the page then draws, so those reports are not problems
-        var problems = (await ValueAsync(
-            page,
-            "JSON.stringify(window.__problems.filter(p => !p.startsWith('console.error: Failed to create render target for mode')))"
-        )).GetString();
+        var problems = (
+            await ValueAsync(
+                page,
+                "JSON.stringify(window.__problems.filter(p => !p.startsWith('console.error: Failed to create render target for mode')))"
+            )
+        ).GetString();
         problems.Should().Be("[]", problems);
 
         // A single browser context keeps its cache between navigations, as in a returning visit.
@@ -154,16 +201,34 @@ public sealed class UiBrowserSmokeTests(SharedBrowser browser)
         await page.CommandAsync("Network.enable", new { });
         await page.CommandAsync("Network.setCacheDisabled", new { cacheDisabled = true });
         await page.CommandAsync("Network.setBlockedURLs", new { urls = new[] { "*dotnet.js" } });
-        await page.CommandAsync("Emulation.setDeviceMetricsOverride", new { width = 390, height = 844, deviceScaleFactor = 1, mobile = false });
-        await page.CommandAsync("Emulation.setEmulatedMedia", new { features = new[] { new { name = "prefers-color-scheme", value = "dark" } } });
+        await page.CommandAsync(
+            "Emulation.setDeviceMetricsOverride",
+            new
+            {
+                width = 390,
+                height = 844,
+                deviceScaleFactor = 1,
+                mobile = false,
+            }
+        );
+        await page.CommandAsync(
+            "Emulation.setEmulatedMedia",
+            new { features = new[] { new { name = "prefers-color-scheme", value = "dark" } } }
+        );
         await page.CommandAsync("Page.navigate", new { url = $"{server.Client.BaseAddress}?startup-failure=1" });
         await page.WaitAsync("document.getElementById('startup-message')?.textContent.includes('could not start')");
-        (await ValueAsync(page, "document.getElementById('startup').classList.contains('failed')")).GetBoolean()
-            .Should().BeTrue("the logo's light stops once the start has failed");
+        (await ValueAsync(page, "document.getElementById('startup').classList.contains('failed')"))
+            .GetBoolean()
+            .Should()
+            .BeTrue("the logo's light stops once the start has failed");
         (await ValueAsync(page, "getComputedStyle(document.querySelector('#startup .glow')).animationName === 'none'"))
-            .GetBoolean().Should().BeTrue("the glow no longer breathes as if it were still loading");
+            .GetBoolean()
+            .Should()
+            .BeTrue("the glow no longer breathes as if it were still loading");
         (await ValueAsync(page, "document.querySelector('#startup svg').getBoundingClientRect().width <= innerWidth"))
-            .GetBoolean().Should().BeTrue("the splash fits a narrow screen");
+            .GetBoolean()
+            .Should()
+            .BeTrue("the splash fits a narrow screen");
     }
 
     private static async Task<JsonElement> ValueAsync(BrowserPage page, string expression) =>
@@ -185,7 +250,8 @@ public sealed class UiBrowserSmokeTests(SharedBrowser browser)
 
     /// <summary>The browser of HARNESS_UI_BROWSER, or a skip saying so (as UiBrowserTests).</summary>
     private static string Browser() =>
-        Environment.GetEnvironmentVariable("HARNESS_UI_BROWSER") is { Length: > 0 } executable && File.Exists(executable)
+        Environment.GetEnvironmentVariable("HARNESS_UI_BROWSER") is { Length: > 0 } executable
+        && File.Exists(executable)
             ? executable
             : throw Xunit.Sdk.SkipException.ForSkip(
                 "Set HARNESS_UI_BROWSER to a Chrome or Edge executable for the Avalonia UI's browser smoke test."

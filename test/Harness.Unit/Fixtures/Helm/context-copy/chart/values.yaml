@@ -1,0 +1,6 @@
+memory: 512Mi
+agent:
+  extra: true
+  config:
+    service:
+      level: warn

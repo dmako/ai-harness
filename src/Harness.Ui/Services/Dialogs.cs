@@ -113,7 +113,13 @@ public abstract partial class DialogViewModel : ObservableObject
 /// A footer action of a dialog: its words, its icon, what it runs, and whether it destroys something (a ghost danger
 /// button). It is disabled while its command cannot run; <see cref="Tip"/> says why.
 /// </summary>
-public sealed record DialogAction(string Label, string? Icon, System.Windows.Input.ICommand Command, bool Danger = false, string? Tip = null)
+public sealed record DialogAction(
+    string Label,
+    string? Icon,
+    System.Windows.Input.ICommand Command,
+    bool Danger = false,
+    string? Tip = null
+)
 {
     public bool HasIcon => Icon is { Length: > 0 };
 }

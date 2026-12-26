@@ -71,74 +71,93 @@ internal static class GoPaths
         }
 
         var (rest, fragment) = Cut(text, '#');
-        var scheme = "";
-        var colon = rest.IndexOf(':', StringComparison.Ordinal);
-        var letters = colon < 0 ? "" : rest[..colon];
-        if (colon is 0)
-        {
-            throw HelmException.Chart("unable to parse url: missing protocol scheme");
-        }
-
-        if (
-            letters.Length > 0
-            && char.IsAsciiLetter(letters[0])
-            && letters.All(letter => char.IsAsciiLetterOrDigit(letter) || letter is '+' or '-' or '.')
-        )
-        {
-            scheme = string.Concat(letters.Select(char.ToLowerInvariant));
-            rest = rest[(colon + 1)..];
-        }
-
+        (var scheme, rest) = Scheme(rest);
         (rest, var query) = Cut(rest, '?');
-        var (opaque, host, user) = ("", "", "");
-        if (rest is not ['/', ..] && scheme.Length > 0)
-        {
-            (opaque, rest) = (rest, "");
-        }
-        else if (rest is not ['/', ..] && rest.Split('/')[0].Contains(':', StringComparison.Ordinal))
-        {
-            throw HelmException.Chart("unable to parse url: first path segment in URL cannot contain colon");
-        }
-        else if (
-            rest.StartsWith("//", StringComparison.Ordinal)
-            && (scheme.Length > 0 || !rest.StartsWith("///", StringComparison.Ordinal))
-        )
-        {
-            var end = rest.IndexOf('/', 2, StringComparison.Ordinal);
-            host = end < 0 ? rest[2..] : rest[2..end];
-            rest = end < 0 ? "" : rest[end..];
-            var at = host.AsSpan().LastIndexOf('@');
-            (user, host) = at < 0 ? ("", host) : (host[..at], host[(at + 1)..]);
-            Known(host, "-_.~!$&'()*+,;=:[]", "host");
-            Known(user, "-_.~$&+=:", "user");
-        }
-
-        var name = host;
-        var port = host.AsSpan().LastIndexOf(':');
-        if (port >= 0 && !host.AsSpan(port).Contains(']'))
-        {
-            if (
-                !host.AsSpan(port + 1).ToString().All(char.IsAsciiDigit)
-                || host.AsSpan(0, port).Contains(':') && host[0] is not '['
-            )
-            {
-                throw HelmException.Chart("unable to parse url: invalid port after host");
-            }
-
-            name = host[..port];
-        }
-
+        var (opaque, user, host, path) = Hierarchy(scheme, rest);
+        var name = HostName(host);
         return new(StringComparer.Ordinal)
         {
             ["scheme"] = scheme,
             ["host"] = host,
             ["hostname"] = name is ['[', .. var inner, ']'] ? inner : name,
-            ["path"] = Unescape(rest),
+            ["path"] = Unescape(path),
             ["query"] = query,
             ["opaque"] = opaque,
             ["fragment"] = Unescape(fragment),
             ["userinfo"] = user,
         };
+    }
+
+    /// <summary>The scheme in small letters, "" for none, and what follows it.</summary>
+    private static (string Scheme, string After) Scheme(string text)
+    {
+        var colon = text.IndexOf(':', StringComparison.Ordinal);
+        if (colon is 0)
+        {
+            throw HelmException.Chart("unable to parse url: missing protocol scheme");
+        }
+
+        var letters = colon < 0 ? "" : text[..colon];
+        return
+            letters.Length > 0
+            && char.IsAsciiLetter(letters[0])
+            && letters.All(letter => char.IsAsciiLetterOrDigit(letter) || letter is '+' or '-' or '.')
+            ? (string.Concat(letters.Select(char.ToLowerInvariant)), text[(colon + 1)..])
+            : ("", text);
+    }
+
+    /// <summary>What stands between the scheme and the query: opaque, or an authority and a path.</summary>
+    private static (string Opaque, string User, string Host, string Path) Hierarchy(string scheme, string text)
+    {
+        if (text is not ['/', ..])
+        {
+            if (scheme.Length > 0)
+            {
+                return (text, "", "", "");
+            }
+
+            if (text.Split('/')[0].Contains(':', StringComparison.Ordinal))
+            {
+                throw HelmException.Chart("unable to parse url: first path segment in URL cannot contain colon");
+            }
+        }
+
+        if (
+            !text.StartsWith("//", StringComparison.Ordinal)
+            || (scheme.Length is 0 && text.StartsWith("///", StringComparison.Ordinal))
+        )
+        {
+            return ("", "", "", text);
+        }
+
+        var end = text.IndexOf('/', 2, StringComparison.Ordinal);
+        var authority = end < 0 ? text[2..] : text[2..end];
+        var path = end < 0 ? "" : text[end..];
+        var at = authority.AsSpan().LastIndexOf('@');
+        var (user, host) = at < 0 ? ("", authority) : (authority[..at], authority[(at + 1)..]);
+        Known(host, "-_.~!$&'()*+,;=:[]", "host");
+        Known(user, "-_.~$&+=:", "user");
+        return ("", user, host, path);
+    }
+
+    /// <summary>The host without its port.</summary>
+    private static string HostName(string host)
+    {
+        var port = host.AsSpan().LastIndexOf(':');
+        if (port < 0 || host.AsSpan(port).Contains(']'))
+        {
+            return host;
+        }
+
+        if (
+            !host.AsSpan(port + 1).ToString().All(char.IsAsciiDigit)
+            || host.AsSpan(0, port).Contains(':') && host[0] is not '['
+        )
+        {
+            throw HelmException.Chart("unable to parse url: invalid port after host");
+        }
+
+        return host[..port];
     }
 
     private static void Known(string text, string allowed, string what)

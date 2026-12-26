@@ -78,8 +78,14 @@ public sealed record EventRow(string Event, string? From, string? To, string Who
 
 /// <summary>An agent session in the task dialog: the client, its id, what it did, when and what it used.</summary>
 public sealed partial class SessionRow(
-    HarnessApi api, string projectId, string taskId, AgentSession session, string seen, string usage,
-    bool hasHost, Func<Task> refresh
+    HarnessApi api,
+    string projectId,
+    string taskId,
+    AgentSession session,
+    string seen,
+    string usage,
+    bool hasHost,
+    Func<Task> refresh
 ) : ObservableObject
 {
     public string Client => Agents.Client(session.Client);
@@ -133,10 +139,17 @@ public sealed partial class SessionRow(
         try
         {
             ResumeError = null;
-            await api.StartAgentAsync(projectId, taskId, new AgentStart
-            {
-                Client = session.Client, Prompt = ResumePrompt, Resume = session.SessionId,
-            }, CancellationToken.None);
+            await api.StartAgentAsync(
+                projectId,
+                taskId,
+                new AgentStart
+                {
+                    Client = session.Client,
+                    Prompt = ResumePrompt,
+                    Resume = session.SessionId,
+                },
+                CancellationToken.None
+            );
             await refresh();
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
@@ -169,9 +182,21 @@ public sealed partial class SessionRow(
         var failed = false;
         try
         {
-            var tail = await api.TranscriptTailAsync(projectId, taskId, session.Client, session.SessionId, CancellationToken.None);
-            text = (tail.Entries.Count is 0 ? "Nothing read from its transcript." : string.Join("\n\n", tail.Entries.Select(FormatEntry)))
-                + "\n\nResume in a terminal: " + tail.Resume;
+            var tail = await api.TranscriptTailAsync(
+                projectId,
+                taskId,
+                session.Client,
+                session.SessionId,
+                CancellationToken.None
+            );
+            text =
+                (
+                    tail.Entries.Count is 0
+                        ? "Nothing read from its transcript."
+                        : string.Join("\n\n", tail.Entries.Select(FormatEntry))
+                )
+                + "\n\nResume in a terminal: "
+                + tail.Resume;
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
@@ -187,18 +212,20 @@ public sealed partial class SessionRow(
         TranscriptLoading = false;
     }
 
-    private static string FormatEntry(TranscriptEntry entry) => entry.Kind switch
-    {
-        "user" => "You: " + entry.Text,
-        "tool" => (entry.Tool ?? "tool") + ": " + entry.Text,
-        _ => entry.Text,
-    };
+    private static string FormatEntry(TranscriptEntry entry) =>
+        entry.Kind switch
+        {
+            "user" => "You: " + entry.Text,
+            "tool" => (entry.Tool ?? "tool") + ": " + entry.Text,
+            _ => entry.Text,
+        };
 }
 
 /// <summary>What the card or row that opens a task's dialog already shows, shown at once while the task is read.</summary>
 public sealed record TaskPreview(string Status, string Priority, string Type)
 {
-    public string Line => string.Join(" · ", new[] { TaskStates.Words(Status), Priority, Type }.Where(p => p.Length > 0));
+    public string Line =>
+        string.Join(" · ", new[] { TaskStates.Words(Status), Priority, Type }.Where(p => p.Length > 0));
 }
 
 /// <summary>
@@ -224,8 +251,14 @@ public sealed partial class TaskDialog : DialogViewModel<bool>
         // app.js taskDialog: Delete… and Edit… beside Close, in an 880 px dialog
         Detail = true;
         Actions.Add(new DialogAction("Delete…", "trash", DeleteCommand, Danger: true));
-        Actions.Add(new DialogAction("Edit…", "edit", EditCommand,
-            Tip: "Only a ready or backlog task can be edited: once claimed, its definition is fixed"));
+        Actions.Add(
+            new DialogAction(
+                "Edit…",
+                "edit",
+                EditCommand,
+                Tip: "Only a ready or backlog task can be edited: once claimed, its definition is fixed"
+            )
+        );
         if (plan is { HasContent: true })
         {
             _blueprints = plan.AllBlueprints;
@@ -330,7 +363,10 @@ public sealed partial class TaskDialog : DialogViewModel<bool>
     public bool HasCommit => CompletedCommit is { Length: > 0 };
 
     public bool Editable => Task is { } t && TaskStates.Editable(t);
-    public string EditTip => Editable ? $"Edit {_taskId}" : "Only a ready or backlog task can be edited: once claimed, its definition is fixed";
+    public string EditTip =>
+        Editable
+            ? $"Edit {_taskId}"
+            : "Only a ready or backlog task can be edited: once claimed, its definition is fixed";
     public bool HasCallout => Callout is { Length: > 0 };
     public bool HasGoal => Task?.Goal is { Length: > 0 };
     public bool HasCriteria => Criteria.Count > 0;
@@ -427,7 +463,13 @@ public sealed partial class TaskDialog : DialogViewModel<bool>
             var events = await _services.Api.TaskEventsAsync(_projectId, _taskId, CancellationToken.None);
             Lists.Sync(
                 Trail,
-                events.Events.Select(e => new EventRow(e.Event.Replace('_', ' '), e.From, e.To, $"{e.Actor} · {Shell.Ago(e.At)}", e.Detail))
+                events.Events.Select(e => new EventRow(
+                    e.Event.Replace('_', ' '),
+                    e.From,
+                    e.To,
+                    $"{e.Actor} · {Shell.Ago(e.At)}",
+                    e.Detail
+                ))
             );
             TrailShown = true;
             TrailError = null;
@@ -483,7 +525,10 @@ public sealed partial class TaskDialog : DialogViewModel<bool>
         CriteriaHead = $"Acceptance criteria · {passed} of {t.Acceptance.Count} met";
         CriteriaCount = $"{passed} of {t.Acceptance.Count} met";
         Lists.Sync(Criteria, t.Acceptance.Select(c => new CheckRow(c.Result, c.Criterion, c.Evidence)));
-        Lists.Sync(Checks, (t.Completion?.Checks ?? []).Select(c => new CheckRow(c.Result, c.Command, c.Output, Mono: true)));
+        Lists.Sync(
+            Checks,
+            (t.Completion?.Checks ?? []).Select(c => new CheckRow(c.Result, c.Command, c.Output, Mono: true))
+        );
         Lists.Sync(DependsOn, t.DependsOn.Select(d => new DependencyRow(d.Id, d.Status)));
         Lists.Sync(Scope, t.Scope);
         Lists.Sync(Validation, t.Validation);
@@ -502,7 +547,9 @@ public sealed partial class TaskDialog : DialogViewModel<bool>
         }
         Lists.Sync(
             MoveChoices,
-            new[] { new Choice("", "no blueprint") }.Concat(_blueprints.Select(b => new Choice(b.Id, b.Title is { Length: > 0 } title ? $"{b.Id} · {title}" : b.Id)))
+            new[] { new Choice("", "no blueprint") }.Concat(
+                _blueprints.Select(b => new Choice(b.Id, b.Title is { Length: > 0 } title ? $"{b.Id} · {title}" : b.Id))
+            )
         );
         MoveTo = MoveChoices.FirstOrDefault(c => c.Value == (t.Blueprint ?? ""));
         foreach (
@@ -540,23 +587,39 @@ public sealed partial class TaskDialog : DialogViewModel<bool>
         Lists.Sync(
             Sessions,
             answer.Sessions.Select(s => new SessionRow(
-                _services.Api, _projectId, _taskId, s,
+                _services.Api,
+                _projectId,
+                _taskId,
+                s,
                 $"{(s.Origin is "harness" ? "started by harness" : "seen by hooks")} · first {Shell.Ago(s.StartedAt)} · last {Shell.Ago(s.EndedAt)}",
                 (s.Model is { Length: > 0 } model ? model + " · " : "")
                     + Agents.Usage(s)
                     + (s.ActiveMs > 0 ? " · active " + Agents.Duration(s.ActiveMs) : ""),
-                answer.Hosts.Any(h => h.Client == s.Client && h.SessionId == s.SessionId), RefreshSessionsAsync
+                answer.Hosts.Any(h => h.Client == s.Client && h.SessionId == s.SessionId),
+                RefreshSessionsAsync
             ))
         );
-        SessionsNote = Sessions.Count > 0
-            ? null
-            : "None recorded. Sessions are linked when they claim, update or complete the task with the harness hooks installed ('harness hooks install').";
+        SessionsNote =
+            Sessions.Count > 0
+                ? null
+                : "None recorded. Sessions are linked when they claim, update or complete the task with the harness hooks installed ('harness hooks install').";
         if (Sessions.Count > 0)
         {
-            var wall = DateTimeOffset.TryParse(answer.ClaimedAt, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var from)
-                && DateTimeOffset.TryParse(answer.CompletedAt, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var to)
-                ? (long)(to - from).TotalMilliseconds
-                : 0;
+            var wall =
+                DateTimeOffset.TryParse(
+                    answer.ClaimedAt,
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal,
+                    out var from
+                )
+                && DateTimeOffset.TryParse(
+                    answer.CompletedAt,
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal,
+                    out var to
+                )
+                    ? (long)(to - from).TotalMilliseconds
+                    : 0;
             SessionsUsage =
                 Agents.Usage(answer.Totals)
                 + (answer.Totals.ActiveMs > 0 ? " · active " + Agents.Duration(answer.Totals.ActiveMs) : "")
@@ -619,7 +682,11 @@ public static class Agents
         {
             parts.Add($"reasoning {Tokens(u.ReasoningTokens)}");
         }
-        parts.Add(u.CostUsd is { } cost ? $"${cost.ToString("F2", CultureInfo.InvariantCulture)} API-equivalent" : "no price for this model");
+        parts.Add(
+            u.CostUsd is { } cost
+                ? $"${cost.ToString("F2", CultureInfo.InvariantCulture)} API-equivalent"
+                : "no price for this model"
+        );
         return string.Join(" · ", parts);
     }
 }
@@ -635,7 +702,15 @@ public sealed partial class TaskFormDialog : FormDialog<bool>
     private readonly string? _editing;
     private readonly string? _proposal;
 
-    private TaskFormDialog(UiServices services, string projectId, IReadOnlyList<BlueprintInfo> blueprints, IReadOnlyList<TaskSummary> tasks, TaskDraft init, string? editing, string? proposal)
+    private TaskFormDialog(
+        UiServices services,
+        string projectId,
+        IReadOnlyList<BlueprintInfo> blueprints,
+        IReadOnlyList<TaskSummary> tasks,
+        TaskDraft init,
+        string? editing,
+        string? proposal
+    )
     {
         _services = services;
         _projectId = projectId;
@@ -646,7 +721,9 @@ public sealed partial class TaskFormDialog : FormDialog<bool>
         Goal = init.Goal ?? "";
         TaskType = init.Type is { Length: > 0 } type ? type : "feature";
         Priority = init.Priority is { Length: > 0 } priority ? priority : "medium";
-        var known = blueprints.Select(b => new Choice(b.Id, b.Title is { Length: > 0 } t ? $"{b.Id} · {t}" : b.Id)).ToList();
+        var known = blueprints
+            .Select(b => new Choice(b.Id, b.Title is { Length: > 0 } t ? $"{b.Id} · {t}" : b.Id))
+            .ToList();
         if (init.Blueprint is { Length: > 0 } bp && blueprints.All(b => b.Id != bp))
         {
             known.Add(new(bp, $"{bp} (new)"));
@@ -716,18 +793,39 @@ public sealed partial class TaskFormDialog : FormDialog<bool>
     [ObservableProperty]
     public partial bool DependsOpen { get; set; }
 
-    public static Task NewAsync(UiServices services, string projectId, IReadOnlyList<BlueprintInfo> blueprints, IReadOnlyList<TaskSummary> tasks, string blueprint) =>
+    public static Task NewAsync(
+        UiServices services,
+        string projectId,
+        IReadOnlyList<BlueprintInfo> blueprints,
+        IReadOnlyList<TaskSummary> tasks,
+        string blueprint
+    ) =>
         services.Dialogs.ShowAsync(
-            new TaskFormDialog(services, projectId, blueprints, tasks, new TaskDraft { Title = "", Blueprint = blueprint }, null, null)
+            new TaskFormDialog(
+                services,
+                projectId,
+                blueprints,
+                tasks,
+                new TaskDraft { Title = "", Blueprint = blueprint },
+                null,
+                null
+            )
             {
                 Title = "New task",
-                Sub = "It starts in the backlog and is ready once its dependencies are done; 'harness tasks export' writes it into the backlog file.",
+                Sub =
+                    "It starts in the backlog and is ready once its dependencies are done; 'harness tasks export' writes it into the backlog file.",
                 Wide = true,
                 AcceptLabel = "Add the task",
             }
         );
 
-    public static Task EditAsync(UiServices services, string projectId, IReadOnlyList<BlueprintInfo> blueprints, IReadOnlyList<TaskSummary> tasks, TaskSummary task) =>
+    public static Task EditAsync(
+        UiServices services,
+        string projectId,
+        IReadOnlyList<BlueprintInfo> blueprints,
+        IReadOnlyList<TaskSummary> tasks,
+        TaskSummary task
+    ) =>
         services.Dialogs.ShowAsync(
             new TaskFormDialog(
                 services,
@@ -756,7 +854,13 @@ public sealed partial class TaskFormDialog : FormDialog<bool>
             }
         );
 
-    public static Task ApproveAsync(UiServices services, string projectId, IReadOnlyList<BlueprintInfo> blueprints, IReadOnlyList<TaskSummary> tasks, TaskProposal proposal) =>
+    public static Task ApproveAsync(
+        UiServices services,
+        string projectId,
+        IReadOnlyList<BlueprintInfo> blueprints,
+        IReadOnlyList<TaskSummary> tasks,
+        TaskProposal proposal
+    ) =>
         services.Dialogs.ShowAsync(
             new TaskFormDialog(services, projectId, blueprints, tasks, proposal.Task, null, proposal.Id)
             {
@@ -777,7 +881,9 @@ public sealed partial class TaskFormDialog : FormDialog<bool>
         {
             return;
         }
-        foreach (var part in value[..comma].Split(',').Select(s => s.Trim()).Where(s => s.Length > 0 && !Scope.Contains(s)))
+        foreach (
+            var part in value[..comma].Split(',').Select(s => s.Trim()).Where(s => s.Length > 0 && !Scope.Contains(s))
+        )
         {
             Scope.Add(part);
         }
@@ -884,7 +990,11 @@ public sealed partial class TaskFormDialog : FormDialog<bool>
     private void AddTypedDependency()
     {
         var typed = DependsQuery.Trim();
-        if (typed.Length > 0 && !Depends.Contains(typed) && (typed.Contains(':', StringComparison.Ordinal) || _options.Any(o => o.Id == typed)))
+        if (
+            typed.Length > 0
+            && !Depends.Contains(typed)
+            && (typed.Contains(':', StringComparison.Ordinal) || _options.Any(o => o.Id == typed))
+        )
         {
             ToggleDependency(typed);
             DependsQuery = "";
@@ -897,7 +1007,9 @@ public sealed partial class TaskFormDialog : FormDialog<bool>
         {
             return "Title: say what should be done.";
         }
-        return TaskId.Trim().Length > 0 && !TaskIdPattern().IsMatch(TaskId.Trim()) ? "Id: letters, an optional dash and digits, e.g. TASK-0042." : null;
+        return TaskId.Trim().Length > 0 && !TaskIdPattern().IsMatch(TaskId.Trim())
+            ? "Id: letters, an optional dash and digits, e.g. TASK-0042."
+            : null;
     }
 
     protected override async Task<bool> SendAsync(CancellationToken token)
@@ -937,7 +1049,11 @@ public sealed partial class TaskFormDialog : FormDialog<bool>
     {
         var q = DependsQuery.Trim();
         var shown = _options
-            .Where(o => q.Length is 0 || o.Id.Contains(q, StringComparison.OrdinalIgnoreCase) || o.Title.Contains(q, StringComparison.OrdinalIgnoreCase))
+            .Where(o =>
+                q.Length is 0
+                || o.Id.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || o.Title.Contains(q, StringComparison.OrdinalIgnoreCase)
+            )
             .Take(40)
             .ToArray();
         Lists.Sync(Options, shown);
@@ -972,7 +1088,14 @@ public sealed partial class BlueprintFormDialog : FormDialog<bool>
     private readonly string? _editing;
     private readonly BlueprintProposal? _proposal;
 
-    private BlueprintFormDialog(UiServices services, string projectId, BlueprintDraft init, bool isNew, string? editing, BlueprintProposal? proposal)
+    private BlueprintFormDialog(
+        UiServices services,
+        string projectId,
+        BlueprintDraft init,
+        bool isNew,
+        string? editing,
+        BlueprintProposal? proposal
+    )
     {
         _services = services;
         _projectId = projectId;
@@ -985,7 +1108,12 @@ public sealed partial class BlueprintFormDialog : FormDialog<bool>
         Notes = init.Notes ?? "";
         Exit = [.. (init.Exit.Count > 0 ? init.Exit : [""]).Select(e => new LineItem(e))];
         // a new one (or one without a colour) may leave it to harness
-        Colors = [.. (isNew || init.Color is not { Length: > 0 } ? new[] { "" } : []).Concat(TaskStates.Colors).Select(c => new ColorChoice(c))];
+        Colors =
+        [
+            .. (isNew || init.Color is not { Length: > 0 } ? new[] { "" } : [])
+                .Concat(TaskStates.Colors)
+                .Select(c => new ColorChoice(c)),
+        ];
         Color = Colors.FirstOrDefault(c => c.Name == (init.Color ?? "")) ?? Colors[0];
         SameTitle = proposal is { Changes: null, SameTitle: { Length: > 0 } same } ? same : null;
         if (isNew && proposal is null)
@@ -1003,7 +1131,8 @@ public sealed partial class BlueprintFormDialog : FormDialog<bool>
     public string? SameTitle { get; }
 
     public bool AsksSameName => SameTitle is not null;
-    public string SameNameQuestion => $"A blueprint titled “{BlueprintTitle}” exists already ({SameTitle}). Which should this be?";
+    public string SameNameQuestion =>
+        $"A blueprint titled “{BlueprintTitle}” exists already ({SameTitle}). Which should this be?";
     public string MergeLabel => $"Merge into {SameTitle}: this restates it; its id and tasks stay";
 
     [ObservableProperty]
@@ -1114,7 +1243,9 @@ public sealed partial class BlueprintFormDialog : FormDialog<bool>
         {
             return "Title: say what it is for.";
         }
-        return AsksSameName && !Merge && !Separate ? "Say whether to merge it into the blueprint titled the same or create a separate one." : null;
+        return AsksSameName && !Merge && !Separate
+            ? "Say whether to merge it into the blueprint titled the same or create a separate one."
+            : null;
     }
 
     protected override async Task<bool> SendAsync(CancellationToken token)
@@ -1133,11 +1264,7 @@ public sealed partial class BlueprintFormDialog : FormDialog<bool>
             await _services.Api.ApproveBlueprintAsync(
                 _projectId,
                 proposal.Id,
-                new BlueprintApproval
-                {
-                    Edit = form,
-                    SameName = SameNameChoice,
-                },
+                new BlueprintApproval { Edit = form, SameName = SameNameChoice },
                 token
             );
             _services.Toasts.Show(IsNew ? "Blueprint created" : $"Blueprint {proposal.Changes} saved");
@@ -1186,17 +1313,27 @@ public sealed partial class RemoveBlueprintDialog : FormDialog<bool>
     private readonly string _projectId;
     private readonly string _id;
 
-    private RemoveBlueprintDialog(UiServices services, string projectId, BlueprintInfo blueprint, IReadOnlyList<BlueprintInfo> others)
+    private RemoveBlueprintDialog(
+        UiServices services,
+        string projectId,
+        BlueprintInfo blueprint,
+        IReadOnlyList<BlueprintInfo> others
+    )
     {
         _services = services;
         _projectId = projectId;
         _id = blueprint.Id;
         Name = blueprint.Title;
-        Targets = [new Choice("", "no blueprint"), .. others.Select(o => new Choice(o.Id, o.Title is { Length: > 0 } t ? $"{o.Id} · {t}" : o.Id))];
+        Targets =
+        [
+            new Choice("", "no blueprint"),
+            .. others.Select(o => new Choice(o.Id, o.Title is { Length: > 0 } t ? $"{o.Id} · {t}" : o.Id)),
+        ];
         MoveTo = Targets[0];
     }
 
-    public const string Backlog = "A backlog file that still defines it brings it back on the next import: 'harness tasks export' writes the change into the file.";
+    public const string Backlog =
+        "A backlog file that still defines it brings it back on the next import: 'harness tasks export' writes the change into the file.";
 
     public string? Name { get; }
     public bool HasName => Name is { Length: > 0 };
@@ -1214,7 +1351,12 @@ public sealed partial class RemoveBlueprintDialog : FormDialog<bool>
     public static string Note =>
         "Deleting is refused while an agent holds one of them; tasks elsewhere that depend on a deleted one lose that dependency.";
 
-    public static async Task AskAsync(UiServices services, string projectId, BlueprintInfo blueprint, IReadOnlyList<BlueprintInfo> others)
+    public static async Task AskAsync(
+        UiServices services,
+        string projectId,
+        BlueprintInfo blueprint,
+        IReadOnlyList<BlueprintInfo> others
+    )
     {
         if (blueprint.Total > 0)
         {
@@ -1245,7 +1387,12 @@ public sealed partial class RemoveBlueprintDialog : FormDialog<bool>
         }
         try
         {
-            await services.Api.RemoveBlueprintAsync(projectId, blueprint.Id, new BlueprintRemoval(), CancellationToken.None);
+            await services.Api.RemoveBlueprintAsync(
+                projectId,
+                blueprint.Id,
+                new BlueprintRemoval(),
+                CancellationToken.None
+            );
             services.Toasts.Show($"Blueprint {blueprint.Id} removed");
             services.Live.Refresh(projectId, LiveKinds.Tasks);
         }
@@ -1268,7 +1415,9 @@ public sealed partial class RemoveBlueprintDialog : FormDialog<bool>
         await _services.Api.RemoveBlueprintAsync(
             _projectId,
             _id,
-            Delete ? new BlueprintRemoval { Tasks = "delete" } : new BlueprintRemoval { Tasks = "move", MoveTo = MoveTo.Value },
+            Delete
+                ? new BlueprintRemoval { Tasks = "delete" }
+                : new BlueprintRemoval { Tasks = "move", MoveTo = MoveTo.Value },
             token
         );
         _services.Toasts.Show($"Blueprint {_id} removed");
@@ -1304,7 +1453,9 @@ public sealed partial class ArchApproveDialog : FormDialog<bool>
             {
                 return "The finding is marked and hidden unless marked ones are shown; the reason becomes a decision for agents working there.";
             }
-            var from = _proposal.FindingKey is { Length: > 0 } ? ", carrying the finding's evidence and linked to it" : ", marked as the agent's observation";
+            var from = _proposal.FindingKey is { Length: > 0 }
+                ? ", carrying the finding's evidence and linked to it"
+                : ", marked as the agent's observation";
             return $"An ARCH task in this project{from}; {_proposal.ProposedBy} is recorded as the proposer.";
         }
     }
@@ -1315,7 +1466,8 @@ public sealed partial class ArchApproveDialog : FormDialog<bool>
     [ObservableProperty]
     public partial string Body { get; set; }
 
-    protected override string? Validate() => IsTask && TaskTitle.Trim().Length is 0 ? "Title: say what should be done." : null;
+    protected override string? Validate() =>
+        IsTask && TaskTitle.Trim().Length is 0 ? "Title: say what should be done." : null;
 
     protected override async Task<bool> SendAsync(CancellationToken token)
     {
@@ -1332,7 +1484,8 @@ public sealed partial class ArchApproveDialog : FormDialog<bool>
 }
 
 /// <summary>Rejecting a proposal of any kind, with why not (optional).</summary>
-public sealed partial class RejectDialog(UiServices services, string projectId, string kind, string proposalId) : FormDialog<bool>
+public sealed partial class RejectDialog(UiServices services, string projectId, string kind, string proposalId)
+    : FormDialog<bool>
 {
     [ObservableProperty]
     public partial string Note { get; set; } = "";

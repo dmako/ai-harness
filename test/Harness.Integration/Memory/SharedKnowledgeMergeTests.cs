@@ -311,9 +311,7 @@ public sealed class SharedKnowledgeMergeTests
             await Task.Delay(200, Token);
         }
 
-        status
-            .Should()
-            .Be("0", "the hook's harness sync succeeds: {0}", await ReadWrittenAsync(marker + ".log") ?? "");
+        status.Should().Be("0", "the hook's harness sync succeeds: {0}", await ReadWrittenAsync(marker + ".log") ?? "");
     }
 
     /// <summary>

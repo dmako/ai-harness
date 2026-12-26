@@ -33,8 +33,7 @@ internal sealed class ArgoDeployment
     public ArgoDeployment(AnalysisRepository repository, string id, CancellationToken token)
     {
         (_repository, _token, _budget) = (repository, token, new HelmBudget(new(), token));
-        _application =
-            ArgoReader.Read(repository, _budget).FirstOrDefault(one => one.View.Id == id)
+        _application = ArgoReader.Read(repository, _budget).FirstOrDefault(one => one.View.Id == id)
             ?? throw new ArgumentException($"There is no application '{id}'.", nameof(id));
     }
 

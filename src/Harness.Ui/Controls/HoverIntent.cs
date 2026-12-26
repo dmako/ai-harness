@@ -19,31 +19,42 @@ public interface IHoverIntent
 /// </summary>
 public sealed class HoverIntent : AvaloniaObject
 {
-    public static readonly AttachedProperty<IHoverIntent?> TargetProperty =
-        AvaloniaProperty.RegisterAttached<HoverIntent, Control, IHoverIntent?>("Target");
+    public static readonly AttachedProperty<IHoverIntent?> TargetProperty = AvaloniaProperty.RegisterAttached<
+        HoverIntent,
+        Control,
+        IHoverIntent?
+    >("Target");
 
-    public static readonly AttachedProperty<object?> ParameterProperty =
-        AvaloniaProperty.RegisterAttached<HoverIntent, Control, object?>("Parameter");
+    public static readonly AttachedProperty<object?> ParameterProperty = AvaloniaProperty.RegisterAttached<
+        HoverIntent,
+        Control,
+        object?
+    >("Parameter");
 
-    private static readonly AttachedProperty<Pending?> PendingProperty =
-        AvaloniaProperty.RegisterAttached<HoverIntent, Control, Pending?>("Pending");
+    private static readonly AttachedProperty<Pending?> PendingProperty = AvaloniaProperty.RegisterAttached<
+        HoverIntent,
+        Control,
+        Pending?
+    >("Pending");
 
     /// <summary>How long the pointer rests before reading starts (a pass along the cards reads nothing).</summary>
     public static TimeSpan Delay { get; set; } = TimeSpan.FromMilliseconds(150);
 
     static HoverIntent() =>
-        TargetProperty.Changed.AddClassHandler<Control>((control, e) =>
-        {
-            control.PointerEntered -= Entered;
-            control.PointerExited -= Exited;
-            control.DetachedFromVisualTree -= Detached;
-            if (e.NewValue is not null)
+        TargetProperty.Changed.AddClassHandler<Control>(
+            (control, e) =>
             {
-                control.PointerEntered += Entered;
-                control.PointerExited += Exited;
-                control.DetachedFromVisualTree += Detached;
+                control.PointerEntered -= Entered;
+                control.PointerExited -= Exited;
+                control.DetachedFromVisualTree -= Detached;
+                if (e.NewValue is not null)
+                {
+                    control.PointerEntered += Entered;
+                    control.PointerExited += Exited;
+                    control.DetachedFromVisualTree += Detached;
+                }
             }
-        });
+        );
 
     private HoverIntent() { }
 

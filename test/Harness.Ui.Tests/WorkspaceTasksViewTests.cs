@@ -35,27 +35,26 @@ public sealed class WorkspaceTasksViewTests
          {"id":"prj_gone","name":"prj_gone","tasks":0,"note":"not registered on this machine"}]
         """;
 
-    private static string Board(string project = "") =>
-        $$"""
-            {"settings":{"sort":"priority","hide_done_days":7,"project":"{{project}}"},
-             "defaults":{"sort":"priority","hide_done_days":7},
-             "sorts":["priority","id","name","created","changed"],
-             "hide_done_days_options":[1,3,7,14],
-             "projects":{{Members}},
-             "columns":[
-               {"status":"backlog","tasks":[]},
-               {"status":"ready","tasks":[
-                 {"id":"TASK-0001","title":"Shared id in the api","status":"ready","priority":"high","type":"feature","blueprint":"BP-1","project":"prj_api"},
-                 {"id":"TASK-0001","title":"Shared id in the fixture","status":"ready","priority":"medium","type":"bug","project":"prj_fixture"}]},
-               {"status":"claimed","tasks":[]},
-               {"status":"in_progress","tasks":[
-                 {"id":"TASK-0002","title":"Fixture work","status":"in_progress","priority":"low","type":"chore","project":"prj_fixture"}]},
-               {"status":"review","tasks":[]},
-               {"status":"done","tasks":[
-                 {"id":"API-7","title":"Api done","status":"done","priority":"medium","type":"feature","project":"prj_api"}]},
-               {"status":"blocked","tasks":[]}],
-             "blueprints":[{"id":"BP-1","title":"Api blueprint","color":"rose","project":"prj_api"}]}
-            """;
+    private static string Board(string project = "") => $$"""
+        {"settings":{"sort":"priority","hide_done_days":7,"project":"{{project}}"},
+         "defaults":{"sort":"priority","hide_done_days":7},
+         "sorts":["priority","id","name","created","changed"],
+         "hide_done_days_options":[1,3,7,14],
+         "projects":{{Members}},
+         "columns":[
+           {"status":"backlog","tasks":[]},
+           {"status":"ready","tasks":[
+             {"id":"TASK-0001","title":"Shared id in the api","status":"ready","priority":"high","type":"feature","blueprint":"BP-1","project":"prj_api"},
+             {"id":"TASK-0001","title":"Shared id in the fixture","status":"ready","priority":"medium","type":"bug","project":"prj_fixture"}]},
+           {"status":"claimed","tasks":[]},
+           {"status":"in_progress","tasks":[
+             {"id":"TASK-0002","title":"Fixture work","status":"in_progress","priority":"low","type":"chore","project":"prj_fixture"}]},
+           {"status":"review","tasks":[]},
+           {"status":"done","tasks":[
+             {"id":"API-7","title":"Api done","status":"done","priority":"medium","type":"feature","project":"prj_api"}]},
+           {"status":"blocked","tasks":[]}],
+         "blueprints":[{"id":"BP-1","title":"Api blueprint","color":"rose","project":"prj_api"}]}
+        """;
 
     private const string Tasks = $$"""
         {"projects":{{Members}},

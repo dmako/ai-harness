@@ -40,7 +40,12 @@ public sealed partial class LiveUpdates : ObservableObject, IDisposable
     private IDisposable? _timer;
     private DateTime _last = DateTime.MinValue;
 
-    public LiveUpdates(Func<bool>? paused = null, TimeSpan? quiet = null, TimeSpan? gap = null, TimeSpan? reconnect = null)
+    public LiveUpdates(
+        Func<bool>? paused = null,
+        TimeSpan? quiet = null,
+        TimeSpan? gap = null,
+        TimeSpan? reconnect = null
+    )
     {
         _paused = paused ?? (() => false);
         Quiet = quiet ?? TimeSpan.FromMilliseconds(500);
@@ -291,7 +296,11 @@ public sealed partial class LiveUpdates : ObservableObject, IDisposable
                 All = _all,
                 Levels = [.. _levels],
                 Projects = [.. _kinds.Keys],
-                Kinds = _kinds.ToDictionary(k => k.Key, k => (IReadOnlyList<string>)[.. k.Value], StringComparer.Ordinal),
+                Kinds = _kinds.ToDictionary(
+                    k => k.Key,
+                    k => (IReadOnlyList<string>)[.. k.Value],
+                    StringComparer.Ordinal
+                ),
             };
     }
 

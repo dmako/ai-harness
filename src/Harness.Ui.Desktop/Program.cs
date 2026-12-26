@@ -44,7 +44,8 @@ internal static class Program
         // a harness ui already on the address is used; else the app starts one there and stops it when it closes
         using var handler = UiProbe.CreateHandler();
         using var ui = new UiServer(handler, new ServerProcessStarter());
-        using var deadline = smoke || timing ? new Timer(_ => Exit("timeout", 4), null, SmokeTimeout, Timeout.InfiniteTimeSpan) : null;
+        using var deadline =
+            smoke || timing ? new Timer(_ => Exit("timeout", 4), null, SmokeTimeout, Timeout.InfiniteTimeSpan) : null;
         App.Startup = new UiStartup
         {
             Api = new HarnessApi(http) { Origin = server.GetLeftPart(UriPartial.Authority) },
@@ -53,7 +54,8 @@ internal static class Program
             {
                 Server = server,
                 // a check of the start is no visit: it leaves the user's file alone
-                Preferences = smoke || timing ? new InMemoryPreferences() : new FilePreferences(FilePreferences.DefaultPath()),
+                Preferences =
+                    smoke || timing ? new InMemoryPreferences() : new FilePreferences(FilePreferences.DefaultPath()),
                 PageSettled = timing ? _ => Settled() : null,
 
                 ReducedMotion = SystemMotion.Reduced,
@@ -121,7 +123,10 @@ internal static class Program
     /// <summary>What was reached is on screen once the next frame has been laid out and drawn.</summary>
     private static void AfterFrame(Action then)
     {
-        if ((Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow is { } window)
+        if (
+            (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow is
+            { } window
+        )
         {
             window.RequestAnimationFrame(_ => Dispatcher.UIThread.Post(then, DispatcherPriority.Background));
         }

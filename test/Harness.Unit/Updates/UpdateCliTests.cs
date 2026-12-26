@@ -39,7 +39,9 @@ public sealed class UpdateCliTests : IDisposable
             );
         (await RunAsync("0.13", "update", "--check")).Output.Should().EndWith("Up to date.\n");
         _github.Requests.Should().HaveCount(2, "--check asks GitHub every time: the user asked (TASK-0252)");
-        File.Exists(_global.Combine("update-check.json")).Should().BeTrue("the fresh answer is kept for the Machine page's daily check");
+        File.Exists(_global.Combine("update-check.json"))
+            .Should()
+            .BeTrue("the fresh answer is kept for the Machine page's daily check");
     }
 
     [Fact]

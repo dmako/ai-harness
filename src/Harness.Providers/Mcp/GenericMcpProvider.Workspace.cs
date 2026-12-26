@@ -53,11 +53,7 @@ public partial class GenericMcpProvider : ISharedProvider
     /// </summary>
     public bool Wake()
     {
-        if (
-            _shared is null
-            || _configuration.Load is null
-            || _factory is not ISharedServerProbe { Shares: true } probe
-        )
+        if (_shared is null || _configuration.Load is null || _factory is not ISharedServerProbe { Shares: true } probe)
         {
             return false;
         }
@@ -298,7 +294,11 @@ public partial class GenericMcpProvider : ISharedProvider
         }
 
         HashSet<string> unneeded = new(StringComparer.Ordinal);
-        if (Volatile.Read(ref _loaded) is { } loaded && ReferenceEquals(loaded.Client, client) && loaded.Solution != solution)
+        if (
+            Volatile.Read(ref _loaded) is { } loaded
+            && ReferenceEquals(loaded.Client, client)
+            && loaded.Solution != solution
+        )
         {
             unneeded.Add(loaded.Value);
         }
@@ -361,7 +361,11 @@ public partial class GenericMcpProvider : ISharedProvider
             return null;
         }
 
-        if (!request.Full && mapping.Paths.Length > 0 && !(request.Changed ?? []).Any(path => Touches(mapping.Paths, path)))
+        if (
+            !request.Full
+            && mapping.Paths.Length > 0
+            && !(request.Changed ?? []).Any(path => Touches(mapping.Paths, path))
+        )
         {
             return new(true, "no solution or project file changed");
         }
@@ -392,11 +396,7 @@ public partial class GenericMcpProvider : ISharedProvider
                 mapping.Tool,
                 McpMapping.Arguments(
                     mapping.Args,
-                    new Dictionary<string, string>(StringComparer.Ordinal)
-                    {
-                        ["root"] = _root,
-                        ["load"] = workspace,
-                    }
+                    new Dictionary<string, string>(StringComparer.Ordinal) { ["root"] = _root, ["load"] = workspace }
                 ),
                 cancellationToken
             );
@@ -444,11 +444,7 @@ public partial class GenericMcpProvider : ISharedProvider
                 mapping.Tool,
                 McpMapping.Arguments(
                     mapping.Args,
-                    new Dictionary<string, string>(StringComparer.Ordinal)
-                    {
-                        ["root"] = _root,
-                        ["load"] = loaded.Value,
-                    }
+                    new Dictionary<string, string>(StringComparer.Ordinal) { ["root"] = _root, ["load"] = loaded.Value }
                 ),
                 cancellationToken
             );
@@ -459,8 +455,7 @@ public partial class GenericMcpProvider : ISharedProvider
             return;
         }
 
-        var current =
-            Workspaces?.Read(Name, _root)
+        var current = Workspaces?.Read(Name, _root)
             ?? new()
             {
                 State = "loaded",
@@ -551,7 +546,8 @@ public partial class GenericMcpProvider : ISharedProvider
         return names.Any(pattern => FileSystemName.MatchesSimpleExpression(pattern, name, ignoreCase: true));
     }
 
-    private static string Described(string solution) => solution.Length is 0 ? "the workspace" : Path.GetFileName(solution);
+    private static string Described(string solution) =>
+        solution.Length is 0 ? "the workspace" : Path.GetFileName(solution);
 
     private static long Elapsed(long started) =>
         (long)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;

@@ -1,5 +1,4 @@
 using System.Net;
-
 using System.Text;
 
 namespace Harness.Ui.Preview;
@@ -39,20 +38,25 @@ internal sealed class PreviewApiHandler : HttpMessageHandler
         }
 
         var key = string.Join('/', segments) + ".json";
-        return Task.FromResult(_answers.TryGetValue(key, out var body)
-            ? new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent(body, Encoding.UTF8, "application/json"),
-            }
-            : new HttpResponseMessage(HttpStatusCode.NotFound));
+        return Task.FromResult(
+            _answers.TryGetValue(key, out var body)
+                ? new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(body, Encoding.UTF8, "application/json"),
+                }
+                : new HttpResponseMessage(HttpStatusCode.NotFound)
+        );
     }
 
     private static Dictionary<string, string> ReadFixtures()
     {
         var assembly = typeof(PreviewApiHandler).Assembly;
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var name in assembly.GetManifestResourceNames()
-                     .Where(name => name.StartsWith(Prefix, StringComparison.Ordinal)))
+        foreach (
+            var name in assembly
+                .GetManifestResourceNames()
+                .Where(name => name.StartsWith(Prefix, StringComparison.Ordinal))
+        )
         {
             using var stream = assembly.GetManifestResourceStream(name)!;
             using var reader = new StreamReader(stream);

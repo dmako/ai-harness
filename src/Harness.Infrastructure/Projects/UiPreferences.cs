@@ -176,7 +176,8 @@ public sealed class UiPreferences(string globalDirectory)
 
     private static List<string> Ids(JsonNode? node) =>
         node is JsonArray list
-            ? [
+            ?
+            [
                 .. list.OfType<JsonValue>()
                     .Select(value => value.TryGetValue<string>(out var id) ? id : "")
                     .Where(id => id.Length > 0)

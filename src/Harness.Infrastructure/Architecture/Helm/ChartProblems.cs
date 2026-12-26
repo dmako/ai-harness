@@ -325,9 +325,8 @@ public sealed partial class ChartProblems(
 
     private static string Line(string[] lines, string dependency)
     {
-        var at = Array.FindIndex(
-            lines,
-            line => Name().Match(line) is { Success: true } match && match.Groups[1].Value == dependency
+        var at = Array.FindIndex(lines, line =>
+            Name().Match(line) is { Success: true } match && match.Groups[1].Value == dependency
         );
         return at < 0 ? "" : ":" + Number(at + 1);
     }

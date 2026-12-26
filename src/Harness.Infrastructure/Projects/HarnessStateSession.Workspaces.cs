@@ -28,8 +28,7 @@ public sealed partial class HarnessStateSession
             );
         }
 
-        var current =
-            members.FirstOrDefault(member => member.Id == _registration.Project.Id)
+        var current = members.FirstOrDefault(member => member.Id == _registration.Project.Id)
             ?? throw new InvalidOperationException("this project is not registered on this machine ('harness sync')");
         return new(current, members);
     }

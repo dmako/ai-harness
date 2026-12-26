@@ -52,8 +52,8 @@ internal sealed record HelmDeclared(HelmDependency Dependency, HelmSource Source
     public HelmDependency Stand(IReadOnlyList<HelmChart> charts, string parent)
     {
         var fitting = Find(charts);
-        var named =
-            fitting ?? charts.FirstOrDefault(chart => chart.Name.Equals(Dependency.Name, StringComparison.Ordinal));
+        var named = fitting
+            ?? charts.FirstOrDefault(chart => chart.Name.Equals(Dependency.Name, StringComparison.Ordinal));
         return Dependency with { Parent = parent, Version = named?.Version, State = State(fitting, named) };
     }
 

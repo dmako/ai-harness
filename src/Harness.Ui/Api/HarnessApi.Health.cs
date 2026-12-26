@@ -21,8 +21,10 @@ public sealed partial class HarnessApi
         }
         using var response = await SendAsync(request, token);
         await EnsureAsync(response, token);
-        return JsonSerializer.Deserialize(await response.Content.ReadAsStringAsync(token), UiJsonContext.Default.HealthReport)
-            ?? throw new HarnessApiException("health: empty answer");
+        return JsonSerializer.Deserialize(
+            await response.Content.ReadAsStringAsync(token),
+            UiJsonContext.Default.HealthReport
+        ) ?? throw new HarnessApiException("health: empty answer");
     }
 
     /// <summary>Runs (or with Preview, shows) a fix; a fix that runs but fails comes back with Ok false.</summary>
@@ -34,6 +36,7 @@ public sealed partial class HarnessApi
             UiJsonContext.Default.FixRequest,
             token
         );
-        return answer.Deserialize(UiJsonContext.Default.FixResult) ?? throw new HarnessApiException("fix: empty answer");
+        return answer.Deserialize(UiJsonContext.Default.FixResult)
+            ?? throw new HarnessApiException("fix: empty answer");
     }
 }

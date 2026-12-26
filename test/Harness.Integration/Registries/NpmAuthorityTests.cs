@@ -433,9 +433,7 @@ public sealed class NpmAuthorityTests : IDisposable
         await ReadsAsync(settings);
 
         // no anchor for another certificate, not even one its key signed
-        (await ProblemAsync(Settings("registry=" + other.Url, line)))
-            .Kind.Should()
-            .Be("tls");
+        (await ProblemAsync(Settings("registry=" + other.Url, line))).Kind.Should().Be("tls");
         (await ProblemAsync(Settings("registry=" + issued.Url, line))).Kind.Should().Be("tls");
         (other.Requests, issued.Requests).Should().Be((0, 0));
 

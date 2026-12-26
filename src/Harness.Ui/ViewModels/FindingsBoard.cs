@@ -10,67 +10,78 @@ namespace Harness.Ui.ViewModels;
 /// <summary>How the page names findings' kinds, their risks and why they matter (app.js SMELL_KIND, SMELL_RISK, SMELL_WHY).</summary>
 public static partial class Findings
 {
-    public static string Kind(string kind) =>
-        kind switch
-        {
-            "layering" => "lower layers referencing higher ones",
-            "deep-import" => "reaching into a feature's internals",
-            "unused" => "not used",
-            "dead-code" => "symbols nothing uses",
-            "duplicate" => "functions written more than once",
-            "template" => "functions following one template",
-            "interface-candidate" => "contracts written once per variant",
-            "repeated-sequence" => "statements written out in several functions",
-            "shared-code" => "code repeated across members",
-            "boundary" => "dependencies your rules forbid",
-            "rule-unclear" => "rules not understood",
-            "stale-knowledge" => "knowledge naming code that is gone",
-            "no-solution" => "in no solution",
-            "test-reference" => "production code referencing tests",
-            "missing-project" => "references to what is not there",
-            "cycle" => "circles",
-            "complexity" => "functions with many paths through them",
-            "side-effect" => "members writing outside their result",
-            "chart-template" => "templates that do not render",
-            "chart-dependency" => "charts whose dependencies are not fixed",
-            "chart-package" => "charts packaged with the whole repository",
-            "chart-credential" => "values that look like plain credentials",
-            "resource-reference" => "references to resources that are not there",
-            "container-resources" => "workloads without resource requests or limits",
-            "container-probe" => "workloads without a readiness probe",
-            "container-image" => "images without a fixed tag",
-            "application-revision" => "applications without a fixed chart version",
-            _ => kind,
-        };
+    /// <summary>Each kind's name, and why it matters where the page says so.</summary>
+    private static readonly Dictionary<string, (string Name, string? Risk)> Kinds = new(StringComparer.Ordinal)
+    {
+        ["layering"] = ("lower layers referencing higher ones", "a lower layer cannot change without a higher one"),
+        ["deep-import"] = ("reaching into a feature's internals", "a change inside a feature breaks what imports it"),
+        ["unused"] = ("not used", "code to read and keep that nothing needs"),
+        ["dead-code"] = ("symbols nothing uses", "code to read and keep that nothing calls"),
+        ["duplicate"] = ("functions written more than once", "a fix in one copy misses the others"),
+        ["template"] = ("functions following one template", "the same steps maintained in several places"),
+        ["interface-candidate"] = (
+            "contracts written once per variant",
+            "each new variant means editing every place that chooses"
+        ),
+        ["repeated-sequence"] = (
+            "statements written out in several functions",
+            "a change to the steps must be made in each"
+        ),
+        ["shared-code"] = ("code repeated across members", "a fix in one member's copy misses the others"),
+        ["boundary"] = ("dependencies your rules forbid", "it breaks a rule recorded as knowledge"),
+        ["rule-unclear"] = ("rules not understood", null),
+        ["stale-knowledge"] = ("knowledge naming code that is gone", null),
+        ["no-solution"] = ("in no solution", null),
+        ["test-reference"] = ("production code referencing tests", null),
+        ["missing-project"] = ("references to what is not there", null),
+        ["cycle"] = ("circles", null),
+        ["complexity"] = (
+            "functions with many paths through them",
+            "hard to understand and test: bugs hide in the paths"
+        ),
+        ["side-effect"] = (
+            "members writing outside their result",
+            "a caller or test has to know what else a call changes"
+        ),
+        ["chart-template"] = ("templates that do not render", "Helm refuses the whole chart"),
+        ["chart-dependency"] = (
+            "charts whose dependencies are not fixed",
+            "the same commit can deploy something else tomorrow"
+        ),
+        ["chart-package"] = (
+            "charts packaged with the whole repository",
+            "tools' folders and ignored files get published"
+        ),
+        ["chart-credential"] = (
+            "values that look like plain credentials",
+            "whoever can read the repository can use it"
+        ),
+        ["resource-reference"] = (
+            "references to resources that are not there",
+            "it breaks in the cluster, not when it is deployed"
+        ),
+        ["container-resources"] = (
+            "workloads without resource requests or limits",
+            "one container can starve the others on its node"
+        ),
+        ["container-probe"] = ("workloads without a readiness probe", "requests reach pods that are not ready"),
+        ["container-image"] = ("images without a fixed tag", "nobody can say which version runs"),
+        ["application-revision"] = (
+            "applications without a fixed chart version",
+            "a new release reaches the cluster without a commit"
+        ),
+    };
 
-    public static string? Risk(string kind) =>
-        kind switch
-        {
-            "layering" => "a lower layer cannot change without a higher one",
-            "deep-import" => "a change inside a feature breaks what imports it",
-            "unused" => "code to read and keep that nothing needs",
-            "dead-code" => "code to read and keep that nothing calls",
-            "duplicate" => "a fix in one copy misses the others",
-            "template" => "the same steps maintained in several places",
-            "interface-candidate" => "each new variant means editing every place that chooses",
-            "repeated-sequence" => "a change to the steps must be made in each",
-            "shared-code" => "a fix in one member's copy misses the others",
-            "boundary" => "it breaks a rule recorded as knowledge",
-            "complexity" => "hard to understand and test: bugs hide in the paths",
-            "side-effect" => "a caller or test has to know what else a call changes",
-            "chart-template" => "Helm refuses the whole chart",
-            "chart-dependency" => "the same commit can deploy something else tomorrow",
-            "chart-package" => "tools' folders and ignored files get published",
-            "chart-credential" => "whoever can read the repository can use it",
-            "resource-reference" => "it breaks in the cluster, not when it is deployed",
-            "container-resources" => "one container can starve the others on its node",
-            "container-probe" => "requests reach pods that are not ready",
-            "container-image" => "nobody can say which version runs",
-            "application-revision" => "a new release reaches the cluster without a commit",
-            _ => null,
-        };
+    public static string Kind(string kind) => Kinds.TryGetValue(kind, out var known) ? known.Name : kind;
 
-    public static readonly IReadOnlyList<(string Level, string Label)> Levels = [("problem", "problems"), ("warn", "warnings"), ("info", "notes")];
+    public static string? Risk(string kind) => Kinds.TryGetValue(kind, out var known) ? known.Risk : null;
+
+    public static readonly IReadOnlyList<(string Level, string Label)> Levels =
+    [
+        ("problem", "problems"),
+        ("warn", "warnings"),
+        ("info", "notes"),
+    ];
 
     public static int Rank(string level) =>
         level switch
@@ -103,7 +114,11 @@ public static partial class Findings
     [GeneratedRegex(@"^\d.*?\(([^,)]+)", RegexOptions.None, 1000)]
     private static partial Regex InnerName();
 
-    [GeneratedRegex(@": | (?:has|is|are|repeats|follows|and \d+ more|written|takes|reach(?:es)?) ", RegexOptions.None, 1000)]
+    [GeneratedRegex(
+        @": | (?:has|is|are|repeats|follows|and \d+ more|written|takes|reach(?:es)?) ",
+        RegexOptions.None,
+        1000
+    )]
     private static partial Regex SubjectEnd();
 
     [GeneratedRegex("^(Functions?|Types?) ", RegexOptions.None, 1000)]
@@ -181,9 +196,9 @@ public sealed record FindingRow(Finding Finding, bool InGroup)
     public bool HasRule => RuleLine is not null;
     public bool HasEvidence => Finding.Evidence.Count > 0;
     public string EvidenceHead => $"Evidence ({Finding.Evidence.Count})";
-    public IReadOnlyList<string> EvidencePlaces =>
-        EvidenceText.Places(Finding.Evidence);
-    public bool CanCompare => Finding.Kind is "duplicate" or "template" or "repeated-sequence" or "shared-code"
+    public IReadOnlyList<string> EvidencePlaces => EvidenceText.Places(Finding.Evidence);
+    public bool CanCompare =>
+        Finding.Kind is "duplicate" or "template" or "repeated-sequence" or "shared-code"
         && Finding.Evidence.Count >= 2;
     public bool CanCompareThree => CanCompare && Finding.Evidence.Count >= 3;
 
@@ -208,8 +223,10 @@ public sealed record FindingRow(Finding Finding, bool InGroup)
         Finding.Mark switch
         {
             { State: "review" } m => $"Back for review: {m.ReviewReason}. It was marked by design: {m.Reason}",
-            { State: "by_design" } m => $"By design: {m.Reason}" + (m.ProposedBy is { Length: > 0 } by ? $" (proposed by {by})" : ""),
-            { State: "task" } m => $"Task {m.TaskId}" + (Finding.Status is "gone" ? ": the finding is gone, resolved." : "."),
+            { State: "by_design" } m => $"By design: {m.Reason}"
+                + (m.ProposedBy is { Length: > 0 } by ? $" (proposed by {by})" : ""),
+            { State: "task" } m => $"Task {m.TaskId}"
+                + (Finding.Status is "gone" ? ": the finding is gone, resolved." : "."),
             _ => null,
         };
 
@@ -318,6 +335,7 @@ public sealed partial class FindingGroup : ObservableObject
 
         string Label((string Level, string Label) l) => $"{findings.Count(f => f.Level == l.Level)} {l.Label}";
     }
+
     public string Level => Findings.Levels.First(l => _all.Any(f => f.Level == l.Level) || l.Level is "info").Level;
     public string Icon => Findings.Icon(Level);
     public bool IsProblem => Level is "problem";
@@ -362,7 +380,9 @@ public sealed partial class FindingGroup : ObservableObject
 
     private void Draw()
     {
-        var rows = _all.Where(f => _levels.Contains(f.Level)).Select(f => new FindingRow(f, IsGroup && SameFix is not null)).ToArray();
+        var rows = _all.Where(f => _levels.Contains(f.Level))
+            .Select(f => new FindingRow(f, IsGroup && SameFix is not null))
+            .ToArray();
         var shown = IsGroup ? rows.Take(8) : rows;
         Lists.Sync(Shown, shown);
         Lists.Sync(More, IsGroup ? rows.Skip(8) : []);
@@ -454,7 +474,17 @@ public sealed partial class FindingsBoard(
             (g, k) => g.Update(k.Findings)
         );
         Lists.Sync(Gone, _list.Where(x => x.Status is "gone"));
-        foreach (var name in new[] { nameof(HasGone), nameof(GoneHead), nameof(HasMarked), nameof(MarkedLabel), nameof(HasFindings), nameof(HasSnapshot) })
+        foreach (
+            var name in new[]
+            {
+                nameof(HasGone),
+                nameof(GoneHead),
+                nameof(HasMarked),
+                nameof(MarkedLabel),
+                nameof(HasFindings),
+                nameof(HasSnapshot),
+            }
+        )
         {
             OnPropertyChanged(name);
         }
@@ -493,7 +523,8 @@ public sealed partial class FindingsBoard(
         {
             Title = "Make it a task?",
             Sub = row.Finding.Title,
-            Message = "An ARCH task in this project with the finding's why, what could help and its evidence; the finding links to it and shows resolved once it is gone. It lives in harness, not in a backlog file.",
+            Message =
+                "An ARCH task in this project with the finding's why, what could help and its evidence; the finding links to it and shows resolved once it is gone. It lives in harness, not in a backlog file.",
             AcceptLabel = "Make a task",
         };
         if (await services.Dialogs.ConfirmAsync(confirm))
@@ -534,7 +565,9 @@ public sealed partial class FindingsBoard(
         var level = rule.Scope is { } s && MemoryTypes.IsLevel(s) ? s : null;
         try
         {
-            var memory = (await services.Api.MemoryAsync(knowledge.ProjectId, rule.Memory!, level, CancellationToken.None)).Memory;
+            var memory = (
+                await services.Api.MemoryAsync(knowledge.ProjectId, rule.Memory!, level, CancellationToken.None)
+            ).Memory;
             await (correct ? knowledge.CorrectAsync(memory) : knowledge.RetireAsync(memory));
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
@@ -583,7 +616,12 @@ public sealed partial class FindingTaskDialog : FormDialog<bool>
     private readonly FindingPost _post;
     private readonly Finding _finding;
 
-    public FindingTaskDialog(UiServices services, FindingPost post, Finding finding, IReadOnlyList<MemberChoice> members)
+    public FindingTaskDialog(
+        UiServices services,
+        FindingPost post,
+        Finding finding,
+        IReadOnlyList<MemberChoice> members
+    )
     {
         _services = services;
         _post = post;

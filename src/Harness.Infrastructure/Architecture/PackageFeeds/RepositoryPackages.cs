@@ -186,9 +186,8 @@ public static class RepositoryPackages
         var others = new[] { PackageEcosystem.NuGet, PackageEcosystem.Npm };
         if (
             ecosystem != PackageEcosystem.Pub.Name
-            && Array.Exists(
-                others,
-                other => Uses(inventory, other, package).Any(use => use.Package.Source is PackageSources.Registry)
+            && Array.Exists(others, other =>
+                Uses(inventory, other, package).Any(use => use.Package.Source is PackageSources.Registry)
             )
         )
         {
@@ -221,9 +220,8 @@ public static class RepositoryPackages
             .Where(use => Named(use.Package.Name) || Named(use.Package.Alias))
             .ToArray();
         if (
-            Array.Exists(
-                uses,
-                use => use.Package is { Source: PackageSources.Registry, Version: not null } && Named(use.Package.Name)
+            Array.Exists(uses, use =>
+                use.Package is { Source: PackageSources.Registry, Version: not null } && Named(use.Package.Name)
             )
         )
         {

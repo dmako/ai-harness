@@ -31,8 +31,7 @@ public sealed partial class HarnessApi
             string.Create(
                 CultureInfo.InvariantCulture,
                 $"api/activity?days={days}&limit={limit}&utc_offset={(int)TimeZoneInfo.Local.GetUtcOffset(DateTimeOffset.UtcNow).TotalMinutes}"
-            )
-                + (projectId is null ? "" : "&project=" + Uri.EscapeDataString(projectId)),
+            ) + (projectId is null ? "" : "&project=" + Uri.EscapeDataString(projectId)),
             UiJsonContext.Default.ActivityFeed,
             token
         );

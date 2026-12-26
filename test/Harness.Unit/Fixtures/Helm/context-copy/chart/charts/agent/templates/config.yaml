@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-agent
+data:
+  agent.yaml: |-
+    {{- include "agent.config" . | nindent 4 }}
+  values.yaml: |-
+    {{- toYaml (omit .Values "global") | nindent 4 }}

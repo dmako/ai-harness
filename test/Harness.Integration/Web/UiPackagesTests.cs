@@ -526,18 +526,17 @@ public sealed class UiPackagesTests
         problem.Fix.Should().Contain("trust store");
     }
 
-    private static string NuGetConfig(string location) =>
-        $"""
-            <?xml version="1.0" encoding="utf-8"?>
-            <configuration>
-              <packageSources>
-                <clear />
-                <add key="feed" value="{location}" />
-              </packageSources>
-              <packageSourceMapping>
-                <clear />
-                <packageSource key="feed"><package pattern="*" /></packageSource>
-              </packageSourceMapping>
-            </configuration>
-            """;
+    private static string NuGetConfig(string location) => $"""
+        <?xml version="1.0" encoding="utf-8"?>
+        <configuration>
+          <packageSources>
+            <clear />
+            <add key="feed" value="{location}" />
+          </packageSources>
+          <packageSourceMapping>
+            <clear />
+            <packageSource key="feed"><package pattern="*" /></packageSource>
+          </packageSourceMapping>
+        </configuration>
+        """;
 }

@@ -24,8 +24,7 @@ public sealed class KnowledgeLevels(string globalConfigurationPath, MachineRegis
         JsonObject file;
         try
         {
-            file =
-                JsonNode.Parse(File.ReadAllText(path, StrictUtf8))?.AsObject()
+            file = JsonNode.Parse(File.ReadAllText(path, StrictUtf8))?.AsObject()
                 ?? throw new InvalidDataException("Workspace list is null.");
         }
         catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
@@ -66,8 +65,7 @@ public sealed class KnowledgeLevels(string globalConfigurationPath, MachineRegis
             throw new ArgumentException($"{scope} is not a workspace or user scope");
         }
 
-        var workspace =
-            workspaces.FirstOrDefault(workspace => workspace.Name == scope.Value)
+        var workspace = workspaces.FirstOrDefault(workspace => workspace.Name == scope.Value)
             ?? throw new InvalidOperationException($"workspace \"{scope.Value}\": no such workspace");
         // Workspace IDs are filenames, never paths supplied by a corrupt machine file.
         if (workspace.Id.Length is 0 || workspace.Id.IndexOfAny(['/', '\\', ':']) >= 0 || workspace.Id is "." or "..")
@@ -87,8 +85,7 @@ public sealed class KnowledgeLevels(string globalConfigurationPath, MachineRegis
     {
         if (scope.Kind is "workspace")
         {
-            var workspace =
-                workspaces.FirstOrDefault(workspace => workspace.Name == scope.Value)
+            var workspace = workspaces.FirstOrDefault(workspace => workspace.Name == scope.Value)
                 ?? throw new InvalidOperationException(
                     $"workspace \"{scope.Value}\": no such workspace ('harness workspace list')"
                 );
@@ -177,8 +174,7 @@ public sealed class KnowledgeLevels(string globalConfigurationPath, MachineRegis
             .ToArray();
         if (workspaceName is not null)
         {
-            var workspace =
-                workspaces.FirstOrDefault(workspace => workspace.Name == workspaceName)
+            var workspace = workspaces.FirstOrDefault(workspace => workspace.Name == workspaceName)
                 ?? throw new InvalidOperationException($"no workspace \"{workspaceName}\"");
             return projects
                 .Where(project =>

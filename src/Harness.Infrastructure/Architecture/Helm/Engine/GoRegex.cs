@@ -534,37 +534,39 @@ internal sealed class GoRegexParser(string pattern)
 
         _at++;
         var rest = pattern.AsSpan(_at);
-        if (rest.StartsWith("P<") || (rest.StartsWith("<") && !rest.StartsWith("<=") && !rest.StartsWith("<!")))
+        return rest.StartsWith("P<") || (rest.StartsWith("<") && !rest.StartsWith("<=") && !rest.StartsWith("<!"))
+            ? NamedCapture(before)
+            : Flagged(before);
+    }
+
+    /// <summary>(?P&lt;name&gt;...) or (?&lt;name&gt;...), from after the question mark.</summary>
+    private Part NamedCapture(Modes before)
+    {
+        var start = _at + (pattern[_at] is 'P' ? 2 : 1);
+        var end = pattern.IndexOf('>', start, StringComparison.Ordinal);
+        var name = end < 0 ? "" : pattern[start..end];
+        if (name.Length is 0 || !name.All(letter => char.IsAsciiLetterOrDigit(letter) || letter is '_'))
         {
-            var start = _at + (rest[0] is 'P' ? 2 : 1);
-            var end = pattern.IndexOf('>', start, StringComparison.Ordinal);
-            var name = end < 0 ? "" : pattern[start..end];
-            if (name.Length is 0 || !name.All(letter => char.IsAsciiLetterOrDigit(letter) || letter is '_'))
-            {
-                throw Bad("invalid named capture");
-            }
-
-            if (Names.Contains(name))
-            {
-                throw Bad("duplicate capture group name");
-            }
-
-            Names.Add(name);
-            _at = end + 1;
-            return Close("(", before);
+            throw Bad("invalid named capture");
         }
 
+        if (Names.Contains(name))
+        {
+            throw Bad("duplicate capture group name");
+        }
+
+        Names.Add(name);
+        _at = end + 1;
+        return Close("(", before);
+    }
+
+    /// <summary>(?i) or (?i:...), from after the question mark; null for one that only sets flags.</summary>
+    private Part? Flagged(Modes before)
+    {
         var (negative, any) = (false, false);
         for (; _at < pattern.Length; _at++)
         {
-            var flag = pattern[_at] switch
-            {
-                'i' => Modes.Case,
-                'm' => Modes.Lines,
-                's' => Modes.Dot,
-                'U' => Modes.Lazy,
-                _ => Modes.None,
-            };
+            var flag = Flag(pattern[_at]);
             if (flag is not Modes.None)
             {
                 any = true;
@@ -590,6 +592,16 @@ internal sealed class GoRegexParser(string pattern)
 
         throw Bad("invalid or unsupported Perl syntax");
     }
+
+    private static Modes Flag(char letter) =>
+        letter switch
+        {
+            'i' => Modes.Case,
+            'm' => Modes.Lines,
+            's' => Modes.Dot,
+            'U' => Modes.Lazy,
+            _ => Modes.None,
+        };
 
     private Part Close(string open, Modes before)
     {

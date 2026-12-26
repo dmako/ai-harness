@@ -31,8 +31,7 @@ public sealed partial class WorkspaceEvidenceReader
 
     public async Task<ProjectStackSummary> ProjectStackAsync(string id, CancellationToken token)
     {
-        var member =
-            members.FirstOrDefault(member => member.Id == id)
+        var member = members.FirstOrDefault(member => member.Id == id)
             ?? throw new ArgumentException("project is not a workspace member");
         var current = await StackAsync(member, token).ConfigureAwait(false);
         return new(

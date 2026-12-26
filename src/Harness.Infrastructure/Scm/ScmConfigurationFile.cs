@@ -239,8 +239,7 @@ public sealed class ScmConfigurationFile : IScmConfiguration
                         return;
                     }
 
-                    var record =
-                        records.FirstOrDefault(entry => Same(entry.Name, name.Trim()))
+                    var record = records.FirstOrDefault(entry => Same(entry.Name, name.Trim()))
                         ?? throw new ScmConfigurationException(
                             $"No SCM is named '{name.Trim()}' (configured: "
                                 + (records.Count is 0 ? "none" : string.Join(", ", records.Select(entry => entry.Name)))
@@ -280,8 +279,7 @@ public sealed class ScmConfigurationFile : IScmConfiguration
 
     public ScmConnection Resolve(string name)
     {
-        var record =
-            Load().FirstOrDefault(entry => Same(entry.Name, name))
+        var record = Load().FirstOrDefault(entry => Same(entry.Name, name))
             ?? throw new ScmConfigurationException($"No SCM is named '{name}'.");
         var token = Token(record); // throws, naming the fix, when a stored token cannot be decrypted
         if (token is { Length: > 0 })

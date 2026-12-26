@@ -24,8 +24,7 @@ public sealed record ProviderWorkspaceView(string Provider, string State, string
     /// <summary>What the server says to do about its verdict (restore-needed, build-needed), as the check's fix.</summary>
     public string? Hint { get; init; }
 
-    public HealthCheck Health() =>
-        new(Check, Level, Provider + ": " + Detail, State is "failed" ? Retry : Hint);
+    public HealthCheck Health() => new(Check, Level, Provider + ": " + Detail, State is "failed" ? Retry : Hint);
 
     /// <summary>
     /// The level of a server's verdict on a loaded workspace (TASK-0260): one that needs a restore or a build answers
@@ -110,7 +109,11 @@ public static class ProviderWorkspaceState
     }
 
     /// <summary>The view of what was recorded; <paramref name="alive"/> says whether its server still runs.</summary>
-    public static ProviderWorkspaceView Describe(string provider, ProviderWorkspace? recorded, Func<ProviderWorkspace, bool> alive)
+    public static ProviderWorkspaceView Describe(
+        string provider,
+        ProviderWorkspace? recorded,
+        Func<ProviderWorkspace, bool> alive
+    )
     {
         ArgumentNullException.ThrowIfNull(alive);
         if (recorded is null || !alive(recorded))
@@ -142,7 +145,12 @@ public static class ProviderWorkspaceState
             {
                 Recorded = recorded,
             },
-            "failed" => new(provider, "failed", "warn", "loading " + solution + " failed" + took + ": " + recorded.Detail)
+            "failed" => new(
+                provider,
+                "failed",
+                "warn",
+                "loading " + solution + " failed" + took + ": " + recorded.Detail
+            )
             {
                 Recorded = recorded,
             },
@@ -217,6 +225,5 @@ public static class ProviderWorkspaceState
     private static string Join(string first, params string[] rest) =>
         string.Join(", ", new[] { first }.Concat(rest.Where(part => part.Length > 0)));
 
-    private static string Seconds(long ms) =>
-        (ms / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " s";
+    private static string Seconds(long ms) => (ms / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " s";
 }

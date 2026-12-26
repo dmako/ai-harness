@@ -60,17 +60,14 @@ public sealed class PackageMetadataCache(string directory)
         );
 
     public CachedService? Service(string source) =>
-        Read(
-            Path.Combine(SourceDirectory(source), "service.json"),
-            node => new CachedService(
-                Time(node),
-                Text(node, "base"),
-                Text(node, "vulnerabilities"),
-                Text(node, "search"),
-                Text(node, "registrations"),
-                node.ContainsKey("search")
-            )
-        );
+        Read(Path.Combine(SourceDirectory(source), "service.json"), node => new CachedService(
+            Time(node),
+            Text(node, "base"),
+            Text(node, "vulnerabilities"),
+            Text(node, "search"),
+            Text(node, "registrations"),
+            node.ContainsKey("search")
+        ));
 
     public void SaveService(string source, CachedService service)
     {
@@ -141,16 +138,13 @@ public sealed class PackageMetadataCache(string directory)
         Path.Combine(SourceDirectory(source), SafeName(kind), SafeName(name.ToLowerInvariant()) + ".json");
 
     public CachedVersions? Versions(string source, string id) =>
-        Read(
-            VersionsPath(source, id),
-            node => new CachedVersions(
-                Time(node),
-                node["found"]?.GetValue<bool>() ?? false,
-                node["versions"] is JsonArray versions
-                    ? versions.Select(version => version?.GetValue<string>() ?? "").Where(v => v.Length > 0).ToArray()
-                    : []
-            )
-        );
+        Read(VersionsPath(source, id), node => new CachedVersions(
+            Time(node),
+            node["found"]?.GetValue<bool>() ?? false,
+            node["versions"] is JsonArray versions
+                ? versions.Select(version => version?.GetValue<string>() ?? "").Where(v => v.Length > 0).ToArray()
+                : []
+        ));
 
     public void SaveVersions(string source, string id, CachedVersions versions)
     {
@@ -167,22 +161,15 @@ public sealed class PackageMetadataCache(string directory)
     }
 
     public CachedVulnerabilities? Vulnerabilities(string source) =>
-        Read(
-            Path.Combine(SourceDirectory(source), "vulnerabilities", "index.json"),
-            node => new CachedVulnerabilities(
-                Time(node),
-                node["pages"] is JsonArray pages
-                    ? pages
-                        .OfType<JsonObject>()
-                        .Select(page => new VulnerabilityPage(
-                            Text(page, "name"),
-                            Text(page, "url"),
-                            Text(page, "updated")
-                        ))
-                        .ToArray()
-                    : []
-            )
-        );
+        Read(Path.Combine(SourceDirectory(source), "vulnerabilities", "index.json"), node => new CachedVulnerabilities(
+            Time(node),
+            node["pages"] is JsonArray pages
+                ? pages
+                    .OfType<JsonObject>()
+                    .Select(page => new VulnerabilityPage(Text(page, "name"), Text(page, "url"), Text(page, "updated")))
+                    .ToArray()
+                : []
+        ));
 
     public void SaveVulnerabilities(string source, CachedVulnerabilities index)
     {

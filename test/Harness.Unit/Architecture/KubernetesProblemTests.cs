@@ -17,13 +17,12 @@ public sealed class KubernetesProblemTests
         string kind = "Deployment",
         string spec = "",
         string about = ""
-    ) =>
-        $$"""
-            apiVersion: apps/v1
-            kind: {{kind}}
-            metadata: { name: web{{about}} }
-            spec: {template: {metadata: {labels: {app: web} }, spec: { {{spec}} containers: [{{containers}}]} } }
-            """;
+    ) => $$"""
+        apiVersion: apps/v1
+        kind: {{kind}}
+        metadata: { name: web{{about}} }
+        spec: {template: {metadata: {labels: {app: web} }, spec: { {{spec}} containers: [{{containers}}]} } }
+        """;
 
     private const string Service = """
         apiVersion: v1

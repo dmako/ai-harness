@@ -1,11 +1,13 @@
+using System.Security;
 using Harness.Infrastructure.Configuration;
 
 namespace Harness.Infrastructure.Architecture.PackageFeeds;
 
 /// <summary>
 /// Why a package source could not be read and how to fix it (TASK-0292), the one wording harness doctor, harness ui
-/// and package_api show. Kind is tls (its certificate or the handshake was refused), unreachable, unauthorized or
-/// invalid (it does not speak the ecosystem's protocol). No text holds a credential: a URL is shown without its user,
+/// and package_api show. Kind is tls (its certificate or the handshake was refused), unreachable, unauthorized,
+/// invalid (it does not speak the ecosystem's protocol) or mapping (no source failed: NuGet's package source mapping
+/// gives packages none, TASK-0316). No text holds a credential: a URL is shown without its user,
 /// its query and a token in its path.
 /// </summary>
 public sealed record PackageSourceProblem(string Source, string Location, string Kind, string Detail)
@@ -16,8 +18,13 @@ public sealed record PackageSourceProblem(string Source, string Location, string
     /// <summary>What to do about it.</summary>
     public required string Fix { get; init; }
 
+    private const string MappingKind = "mapping";
+
+    /// <summary>Whether this is about package source mapping rather than a source that could not be read.</summary>
+    public bool IsMapping => Kind is MappingKind;
+
     /// <summary>The kind with its detail: "unreachable, feed.test:443 refused the connection".</summary>
-    public string Reason => ReasonOf(Kind, Detail);
+    public string Reason => IsMapping ? Detail : ReasonOf(Kind, Detail);
 
     /// <summary>The source with the reason, in one line.</summary>
     public string Text => Label + ": " + Reason;
@@ -62,6 +69,99 @@ public sealed record PackageSourceProblem(string Source, string Location, string
                     + disable,
             },
         };
+    }
+
+    /// <summary>
+    /// The packages of <paramref name="ids"/> that package source mapping leaves without a source (dotnet restore fails
+    /// for them with NU1100), in one problem; null when there are none, or no source is enabled at all. Without any id,
+    /// it is a problem when the mapping names no enabled source.
+    /// </summary>
+    internal static PackageSourceProblem? Unmapped(NuGetSettings settings, IEnumerable<string> ids)
+    {
+        var enabled = settings.Sources.Where(source => source.Enabled).ToArray();
+        if (settings.Mapping.Count is 0 || enabled.Length is 0)
+        {
+            return null;
+        }
+
+        var packages = ids.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+        var lost = packages.Where(id => settings.SourcesFor(id).Count is 0).ToArray();
+        var everything = packages.Length is 0 && !enabled.Any(source => settings.Mapping.ContainsKey(source.Key));
+        if (lost.Length is 0 && !everything)
+        {
+            return null;
+        }
+
+        var absent = (everything ? settings.Mapping.Keys : lost.SelectMany(id => settings.MappedKeys(id)))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .Select(key =>
+                (
+                    Key: Shown(key),
+                    Disabled: settings.Sources.Any(source => source.Key.Equals(key, StringComparison.OrdinalIgnoreCase))
+                )
+            )
+            .ToArray();
+        var label = lost.Length switch
+        {
+            0 => "No package has a source",
+            1 => "1 package has no source",
+            _ => $"{lost.Length} packages have no source",
+        };
+        var files = string.Join(", ", settings.MappingFiles);
+        var reason =
+            $"package source mapping in {files} gives {Named(lost)} no source"
+            + (
+                absent.Length is 0
+                    ? "; no pattern there matches"
+                    : "; it names "
+                        + string.Join(
+                            ", ",
+                            absent.Select(one => one.Key + (one.Disabled ? " (disabled)" : " (not a source here)"))
+                        )
+            );
+        return new(label, MappingKind + ": " + files, MappingKind, reason)
+        {
+            Label = label,
+            Fix =
+                MappingFix(settings, enabled)
+                + string.Concat(
+                    absent
+                        .Where(one => one.Disabled)
+                        .Select(one => $"; or enable it: dotnet nuget enable source {Quote(one.Key)}")
+                ),
+        };
+    }
+
+    /// <summary>The first three ids, and how many more there are.</summary>
+    private static string Named(string[] ids) =>
+        ids.Length switch
+        {
+            0 => "any package",
+            <= 3 => string.Join(", ", ids),
+            _ => $"{string.Join(", ", ids.Take(3))} and {ids.Length - 3} more",
+        };
+
+    /// <summary>
+    /// Map the packages to a source where the repository's own nuget.config has the mapping; else clear the mapping
+    /// another file brings, or map them there.
+    /// </summary>
+    private static string MappingFix(NuGetSettings settings, NuGetSource[] enabled)
+    {
+        var keys = string.Join(", ", enabled.Select(source => Shown(source.Key)));
+        var first = enabled.FirstOrDefault(PackageMetadata.Http) ?? enabled[0];
+        var key = SecurityElement.Escape(Shown(first.Key));
+        var entry = $"<packageSource key=\"{key}\"><package pattern=\"*\" /></packageSource>";
+        var own = settings.Files.FirstOrDefault(file =>
+            string.Equals(Path.GetDirectoryName(file), settings.Folder, StringComparison.OrdinalIgnoreCase)
+        );
+        return own is not null && settings.MappingFiles.Contains(own)
+            ? $"in {own}, map the packages to one of the sources ({keys}), for example inside <packageSourceMapping>: "
+                + entry
+            : "add <packageSourceMapping><clear /></packageSourceMapping> to "
+                + (own ?? "a nuget.config in " + settings.Folder)
+                + $", or map the packages to one of the sources ({keys}) there: <packageSourceMapping>{entry}"
+                + "</packageSourceMapping>";
     }
 
     /// <summary>An npm registry's failed request.</summary>

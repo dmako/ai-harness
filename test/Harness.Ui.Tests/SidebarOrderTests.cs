@@ -57,7 +57,13 @@ public sealed class SidebarOrderTests
             Publish();
         }
 
-        private static JsonObject Empty() => new() { ["workspaces"] = new JsonArray(), ["projects"] = new JsonArray(), ["members"] = new JsonObject() };
+        private static JsonObject Empty() =>
+            new()
+            {
+                ["workspaces"] = new JsonArray(),
+                ["projects"] = new JsonArray(),
+                ["members"] = new JsonObject(),
+            };
 
         private void Publish()
         {
@@ -123,27 +129,37 @@ public sealed class SidebarOrderTests
         }
     }
 
-    private static Task<(Window Window, FixtureApi Api, MainViewModel Model)> OpenAsync(Machine machine, int width = 1280) =>
-        Ui.OpenMainAsync(width, 900, api: machine.Api, address: "#/");
+    private static Task<(Window Window, FixtureApi Api, MainViewModel Model)> OpenAsync(
+        Machine machine,
+        int width = 1280
+    ) => Ui.OpenMainAsync(width, 900, api: machine.Api, address: "#/");
 
     private static Sidebar Bar(Window window) => window.GetVisualDescendants().OfType<Sidebar>().Single();
 
     private static string[] WorkspaceTitles(MainViewModel model) => [.. model.Workspaces.Select(w => w.Title)];
 
-    private static string[] Members(MainViewModel model, string title) => [.. model.Workspaces.Single(w => w.Title == title).Members.Select(p => p.Name)];
+    private static string[] Members(MainViewModel model, string title) =>
+        [.. model.Workspaces.Single(w => w.Title == title).Members.Select(p => p.Name)];
 
     private static string[] Outside(MainViewModel model) => [.. model.Outside.Select(p => p.Name)];
 
     private static StackPanel Block(Window window, string title) =>
-        Bar(window).GetVisualDescendants().OfType<StackPanel>().First(p => p.Classes.Contains("wsblock") && p.DataContext is NavWorkspace w && w.Title == title);
+        Bar(window)
+            .GetVisualDescendants()
+            .OfType<StackPanel>()
+            .First(p => p.Classes.Contains("wsblock") && p.DataContext is NavWorkspace w && w.Title == title);
 
     private static AppLink Header(Window window, string title) =>
         Block(window, title).GetVisualDescendants().OfType<AppLink>().First(l => l.Classes.Contains("ws"));
 
     private static AppLink Project(Window window, string name) =>
-        Bar(window).GetVisualDescendants().OfType<AppLink>().First(l => l.DataContext is NavProject p && p.Name == name && l.IsEffectivelyVisible);
+        Bar(window)
+            .GetVisualDescendants()
+            .OfType<AppLink>()
+            .First(l => l.DataContext is NavProject p && p.Name == name && l.IsEffectivelyVisible);
 
-    private static Point Top(Control control, Window window) => control.TranslatePoint(new Point(control.Bounds.Width / 2, 3), window)!.Value;
+    private static Point Top(Control control, Window window) =>
+        control.TranslatePoint(new Point(control.Bounds.Width / 2, 3), window)!.Value;
 
     private static Point Center(Control control, Window window) =>
         control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
@@ -168,280 +184,324 @@ public sealed class SidebarOrderTests
         [.. Bar(window).GetVisualDescendants().OfType<Control>().Where(c => c.Classes.Contains("droptarget"))];
 
     [Fact]
-    public Task WithNoStoredOrderTheSidebarIsByNameAndAStoredOrderWinsWithNewItemsLast() => Ui.RunAsync(async () =>
-    {
-        var (window, _, model) = await OpenAsync(new Machine());
-        WorkspaceTitles(model).Should().Equal("Alpha", "Beta");
-        Members(model, "Alpha").Should().Equal("Apple", "Banana", "Cherry");
-        Outside(model).Should().Equal("Elder", "Fig");
-        Bar(window).FindControl<Button>("SortByName")!.IsVisible.Should().BeFalse("there is no order to forget");
-        window.Close();
-
-        var order = new JsonObject
+    public Task WithNoStoredOrderTheSidebarIsByNameAndAStoredOrderWinsWithNewItemsLast() =>
+        Ui.RunAsync(async () =>
         {
-            ["workspaces"] = new JsonArray("ws_b"),
-            ["projects"] = new JsonArray("p6"),
-            ["members"] = new JsonObject { ["ws_a"] = new JsonArray("p3") },
-        };
-        var machine = new Machine(order);
-        (window, _, model) = await OpenAsync(machine);
-        WorkspaceTitles(model).Should().Equal("Beta", "Alpha");
-        Members(model, "Alpha").Should().Equal("Cherry", "Apple", "Banana");
-        Outside(model).Should().Equal("Fig", "Elder");
+            var (window, _, model) = await OpenAsync(new Machine());
+            WorkspaceTitles(model).Should().Equal("Alpha", "Beta");
+            Members(model, "Alpha").Should().Equal("Apple", "Banana", "Cherry");
+            Outside(model).Should().Equal("Elder", "Fig");
+            Bar(window).FindControl<Button>("SortByName")!.IsVisible.Should().BeFalse("there is no order to forget");
+            window.Close();
 
-        // Sort by name forgets it
-        var sort = Bar(window).FindControl<Button>("SortByName")!;
-        sort.IsEffectivelyVisible.Should().BeTrue();
-        sort.Command!.Execute(null);
-        await Ui.UntilAsync(() => !model.HasOrder);
-        machine.Api.Posts.Should().ContainSingle().Which.Should().Match<(string Path, string Body, string?, string?)>(p => p.Path == "/api/sidebar" && p.Body == """{"clear":true}""");
-        WorkspaceTitles(model).Should().Equal("Alpha", "Beta");
-        Members(model, "Alpha").Should().Equal("Apple", "Banana", "Cherry");
-        Outside(model).Should().Equal("Elder", "Fig");
-        window.Close();
-    });
+            var order = new JsonObject
+            {
+                ["workspaces"] = new JsonArray("ws_b"),
+                ["projects"] = new JsonArray("p6"),
+                ["members"] = new JsonObject { ["ws_a"] = new JsonArray("p3") },
+            };
+            var machine = new Machine(order);
+            (window, _, model) = await OpenAsync(machine);
+            WorkspaceTitles(model).Should().Equal("Beta", "Alpha");
+            Members(model, "Alpha").Should().Equal("Cherry", "Apple", "Banana");
+            Outside(model).Should().Equal("Fig", "Elder");
 
-    [Fact]
-    public Task DraggingAMemberAboveAnotherReordersItsWorkspace() => Ui.RunAsync(async () =>
-    {
-        var machine = new Machine();
-        var (window, api, model) = await OpenAsync(machine);
-        var cherry = Project(window, "Cherry");
-        Grab(window, cherry);
-        Bar(window).Dragging.Should().BeTrue();
-        cherry.Classes.Should().Contain("dragged", "the dragged row is dimmed");
-
-        var apple = Project(window, "Apple");
-        window.MouseMove(Top(apple, window));
-        Ui.Settle();
-        AdornerLayer.GetAdorner(apple).Should().BeOfType<DropMarker>().Which.After.Should().BeFalse("the bar is above Apple");
-        Release(window, Top(apple, window));
-
-        await Ui.UntilAsync(() => Members(model, "Alpha")[0] == "Cherry");
-        api.Posts.Should().ContainSingle().Which.Body.Should().Be("""{"members":{"ws_a":["p3","p1","p2"]}}""");
-        Members(model, "Alpha").Should().Equal("Cherry", "Apple", "Banana");
-        Bar(window).GetVisualDescendants().OfType<Control>().Should().NotContain(c => c.Classes.Contains("dragged"));
-        model.Route.Page.Should().Be("home", "a drop is not a click");
-        model.HasOrder.Should().BeTrue();
-        window.Close();
-    });
+            // Sort by name forgets it
+            var sort = Bar(window).FindControl<Button>("SortByName")!;
+            sort.IsEffectivelyVisible.Should().BeTrue();
+            sort.Command!.Execute(null);
+            await Ui.UntilAsync(() => !model.HasOrder);
+            machine
+                .Api.Posts.Should()
+                .ContainSingle()
+                .Which.Should()
+                .Match<(string Path, string Body, string?, string?)>(p =>
+                    p.Path == "/api/sidebar" && p.Body == """{"clear":true}"""
+                );
+            WorkspaceTitles(model).Should().Equal("Alpha", "Beta");
+            Members(model, "Alpha").Should().Equal("Apple", "Banana", "Cherry");
+            Outside(model).Should().Equal("Elder", "Fig");
+            window.Close();
+        });
 
     [Fact]
-    public Task DraggingAWorkspaceAboveAnotherReordersTheWorkspaces() => Ui.RunAsync(async () =>
-    {
-        var (window, api, model) = await OpenAsync(new Machine());
-        Grab(window, Header(window, "Beta"));
-        Block(window, "Beta").Classes.Should().Contain("dragged");
-        var alpha = Block(window, "Alpha");
-        window.MouseMove(Top(alpha, window));
-        Ui.Settle();
-        AdornerLayer.GetAdorner(alpha).Should().BeOfType<DropMarker>();
-        Release(window, Top(alpha, window));
+    public Task DraggingAMemberAboveAnotherReordersItsWorkspace() =>
+        Ui.RunAsync(async () =>
+        {
+            var machine = new Machine();
+            var (window, api, model) = await OpenAsync(machine);
+            var cherry = Project(window, "Cherry");
+            Grab(window, cherry);
+            Bar(window).Dragging.Should().BeTrue();
+            cherry.Classes.Should().Contain("dragged", "the dragged row is dimmed");
 
-        await Ui.UntilAsync(() => WorkspaceTitles(model)[0] == "Beta");
-        api.Posts.Should().ContainSingle().Which.Body.Should().Be("""{"workspaces":["ws_b","ws_a"]}""");
-        window.Close();
-    });
+            var apple = Project(window, "Apple");
+            window.MouseMove(Top(apple, window));
+            Ui.Settle();
+            AdornerLayer
+                .GetAdorner(apple)
+                .Should()
+                .BeOfType<DropMarker>()
+                .Which.After.Should()
+                .BeFalse("the bar is above Apple");
+            Release(window, Top(apple, window));
 
-    [Fact]
-    public Task DroppingAProjectOnAWorkspaceHighlightsItAndJoinsIt() => Ui.RunAsync(async () =>
-    {
-        var (window, api, model) = await OpenAsync(new Machine());
-        Grab(window, Project(window, "Elder"));
-        Bar(window).FindControl<Border>("OutsideDrop")!.IsVisible.Should().BeFalse("a project outside workspaces has nothing to leave");
-        var beta = Header(window, "Beta");
-        window.MouseMove(Center(beta, window));
-        Ui.Settle();
-        Highlighted(window).Should().ContainSingle().Which.Should().BeSameAs(Block(window, "Beta"));
-        Block(window, "Beta").Background.Should().BeSameAs(
-            window.TryFindResource("AccentWash", window.ActualThemeVariant, out var wash) ? wash : null, "the workspace is tinted");
-        Release(window, Center(beta, window));
-
-        await Ui.UntilAsync(() => Members(model, "Beta").Contains("Elder"));
-        api.Posts[0].Should().Match<(string Path, string Body, string?, string?)>(p => p.Path == "/api/workspaces/beta/join" && p.Body == """{"project_ids":["p5"]}""");
-        Members(model, "Beta").Should().Equal("Date", "Elder");
-        Outside(model).Should().Equal("Fig");
-        Highlighted(window).Should().BeEmpty();
-        window.Close();
-    });
+            await Ui.UntilAsync(() => Members(model, "Alpha")[0] == "Cherry");
+            api.Posts.Should().ContainSingle().Which.Body.Should().Be("""{"members":{"ws_a":["p3","p1","p2"]}}""");
+            Members(model, "Alpha").Should().Equal("Cherry", "Apple", "Banana");
+            Bar(window)
+                .GetVisualDescendants()
+                .OfType<Control>()
+                .Should()
+                .NotContain(c => c.Classes.Contains("dragged"));
+            model.Route.Page.Should().Be("home", "a drop is not a click");
+            model.HasOrder.Should().BeTrue();
+            window.Close();
+        });
 
     [Fact]
-    public Task DraggingAMemberOutLeavesItsWorkspaceAndUndoPutsItBack() => Ui.RunAsync(async () =>
-    {
-        var (window, api, model) = await OpenAsync(new Machine());
-        Grab(window, Project(window, "Apple"));
-        var zone = Bar(window).FindControl<Border>("OutsideDrop")!;
-        Ui.Settle();
-        zone.IsEffectivelyVisible.Should().BeTrue("a workspace's project can be dropped outside");
-        window.MouseMove(Center(zone, window));
-        Ui.Settle();
-        Highlighted(window).Should().ContainSingle().Which.Should().BeSameAs(zone);
-        Release(window, Center(zone, window));
+    public Task DraggingAWorkspaceAboveAnotherReordersTheWorkspaces() =>
+        Ui.RunAsync(async () =>
+        {
+            var (window, api, model) = await OpenAsync(new Machine());
+            Grab(window, Header(window, "Beta"));
+            Block(window, "Beta").Classes.Should().Contain("dragged");
+            var alpha = Block(window, "Alpha");
+            window.MouseMove(Top(alpha, window));
+            Ui.Settle();
+            AdornerLayer.GetAdorner(alpha).Should().BeOfType<DropMarker>();
+            Release(window, Top(alpha, window));
 
-        await Ui.UntilAsync(() => Outside(model).Contains("Apple"));
-        api.Posts.Select(p => p.Path).Should().StartWith(["/api/workspaces/alpha/leave"]);
-        Members(model, "Alpha").Should().Equal("Banana", "Cherry");
-        zone.IsVisible.Should().BeFalse();
-        var toast = model.Services.Toasts.Items.Should().ContainSingle().Which;
-        toast.Text.Should().Be("Removed Apple from Alpha");
-        toast.HasAction.Should().BeTrue();
-        toast.ActionLabel.Should().Be("Undo");
-
-        await toast.Action!.ExecuteAsync(null);
-        await Ui.UntilAsync(() => Members(model, "Alpha").Contains("Apple"));
-        api.Posts.Should().Contain(p => p.Path == "/api/workspaces/alpha/join" && p.Body == """{"project_ids":["p1"]}""");
-        Members(model, "Alpha").Should().Equal(["Apple", "Banana", "Cherry"], "Undo puts it back where it was");
-        Outside(model).Should().Equal("Elder", "Fig");
-        window.Close();
-    });
+            await Ui.UntilAsync(() => WorkspaceTitles(model)[0] == "Beta");
+            api.Posts.Should().ContainSingle().Which.Body.Should().Be("""{"workspaces":["ws_b","ws_a"]}""");
+            window.Close();
+        });
 
     [Fact]
-    public Task DraggingAMemberIntoAnotherWorkspaceMovesIt() => Ui.RunAsync(async () =>
-    {
-        var (window, api, model) = await OpenAsync(new Machine());
-        Grab(window, Project(window, "Date"));
-        var banana = Project(window, "Banana");
-        window.MouseMove(Top(banana, window));
-        Ui.Settle();
-        AdornerLayer.GetAdorner(banana).Should().BeOfType<DropMarker>();
-        Release(window, Top(banana, window));
+    public Task DroppingAProjectOnAWorkspaceHighlightsItAndJoinsIt() =>
+        Ui.RunAsync(async () =>
+        {
+            var (window, api, model) = await OpenAsync(new Machine());
+            Grab(window, Project(window, "Elder"));
+            Bar(window)
+                .FindControl<Border>("OutsideDrop")!
+                .IsVisible.Should()
+                .BeFalse("a project outside workspaces has nothing to leave");
+            var beta = Header(window, "Beta");
+            window.MouseMove(Center(beta, window));
+            Ui.Settle();
+            Highlighted(window).Should().ContainSingle().Which.Should().BeSameAs(Block(window, "Beta"));
+            Block(window, "Beta")
+                .Background.Should()
+                .BeSameAs(
+                    window.TryFindResource("AccentWash", window.ActualThemeVariant, out var wash) ? wash : null,
+                    "the workspace is tinted"
+                );
+            Release(window, Center(beta, window));
 
-        await Ui.UntilAsync(() => Members(model, "Alpha").Contains("Date"));
-        api.Posts.Select(p => p.Path).Should().Equal("/api/workspaces/alpha/join", "/api/workspaces/beta/leave", "/api/sidebar");
-        api.Posts[2].Body.Should().Be("""{"members":{"ws_a":["p1","p4","p2","p3"]}}""");
-        Members(model, "Alpha").Should().Equal("Apple", "Date", "Banana", "Cherry");
-        Members(model, "Beta").Should().BeEmpty();
-        model.Services.Toasts.Items.Should().BeEmpty("a move between workspaces removes nothing");
-        window.Close();
-    });
-
-    [Fact]
-    public Task EscapeCancelsADrag() => Ui.RunAsync(async () =>
-    {
-        var (window, api, model) = await OpenAsync(new Machine());
-        var elder = Project(window, "Elder");
-        Grab(window, elder);
-        var beta = Header(window, "Beta");
-        window.MouseMove(Center(beta, window));
-        Ui.Settle();
-        Highlighted(window).Should().ContainSingle();
-
-        window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
-        window.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
-        Ui.Settle();
-        Bar(window).Dragging.Should().BeFalse();
-        Highlighted(window).Should().BeEmpty();
-        elder.Classes.Should().NotContain("dragged");
-        window.MouseUp(Center(beta, window), MouseButton.Left);
-        Ui.Settle();
-        await Task.Delay(100);
-        Ui.Settle();
-        api.Posts.Should().BeEmpty("a cancelled drag moves nothing");
-        Members(model, "Beta").Should().Equal("Date");
-        window.Close();
-    });
+            await Ui.UntilAsync(() => Members(model, "Beta").Contains("Elder"));
+            api.Posts[0]
+                .Should()
+                .Match<(string Path, string Body, string?, string?)>(p =>
+                    p.Path == "/api/workspaces/beta/join" && p.Body == """{"project_ids":["p5"]}"""
+                );
+            Members(model, "Beta").Should().Equal("Date", "Elder");
+            Outside(model).Should().Equal("Fig");
+            Highlighted(window).Should().BeEmpty();
+            window.Close();
+        });
 
     [Fact]
-    public Task AMoveThatTimesOutIsAToastAndLeavesTheSidebarAsItWas() => Ui.RunAsync(async () =>
-    {
-        var (window, api, model) = await OpenAsync(new Machine());
-        // the pointer's drop: the write and the reload after it both time out
-        api.Timeouts.UnionWith(["/api/sidebar", "/api/projects", "/api/workspaces", "/api/workspaces/{name}/join"]);
-        Grab(window, Header(window, "Beta"));
-        Release(window, Top(Block(window, "Alpha"), window));
-        await Ui.UntilAsync(() => model.Services.Toasts.Items.Count is 1 && model.Error is not null);
-        model.Services.Toasts.Items[0].Text.Should().Be("The sidebar's order was not saved");
-        model.Services.Toasts.Items[0].Detail.Should().Be("POST /api/sidebar: no answer within 100 s");
+    public Task DraggingAMemberOutLeavesItsWorkspaceAndUndoPutsItBack() =>
+        Ui.RunAsync(async () =>
+        {
+            var (window, api, model) = await OpenAsync(new Machine());
+            Grab(window, Project(window, "Apple"));
+            var zone = Bar(window).FindControl<Border>("OutsideDrop")!;
+            Ui.Settle();
+            zone.IsEffectivelyVisible.Should().BeTrue("a workspace's project can be dropped outside");
+            window.MouseMove(Center(zone, window));
+            Ui.Settle();
+            Highlighted(window).Should().ContainSingle().Which.Should().BeSameAs(zone);
+            Release(window, Center(zone, window));
 
-        Grab(window, Project(window, "Elder"));
-        Release(window, Center(Header(window, "Beta"), window));
-        await Ui.UntilAsync(() => model.Services.Toasts.Items.Count is 2);
-        model.Services.Toasts.Items[1].Text.Should().Be("The project was not moved");
+            await Ui.UntilAsync(() => Outside(model).Contains("Apple"));
+            api.Posts.Select(p => p.Path).Should().StartWith(["/api/workspaces/alpha/leave"]);
+            Members(model, "Alpha").Should().Equal("Banana", "Cherry");
+            zone.IsVisible.Should().BeFalse();
+            var toast = model.Services.Toasts.Items.Should().ContainSingle().Which;
+            toast.Text.Should().Be("Removed Apple from Alpha");
+            toast.HasAction.Should().BeTrue();
+            toast.ActionLabel.Should().Be("Undo");
 
-        // Alt+Down
-        Project(window, "Apple").Focus(NavigationMethod.Tab);
-        window.KeyPress(Key.Down, RawInputModifiers.Alt, PhysicalKey.ArrowDown, null);
-        window.KeyRelease(Key.Down, RawInputModifiers.Alt, PhysicalKey.ArrowDown, null);
-        await Ui.UntilAsync(() => model.Services.Toasts.Items.Count is 3);
-        Ui.Settle();
-
-        WorkspaceTitles(model).Should().Equal("Alpha", "Beta");
-        Members(model, "Alpha").Should().Equal("Apple", "Banana", "Cherry");
-        Outside(model).Should().Equal("Elder", "Fig");
-        window.Close();
-    });
-
-    [Fact]
-    public Task AListReloadStartedBeforeAMoveDoesNotBringTheOldOrderBack() => Ui.RunAsync(async () =>
-    {
-        var (window, api, model) = await OpenAsync(new Machine());
-        var held = new TaskCompletionSource();
-        api.Hold = path => path is "/api/projects" ? held.Task : Task.CompletedTask;
-        var before = api.Gets.Count(g => g is "/api/projects");
-        model.Services.Live.RefreshAll();
-        await Ui.UntilAsync(() => api.Gets.Count(g => g is "/api/projects") == before + 1);
-
-        // the order is saved while that reload, which read the old one, still runs
-        var orders = new List<string>();
-        model.Workspaces.CollectionChanged += (_, _) => orders.Add(string.Join(",", WorkspaceTitles(model)));
-        var moved = model.MoveWorkspaceAsync("beta", "alpha");
-        await Ui.UntilAsync(() => api.Posts.Count is 1);
-        api.Gets.Count(g => g is "/api/projects").Should().Be(before + 1, "the running reload is joined");
-        held.SetResult();
-        await moved;
-
-        WorkspaceTitles(model).Should().Equal("Beta", "Alpha");
-        orders.SkipWhile(o => o is not "Beta,Alpha").Should().OnlyContain(o => o == "Beta,Alpha");
-        api.Gets.Count(g => g is "/api/projects").Should().Be(before + 2);
-        window.Close();
-    });
+            await toast.Action!.ExecuteAsync(null);
+            await Ui.UntilAsync(() => Members(model, "Alpha").Contains("Apple"));
+            api.Posts.Should()
+                .Contain(p => p.Path == "/api/workspaces/alpha/join" && p.Body == """{"project_ids":["p1"]}""");
+            Members(model, "Alpha").Should().Equal(["Apple", "Banana", "Cherry"], "Undo puts it back where it was");
+            Outside(model).Should().Equal("Elder", "Fig");
+            window.Close();
+        });
 
     [Fact]
-    public Task AltUpAndDownMoveTheFocusedRow() => Ui.RunAsync(async () =>
-    {
-        var (window, api, model) = await OpenAsync(new Machine());
-        Project(window, "Apple").Focus(NavigationMethod.Tab);
-        window.KeyPress(Key.Down, RawInputModifiers.Alt, PhysicalKey.ArrowDown, null);
-        window.KeyRelease(Key.Down, RawInputModifiers.Alt, PhysicalKey.ArrowDown, null);
-        await Ui.UntilAsync(() => Members(model, "Alpha")[0] == "Banana");
-        api.Posts.Should().ContainSingle().Which.Body.Should().Be("""{"members":{"ws_a":["p2","p1","p3"]}}""");
-        Ui.Settle();
-        (window.FocusManager.GetFocusedElement() as AppLink)?.DataContext.Should().BeOfType<NavProject>().Which.Name.Should().Be("Apple", "the focus stays on the moved row");
+    public Task DraggingAMemberIntoAnotherWorkspaceMovesIt() =>
+        Ui.RunAsync(async () =>
+        {
+            var (window, api, model) = await OpenAsync(new Machine());
+            Grab(window, Project(window, "Date"));
+            var banana = Project(window, "Banana");
+            window.MouseMove(Top(banana, window));
+            Ui.Settle();
+            AdornerLayer.GetAdorner(banana).Should().BeOfType<DropMarker>();
+            Release(window, Top(banana, window));
 
-        // a workspace too; at the top Alt+Up does nothing
-        Header(window, "Beta").Focus(NavigationMethod.Tab);
-        window.KeyPress(Key.Up, RawInputModifiers.Alt, PhysicalKey.ArrowUp, null);
-        window.KeyRelease(Key.Up, RawInputModifiers.Alt, PhysicalKey.ArrowUp, null);
-        await Ui.UntilAsync(() => WorkspaceTitles(model)[0] == "Beta");
-        window.KeyPress(Key.Up, RawInputModifiers.Alt, PhysicalKey.ArrowUp, null);
-        window.KeyRelease(Key.Up, RawInputModifiers.Alt, PhysicalKey.ArrowUp, null);
-        Ui.Settle();
-        api.Posts.Should().HaveCount(2);
-        window.Close();
-    });
+            await Ui.UntilAsync(() => Members(model, "Alpha").Contains("Date"));
+            api.Posts.Select(p => p.Path)
+                .Should()
+                .Equal("/api/workspaces/alpha/join", "/api/workspaces/beta/leave", "/api/sidebar");
+            api.Posts[2].Body.Should().Be("""{"members":{"ws_a":["p1","p4","p2","p3"]}}""");
+            Members(model, "Alpha").Should().Equal("Apple", "Date", "Banana", "Cherry");
+            Members(model, "Beta").Should().BeEmpty();
+            model.Services.Toasts.Items.Should().BeEmpty("a move between workspaces removes nothing");
+            window.Close();
+        });
+
+    [Fact]
+    public Task EscapeCancelsADrag() =>
+        Ui.RunAsync(async () =>
+        {
+            var (window, api, model) = await OpenAsync(new Machine());
+            var elder = Project(window, "Elder");
+            Grab(window, elder);
+            var beta = Header(window, "Beta");
+            window.MouseMove(Center(beta, window));
+            Ui.Settle();
+            Highlighted(window).Should().ContainSingle();
+
+            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            window.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Ui.Settle();
+            Bar(window).Dragging.Should().BeFalse();
+            Highlighted(window).Should().BeEmpty();
+            elder.Classes.Should().NotContain("dragged");
+            window.MouseUp(Center(beta, window), MouseButton.Left);
+            Ui.Settle();
+            await Task.Delay(100);
+            Ui.Settle();
+            api.Posts.Should().BeEmpty("a cancelled drag moves nothing");
+            Members(model, "Beta").Should().Equal("Date");
+            window.Close();
+        });
+
+    [Fact]
+    public Task AMoveThatTimesOutIsAToastAndLeavesTheSidebarAsItWas() =>
+        Ui.RunAsync(async () =>
+        {
+            var (window, api, model) = await OpenAsync(new Machine());
+            // the pointer's drop: the write and the reload after it both time out
+            api.Timeouts.UnionWith(["/api/sidebar", "/api/projects", "/api/workspaces", "/api/workspaces/{name}/join"]);
+            Grab(window, Header(window, "Beta"));
+            Release(window, Top(Block(window, "Alpha"), window));
+            await Ui.UntilAsync(() => model.Services.Toasts.Items.Count is 1 && model.Error is not null);
+            model.Services.Toasts.Items[0].Text.Should().Be("The sidebar's order was not saved");
+            model.Services.Toasts.Items[0].Detail.Should().Be("POST /api/sidebar: no answer within 100 s");
+
+            Grab(window, Project(window, "Elder"));
+            Release(window, Center(Header(window, "Beta"), window));
+            await Ui.UntilAsync(() => model.Services.Toasts.Items.Count is 2);
+            model.Services.Toasts.Items[1].Text.Should().Be("The project was not moved");
+
+            // Alt+Down
+            Project(window, "Apple").Focus(NavigationMethod.Tab);
+            window.KeyPress(Key.Down, RawInputModifiers.Alt, PhysicalKey.ArrowDown, null);
+            window.KeyRelease(Key.Down, RawInputModifiers.Alt, PhysicalKey.ArrowDown, null);
+            await Ui.UntilAsync(() => model.Services.Toasts.Items.Count is 3);
+            Ui.Settle();
+
+            WorkspaceTitles(model).Should().Equal("Alpha", "Beta");
+            Members(model, "Alpha").Should().Equal("Apple", "Banana", "Cherry");
+            Outside(model).Should().Equal("Elder", "Fig");
+            window.Close();
+        });
+
+    [Fact]
+    public Task AListReloadStartedBeforeAMoveDoesNotBringTheOldOrderBack() =>
+        Ui.RunAsync(async () =>
+        {
+            var (window, api, model) = await OpenAsync(new Machine());
+            var held = new TaskCompletionSource();
+            api.Hold = path => path is "/api/projects" ? held.Task : Task.CompletedTask;
+            var before = api.Gets.Count(g => g is "/api/projects");
+            model.Services.Live.RefreshAll();
+            await Ui.UntilAsync(() => api.Gets.Count(g => g is "/api/projects") == before + 1);
+
+            // the order is saved while that reload, which read the old one, still runs
+            var orders = new List<string>();
+            model.Workspaces.CollectionChanged += (_, _) => orders.Add(string.Join(",", WorkspaceTitles(model)));
+            var moved = model.MoveWorkspaceAsync("beta", "alpha");
+            await Ui.UntilAsync(() => api.Posts.Count is 1);
+            api.Gets.Count(g => g is "/api/projects").Should().Be(before + 1, "the running reload is joined");
+            held.SetResult();
+            await moved;
+
+            WorkspaceTitles(model).Should().Equal("Beta", "Alpha");
+            orders.SkipWhile(o => o is not "Beta,Alpha").Should().OnlyContain(o => o == "Beta,Alpha");
+            api.Gets.Count(g => g is "/api/projects").Should().Be(before + 2);
+            window.Close();
+        });
+
+    [Fact]
+    public Task AltUpAndDownMoveTheFocusedRow() =>
+        Ui.RunAsync(async () =>
+        {
+            var (window, api, model) = await OpenAsync(new Machine());
+            Project(window, "Apple").Focus(NavigationMethod.Tab);
+            window.KeyPress(Key.Down, RawInputModifiers.Alt, PhysicalKey.ArrowDown, null);
+            window.KeyRelease(Key.Down, RawInputModifiers.Alt, PhysicalKey.ArrowDown, null);
+            await Ui.UntilAsync(() => Members(model, "Alpha")[0] == "Banana");
+            api.Posts.Should().ContainSingle().Which.Body.Should().Be("""{"members":{"ws_a":["p2","p1","p3"]}}""");
+            Ui.Settle();
+            (window.FocusManager.GetFocusedElement() as AppLink)
+                ?.DataContext.Should()
+                .BeOfType<NavProject>()
+                .Which.Name.Should()
+                .Be("Apple", "the focus stays on the moved row");
+
+            // a workspace too; at the top Alt+Up does nothing
+            Header(window, "Beta").Focus(NavigationMethod.Tab);
+            window.KeyPress(Key.Up, RawInputModifiers.Alt, PhysicalKey.ArrowUp, null);
+            window.KeyRelease(Key.Up, RawInputModifiers.Alt, PhysicalKey.ArrowUp, null);
+            await Ui.UntilAsync(() => WorkspaceTitles(model)[0] == "Beta");
+            window.KeyPress(Key.Up, RawInputModifiers.Alt, PhysicalKey.ArrowUp, null);
+            window.KeyRelease(Key.Up, RawInputModifiers.Alt, PhysicalKey.ArrowUp, null);
+            Ui.Settle();
+            api.Posts.Should().HaveCount(2);
+            window.Close();
+        });
 
     [Theory]
     [InlineData(1280, false)]
     [InlineData(1280, true)]
     [InlineData(390, false)]
     [InlineData(390, true)]
-    public Task AnArrangedSidebarPassesTheUiChecks(int width, bool dark) => Ui.RunAsync(async () =>
-    {
-        var order = new JsonObject { ["workspaces"] = new JsonArray("ws_b") };
-        var (window, _, _) = await OpenAsync(new Machine(order), width);
-        window.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
-        var main = window.GetVisualDescendants().OfType<MainView>().Single();
-        main.FindControl<ToggleButton>("Menu")!.IsChecked = true;
-        Ui.Settle();
-        Bar(window).FindControl<Button>("SortByName")!.IsEffectivelyVisible.Should().BeTrue();
-        UiChecks.Check(window).Should().BeEmpty();
+    public Task AnArrangedSidebarPassesTheUiChecks(int width, bool dark) =>
+        Ui.RunAsync(async () =>
+        {
+            var order = new JsonObject { ["workspaces"] = new JsonArray("ws_b") };
+            var (window, _, _) = await OpenAsync(new Machine(order), width);
+            window.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
+            var main = window.GetVisualDescendants().OfType<MainView>().Single();
+            main.FindControl<ToggleButton>("Menu")!.IsChecked = true;
+            Ui.Settle();
+            Bar(window).FindControl<Button>("SortByName")!.IsEffectivelyVisible.Should().BeTrue();
+            UiChecks.Check(window).Should().BeEmpty();
 
-        // mid-drag: the dimmed row, the drop zone and a tinted workspace pass too
-        Grab(window, Project(window, "Apple"));
-        window.MouseMove(Center(Header(window, "Beta"), window));
-        Ui.Settle();
-        UiChecks.Check(window).Should().BeEmpty();
-        window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
-        window.Close();
-    });
+            // mid-drag: the dimmed row, the drop zone and a tinted workspace pass too
+            Grab(window, Project(window, "Apple"));
+            window.MouseMove(Center(Header(window, "Beta"), window));
+            Ui.Settle();
+            UiChecks.Check(window).Should().BeEmpty();
+            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            window.Close();
+        });
 }

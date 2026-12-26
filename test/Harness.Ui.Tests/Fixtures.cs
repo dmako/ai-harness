@@ -58,7 +58,14 @@ internal static class Fixtures
         sync.Remove("stale");
         sync["synced_at"] = DateTimeOffset.UtcNow.AddMinutes(-5).ToString("O");
         sync["runs"] = new JsonArray(
-            Run(2, minutesAgo: 5, "partial", "eeacf0ad6662", ("text", "refreshed", null), ("graph", "failed", "the graph provider timed out after 120 s")),
+            Run(
+                2,
+                minutesAgo: 5,
+                "partial",
+                "eeacf0ad6662",
+                ("text", "refreshed", null),
+                ("graph", "failed", "the graph provider timed out after 120 s")
+            ),
             Run(1, minutesAgo: 90, "ok", "1234567890ab", ("text", "refreshed", null), ("graph", "refreshed", null))
         );
         health["status"]!["providers"] = new JsonArray("text", "graph");
@@ -76,7 +83,13 @@ internal static class Fixtures
         return health.ToJsonString();
     }
 
-    private static JsonObject Run(long id, int minutesAgo, string status, string head, params (string Name, string Status, string? Detail)[] providers) =>
+    private static JsonObject Run(
+        long id,
+        int minutesAgo,
+        string status,
+        string head,
+        params (string Name, string Status, string? Detail)[] providers
+    ) =>
         new()
         {
             ["id"] = id,
@@ -90,9 +103,17 @@ internal static class Fixtures
             ["changed"] = 5,
             ["removed"] = 1,
             ["status"] = status,
-            ["providers"] = new JsonArray(
-                [.. providers.Select(p => (JsonNode)new JsonObject { ["name"] = p.Name, ["status"] = p.Status, ["detail"] = p.Detail })]
-            ),
+            ["providers"] = new JsonArray([
+                .. providers.Select(p =>
+                    (JsonNode)
+                        new JsonObject
+                        {
+                            ["name"] = p.Name,
+                            ["status"] = p.Status,
+                            ["detail"] = p.Detail,
+                        }
+                ),
+            ]),
         };
 
     /// <summary>The tasks fixture with <paramref name="more"/> tasks added (id, status, title; a blocked one with a reason).</summary>
@@ -102,7 +123,14 @@ internal static class Fixtures
         var tasks = list["tasks"]!.AsArray();
         foreach (var (id, status, title) in more)
         {
-            var task = new JsonObject { ["id"] = id, ["title"] = title, ["status"] = status, ["priority"] = "medium", ["type"] = "feature" };
+            var task = new JsonObject
+            {
+                ["id"] = id,
+                ["title"] = title,
+                ["status"] = status,
+                ["priority"] = "medium",
+                ["type"] = "feature",
+            };
             if (status is "blocked")
             {
                 task["blocked_reason"] = "waits for the server";
@@ -118,13 +146,18 @@ internal static class Fixtures
         var report = JsonNode.Parse(Read("api/projects/{id}/report.json"))!;
         if (findings.Length > 0)
         {
-            report["findings"] = new JsonArray(
-                [
-                    .. findings.Select(f =>
-                        (JsonNode)new JsonObject { ["level"] = f.Level, ["audience"] = "user", ["area"] = "providers", ["message"] = f.Message }
-                    ),
-                ]
-            );
+            report["findings"] = new JsonArray([
+                .. findings.Select(f =>
+                    (JsonNode)
+                        new JsonObject
+                        {
+                            ["level"] = f.Level,
+                            ["audience"] = "user",
+                            ["area"] = "providers",
+                            ["message"] = f.Message,
+                        }
+                ),
+            ]);
         }
         if (scored)
         {
@@ -145,7 +178,15 @@ internal static class Fixtures
         new JsonObject { ["days"] = 7, ["items"] = new JsonArray([.. items.Cast<JsonNode>()]) }.ToJsonString();
 
     /// <summary>An activity line <paramref name="minutesAgo"/> minutes ago in the fixture project.</summary>
-    public static JsonObject Item(string kind, string title, int minutesAgo, string? detail = null, string? actor = null, string? level = null, string? id = null)
+    public static JsonObject Item(
+        string kind,
+        string title,
+        int minutesAgo,
+        string? detail = null,
+        string? actor = null,
+        string? level = null,
+        string? id = null
+    )
     {
         var item = new JsonObject
         {

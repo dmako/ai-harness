@@ -175,9 +175,9 @@ internal sealed class WorkspaceCommandRunner(ProjectLifecycle lifecycle, TextWri
     {
         var location = await lifecycle.LocateAsync(directory, cancellationToken: token);
         return lifecycle.Registry.Load()["projects"]!
-                .AsArray()
-                .OfType<JsonObject>()
-                .FirstOrDefault(project => project["root"]?.GetValue<string>() == location.StateRoot)
+            .AsArray()
+            .OfType<JsonObject>()
+            .FirstOrDefault(project => project["root"]?.GetValue<string>() == location.StateRoot)
             ?? throw new InvalidOperationException(
                 location.StateRoot + " is not a harness project yet: run 'harness init' there"
             );

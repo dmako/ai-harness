@@ -30,7 +30,14 @@ public sealed record GraphRow(string Label, IReadOnlyList<GraphNode> Nodes, bool
 /// A line from a node to one it references; dashed when it only builds first; quiet when shown only in focus; in its
 /// own colour token (a call's style) when it has a <paramref name="Tone"/>, else the axis colour, lit in focus.
 /// </summary>
-public sealed record GraphEdge(string From, string To, bool Dashed = false, bool Quiet = false, string? Tone = null, string? Tip = null);
+public sealed record GraphEdge(
+    string From,
+    string To,
+    bool Dashed = false,
+    bool Quiet = false,
+    string? Tone = null,
+    string? Tip = null
+);
 
 /// <summary>
 /// A layered graph (app.js's layer map, a workspace's maps): rows of nodes, the highest first, and lines from a node to
@@ -42,16 +49,24 @@ public sealed record GraphEdge(string From, string To, bool Dashed = false, bool
 /// </summary>
 public sealed partial class LayerGraph : Panel
 {
-    public static readonly StyledProperty<IReadOnlyList<GraphRow>?> RowsProperty = AvaloniaProperty.Register<LayerGraph, IReadOnlyList<GraphRow>?>(nameof(Rows));
+    public static readonly StyledProperty<IReadOnlyList<GraphRow>?> RowsProperty = AvaloniaProperty.Register<
+        LayerGraph,
+        IReadOnlyList<GraphRow>?
+    >(nameof(Rows));
 
-    public static readonly StyledProperty<IReadOnlyList<GraphEdge>?> EdgesProperty = AvaloniaProperty.Register<LayerGraph, IReadOnlyList<GraphEdge>?>(nameof(Edges));
+    public static readonly StyledProperty<IReadOnlyList<GraphEdge>?> EdgesProperty = AvaloniaProperty.Register<
+        LayerGraph,
+        IReadOnlyList<GraphEdge>?
+    >(nameof(Edges));
 
     public static readonly StyledProperty<string?> SelectedProperty = AvaloniaProperty.Register<LayerGraph, string?>(
         nameof(Selected),
         defaultBindingMode: Avalonia.Data.BindingMode.TwoWay
     );
 
-    public static readonly StyledProperty<bool> LinesOnFocusProperty = AvaloniaProperty.Register<LayerGraph, bool>(nameof(LinesOnFocus));
+    public static readonly StyledProperty<bool> LinesOnFocusProperty = AvaloniaProperty.Register<LayerGraph, bool>(
+        nameof(LinesOnFocus)
+    );
 
     /// <summary>The width of the row labels' column.</summary>
     public const double LabelWidth = 64;
@@ -132,30 +147,76 @@ public sealed partial class LayerGraph : Panel
                 band = new Border { Classes = { "layer-band" }, IsHitTestVisible = false };
                 Children.Insert(0, band);
             }
-            var label = new TextBlock { Text = row.Label, Margin = new Thickness(10, 0, 0, 0), Classes = { "muted", "small" }, VerticalAlignment = VerticalAlignment.Center };
+            var label = new TextBlock
+            {
+                Text = row.Label,
+                Margin = new Thickness(10, 0, 0, 0),
+                Classes = { "muted", "small" },
+                VerticalAlignment = VerticalAlignment.Center,
+            };
             Children.Add(label);
             var buttons = new List<Button>();
             foreach (var node in row.Nodes)
             {
                 var text = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
-                text.Children.Add(new TextBlock { Text = node.Label, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+                text.Children.Add(
+                    new TextBlock
+                    {
+                        Text = node.Label,
+                        FontWeight = FontWeight.SemiBold,
+                        TextTrimming = TextTrimming.CharacterEllipsis,
+                    }
+                );
                 if (node.Meta is { Length: > 0 } || node.Badge is { Length: > 0 })
                 {
                     var meta = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
                     if (node.Meta is { Length: > 0 } m)
                     {
-                        meta.Children.Add(new TextBlock { Text = m, Classes = { "small", "muted" }, TextTrimming = TextTrimming.CharacterEllipsis });
+                        meta.Children.Add(
+                            new TextBlock
+                            {
+                                Text = m,
+                                Classes = { "small", "muted" },
+                                TextTrimming = TextTrimming.CharacterEllipsis,
+                            }
+                        );
                     }
                     if (node.Badge is { Length: > 0 } b)
                     {
-                        meta.Children.Add(new TextBlock { Text = b, Classes = { "small" }, TextTrimming = TextTrimming.CharacterEllipsis });
+                        meta.Children.Add(
+                            new TextBlock
+                            {
+                                Text = b,
+                                Classes = { "small" },
+                                TextTrimming = TextTrimming.CharacterEllipsis,
+                            }
+                        );
                     }
                     text.Children.Add(meta);
                 }
                 // its outline (style.css .anode): a 1 px line with the role's colour as its 3 px left edge
                 var frame = new NodeFrame { Child = text };
-                var button = new Button { Content = frame, Classes = { "anode" }, MaxWidth = 220, MinHeight = 60, Tag = node.Id };
-                if (node.Role is "model" or "base" or "data" or "logic" or "feature" or "api" or "page" or "test" or "hooks" or "ui")
+                var button = new Button
+                {
+                    Content = frame,
+                    Classes = { "anode" },
+                    MaxWidth = 220,
+                    MinHeight = 60,
+                    Tag = node.Id,
+                };
+                if (
+                    node.Role
+                    is "model"
+                        or "base"
+                        or "data"
+                        or "logic"
+                        or "feature"
+                        or "api"
+                        or "page"
+                        or "test"
+                        or "hooks"
+                        or "ui"
+                )
                 {
                     button.Classes.Add("role-" + node.Role);
                 }
@@ -190,14 +251,21 @@ public sealed partial class LayerGraph : Panel
     {
         var selected = Selected;
         var edges = Edges ?? [];
-        var outs = selected is null ? [] : edges.Where(e => e.From == selected).Select(e => e.To).ToHashSet(StringComparer.Ordinal);
-        var ins = selected is null ? [] : edges.Where(e => e.To == selected).Select(e => e.From).ToHashSet(StringComparer.Ordinal);
+        var outs = selected is null
+            ? []
+            : edges.Where(e => e.From == selected).Select(e => e.To).ToHashSet(StringComparer.Ordinal);
+        var ins = selected is null
+            ? []
+            : edges.Where(e => e.To == selected).Select(e => e.From).ToHashSet(StringComparer.Ordinal);
         foreach (var (id, button) in _nodes)
         {
             button.Classes.Set("sel", id == selected);
             button.Classes.Set("rel-out", outs.Contains(id));
             button.Classes.Set("rel-in", ins.Contains(id));
-            button.Classes.Set("dim", selected is not null && id != selected && !outs.Contains(id) && !ins.Contains(id));
+            button.Classes.Set(
+                "dim",
+                selected is not null && id != selected && !outs.Contains(id) && !ins.Contains(id)
+            );
         }
         _lines.InvalidateVisual();
     }

@@ -136,8 +136,7 @@ public sealed partial class HarnessApi(HttpClient http)
         string message;
         try
         {
-            message =
-                (await response.Content.ReadFromJsonAsync(UiJsonContext.Default.ApiError, token))?.Error
+            message = (await response.Content.ReadFromJsonAsync(UiJsonContext.Default.ApiError, token))?.Error
                 ?? response.ReasonPhrase
                 ?? "";
         }

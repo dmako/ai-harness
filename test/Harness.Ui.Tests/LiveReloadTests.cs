@@ -173,7 +173,10 @@ public sealed class LiveReloadTests
             scroller.Offset.Y.Should().BeApproximately(offset, 4, "the list stays where it was");
             var after = window.GetVisualDescendants().OfType<MemoryCardView>().ToHashSet();
             others.Should().OnlyContain(v => after.Contains(v));
-            memories.SharingChips.Select(c => (c.Label, c.Count)).Should().Equal(("All", 40), ("Not shared", 39), ("Shared", 1));
+            memories
+                .SharingChips.Select(c => (c.Label, c.Count))
+                .Should()
+                .Equal(("All", 40), ("Not shared", 39), ("Shared", 1));
             memories.SharingChips.Single(c => c.Label == "Not shared").On.Should().BeTrue("the filter stays");
             window.Close();
         });
@@ -462,7 +465,9 @@ public sealed class LiveReloadTests
 
             await Ui.UntilAsync(() => !architecture.Complexity.Refreshing);
             Reads("structure").Should().Be(structure + 1, "the findings' section reloads once");
-            Reads("complexity").Should().Be(complexity + 1, "the complexity's functions show their findings' tasks: it reloads once");
+            Reads("complexity")
+                .Should()
+                .Be(complexity + 1, "the complexity's functions show their findings' tasks: it reloads once");
             (model.Services.Live.Refreshed - refreshed).Should().Be(2, "only the sections showing findings were due");
             window.Close();
         });

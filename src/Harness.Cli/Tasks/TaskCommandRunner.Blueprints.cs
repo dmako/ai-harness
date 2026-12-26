@@ -41,8 +41,7 @@ internal sealed partial class TaskCommandRunner
         }
         else
         {
-            var current =
-                store.Blueprints(cancellationToken).FirstOrDefault(b => b.Definition.Id == settings.Id.Trim())
+            var current = store.Blueprints(cancellationToken).FirstOrDefault(b => b.Definition.Id == settings.Id.Trim())
                 ?? throw new ArgumentException($"unknown blueprint {settings.Id}");
             var d = current.Definition;
             saved = store.EditBlueprint(

@@ -1,8 +1,8 @@
 using System.Text.Json.Nodes;
 using Harness.Cli.Setup;
+using Harness.Core.Architecture;
 using Harness.Core.Serialization;
 using Harness.Core.Web;
-using Harness.Core.Architecture;
 using Harness.Infrastructure.Architecture.PackageFeeds;
 using Harness.Infrastructure.Clients;
 using Harness.Infrastructure.Configuration;
@@ -195,9 +195,21 @@ internal sealed partial class UiReadService
         var name = request.Route.Value("name");
         // a provider a project's config sets up is not on Machine › Tools; its running servers still restart
         var tool = DetectTools().FirstOrDefault(t => t.Name == name)
-            ?? (RunningServers(name).Length > 0
-                ? new MachineTool(name, name, MachineTools.Provider, "", "", MachineTools.Configured, "", false, Table: name)
-                : throw new UiRequestException(404, "unknown tool \"" + name + "\""));
+            ?? (
+                RunningServers(name).Length > 0
+                    ? new MachineTool(
+                        name,
+                        name,
+                        MachineTools.Provider,
+                        "",
+                        "",
+                        MachineTools.Configured,
+                        "",
+                        false,
+                        Table: name
+                    )
+                    : throw new UiRequestException(404, "unknown tool \"" + name + "\"")
+            );
         var table = tool.Table ?? tool.Name;
         var stopped = 0;
         foreach (var record in RunningServers(table))
@@ -206,12 +218,13 @@ internal sealed partial class UiReadService
         }
 
         var starts = tool.Pin is { } pin ? $"{pin.Package} {pin.Version}" : tool.Title;
-        var message = stopped switch
-        {
-            0 => $"No shared server of {tool.Title} is running: the next question starts {starts}",
-            1 => $"Stopped the shared server of {tool.Title}: the next question starts {starts}",
-            _ => $"Stopped {stopped} shared servers of {tool.Title}: the next question starts {starts}",
-        } + "; agent sessions started before the change keep their version until they are restarted";
+        var message =
+            stopped switch
+            {
+                0 => $"No shared server of {tool.Title} is running: the next question starts {starts}",
+                1 => $"Stopped the shared server of {tool.Title}: the next question starts {starts}",
+                _ => $"Stopped {stopped} shared servers of {tool.Title}: the next question starts {starts}",
+            } + "; agent sessions started before the change keep their version until they are restarted";
         return Answer(new(tool.Name, stopped > 0, lifecycle.GlobalConfigurationPath, message), 0);
     }
 

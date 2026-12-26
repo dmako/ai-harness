@@ -1,0 +1,20 @@
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: {{ .Release.Name }}-agent
+spec:
+  selector:
+    matchLabels: {app: agent}
+  template:
+    metadata:
+      labels: {app: agent}
+      annotations:
+        checksum/config: {{ include "agent.config" . | sha256sum }}
+    spec:
+      containers:
+        - name: agent
+          image: example/agent:{{ .Chart.AppVersion }}
+          args: ["--mode={{ .Values.mode }}"]
+          env:
+            - name: GOMEMLIMIT
+              value: {{ include "agent.memlimit" .Values.resources.limits.memory | quote }}
