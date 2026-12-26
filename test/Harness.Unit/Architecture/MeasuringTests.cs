@@ -1,6 +1,9 @@
 using AwesomeAssertions;
+using Harness.Core.Architecture;
 using Harness.Core.Providers;
 using Harness.Infrastructure.Architecture.Measuring;
+using Harness.Infrastructure.Architecture.Mutations;
+using Harness.Infrastructure.Processes;
 using Xunit;
 
 namespace Harness.Unit.Architecture;
@@ -243,6 +246,120 @@ public sealed class MeasuringTests : IDisposable
             measured.Add(request.Root);
             return Task.CompletedTask;
         }
+    }
+
+    [Fact]
+    public async Task AMeasurerThatRemovedItsRecordButStillHoldsTheLockIsWaitedFor()
+    {
+        var queue = new MeasureQueue(_directory);
+        queue.Add(new("prj_a", "a"));
+        var old = BackgroundServerRun.TryStart(queue.Measurer, "old", "1")!;
+        old.Listening();
+        List<string> measured = [];
+
+        var next = Measurer(queue, "2", (request, _) =>
+            {
+                measured.Add(request.Root);
+                return Task.CompletedTask;
+            })
+            .RunAsync(Token);
+        while (!File.Exists(queue.Measurer.Stop))
+        {
+            await Task.Delay(10, Token);
+        }
+
+        // the first half of the old one's end, which the next one may see at any time
+        queue.Measurer.Clear();
+        (await Task.WhenAny(next, Task.Delay(500, Token)))
+            .Should()
+            .NotBe(next, "it would leave the project unmeasured");
+        old.Dispose();
+
+        await next;
+        measured.Should().Equal("a");
+    }
+
+    [Fact]
+    public async Task AProjectThatFailsIsTriedOnceMoreAfterTheOthers()
+    {
+        var queue = new MeasureQueue(_directory);
+        queue.Add(new("prj_a", "passes"));
+        queue.Add(new("prj_b", "stays"));
+        queue.Add(new("prj_c", "none"));
+        // the queue goes by age: older than a request made in this test, whatever the clock's steps
+        foreach (var (project, minutes) in new[] { ("prj_a", 3), ("prj_b", 2), ("prj_c", 1) })
+        {
+            File.SetLastWriteTimeUtc(
+                Path.Combine(_directory, project + ".request"),
+                DateTime.UtcNow.AddMinutes(-minutes)
+            );
+        }
+
+        List<string> tried = [];
+
+        await Measurer(queue, "1", (request, _) =>
+            {
+                tried.Add(request.Root);
+                return request.Root is "stays" || request.Root is "passes" && tried.Count(root => root is "passes") is 1
+                    ? throw new IOException("the database is locked")
+                    : Task.CompletedTask;
+            })
+            .RunAsync(Token);
+
+        tried.Take(3).Should().Equal("passes", "stays", "none");
+        tried.Skip(3).Should().BeEquivalentTo("passes", "stays");
+        queue.Any().Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ARequestMadeWhileAMeasurerIsBeingStartedStartsOneWhenThatOneHasEnded()
+    {
+        var queue = new MeasureQueue(_directory);
+        var absent = Path.Combine(_directory, "absent-harness");
+        var starting = await queue.Measurer.LockCommandAsync(TimeSpan.Zero, Token);
+
+        var requested = new BackgroundMeasuring(queue, new(absent, []), "1").RequestAsync(
+            new MeasureRequest("prj_a", "a"),
+            Token
+        );
+        while (!queue.Any())
+        {
+            await Task.Delay(10, Token);
+        }
+
+        starting!.Dispose();
+
+        (await requested).Should().NotBeNull("it tried to start a measurer, which is not there");
+    }
+
+    [Fact]
+    public async Task AnswersAreStoredAlthoughSomeoneReadsTheFormerOnes()
+    {
+        var store = new MutationStore(_directory);
+        store.Save(Answers("first"));
+        // Windows replaces no file that is open
+        var reader = File.OpenRead(store.Watched);
+
+        var saved = Task.Run(() => store.Save(Answers("second")), Token);
+        while (!saved.IsCompleted && Directory.GetFiles(_directory, "*.tmp").Length is 0)
+        {
+            await Task.Yield();
+        }
+
+        await reader.DisposeAsync();
+        await saved;
+        store.Load()!.Commit.Should().Be("second");
+        Directory.GetFiles(_directory, "*.tmp").Should().BeEmpty();
+
+        static MutationMeasurement Answers(string commit) =>
+            new()
+            {
+                Source = "fake",
+                Commit = commit,
+                MeasuredAt = "",
+                Total = 0,
+                Files = new Dictionary<string, MutationFile>(),
+            };
     }
 
     [Fact]

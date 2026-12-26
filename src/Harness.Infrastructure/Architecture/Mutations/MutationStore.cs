@@ -25,8 +25,8 @@ public sealed class MutationStore(string directory)
     {
         try
         {
-            return File.Exists(FilePath)
-                ? HarnessJson.Deserialize<MutationMeasurement>(File.ReadAllText(FilePath))
+            return StorageFiles.ReadText(FilePath) is { } text
+                ? HarnessJson.Deserialize<MutationMeasurement>(text)
                 : null;
         }
         catch (Exception error)
@@ -41,7 +41,7 @@ public sealed class MutationStore(string directory)
         StorageFiles.CreateDirectory(directory);
         var temporary = FilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         File.WriteAllText(temporary, HarnessJson.Serialize(measurement));
-        File.Move(temporary, FilePath, overwrite: true);
+        StorageFiles.Replace(temporary, FilePath);
         StorageFiles.OwnerOnly(FilePath);
     }
 }

@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Harness.Infrastructure.Processes;
 using Harness.Infrastructure.Processes.Shared;
+using Harness.Infrastructure.Storage;
 
 namespace Harness.Infrastructure.Architecture.Measuring;
 
@@ -63,7 +64,7 @@ public sealed class MeasureQueue(string directory)
             {
                 BackgroundServerFiles.Delete(PathOf(id, Cancel));
                 File.Move(file.FullName, PathOf(id, Taken), overwrite: true);
-                var root = (JsonNode.Parse(File.ReadAllText(PathOf(id, Taken))) as JsonObject)?[
+                var root = (JsonNode.Parse(StorageFiles.ReadText(PathOf(id, Taken)) ?? "") as JsonObject)?[
                     "root"
                 ]?.GetValue<string>();
                 if (!string.IsNullOrEmpty(root))

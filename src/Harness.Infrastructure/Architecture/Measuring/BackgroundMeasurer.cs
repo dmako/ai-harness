@@ -24,6 +24,9 @@ public sealed class BackgroundMeasurer(
 {
     private static readonly TimeSpan Pause = TimeSpan.FromMilliseconds(100);
 
+    /// <summary>The projects whose measuring failed in this run and waits for its second and last attempt.</summary>
+    private readonly HashSet<string> _failed = new(StringComparer.Ordinal);
+
     /// <summary>How long to try for the lock: a harness that only looks whether it is held holds it for a moment.</summary>
     public TimeSpan LockLimit { get; init; } = TimeSpan.FromSeconds(1);
 
@@ -100,8 +103,15 @@ public sealed class BackgroundMeasurer(
             }
             catch (Exception error)
             {
-                // one project's trouble (its folder is gone, its database is locked) must not keep the others waiting
-                await LogAsync(request, "failed: " + error.Message).ConfigureAwait(false);
+                // one project's trouble must not keep the others waiting. What passes (its database is locked) is over
+                // at its second attempt, behind them; what stays (its folder is gone) waits for the next sync
+                var again = !withdrawn.IsCancellationRequested && _failed.Add(request.ProjectId);
+                await LogAsync(request, $"failed{(again ? ", tried once more" : "")}: {error.Message}")
+                    .ConfigureAwait(false);
+                if (again)
+                {
+                    queue.Add(request);
+                }
             }
         }
     }
@@ -134,6 +144,7 @@ public sealed class BackgroundMeasurer(
     {
         var files = queue.Measurer;
         var since = Stopwatch.GetTimestamp();
+        var relieving = false;
         while (true)
         {
             if (BackgroundServerRun.TryStart(files, instance, version) is { } run)
@@ -142,14 +153,17 @@ public sealed class BackgroundMeasurer(
                 return run;
             }
 
-            var limit = LockLimit;
-            if (files.Read() is { } record && record.Version != version)
+            // one that stops removes its record before its lock: without a record it is still the one asked to stop
+            if (files.Read() is { } record)
             {
-                files.RequestStop(record.Instance);
-                limit = RelieveLimit;
+                relieving = record.Version != version;
+                if (relieving)
+                {
+                    files.RequestStop(record.Instance);
+                }
             }
 
-            if (Stopwatch.GetElapsedTime(since) >= limit)
+            if (Stopwatch.GetElapsedTime(since) >= (relieving ? RelieveLimit : LockLimit))
             {
                 return null;
             }
