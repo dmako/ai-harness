@@ -305,23 +305,11 @@ internal sealed class GoFormat(HelmBudget budget)
             return;
         }
 
-        if (spec is { Verb: 'v', Sharp: true } or { Verb: 'p' })
-        {
-            throw HelmException.Unsupported($"printf with %{(spec.Sharp ? "#" : "")}{spec.Verb}");
-        }
-
+        RefuseAddresses(spec);
         switch (value)
         {
             case null:
-                if (spec.Verb is 'v' || !top)
-                {
-                    Pad("<nil>", spec);
-                }
-                else
-                {
-                    Append($"%!{spec.Verb}(<nil>)");
-                }
-
+                Nil(spec, top);
                 break;
             case string text:
                 Text(text, spec);
@@ -339,49 +327,90 @@ internal sealed class GoFormat(HelmBudget budget)
                 Text(GoText.Decode(bytes), spec);
                 break;
             case byte[] or List<object?>:
-                _text.Append('[');
-                var first = true;
-                foreach (var item in GoTypes.Items(value)!)
-                {
-                    if (!first)
-                    {
-                        _text.Append(' ');
-                    }
-
-                    first = false;
-                    Print(item, spec);
-                }
-
-                _text.Append(']');
+                Elements(value, spec);
                 break;
             case Dictionary<string, object?> table:
-                _text.Append("map[");
-                var start = true;
-                foreach (var key in table.Keys.Order(StringComparer.Ordinal))
-                {
-                    if (!start)
-                    {
-                        _text.Append(' ');
-                    }
-
-                    start = false;
-                    Print(key, spec);
-                    _text.Append(':');
-                    Print(table[key], spec);
-                }
-
-                _text.Append(']');
+                Map(table, spec);
                 break;
-            case HelmKubeVersion { Prints: false } when spec != new Spec('v') && spec != new Spec('s'):
-                throw HelmException.Unsupported("printing the fields of a struct with a format");
-            case GoObject { Text: { } shown } when spec.Verb is 'v' or 's' or 'q' or 'x' or 'X':
-                Text(shown, spec);
+            case GoObject held:
+                Object(held, spec);
                 break;
-            case GoObject other:
-                throw HelmException.Unsupported($"printing a {other.TypeName}");
             default:
                 Bad(value, spec);
                 break;
+        }
+    }
+
+    /// <summary>%#v and %p show what Go alone knows: its types and addresses.</summary>
+    private static void RefuseAddresses(Spec spec)
+    {
+        if (spec is { Verb: 'v', Sharp: true } or { Verb: 'p' })
+        {
+            throw HelmException.Unsupported($"printf with %{(spec.Sharp ? "#" : "")}{spec.Verb}");
+        }
+    }
+
+    private void Nil(Spec spec, bool top)
+    {
+        if (spec.Verb is 'v' || !top)
+        {
+            Pad("<nil>", spec);
+        }
+        else
+        {
+            Append($"%!{spec.Verb}(<nil>)");
+        }
+    }
+
+    private void Elements(object value, Spec spec)
+    {
+        _text.Append('[');
+        var first = true;
+        foreach (var item in GoTypes.Items(value)!)
+        {
+            if (!first)
+            {
+                _text.Append(' ');
+            }
+
+            first = false;
+            Print(item, spec);
+        }
+
+        _text.Append(']');
+    }
+
+    private void Map(Dictionary<string, object?> table, Spec spec)
+    {
+        _text.Append("map[");
+        var first = true;
+        foreach (var key in table.Keys.Order(StringComparer.Ordinal))
+        {
+            if (!first)
+            {
+                _text.Append(' ');
+            }
+
+            first = false;
+            Print(key, spec);
+            _text.Append(':');
+            Print(table[key], spec);
+        }
+
+        _text.Append(']');
+    }
+
+    private void Object(GoObject value, Spec spec)
+    {
+        switch (value)
+        {
+            case HelmKubeVersion { Prints: false } when spec != new Spec('v') && spec != new Spec('s'):
+                throw HelmException.Unsupported("printing the fields of a struct with a format");
+            case { Text: { } shown } when spec.Verb is 'v' or 's' or 'q' or 'x' or 'X':
+                Text(shown, spec);
+                break;
+            default:
+                throw HelmException.Unsupported($"printing a {value.TypeName}");
         }
     }
 
@@ -453,48 +482,16 @@ internal sealed class GoFormat(HelmBudget budget)
     {
         GoTypes.Integer(value, out var plain);
         BigInteger number = value is ulong unsigned ? unsigned : plain;
-        var digits = BigInteger.Abs(number);
-        string text;
-        switch (spec.Verb)
+        if (spec.Verb is 'c' or 'q' or 'U')
         {
-            case 'd' or 'v':
-                text = digits.ToString(CultureInfo.InvariantCulture);
-                break;
-            case 'b':
-                text = Digits(digits, 2);
-                text = spec.Sharp ? "0b" + text : text;
-                break;
-            case 'o' or 'O':
-                var prefix = spec.Sharp ? "0" : "";
-                text = (spec.Verb is 'O' ? "0o" : prefix) + Digits(digits, 8);
-                break;
-            case 'x':
-                text = (spec.Sharp ? "0x" : "") + Digits(digits, 16);
-                break;
-            case 'X':
-                text = (spec.Sharp ? "0X" : "") + Digits(digits, 16).ToUpperInvariant();
-                break;
-            case 'c' or 'q' or 'U':
-                var rune =
-                    number >= 0 && number <= 0x10FFFF && Rune.IsValid((int)number)
-                        ? new Rune((int)number)
-                        : Rune.ReplacementChar;
-                Pad(
-                    spec.Verb switch
-                    {
-                        'c' => rune.ToString(),
-                        'U' => "U+" + ((long)number).ToString("X4", CultureInfo.InvariantCulture),
-                        _ => $"'{Escape(rune, '\'')}'",
-                    },
-                    spec with
-                    {
-                        Zero = false,
-                    }
-                );
-                return;
-            default:
-                Bad(value, spec);
-                return;
+            Letter(number, spec);
+            return;
+        }
+
+        if (Written(BigInteger.Abs(number), spec) is not { } text)
+        {
+            Bad(value, spec);
+            return;
         }
 
         if (spec.Precision is { } precision)
@@ -509,6 +506,42 @@ internal sealed class GoFormat(HelmBudget budget)
         }
 
         Signed(number < 0 ? "-" : Sign(spec), text, spec with { Zero = spec.Zero && spec.Precision is null });
+    }
+
+    /// <summary>The digits in the base of the verb, with its prefix; null for a verb that is not of a number.</summary>
+    private static string? Written(BigInteger digits, Spec spec) =>
+        spec.Verb switch
+        {
+            'd' or 'v' => digits.ToString(CultureInfo.InvariantCulture),
+            'b' => Prefix("0b", spec) + Digits(digits, 2),
+            'o' => Prefix("0", spec) + Digits(digits, 8),
+            'O' => "0o" + Digits(digits, 8),
+            'x' => Prefix("0x", spec) + Digits(digits, 16),
+            'X' => Prefix("0X", spec) + Digits(digits, 16).ToUpperInvariant(),
+            _ => null,
+        };
+
+    private static string Prefix(string prefix, Spec spec) => spec.Sharp ? prefix : "";
+
+    /// <summary>%c, %q and %U: the number as the code of a letter.</summary>
+    private void Letter(BigInteger number, Spec spec)
+    {
+        var rune =
+            number >= 0 && number <= 0x10FFFF && Rune.IsValid((int)number)
+                ? new Rune((int)number)
+                : Rune.ReplacementChar;
+        Pad(
+            spec.Verb switch
+            {
+                'c' => rune.ToString(),
+                'U' => "U+" + ((long)number).ToString("X4", CultureInfo.InvariantCulture),
+                _ => $"'{Escape(rune, '\'')}'",
+            },
+            spec with
+            {
+                Zero = false,
+            }
+        );
     }
 
     private static string Sign(Spec spec) =>

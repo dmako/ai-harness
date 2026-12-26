@@ -285,48 +285,73 @@ internal sealed partial class GoYaml
 
             var indicators =
                 text.StartsWith("---", StringComparison.Ordinal) || text.StartsWith("...", StringComparison.Ordinal);
-            var (lines, special, breakSpace, spaceBreak) = (false, false, false, false);
-            var (afterSpace, afterBreak, blank) = (false, false, true);
+            var special = false;
+            var spacing = new Spacing();
             for (var at = 0; at < text.Length; at++)
             {
-                var letter = text[at];
-                var ends = at + 1 >= text.Length || text[at + 1] is ' ' or '\t' || IsBreak(text[at + 1]);
-                indicators |= letter switch
-                {
-                    '#' => at is 0 || blank,
-                    ':' => ends,
-                    '?' or '-' when at is 0 => ends,
-                    ',' or '[' or ']' or '{' or '}' or '&' or '*' or '!' or '|' or '>' => at is 0,
-                    '\'' or '"' or '%' or '@' or '`' => at is 0,
-                    _ => false,
-                };
-                special |= !Printable(letter);
-                if (letter is ' ')
-                {
-                    breakSpace |= afterBreak;
-                    (afterSpace, afterBreak) = (true, false);
-                }
-                else if (IsBreak(letter))
-                {
-                    lines = true;
-                    spaceBreak |= afterSpace;
-                    (afterSpace, afterBreak) = (false, true);
-                }
-                else
-                {
-                    (afterSpace, afterBreak) = (false, false);
-                }
-
-                blank = letter is ' ' or '\t' || IsBreak(letter);
+                indicators |= Indicates(text, at);
+                special |= !Printable(text[at]);
+                spacing.Read(text[at]);
             }
 
             var edges = text[0] is ' ' || text[^1] is ' ' || IsBreak(text[0]) || IsBreak(text[^1]);
-            var unsafely = spaceBreak || special;
+            var unsafely = spacing.SpaceBreak || special;
             return new(
-                !indicators && !lines && !edges && !breakSpace && !unsafely,
-                !breakSpace && !unsafely,
+                !indicators && !spacing.Lines && !edges && !spacing.BreakSpace && !unsafely,
+                !spacing.BreakSpace && !unsafely,
                 !unsafely && text[^1] is not ' '
             );
+        }
+
+        /// <summary>Whether the letter there would be read as YAML's own.</summary>
+        private static bool Indicates(string text, int at)
+        {
+            var ends = at + 1 >= text.Length || IsBlank(text[at + 1]);
+            return text[at] switch
+            {
+                '#' => at is 0 || IsBlank(text[at - 1]),
+                ':' => ends,
+                '?' or '-' => at is 0 && ends,
+                ',' or '[' or ']' or '{' or '}' or '&' or '*' or '!' or '|' or '>' => at is 0,
+                '\'' or '"' or '%' or '@' or '`' => at is 0,
+                _ => false,
+            };
+        }
+
+        private static bool IsBlank(char letter) => letter is ' ' or '\t' || IsBreak(letter);
+    }
+
+    /// <summary>The line breaks of a text and the spaces beside them.</summary>
+    private struct Spacing
+    {
+        private bool _afterSpace;
+        private bool _afterBreak;
+
+        public bool Lines { get; private set; }
+
+        /// <summary>A space that follows a break.</summary>
+        public bool BreakSpace { get; private set; }
+
+        /// <summary>A break that follows a space.</summary>
+        public bool SpaceBreak { get; private set; }
+
+        public void Read(char letter)
+        {
+            if (letter is ' ')
+            {
+                BreakSpace |= _afterBreak;
+                (_afterSpace, _afterBreak) = (true, false);
+            }
+            else if (IsBreak(letter))
+            {
+                Lines = true;
+                SpaceBreak |= _afterSpace;
+                (_afterSpace, _afterBreak) = (false, true);
+            }
+            else
+            {
+                (_afterSpace, _afterBreak) = (false, false);
+            }
         }
     }
 
