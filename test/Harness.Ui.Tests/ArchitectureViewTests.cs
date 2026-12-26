@@ -1901,7 +1901,9 @@ public sealed class ArchitectureViewTests
           "reason":"TLS failed, the certificate's issuer is not trusted: artifacts.platform-engineering.example-corporation.test presents a certificate issued by \"Example Corporation Issuing Certificate Authority G2\", which is not in this computer's trust store",
           "fix":"if that is your organization's CA, or one you trust, add its root certificate to the system trust store: on Debian or Ubuntu copy it as a .crt file in PEM form to /usr/local/share/ca-certificates and run sudo update-ca-certificates; on Fedora or RHEL copy it to /etc/pki/ca-trust/source/anchors and run sudo update-ca-trust"},
          {"source":"feed (https://private.test/v3/index.json)","kind":"unauthorized","reason":"unauthorized, 401 Unauthorized",
-          "fix":"give 'feed' credentials in packageSourceCredentials of nuget.config or the user-level NuGet.Config (Username and ClearTextPassword, which may name an environment variable such as %FEED_TOKEN%): dotnet nuget update source feed --username <user> --password <token> --store-password-in-clear-text"}]
+          "fix":"give 'feed' credentials in packageSourceCredentials of nuget.config or the user-level NuGet.Config (Username and ClearTextPassword, which may name an environment variable such as %FEED_TOKEN%): dotnet nuget update source feed --username <user> --password <token> --store-password-in-clear-text"},
+         {"source":"3 packages have no source","kind":"mapping","reason":"package source mapping in C:\\Users\\someone\\AppData\\Roaming\\NuGet\\NuGet.Config gives Acme.Http, Acme.Json, Acme.Widgets no source; it names nuget.org (not a source here)",
+          "fix":"add <packageSourceMapping><clear /></packageSourceMapping> to C:\\repos\\example\\nuget.config, or map the packages to one of the sources (feed) there: <packageSourceMapping><packageSource key=\"feed\"><package pattern=\"*\" /></packageSource></packageSourceMapping>"}]
         """;
 
     [Fact]
@@ -1923,7 +1925,13 @@ public sealed class ArchitectureViewTests
                         .Where(t => t.Name == name && t.IsEffectivelyVisible)
                         .Select(t => t.Text),
                 ];
-            Shown("SourceFailureTitle").Should().Equal(table.Problems.Select(p => p.Source + " could not be read"));
+            Shown("SourceFailureTitle")
+                .Should()
+                .Equal(
+                    table.Problems[0].Source + " could not be read",
+                    table.Problems[1].Source + " could not be read",
+                    "3 packages have no source"
+                );
             Shown("SourceFailureReason").Should().Equal(table.Problems.Select(p => p.Reason));
             Shown("SourceFailureFix").Should().Equal(table.Problems.Select(p => "Fix: " + p.Fix));
             table.Notes.Should().BeNull();

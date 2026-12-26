@@ -31,6 +31,9 @@ public sealed class NuGetSettings
 {
     private static readonly string[] FileNames = ["nuget.config", "NuGet.config", "NuGet.Config"];
 
+    /// <summary>The folder the configuration was read for.</summary>
+    public string Folder { get; private init; } = "";
+
     /// <summary>The nuget.config files from the folder up to the root, the closest first.</summary>
     public IReadOnlyList<string> Files { get; private init; } = [];
 
@@ -92,7 +95,7 @@ public sealed class NuGetSettings
             reading.Read(file);
         }
 
-        return reading.Settings(files, user);
+        return reading.Settings(Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)), files, user);
     }
 
     /// <summary>The nuget.config of each folder from <paramref name="directory"/> up to the root, the closest first.</summary>
@@ -285,7 +288,7 @@ public sealed class NuGetSettings
                 ?.Value.Trim()
             ?? "";
 
-        public NuGetSettings Settings(List<string> files, string user)
+        public NuGetSettings Settings(string folder, List<string> files, string user)
         {
             if (_sources.Count is 0 && _cleared.Length is 0)
             {
@@ -295,6 +298,7 @@ public sealed class NuGetSettings
 
             return new()
             {
+                Folder = folder,
                 Files = files,
                 UserFile = user,
                 Sources = _sources
@@ -349,6 +353,17 @@ public sealed class NuGetSettings
             return enabled;
         }
 
+        var keys = MappedKeys(packageId);
+        return enabled.Where(source => keys.Contains(source.Key)).ToArray();
+    }
+
+    /// <summary>
+    /// The source keys package source mapping gives <paramref name="packageId"/>, whether or not such a source exists
+    /// or is enabled; empty when mapping is off or no pattern matches.
+    /// </summary>
+    public IReadOnlySet<string> MappedKeys(string packageId)
+    {
+        ArgumentNullException.ThrowIfNull(packageId);
         var best = -1;
         HashSet<string> keys = new(StringComparer.OrdinalIgnoreCase);
         foreach (var (key, patterns) in Mapping)
@@ -369,7 +384,7 @@ public sealed class NuGetSettings
             }
         }
 
-        return enabled.Where(source => keys.Contains(source.Key)).ToArray();
+        return keys;
     }
 
     /// <summary>How specifically a pattern matches an id: -1 not at all, an exact id above any prefix.</summary>

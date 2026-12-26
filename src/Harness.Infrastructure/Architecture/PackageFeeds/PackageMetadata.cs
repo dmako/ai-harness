@@ -12,8 +12,8 @@ public enum PackageLookupMode
 }
 
 /// <summary>
-/// A lookup's answer: each package's status by <see cref="PackageCheck.Key"/>, the sources that could not be read,
-/// and notes for what was skipped.
+/// A lookup's answer: each package's status by <see cref="PackageCheck.Key"/>, the sources that could not be read
+/// (and NuGet packages left without a source by package source mapping), and notes for what was skipped.
 /// </summary>
 public sealed record PackageLookup(
     IReadOnlyDictionary<string, PackageStatus> Packages,
@@ -66,7 +66,8 @@ public sealed class PackageMetadata(
 
     /// <summary>
     /// The status of each package at the version it is used in (unresolved or floating versions are skipped), from
-    /// the enabled http(s) sources NuGet would take it from.
+    /// the enabled http(s) sources NuGet would take it from; packages that package source mapping gives no source are
+    /// one of the problems.
     /// </summary>
     public async Task<PackageLookup> LookupAsync(
         NuGetSettings settings,
@@ -83,6 +84,11 @@ public sealed class PackageMetadata(
             .DistinctBy(package => PackageCheck.Key(package.Name, package.Version!.Text))
             .ToArray();
         List<PackageSourceProblem> problems = [];
+        if (wanted.Length > 0 && PackageSourceProblem.Unmapped(settings, wanted.Select(p => p.Name)) is { } unmapped)
+        {
+            problems.Add(unmapped);
+        }
+
         HashSet<string> notes = new(StringComparer.Ordinal);
         Dictionary<string, (NuGetService? Service, IReadOnlyList<VulnerabilityPage> Pages)> sources = new(
             StringComparer.OrdinalIgnoreCase

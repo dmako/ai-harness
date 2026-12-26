@@ -729,7 +729,9 @@ package source mapping applied; local folder sources are not read):
   never waits for a source. `HARNESS_NUGET_OFFLINE=1` keeps every lookup to
   the cache.
 - **Doctor:** `package-sources` reads each enabled source's service index
-  and gives the reason and fix for a source it cannot read.
+  and gives the reason and fix for a source it cannot read. It also warns,
+  with the fix, when package source mapping gives a referenced package no
+  enabled source (the guide's package marks describe this case).
 
 Only packages a project references directly are looked up; transitive ones
 are out of scope. The built-in nuget provider's `package_api` (see

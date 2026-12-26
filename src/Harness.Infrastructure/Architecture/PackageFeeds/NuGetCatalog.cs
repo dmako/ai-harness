@@ -214,8 +214,8 @@ public sealed class NuGetCatalog(
         if (sources.Count is 0)
         {
             throw new PackageNotFoundException(
-                settings.Mapping.Count > 0 && settings.SourcesFor(id).Count is 0
-                    ? $"package source mapping in {string.Join(", ", settings.MappingFiles)} gives {id} no source"
+                PackageSourceProblem.Unmapped(settings, [id]) is { } unmapped
+                    ? unmapped.Reason + ". Fix: " + unmapped.Fix
                     : $"no enabled http(s) package source for {id} in {Configured()}"
             );
         }
