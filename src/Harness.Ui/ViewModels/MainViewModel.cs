@@ -429,36 +429,23 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             Page = Error is null ? new LoadingPage() : null;
             return;
         }
+        ShowPage(route);
+        OnPropertyChanged(nameof(Board));
+        if (_started && Services.Host.PageSettled is { } settled)
+        {
+            _ = ReportSettledAsync(route.Href, settled);
+        }
+    }
+
+    private void ShowPage(Route route)
+    {
         switch (route.Page)
         {
-            case "project" when _projects.FirstOrDefault(p => p.Id == route.Id) is { } project:
-                if (_pages.Find("project:" + project.Id) is ProjectPage kept)
-                {
-                    kept.Update(project, route);
-                    kept.Show(route);
-                    Page = kept;
-                }
-                else
-                {
-                    Keep("project:" + project.Id, new ProjectPage(Services, project, route));
-                }
-                break;
             case "project":
-                Page = new MessagePage($"Project {route.Id} is not registered on this machine.");
-                break;
-            case "workspace" when _workspaces.FirstOrDefault(w => w.Name == route.Workspace) is { } workspace:
-                if (_pages.Find("workspace:" + workspace.Name) is WorkspacePage open)
-                {
-                    open.Update(workspace, _projects, route);
-                    Page = open;
-                }
-                else
-                {
-                    Keep("workspace:" + workspace.Name, new WorkspacePage(Services, workspace, _projects, route));
-                }
+                ShowProject(route);
                 break;
             case "workspace":
-                Page = new MessagePage($"There is no workspace {route.Workspace} on this machine.");
+                ShowWorkspace(route);
                 break;
             case "knowledge":
                 Page = _pages.Find("knowledge") ?? Keep("knowledge", new UserKnowledgePage(Services));
@@ -467,42 +454,81 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 Page = _pages.Find("machine") ?? Keep("machine", new MachinePage(Services));
                 break;
             case "search":
-                if (_pages.Find("search") is SearchPage search)
-                {
-                    search.Show(route);
-                    Page = search;
-                }
-                else
-                {
-                    Keep("search", new SearchPage(Services, route));
-                }
+                ShowSearch(route);
                 break;
             case "docs":
-                if (_pages.Find("docs") is DocsPage docs)
-                {
-                    _ = docs.ShowAsync(route);
-                    Page = docs;
-                }
-                else
-                {
-                    Keep("docs", new DocsPage(Services, route));
-                }
+                ShowDocs(route);
                 break;
             default:
-                if (_pages.Find("home") is not HomePage home)
-                {
-                    home = new HomePage(Services) { NewWorkspaceCommand = NewWorkspaceCommand };
-                    Keep("home", home);
-                }
-                home.Update(_projects, _workspaces, route);
-                Page = home;
+                ShowHome(route);
                 break;
         }
-        OnPropertyChanged(nameof(Board));
-        if (_started && Services.Host.PageSettled is { } settled)
+    }
+
+    private void ShowProject(Route route)
+    {
+        if (_projects.FirstOrDefault(p => p.Id == route.Id) is not { } project)
         {
-            _ = ReportSettledAsync(route.Href, settled);
+            Page = new MessagePage($"Project {route.Id} is not registered on this machine.");
+            return;
         }
+        if (_pages.Find("project:" + project.Id) is ProjectPage kept)
+        {
+            kept.Update(project, route);
+            kept.Show(route);
+            Page = kept;
+            return;
+        }
+        Keep("project:" + project.Id, new ProjectPage(Services, project, route));
+    }
+
+    private void ShowWorkspace(Route route)
+    {
+        if (_workspaces.FirstOrDefault(w => w.Name == route.Workspace) is not { } workspace)
+        {
+            Page = new MessagePage($"There is no workspace {route.Workspace} on this machine.");
+            return;
+        }
+        if (_pages.Find("workspace:" + workspace.Name) is WorkspacePage open)
+        {
+            open.Update(workspace, _projects, route);
+            Page = open;
+            return;
+        }
+        Keep("workspace:" + workspace.Name, new WorkspacePage(Services, workspace, _projects, route));
+    }
+
+    private void ShowSearch(Route route)
+    {
+        if (_pages.Find("search") is SearchPage search)
+        {
+            search.Show(route);
+            Page = search;
+            return;
+        }
+        Keep("search", new SearchPage(Services, route));
+    }
+
+    private void ShowDocs(Route route)
+    {
+        if (_pages.Find("docs") is DocsPage docs)
+        {
+            _ = docs.ShowAsync(route);
+            Page = docs;
+            return;
+        }
+        Keep("docs", new DocsPage(Services, route));
+    }
+
+    private void ShowHome(Route route)
+    {
+        if (_pages.Find("home") is not HomePage home)
+        {
+            home = new HomePage(Services) { NewWorkspaceCommand = NewWorkspaceCommand };
+            Keep("home", home);
+        }
+        home.Update(_projects, _workspaces, route);
+        Page = home;
     }
 
     /// <summary>How long a page's sections are given to load before it is reported settled anyway (measurements).</summary>

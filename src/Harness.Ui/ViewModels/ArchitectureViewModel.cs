@@ -532,6 +532,18 @@ public sealed partial class StructureSection : SectionViewModel
     private void Draw(StackAnswer? stack)
     {
         var s = _structure!;
+        ShowBuiltWith(s, stack);
+        if (!Known)
+        {
+            DrawWithoutStructure(s);
+            return;
+        }
+        DrawStructure(s, s.Architecture!);
+    }
+
+    /// <summary>What the repository deploys, is written in and built on, and whether its structure is known.</summary>
+    private void ShowBuiltWith(StructureAnswer s, StackAnswer? stack)
+    {
         HasCode = s.HasCode; // before what is deployed: the two together decide the sections
         Deployment = s.Deployment;
         HasCsharp = s.HasCsharp;
@@ -543,37 +555,66 @@ public sealed partial class StructureSection : SectionViewModel
         OnPropertyChanged(nameof(HasStack));
         OnPropertyChanged(nameof(ShowBuiltOn));
         OnPropertyChanged(nameof(HasUses));
-        if (!Known)
+    }
+
+    /// <summary>Only the problems of what is deployed, where no structure of code is read.</summary>
+    private void DrawWithoutStructure(StructureAnswer s)
+    {
+        Board.Okay = NothingFoundNote(s);
+        Board.Show(ShowSmells ? s.Findings ?? [] : [], s.Snapshot, ShowSmells && s.Findings is not null);
+        Dependencies.Show(null, null, null, null);
+    }
+
+    private static string NothingFoundNote(StructureAnswer s) =>
+        (s.Snapshot, s.Deployment) switch
         {
-            Board.Okay = (s.Snapshot, s.Deployment) switch
-            {
-                (null, "kubernetes") => "The problems of applications and manifests are found by a sync.",
-                (null, _) => "The problems of charts are found by a sync.",
-                (_, "kubernetes") =>
-                    "✓ No problems found in the applications and manifests: they name nothing that is missing, and no value looks like a plain credential.",
-                _ =>
-                    "✓ No problems found in the charts: what renders names nothing that is missing, and no value looks like a plain credential.",
-            };
-            Board.Show(ShowSmells ? s.Findings ?? [] : [], s.Snapshot, ShowSmells && s.Findings is not null);
-            Dependencies.Show(null, null, null, null);
-            return;
-        }
-        var a = s.Architecture!;
+            (null, "kubernetes") => "The problems of applications and manifests are found by a sync.",
+            (null, _) => "The problems of charts are found by a sync.",
+            (_, "kubernetes") =>
+                "✓ No problems found in the applications and manifests: they name nothing that is missing, and no value looks like a plain credential.",
+            _ =>
+                "✓ No problems found in the charts: what renders names nothing that is missing, and no value looks like a plain credential.",
+        };
+
+    private void DrawStructure(StructureAnswer s, RepositoryArchitecture a)
+    {
         var noun = a.Noun;
-        var all = a.Projects;
+        _common = CommonNameParts(a.Projects);
+        Summary = SummaryOf(a.Projects, noun);
+        Detail = DetailOf(a, noun, s);
+        Board.Okay =
+            $"✓ No structural smells: no circles, no lower layer references a higher one, no production code depends on tests, every {noun} is used.";
+        Board.Show(s.Findings ?? a.Smells, s.Snapshot, s.Findings is not null);
+        DrawGraph(a);
+        DrawSide();
+        Dependencies.Show(a, s.Inventory, s.PackageTasks, _marks);
+    }
+
+    /// <summary>How many leading parts of their names all units share, keeping one part of each.</summary>
+    private static int CommonNameParts(IReadOnlyList<ArchProject> all)
+    {
         var parts = all.Select(x => x.Name.Split('.')).ToArray();
-        _common = 0;
-        while (parts.Length > 0 && parts.All(q => q.Length > _common + 1 && q[_common] == parts[0][_common]))
+        var common = 0;
+        while (parts.Length > 0 && parts.All(q => q.Length > common + 1 && q[common] == parts[0][common]))
         {
-            _common++;
+            common++;
         }
+        return common;
+    }
+
+    /// <summary>How many units in how many layers, and the test units beside them.</summary>
+    private static string SummaryOf(IReadOnlyList<ArchProject> all, string noun)
+    {
         var production = all.Where(x => x.Kind is not "test").ToArray();
         var layers = production.Select(x => x.Layer).Distinct().Count();
         var tests = all.Count - production.Length;
-        Summary =
-            $"{production.Length} {(production.Length is 1 ? noun : noun + "s")} in {layers} layer{(layers is 1 ? "" : "s")}"
+        return $"{production.Length} {(production.Length is 1 ? noun : noun + "s")} in {layers} layer{(layers is 1 ? "" : "s")}"
             + (tests > 0 ? $" · {tests} test {noun}s" : "");
-        Detail = a.Language switch
+    }
+
+    /// <summary>What the units and their references stand for in this language.</summary>
+    private static string DetailOf(RepositoryArchitecture a, string noun, StructureAnswer s) =>
+        a.Language switch
         {
             "dotnet" => Solutions(a) + $" · C# tools load: {s.Input}",
             "go" =>
@@ -587,13 +628,6 @@ public sealed partial class StructureSection : SectionViewModel
             _ =>
                 "TypeScript monorepo: the workspace packages; references are their dependencies on each other and imports of them.",
         };
-        Board.Okay =
-            $"✓ No structural smells: no circles, no lower layer references a higher one, no production code depends on tests, every {noun} is used.";
-        Board.Show(s.Findings ?? a.Smells, s.Snapshot, s.Findings is not null);
-        DrawGraph(a);
-        DrawSide();
-        Dependencies.Show(a, s.Inventory, s.PackageTasks, _marks);
-    }
 
     private static string Solutions(RepositoryArchitecture a)
     {
