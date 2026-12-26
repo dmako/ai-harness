@@ -40,8 +40,8 @@ tool fails the question with a fix (update it), and the measurement says so.
 
 A server takes minutes to answer for a large solution, answers a limited number
 of calls a minute, and often does not run when a Git hook syncs. So exact
-complexity ([Code metrics](code-metrics.md)) and side effects are asked by one
-background process per machine (TASK-0301), the hidden command `harness
+complexity ([Code metrics](code-metrics.md)), side effects and unused symbols
+(dead code, TASK-0322) are asked by one background process per machine (TASK-0301), the hidden command `harness
 providers measure`:
 
 - **Queue:** a sync with files that wait (`harness sync`, a Git hook, Sync now,
@@ -72,6 +72,18 @@ providers measure`:
   takes half, evenly spaced; the other half is the agents'. After a refusal it
   asks nothing for a whole window, then asks only the refused question again. A
   refusal is never a failure.
+- **Agents first:** its calls are marked as background, so the shared server's
+  broker holds a new one back while a question of any process is open, for at
+  most 5 minutes a call ([Providers](providers.md)).
+- **Dead code:** one question, asked before the others (`DeadCodeReadings`).
+  The answer is stored in `metrics/<project id>/dead-code.json` with a hash of
+  the C#, solution, project and build files and of the provider's command; it
+  is asked again only when that hash changed. A sync takes the findings from
+  the stored answer while the hash matches, and else leaves the findings and
+  their marks as they are until the measurer has the new answer. It used to be
+  asked in the sync itself, just after the change that makes the server load
+  and compile the solution again: 24 of 54 recorded calls took over 5 s, up to
+  57 s, and agents' questions waited behind them.
 - **Failures:** a project whose measuring breaks off with an error (its database
   is locked) is tried once more after the others, then waits for the next sync;
   `measure.log` says why. A question that fails is asked once more, then left
@@ -101,6 +113,21 @@ server too, and up to about twice as long while the types were asked (one 32 s).
 The
 pack's limit stays at 400: raising it would mostly let the background ask
 faster, and nobody waits for it.
+
+Measured on a clone of this repository with a warm shared server (commit 14f35d1 before TASK-0322, Windows, side
+effects and complexity off), the same seven questions asked one after another by one session. "After a commit" is while
+the sync of a commit that edits one C# file runs:
+
+| Question | Before, warm | Now, warm | Before, after a commit | Now, after a commit |
+| --- | --- | --- | --- | --- |
+| callers, full name (asked first) | 0.04 s | 0.02 s | 20.5 to 22.8 s | 19.7 to 20.3 s |
+| impact `LookupAsync` | 4.0 s, empty | 0.7 s | 17.6 s, empty | 4.8 to 6.2 s |
+| impact `WriteAtomically` | 3.8 s, empty | 1.6 s | 4.3 to 4.9 s, empty | 1.6 to 3.0 s |
+| impact `ParseUrl` | 3.3 s, empty | 0.7 s | 3.7 to 4.0 s, empty | 2.0 to 3.8 s |
+| callers `GoDates.Parse` | 3.6 s, empty | 0.9 s | 4.1 to 4.5 s, empty | 2.2 to 5.3 s |
+| references `PackageSourceProblem` | 8.3 s, empty | 2.5 s | 10.2 to 10.6 s, empty | 2.0 to 4.4 s |
+| callers of an unknown name | 3.5 s | 0.3 s | 3.7 to 4.0 s | 0.4 to 0.6 s |
+| the sync itself | | | 36 s | 6 to 7 s |
 
 ## Findings
 

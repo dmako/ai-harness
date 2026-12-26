@@ -1,6 +1,5 @@
 using System.Globalization;
 using Harness.Core.Architecture;
-using Harness.Core.Serialization;
 using Harness.Infrastructure.Architecture.Measuring;
 using Harness.Infrastructure.Storage;
 
@@ -17,40 +16,23 @@ public sealed class ComplexityStore(string directory)
 
     public string Directory => directory;
 
-    private string FilePath => Path.Combine(directory, "complexity.json");
+    private readonly MeasurementFile<ComplexityMeasurement> _file = new(directory, "complexity.json");
 
     /// <summary>Whether a sync has stored a measurement (a provider measured, or waits to measure, C# here).</summary>
-    public bool Exists => File.Exists(FilePath);
+    public bool Exists => _file.Exists;
 
     /// <summary>The file that changes with every value stored.</summary>
-    public string Watched => FilePath;
+    public string Watched => _file.FilePath;
 
     public static ComplexityStore For(string globalConfigurationPath, string projectId) =>
         new(Path.Combine(MachineDirectory(globalConfigurationPath), "metrics", projectId));
 
-    public ComplexityMeasurement? Load()
-    {
-        try
-        {
-            return StorageFiles.ReadText(FilePath) is { } text
-                ? HarnessJson.Deserialize<ComplexityMeasurement>(text)
-                : null;
-        }
-        catch (Exception error)
-            when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
-        {
-            return null;
-        }
-    }
+    public ComplexityMeasurement? Load() => _file.Load();
 
     /// <summary>Writes the measurement and removes what the former Metrics.exe worker left behind.</summary>
     public void Save(ComplexityMeasurement measurement)
     {
-        StorageFiles.CreateDirectory(directory);
-        var temporary = FilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        File.WriteAllText(temporary, HarnessJson.Serialize(measurement));
-        StorageFiles.Replace(temporary, FilePath);
-        StorageFiles.OwnerOnly(FilePath);
+        _file.Save(measurement);
         RemoveLeftovers();
     }
 

@@ -44,6 +44,7 @@ public sealed class ProviderFacadeTests
                     {
                         Bytes = 123,
                         Truncated = true,
+                        Note = "Alpha is A.Alpha",
                         Items =
                         [
                             new()
@@ -72,6 +73,7 @@ public sealed class ProviderFacadeTests
         result.GetProperty("results")[0].TryGetProperty("tool", out _).Should().BeFalse();
         result.GetProperty("errors")[0].GetString().Should().Be("grep: not installed");
         result.GetProperty("truncated").GetBoolean().Should().BeTrue();
+        result.GetProperty("note").GetString().Should().Be("Alpha is A.Alpha");
         result.TryGetProperty("calls", out _).Should().BeFalse();
         var debug = await Call(tools, "search_project", """{"query":"Alpha","limit":2,"debug":true}""");
         debug.GetProperty("calls").GetArrayLength().Should().Be(2);

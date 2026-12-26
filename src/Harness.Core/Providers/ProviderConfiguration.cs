@@ -57,6 +57,12 @@ public sealed record ProviderConfiguration
     /// </summary>
     public MutationsMapping? Mutations { get; set; }
 
+    /// <summary>
+    /// How a name the server does not know as given (Member, Type.Member) is found (type mcp): the capabilities with
+    /// <see cref="CapabilityMapping.Overloads"/> then ask about each symbol it names (TASK-0322).
+    /// </summary>
+    public SymbolsMapping? Symbols { get; set; }
+
     /// <summary>The built-in search's ripgrep (type builtin): a path or a name on PATH; empty finds rg.</summary>
     public string Rg { get; set; } = "";
 
@@ -121,6 +127,42 @@ public sealed record OverloadMapping
     public string Next { get; set; } = "";
 
     /// <summary>The argument that gets the offset of the page to list; set together with <see cref="Next"/>.</summary>
+    public string Page { get; set; } = "";
+}
+
+/// <summary>
+/// Turns the name an agent gives into the server's symbols: a cheap call that knows only full names, then a search
+/// whose answer's items say each symbol's full name, name, kind, file and handle. The handle is asked about through the
+/// capability's <see cref="OverloadMapping.Arg"/>.
+/// </summary>
+public sealed record SymbolsMapping
+{
+    /// <summary>A quick call that fails (the capability's miss) for a name that is not a full one; empty searches always.</summary>
+    public string Known { get; set; } = "";
+    public Dictionary<string, JsonElement> KnownArgs { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>The symbol search; its <c>{query}</c> is the name without type arguments and parameters.</summary>
+    public string Tool { get; set; } = "";
+    public Dictionary<string, JsonElement> Args { get; set; } = new(StringComparer.Ordinal);
+    public string Items { get; set; } = "";
+
+    /// <summary>A symbol's full name (Namespace.Type.Member), with or without parameters.</summary>
+    public string Qualified { get; set; } = "";
+
+    /// <summary>A symbol's own name: a constructor's (.ctor) and an explicit interface member's differ from the full one.</summary>
+    public string Name { get; set; } = "";
+    public string Kind { get; set; } = "";
+
+    /// <summary>A symbol's file; one without a file is not in the solution's source.</summary>
+    public string Path { get; set; } = "";
+
+    /// <summary>A symbol's handle.</summary>
+    public string Value { get; set; } = "";
+
+    /// <summary>True when more symbols follow this page of the answer.</summary>
+    public string More { get; set; } = "";
+
+    /// <summary>The argument that gets the offset of the page to list; set together with <see cref="More"/>.</summary>
     public string Page { get; set; } = "";
 }
 

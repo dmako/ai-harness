@@ -149,7 +149,13 @@ public sealed record ProviderResult
     public IReadOnlyDictionary<string, JsonElement>? Summary { get; init; }
     public string Text { get; init; } = "";
     public bool Truncated { get; init; }
+
+    /// <summary>What the asker should know of the answer: the symbols a short name was asked as, or that it names none.</summary>
+    public string Note { get; init; } = "";
     public TimeSpan Latency { get; init; }
+
+    /// <summary>How long a background question was held back for agents' ones: not part of <see cref="Latency"/>.</summary>
+    public TimeSpan Held { get; init; }
     public int Bytes { get; init; }
     public bool TimedOut { get; init; }
     public Exception? Error { get; init; }

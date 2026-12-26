@@ -126,7 +126,15 @@ public partial class GenericMcpProvider
         {
             var result = await call.ConfigureAwait(false);
             var text = McpMapping.Text(result);
-            Report(kind, query, started, result.IsError is true ? text : "", false, Encoding.UTF8.GetByteCount(text));
+            Report(
+                kind,
+                query,
+                started,
+                result.IsError is true ? text : "",
+                false,
+                Encoding.UTF8.GetByteCount(text),
+                held: Held(result)
+            );
             return result;
         }
         catch (Exception error) when (error is not OperationCanceledException)
@@ -144,7 +152,8 @@ public partial class GenericMcpProvider
         bool timedOut,
         int bytes,
         IReadOnlyList<ProviderItem>? items = null,
-        bool truncated = false
+        bool truncated = false,
+        TimeSpan held = default
     )
     {
         if (Volatile.Read(ref _callObserver) is not { } observer)
@@ -162,7 +171,8 @@ public partial class GenericMcpProvider
                     Capability = capability,
                     Items = items ?? [],
                     Truncated = truncated,
-                    Latency = System.Diagnostics.Stopwatch.GetElapsedTime(started),
+                    Latency = System.Diagnostics.Stopwatch.GetElapsedTime(started) - held,
+                    Held = held,
                     Bytes = bytes,
                     TimedOut = timedOut,
                     Error = error.Length > 0 ? new InvalidOperationException(error) : null,
@@ -183,7 +193,7 @@ public partial class GenericMcpProvider
         try
         {
             var result = await call.ConfigureAwait(false);
-            Observe(tool, started, result.IsError is true ? McpMapping.Text(result) : "", false);
+            Observe(tool, started, result.IsError is true ? McpMapping.Text(result) : "", false, Held(result));
             return result;
         }
         catch (Exception error) when (error is not OperationCanceledException)
@@ -193,7 +203,7 @@ public partial class GenericMcpProvider
         }
     }
 
-    private void Observe(string tool, long started, string error, bool timedOut)
+    private void Observe(string tool, long started, string error, bool timedOut, TimeSpan held = default)
     {
         if (Observations is null)
         {
@@ -203,7 +213,7 @@ public partial class GenericMcpProvider
         var observed = new ProviderObservedCall(
             DateTimeOffset.UtcNow,
             tool,
-            (long)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+            (long)(System.Diagnostics.Stopwatch.GetElapsedTime(started) - held).TotalMilliseconds,
             error.Length is 0 && !timedOut,
             timedOut,
             error
@@ -377,11 +387,19 @@ public partial class GenericMcpProvider
             return await WalkAsync(request, walk, cancellationToken).ConfigureAwait(false);
         }
 
-        if (!_plans.TryGetValue(request.Capability, out var plan))
-        {
-            throw new UnsupportedCapabilityException();
-        }
+        return await AskAsync(request, false, cancellationToken).ConfigureAwait(false);
+    }
 
+    /// <summary>
+    /// What every question's calls need first: the project resolved and the workspace loaded, as the values
+    /// <c>{project}</c> and <c>{load}</c>; or the result of a question that is not asked or cannot be.
+    /// </summary>
+    private async Task<(Dictionary<string, string> Values, ProviderResult? Result)> PrepareAsync(
+        ProviderRequest request,
+        CancellationToken cancellationToken
+    )
+    {
+        Dictionary<string, string> values = new(StringComparer.Ordinal);
         if (
             request.Capability is Core.Providers.Capabilities.ArchDeadCode
             && _configuration.Load is not null
@@ -389,16 +407,17 @@ public partial class GenericMcpProvider
             && !await HoldsWorkspaceAsync(cancellationToken).ConfigureAwait(false)
         )
         {
-            // A sync asks for dead code only of a server that holds the workspace, as for complexity (TASK-0274).
-            return new()
-            {
-                Skipped = true,
-                Error = Failure("", "no running server holds the workspace; a later sync reads the dead code"),
-            };
+            // Dead code is asked only of a server that holds the workspace, as complexity is (TASK-0274).
+            return (
+                values,
+                new()
+                {
+                    Skipped = true,
+                    Error = Failure("", "no running server holds the workspace; a later sync reads the dead code"),
+                }
+            );
         }
 
-        var limit = request.Limit > 0 ? request.Limit : 20;
-        var values = Values(request, limit);
         if (_configuration.Resolve is not null)
         {
             values["project"] = await ResolveProjectAsync(cancellationToken).ConfigureAwait(false);
@@ -413,22 +432,51 @@ public partial class GenericMcpProvider
             }
             catch (Exception error) when (error is not OperationCanceledException)
             {
-                return new()
-                {
-                    Error = error as ProviderException ?? Failure(load.Tool, error.Message, inner: error),
-                    TimedOut = error is TimeoutException,
-                };
+                return (
+                    values,
+                    new()
+                    {
+                        Error = error as ProviderException ?? Failure(load.Tool, error.Message, inner: error),
+                        TimedOut = error is TimeoutException,
+                    }
+                );
             }
         }
 
+        return (values, null);
+    }
+
+    /// <summary>One capability's question; a walk's hop is part of the walk's question, open already.</summary>
+    private async Task<ProviderResult> AskAsync(ProviderRequest request, bool hop, CancellationToken cancellationToken)
+    {
+        if (!_plans.TryGetValue(request.Capability, out var plan))
+        {
+            throw new UnsupportedCapabilityException();
+        }
+
+        var limit = request.Limit > 0 ? request.Limit : 20;
+        var values = Values(request, limit);
+        var (prepared, unasked) = await PrepareAsync(request, cancellationToken).ConfigureAwait(false);
+        if (unasked is not null)
+        {
+            return unasked;
+        }
+
+        foreach (var (key, value) in prepared)
+        {
+            values[key] = value;
+        }
+
+        await using var question = hop
+            ? null
+            : await QuestionAsync(request.Capability, cancellationToken).ConfigureAwait(false);
         var emptyOnMiss = EmptyOnMiss(request.Capability);
         var answers = new Answers();
         foreach (var call in plan.Calls)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var part = call.Mapping.Overloads is { } overloads
-                ? await OverloadedCallAsync(request, call, overloads, values, limit, cancellationToken)
-                    .ConfigureAwait(false)
+                ? await NamedCallAsync(request, call, overloads, values, limit, cancellationToken).ConfigureAwait(false)
                 : await ExecuteCallAsync(request, call, values, limit, cancellationToken).ConfigureAwait(false);
             if (answers.Add(part, call, plan.Calls.Count > 1, emptyOnMiss) is { } failed)
             {
@@ -476,6 +524,7 @@ public partial class GenericMcpProvider
             Output = Output with
             {
                 Bytes = checked(Output.Bytes + part.Result.Bytes),
+                Held = Output.Held + part.Result.Held,
                 TimedOut = Output.TimedOut || part.Result.TimedOut,
             };
             if (part.Miss)
@@ -507,6 +556,7 @@ public partial class GenericMcpProvider
             Output = Output with
             {
                 Truncated = Output.Truncated || result.Truncated,
+                Note = Output.Note.Length > 0 ? Output.Note : result.Note,
                 TimedOut = Output.TimedOut || result.TimedOut,
                 Text = Output.Text + (Output.Text.Length > 0 && result.Text.Length > 0 ? "\n\n" : "") + result.Text,
                 Summary = Output.Summary ?? result.Summary,
@@ -649,14 +699,29 @@ public partial class GenericMcpProvider
         CancellationToken cancellationToken
     )
     {
+        var (prepared, unasked) = await PrepareAsync(request, cancellationToken).ConfigureAwait(false);
+        if (unasked is not null)
+        {
+            return unasked;
+        }
+
+        await using var question = await QuestionAsync(request.Capability, cancellationToken).ConfigureAwait(false);
+        var start = await WalkStartAsync(request, walk, prepared, cancellationToken).ConfigureAwait(false);
+        if (start.Failure is not null)
+        {
+            return start.Failure;
+        }
+
         var limit = request.Limit > 0 ? request.Limit : 20;
         var depth = walk.Depth > 0 ? walk.Depth : 4;
         var bytes = 0;
         var timedOut = false;
         var calls = 0;
         List<ProviderItem> items = [];
-        var seen = new HashSet<string>(StringComparer.Ordinal) { McpMapping.Member(request.Query) };
-        List<string> frontier = [request.Query];
+        List<string> frontier = start.Full
+            ? [request.Query]
+            : [.. start.Symbols.Select(symbol => symbol.Name).Distinct(StringComparer.Ordinal)];
+        var seen = frontier.Select(SymbolName.Unparametrized).ToHashSet(StringComparer.Ordinal);
         for (var hop = 1; hop <= depth && frontier.Count > 0; hop++)
         {
             List<string> next = [];
@@ -668,7 +733,7 @@ public partial class GenericMcpProvider
                 }
 
                 var asked = System.Diagnostics.Stopwatch.GetTimestamp();
-                var answer = await ExecuteAsync(new(walk.Walk, target, Limit: WalkLimit), cancellationToken)
+                var answer = await AskAsync(new(walk.Walk, target, Limit: WalkLimit), true, cancellationToken)
                     .ConfigureAwait(false);
                 Report(
                     "impact.hop",
@@ -694,7 +759,9 @@ public partial class GenericMcpProvider
 
                 foreach (var item in answer.Items)
                 {
-                    var member = McpMapping.Member(item.QualifiedName is { Length: > 0 } name ? name : item.Name ?? "");
+                    var member = SymbolName.Unparametrized(
+                        item.QualifiedName is { Length: > 0 } name ? name : item.Name ?? ""
+                    );
                     if (member.Length is 0 || !seen.Add(member))
                     {
                         continue;
@@ -729,7 +796,8 @@ public partial class GenericMcpProvider
             {
                 Items = items,
                 Bytes = bytes,
-                Truncated = truncated,
+                Truncated = truncated || start.Cut,
+                Note = start.Note,
                 TimedOut = timedOut,
             };
     }
@@ -773,7 +841,7 @@ public partial class GenericMcpProvider
     /// <summary>
     /// The call made for each symbol the overloads call lists, with the symbol's handle in place of the query, their
     /// items together; the call as configured when it lists none (one symbol, or a miss or failure the call itself
-    /// then answers).
+    /// then answers), unless <paramref name="answer"/> is its answer already.
     /// </summary>
     private async Task<Part> OverloadedCallAsync(
         ProviderRequest request,
@@ -781,15 +849,32 @@ public partial class GenericMcpProvider
         OverloadMapping overloads,
         IReadOnlyDictionary<string, string> values,
         int limit,
+        Part? answer,
         CancellationToken cancellationToken
     )
     {
         var handles = await OverloadsAsync(overloads, values, cancellationToken).ConfigureAwait(false);
         if (handles.Count is 0)
         {
-            return await ExecuteCallAsync(request, call, values, limit, cancellationToken).ConfigureAwait(false);
+            return answer
+                ?? await ExecuteCallAsync(request, call, values, limit, cancellationToken).ConfigureAwait(false);
         }
 
+        return await EachAsync(request, call, overloads, handles, values, limit, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>The call made for each symbol by its handle, in place of every argument that uses the name.</summary>
+    private async Task<Part> EachAsync(
+        ProviderRequest request,
+        Call call,
+        OverloadMapping overloads,
+        IReadOnlyList<string> handles,
+        IReadOnlyDictionary<string, string> values,
+        int limit,
+        CancellationToken cancellationToken
+    )
+    {
         var args = call
             .Mapping.Args.Where(argument =>
                 !(
@@ -920,22 +1005,19 @@ public partial class GenericMcpProvider
         CallToolResult result;
         try
         {
-            result = await ObservedAsync(
-                    mapping.Tool,
-                    _supervisor.CallToolAsync(
-                        mapping.Tool,
-                        McpMapping.Arguments(mapping.Args, values),
-                        cancellationToken
-                    )
-                )
-                .ConfigureAwait(false);
+            var arguments = McpMapping.Arguments(mapping.Args, values);
+            // architecture findings are harness's own work, every other capability answers a question
+            var answer = Core.Providers.Capabilities.IsArchitecture(request.Capability)
+                ? BackgroundCallAsync(mapping.Tool, arguments, cancellationToken)
+                : _supervisor.CallToolAsync(mapping.Tool, arguments, cancellationToken);
+            result = await ObservedAsync(mapping.Tool, answer).ConfigureAwait(false);
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
             return CallFailed(call, error);
         }
         var text = McpMapping.Text(result);
-        var output = new ProviderResult { Bytes = Encoding.UTF8.GetByteCount(text) };
+        var output = new ProviderResult { Bytes = Encoding.UTF8.GetByteCount(text), Held = Held(result) };
         if (result.IsError is true)
         {
             return new(

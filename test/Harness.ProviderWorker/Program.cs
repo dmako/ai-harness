@@ -208,6 +208,12 @@ async Task HandleAsync(string line)
                 await Console.Out.FlushAsync();
                 return;
             }
+            // <tool>.gate: the tool's answers wait until the test removes the file
+            while (File.Exists(Path.Combine(directory, tool + ".gate")))
+            {
+                await Task.Delay(10, CancellationToken.None);
+            }
+
             var delay = Path.Combine(directory, tool + ".delay");
             if (File.Exists(delay))
             {

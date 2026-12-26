@@ -43,6 +43,8 @@ public sealed class McpLoadAndWalkTests
     public async Task ThePackAnswersReferencesCallersAndImpactInTheWorkspaceItLoaded()
     {
         using var fixture = new ProviderFixture();
+        // a short or unknown name is searched among the solution's symbols: none here
+        fixture.Write("symbol_search.json", """{"symbols":[],"hasMore":false}""");
         fixture.Write("App.slnx", "<Solution />");
         fixture.Write("workspace_load.json", """{"workspaceId":"ws-1","projectCount":3}""");
         var handler = Path.Combine(fixture.Root, "src", "Web", "Handler.cs");
@@ -207,6 +209,8 @@ public sealed class McpLoadAndWalkTests
     public async Task AnOverloadedNameIsAskedOnceForEachOverloadByItsHandle()
     {
         using var fixture = new ProviderFixture();
+        // a short or unknown name is searched among the solution's symbols: none here
+        fixture.Write("symbol_search.json", """{"symbols":[],"hasMore":false}""");
         fixture.Write("App.slnx", "<Solution />");
         fixture.Write("workspace_load.json", """{"workspaceId":"ws-1"}""");
         var service = Path.Combine(fixture.Root, "src", "Service.cs");

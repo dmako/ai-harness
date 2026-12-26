@@ -330,7 +330,11 @@ public sealed class ProviderRegistry : IContextProviderRegistry, IProviderWake, 
         CancellationToken cancellationToken
     )
     {
-        using var deadline = new CancellationTokenSource(_timeout);
+        // harness's own architecture questions may first be held back for agents' (TASK-0322)
+        var timeout = Core.Providers.Capabilities.IsArchitecture(request.Capability)
+            ? _timeout + ProviderLimits.BackgroundHold
+            : _timeout;
+        using var deadline = new CancellationTokenSource(timeout);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
         var start = Stopwatch.GetTimestamp();
         ProviderResult result;
@@ -355,7 +359,7 @@ public sealed class ProviderRegistry : IContextProviderRegistry, IProviderWake, 
                 Error = new ProviderException(
                     provider.Name,
                     deadline.IsCancellationRequested
-                        ? $"timed out after {_timeout.TotalSeconds:g}s"
+                        ? $"timed out after {timeout.TotalSeconds:g}s"
                         : "operation cancelled",
                     innerException: error
                 ),
@@ -369,7 +373,7 @@ public sealed class ProviderRegistry : IContextProviderRegistry, IProviderWake, 
         {
             Provider = provider.Name,
             Capability = request.Capability,
-            Latency = Stopwatch.GetElapsedTime(start),
+            Latency = Stopwatch.GetElapsedTime(start) - result.Held,
             TimedOut = result.TimedOut || deadline.IsCancellationRequested,
         };
     }

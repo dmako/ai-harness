@@ -15,7 +15,7 @@ namespace Harness.Infrastructure.Processes.Shared;
 /// answer is kept per argument set while the server process lives, and the last successful load is saved and replayed
 /// to every server process the broker starts, so a question after a restart finds it loaded. Without a call for the
 /// idle time the broker stops; past the memory bound it restarts the server, closing the connections, whose providers
-/// connect and load again.
+/// connect and load again. Background calls wait while a question of any process is open (<see cref="QuestionGate"/>).
 /// </summary>
 public sealed class SharedServerHost : IDisposable
 {
@@ -34,6 +34,7 @@ public sealed class SharedServerHost : IDisposable
     )]
     private readonly TextWriter _log;
     private readonly TimeSpan _check;
+    private readonly QuestionGate _questions;
     private readonly object _gate = new();
     private readonly object _recording = new();
     private bool _closed;
@@ -66,7 +67,8 @@ public sealed class SharedServerHost : IDisposable
         SharedServerFiles files,
         TextWriter log,
         IProviderProcessFactory? processes = null,
-        TimeSpan? check = null
+        TimeSpan? check = null,
+        TimeProvider? time = null
     )
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -75,6 +77,7 @@ public sealed class SharedServerHost : IDisposable
         _files = files;
         _log = log;
         _processes = processes ?? new ProviderProcessFactory();
+        _questions = new(ProviderLimits.BackgroundHold, time);
         _check = check
             ?? TimeSpan.FromTicks(
                 Math.Clamp(_shared.Idle.Ticks / 4, TimeSpan.TicksPerSecond, 30 * TimeSpan.TicksPerSecond)
@@ -190,7 +193,7 @@ public sealed class SharedServerHost : IDisposable
     {
         lock (_gate)
         {
-            if (DateTimeOffset.UtcNow - _lastCall > _shared.Idle && _pending.Count is 0)
+            if (DateTimeOffset.UtcNow - _lastCall > _shared.Idle && _pending.Count is 0 && _answering is 0)
             {
                 _log.WriteLine($"{DateTimeOffset.UtcNow:O} idle for {_shared.Idle}; stopping");
                 return (true, null);
@@ -370,6 +373,7 @@ public sealed class SharedServerHost : IDisposable
                 _connections.Remove(connection);
             }
 
+            _questions.Leave(connection);
             connection.Close();
             Record();
         }
@@ -432,28 +436,7 @@ public sealed class SharedServerHost : IDisposable
 
         if (id is null)
         {
-            if (method is "notifications/cancelled" && message["params"] is JsonObject cancelled)
-            {
-                long? mapped = null;
-                lock (_gate)
-                {
-                    mapped = _pending
-                        .Where(pair =>
-                            pair.Value.Connection == connection
-                            && JsonNode.DeepEquals(pair.Value.Id, cancelled["requestId"])
-                        )
-                        .Select(pair => (long?)pair.Key)
-                        .FirstOrDefault();
-                }
-
-                if (mapped is { } brokerId && Current() is { } server)
-                {
-                    var forwarded = (JsonObject)message.DeepClone();
-                    forwarded["params"]!["requestId"] = brokerId;
-                    await server.SendAsync(forwarded).ConfigureAwait(false);
-                }
-            }
-
+            await NotifiedAsync(connection, method, message["params"] as JsonObject).ConfigureAwait(false);
             return;
         }
 
@@ -473,13 +456,7 @@ public sealed class SharedServerHost : IDisposable
                 {
                     "initialize" => Result(await InitializeAsync(message).ConfigureAwait(false)),
                     "ping" => Result(new JsonObject()),
-                    "tools/call"
-                        when _shared.LoadTool.Length > 0
-                            && message["params"]?["name"]?.GetValue<string>() == _shared.LoadTool => await LoadAsync(
-                            connection,
-                            message
-                        )
-                        .ConfigureAwait(false),
+                    "tools/call" => await ToolAsync(connection, message).ConfigureAwait(false),
                     _ => await ForwardAsync(connection, message).ConfigureAwait(false),
                 };
             }
@@ -500,6 +477,119 @@ public sealed class SharedServerHost : IDisposable
             }
         }
     }
+
+    /// <summary>A question's beginning or end; a cancelled request, held back or forwarded; others are dropped.</summary>
+    private async Task NotifiedAsync(Connection connection, string method, JsonObject? parameters)
+    {
+        if (method is SharedServerMessages.Question)
+        {
+            var question = parameters?["id"]?.ToJsonString() ?? "";
+            if (parameters?["open"]?.GetValue<bool>() is true)
+            {
+                _questions.Open(connection, question);
+            }
+            else
+            {
+                _questions.Close(connection, question);
+            }
+        }
+        else if (
+            method is "notifications/cancelled"
+            && parameters is not null
+            && !_questions.Cancel(connection, parameters["requestId"]?.ToJsonString() ?? "")
+        )
+        {
+            await CancelledAsync(connection, parameters).ConfigureAwait(false);
+        }
+    }
+
+    private async Task CancelledAsync(Connection connection, JsonObject parameters)
+    {
+        long? mapped;
+        lock (_gate)
+        {
+            mapped = _pending
+                .Where(pair =>
+                    pair.Value.Connection == connection && JsonNode.DeepEquals(pair.Value.Id, parameters["requestId"])
+                )
+                .Select(pair => (long?)pair.Key)
+                .FirstOrDefault();
+        }
+
+        if (mapped is { } brokerId && Current() is { } server)
+        {
+            var forwarded = (JsonObject)parameters.DeepClone();
+            forwarded["requestId"] = brokerId;
+            await server
+                .SendAsync(
+                    new JsonObject
+                    {
+                        ["jsonrpc"] = "2.0",
+                        ["method"] = "notifications/cancelled",
+                        ["params"] = forwarded,
+                    }
+                )
+                .ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// A tool call: background work once no question is open, everything else at once, the load answered from the one
+    /// this server made. Nothing is awaited before the call counts, so calls and questions count in the order sent.
+    /// </summary>
+    private async Task<JsonObject> ToolAsync(Connection connection, JsonObject message)
+    {
+        if (TakeBackground(message))
+        {
+            var since = Stopwatch.GetTimestamp();
+            if (!await _questions.EnterAsync(connection, message["id"]!.ToJsonString()).ConfigureAwait(false))
+            {
+                return Failure("cancelled while questions were asked first");
+            }
+
+            var held = (long)Stopwatch.GetElapsedTime(since).TotalMilliseconds;
+            return Held(await ForwardAsync(connection, message).ConfigureAwait(false), held);
+        }
+
+        _questions.CallStarted();
+        try
+        {
+            var load =
+                _shared.LoadTool.Length > 0 && message["params"]?["name"]?.GetValue<string>() == _shared.LoadTool;
+            return await (load ? LoadAsync(connection, message) : ForwardAsync(connection, message)).ConfigureAwait(
+                false
+            );
+        }
+        finally
+        {
+            _questions.CallEnded();
+        }
+    }
+
+    /// <summary>The answer saying how long its call was held back, so that nobody counts that as the server's time.</summary>
+    private static JsonObject Held(JsonObject answer, long ms)
+    {
+        if (ms > 0 && answer["result"] is JsonObject result)
+        {
+            if (result["_meta"] is not JsonObject meta)
+            {
+                meta = [];
+                result["_meta"] = meta;
+            }
+
+            meta[SharedServerMessages.HeldMs] = ms;
+        }
+
+        return answer;
+    }
+
+    /// <summary>Whether a call is marked as background work; the mark is the broker's and goes no further.</summary>
+    private static bool TakeBackground(JsonObject message) =>
+        message["params"]?["_meta"] is JsonObject meta
+        && meta.Remove(SharedServerMessages.Background, out var mark)
+        && mark is JsonValue value
+        && value.TryGetValue<bool>(out var background)
+        && background;
 
     private static JsonObject Result(JsonNode result) => new() { ["result"] = result.DeepClone() };
 

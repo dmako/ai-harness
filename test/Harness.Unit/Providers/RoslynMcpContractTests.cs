@@ -54,6 +54,13 @@ public sealed class RoslynMcpContractTests
               "metrics.line", "metrics.cyclomaticComplexity", "metrics.linesOfCode", "metrics.maxNestingDepth",
               "metrics.parameterCount", "metrics.containingType", "metrics.maintainabilityIndex"]
           },
+          "symbol_search": {
+            "inputs": ["allowElicitation", "kind", "limit", "namespace", "offset", "projectName", "query", "summary",
+              "workspaceId"],
+            "answers": ["count", "totalCount", "hasMore", "offset", "limit", "summary", "symbols", "symbols.name",
+              "symbols.fullyQualifiedName", "symbols.symbolHandle", "symbols.kind", "symbols.filePath",
+              "symbols.startLine", "symbols.startColumn"]
+          },
           "callers_callees": {
             "inputs": ["calleesLimit", "callersLimit", "column", "filePath", "line", "metadataName", "symbolHandle",
               "workspaceId"],
@@ -106,6 +113,8 @@ public sealed class RoslynMcpContractTests
             (Pack.Readiness!.Tool, Pack.Readiness.Args.Keys),
             (Pack.Complexity!.Tool, [.. Pack.Complexity.Args.Keys, Pack.Complexity.Files]),
             (Pack.Mutations!.Tool, Pack.Mutations.Args.Keys),
+            (Pack.Symbols!.Known, Pack.Symbols.KnownArgs.Keys),
+            (Pack.Symbols.Tool, [.. Pack.Symbols.Args.Keys, Pack.Symbols.Page]),
         ];
         foreach (var (_, mapping) in Pack.Capabilities.Where(pair => pair.Value.Walk.Length is 0))
         {
@@ -129,6 +138,7 @@ public sealed class RoslynMcpContractTests
                 "get_complexity_metrics",
                 "find_references",
                 "callers_callees",
+                "symbol_search",
                 "find_unused_symbols",
                 "find_type_mutations"
             );
@@ -142,6 +152,15 @@ public sealed class RoslynMcpContractTests
     public void EveryAnswerFieldThePackReadsIsOneThePinnedVersionAnswers()
     {
         Answers(Pack.Load!.Tool).Should().Contain(Pack.Load.Value);
+        var symbols = Pack.Symbols!;
+        Answers(symbols.Tool)
+            .Should()
+            .Contain(
+                new[] { symbols.Qualified, symbols.Name, symbols.Kind, symbols.Path, symbols.Value }
+                    .Select(field => symbols.Items + "." + field)
+                    .Append(symbols.Items)
+                    .Append(symbols.More)
+            );
         foreach (var (capability, mapping) in Pack.Capabilities.Where(pair => pair.Value.Walk.Length is 0))
         {
             var answers = Answers(mapping.Tool);

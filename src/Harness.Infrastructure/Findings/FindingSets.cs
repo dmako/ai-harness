@@ -184,7 +184,7 @@ public sealed partial class FindingSets(
     )
     {
         // The providers (mostly their start) answer while harness detects its own repeated code (TASK-0102).
-        var asked = Task.Run(() => ProviderFindingsAsync(root, stored, providers, refreshed, token), token);
+        var asked = Task.Run(() => ProviderFindingsAsync(reader, stored, providers, refreshed, token), token);
         List<ArchitectureFinding> found = [];
         AnalysisRepository repo;
         try
@@ -225,8 +225,8 @@ public sealed partial class FindingSets(
     /// Providers' cycles, duplicates and dead code, asked once their refresh (<paramref name="refreshed"/>, run
     /// alongside by the sync) is over; stored ones stay for a kind no provider answered.
     /// </summary>
-    private static async Task<List<ArchitectureFinding>> ProviderFindingsAsync(
-        string root,
+    private async Task<List<ArchitectureFinding>> ProviderFindingsAsync(
+        ArchitectureReader reader,
         IReadOnlyList<Finding> stored,
         IProviderRegistry? providers,
         Task? refreshed,
@@ -247,7 +247,7 @@ public sealed partial class FindingSets(
 
         var cycles = await ArchitectureProviders.CyclesAsync(providers, token).ConfigureAwait(false);
         var duplicates = await RepeatedCodeReader.ProviderDuplicatesAsync(providers, token).ConfigureAwait(false);
-        var dead = await DeadCodeReader.ProviderDeadCodeAsync(providers, root, stored, token).ConfigureAwait(false);
+        var dead = await DeadCodeAsync(reader, stored, providers, token).ConfigureAwait(false);
         var fresh = cycles.Findings.Concat(duplicates.Findings).Concat(dead.Findings).ToList();
         fresh.AddRange(
             stored.Where(f =>

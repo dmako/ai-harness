@@ -63,12 +63,7 @@ public sealed class BackgroundMeasuring(MeasureQueue queue, ProviderProcessOptio
     public async Task<string?> RequestAsync(ProjectLocation location, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(location);
-        if (
-            !location.Initialized
-            || !location.Configuration.Value.Providers.Values.Any(provider =>
-                provider.IsEnabled() && (provider.Mutations is not null || provider.Complexity is not null)
-            )
-        )
+        if (!location.Initialized || !location.Configuration.Value.Providers.Values.Any(Measures))
         {
             return null;
         }
@@ -78,6 +73,19 @@ public sealed class BackgroundMeasuring(MeasureQueue queue, ProviderProcessOptio
             ? await RequestAsync(new MeasureRequest(project.Id, location.Root), token).ConfigureAwait(false)
             : null;
     }
+
+    /// <summary>Whether a configured provider answers anything the measurer asks: complexity, side effects, dead code.</summary>
+    private static bool Measures(ProviderConfiguration provider) =>
+        provider.IsEnabled()
+        && (
+            provider.Mutations is not null
+            || provider.Complexity is not null
+            || provider.Capabilities.ContainsKey(Capabilities.ArchDeadCode)
+                && (
+                    provider.Only.Length is 0
+                    || provider.Only.Contains(Capabilities.ArchDeadCode, StringComparer.Ordinal)
+                )
+        );
 
     /// <summary>Whether a measurer of this version runs; another version's hands over to one started now.</summary>
     private bool Runs() => Queue.Measurer.IsRunning() && Queue.Measurer.Read()?.Version == version;

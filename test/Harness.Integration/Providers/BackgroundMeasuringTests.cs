@@ -1,5 +1,8 @@
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
+using Harness.Core.Findings;
+using Harness.Infrastructure.Architecture;
+using Harness.Infrastructure.Findings;
 using Harness.Infrastructure.Processes.Shared;
 using Harness.Integration.Sync;
 using Harness.Integration.Web;
@@ -73,6 +76,75 @@ public sealed class BackgroundMeasuringTests
         fixture.Measurer.Read()!.Instance.Should().Be(measurer.Instance);
         fixture.Starts.Should().ContainSingle();
         fixture.Complete().Should().BeFalse("the syncs did not wait for it");
+    }
+
+    [Fact]
+    public async Task UnusedSymbolsAreReadInTheBackgroundOnlyAfterACSharpChangeAndFindingsStayMeanwhile()
+    {
+        const string Old = """{"name":"Old","kind":"Method","path":"App/Type000.cs","line":4,"type":"Type000"}""";
+        const string New = """{"name":"New","kind":"Method","path":"App/Type001.cs","line":4,"type":"Type001"}""";
+        using var fixture = await MeasuringFixture.CreateAsync(files: 2, deadCode: true);
+        fixture.Server.Write("unused.json", $$"""{"items":[{{Old}}]}""");
+        fixture.Server.Write("workspace_load.gate", "");
+
+        // the sync returns while the workspace is still being loaded, without having asked
+        await SyncAsync();
+        fixture.DeadCode()!.Waiting.Should().NotBeNull();
+        Asked().Should().Be(0);
+        Release("workspace_load");
+        await UntilReadAsync();
+        await fixture.IdleAsync();
+        Findings().Select(finding => finding.Title).Should().ContainSingle().Which.Should().Contain("Type000.Old");
+        using (var database = fixture.Sync.Database())
+        {
+            _ = new FindingStore(database).Put(
+                Findings().Single(),
+                new() { State = "by_design", Reason = "kept" },
+                Token
+            );
+        }
+
+        // no C# or project file changed: the reading stands
+        fixture.Sync.Write("notes.md", "text");
+        await fixture.Sync.CommitAsync("notes");
+        await SyncAsync();
+        await fixture.IdleAsync();
+        (Asked(), fixture.DeadCode()!.Waiting).Should().Be((1, null));
+
+        // one did: the findings and their marks stay until the new reading is there
+        fixture.Server.Write("unused.json", $$"""{"items":[{{Old}},{{New}}]}""");
+        fixture.Server.Write("unused.gate", "");
+        fixture.Sync.Write("App/Type001.cs", "namespace App;\npublic sealed class Type001\n{\n    void New() { }\n}\n");
+        await fixture.Sync.CommitAsync("new");
+        await SyncAsync();
+        await fixture.UntilAsync(() => Asked() is 2, "the unused symbols are asked again");
+        Findings().Should().ContainSingle().Which.Mark!.Reason.Should().Be("kept");
+        Release("unused");
+        await UntilReadAsync();
+        await fixture.IdleAsync();
+        Findings().Should().HaveCount(2).And.ContainSingle(finding => finding.Mark != null);
+        Asked().Should().Be(2);
+
+        async Task SyncAsync()
+        {
+            var synced = await fixture.CliAsync("sync");
+            synced.Code.Should().Be(0, synced.Error);
+        }
+
+        int Asked() => fixture.Calls.Count(call => call is "unused");
+        void Release(string tool) => File.Delete(Path.Combine(fixture.Server.Root, tool + ".gate"));
+        Task UntilReadAsync() =>
+            fixture.UntilAsync(() => fixture.DeadCode() is { Waiting: null }, "the unused symbols are read");
+        Finding[] Findings()
+        {
+            using var database = fixture.Sync.Database();
+            return
+            [
+                .. new FindingStore(database)
+                    .Current(Token)
+                    .Findings.Where(finding => finding.Kind is DeadCodeReader.Kind && finding.Status is not "gone"),
+            ];
+        }
     }
 
     [Fact]

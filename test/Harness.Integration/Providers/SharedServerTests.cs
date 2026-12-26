@@ -455,6 +455,59 @@ public sealed class SharedServerTests
         });
     }
 
+    [Fact]
+    public async Task BackgroundCallsOfOneProcessWaitForTheQuestionsOfAnother()
+    {
+        using var fixture = new ProviderFixture();
+        var (options, _, calls) = Shared(fixture, TimeSpan.FromMinutes(5), memoryLimit: 0);
+        fixture.Write("dead.json", """{"items":[]}""");
+        fixture.Write("types.json", """{"items":[]}""");
+        var files = new SharedServerFiles(Path.Combine(fixture.Root, "shared"));
+        var brokers = new SharedServers(files, new("not-started", []));
+        await RunBrokerAsync(options, files, TextWriter.Null, async () =>
+        {
+            await using var agent = await ClientAsync(brokers, options);
+            await using var measurer = await ClientAsync(brokers, options);
+
+            // nothing is asked: a background call goes through, its mark kept from the server
+            (await measurer.CallInBackgroundAsync("dead", Arguments(), Token)).IsError.Should().NotBe(true);
+
+            // a call the server already has is left to finish while a question comes
+            fixture.Write("dead.gate", "");
+            var running = measurer.CallInBackgroundAsync("dead", Arguments(), Token);
+            await ProviderFixture.EventuallyAsync(() => Lines(calls).Length is 2);
+            await agent.QuestionAsync("1", true, Token);
+            (await agent.CallToolAsync("refs", Arguments(), Token)).IsError.Should().NotBe(true);
+            Lines(calls).Should().Equal("dead", "dead", "refs");
+
+            // new ones wait, also between the question's calls and after the running one has ended
+            using var given = CancellationTokenSource.CreateLinkedTokenSource(Token);
+            var held = measurer.CallInBackgroundAsync("types", Arguments(), Token);
+            var cancelled = measurer.CallInBackgroundAsync("dead", Arguments(), given.Token);
+            File.Delete(Path.Combine(fixture.Root, "dead.gate"));
+            (await running).IsError.Should().NotBe(true);
+            (await agent.CallToolAsync("refs", Arguments(), Token)).IsError.Should().NotBe(true);
+            Lines(calls).Should().Equal("dead", "dead", "refs", "refs");
+            held.IsCompleted.Should().BeFalse();
+            await given.CancelAsync();
+            await cancelled.Awaiting(call => call).Should().ThrowAsync<OperationCanceledException>();
+            measurer.Alive.Should().BeTrue("a cancelled call costs no connection");
+            // the broker has read the cancellation once it answers what the connection sent after it
+            _ = await measurer.ListToolsAsync(Token);
+
+            await agent.QuestionAsync("1", false, Token);
+            (await held).IsError.Should().NotBe(true);
+            Lines(calls).Should().Equal("dead", "dead", "refs", "refs", "types");
+
+            // a session that ends in the middle of a question holds nothing back
+            await agent.QuestionAsync("2", true, Token);
+            _ = await agent.ListToolsAsync(Token);
+            held = measurer.CallInBackgroundAsync("types", Arguments(), Token);
+            await agent.DisposeAsync();
+            (await held).IsError.Should().NotBe(true);
+        });
+    }
+
     /// <summary>Runs a broker for <paramref name="options"/> while <paramref name="body"/> runs, then stops it.</summary>
     private static async Task RunBrokerAsync(
         ProviderProcessOptions options,

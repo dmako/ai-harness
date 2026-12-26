@@ -123,10 +123,16 @@ public sealed class ProviderWorkspaceTests
             .Error.Should()
             .BeNull();
         question.Elapsed.Should().BeLessThan(TimeSpan.FromMilliseconds(1400), "the workspace was loaded before it");
-        // find_references twice: once for the name's overloads, once for its references.
+        // callers_callees says the name is a full one; find_references twice: its overloads, its references.
         Called(fixture.Root)
             .Should()
-            .Equal("workspace_load", "workspace_readiness_report", "find_references", "find_references");
+            .Equal(
+                "workspace_load",
+                "workspace_readiness_report",
+                "callers_callees",
+                "find_references",
+                "find_references"
+            );
     }
 
     [Fact]

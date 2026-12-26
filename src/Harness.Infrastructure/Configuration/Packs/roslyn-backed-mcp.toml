@@ -3,8 +3,9 @@
 # nothing is installed beforehand; the package is pinned): compiler-exact C#
 # references and callers from an MSBuild workspace the server holds and
 # reloads after a change. It replaced the graphify-csharp pack (TASK-0231,
-# TASK-0234): symbols are asked by their qualified name
-# (Namespace.Type.Member), a short name is not found.
+# TASK-0234). The server knows a symbol by its full name
+# (Namespace.Type.Member) or its handle; [symbols] finds the symbols a short
+# name stands for (TASK-0322).
 type = "mcp"
 command = "dnx"
 args = ["Darylmcd.RoslynMcp@5.5.0", "--yes"]
@@ -75,6 +76,25 @@ errors = "workspace.readinessSummary.workspaceErrorCount"
 hint = "workspace.readinessSummary.restoreHint"
 behind = "workspace.readinessSummary.isStale"
 
+# A name as agents give it (Member, Type.Member) becomes the symbols it names before callers, references and impact
+# are asked (TASK-0322). callers_callees says in about 10 ms whether a name is a full one (warm, this repository);
+# find_references must not be asked about any other: before it answers NotFound it compares the name with every symbol
+# of every compilation, 4 s to 15 s. symbol_search takes 0.2 s to 0.7 s, holds 50 symbols a page and stops at 1000;
+# harness keeps those whose name is the one asked and asks each by its handle.
+[symbols]
+known = "callers_callees"
+known_args = { workspaceId = "{load}", metadataName = "{query}", callersLimit = 1, calleesLimit = 1 }
+tool = "symbol_search"
+args = { workspaceId = "{load}", query = "{query}", limit = 50, summary = true }
+items = "symbols"
+qualified = "fullyQualifiedName"
+name = "name"
+kind = "kind"
+path = "filePath"
+value = "symbolHandle"
+more = "hasMore"
+page = "offset"
+
 # One item per reference, named by the member it is in.
 [capabilities."code.references"]
 tool = "find_references"
@@ -126,8 +146,8 @@ page = "candidateOffset"
 walk = "code.callers"
 depth = 4
 
-# Symbols nothing in the solution references (TASK-0274), for architecture findings: asked by a sync only while a
-# running server holds the workspace (it never starts one for this). Read-only: find_unused_symbols, never
+# Symbols nothing in the solution references (TASK-0274), for architecture findings: asked by the background measurer
+# (TASK-0301) after a C#, solution or project file changed, only of a server that holds the workspace. Read-only: find_unused_symbols, never
 # remove_dead_code_preview/apply. Public symbols are left out (the tool's default): a library's public member may be
 # used outside the solution, and on this repository including them gave 337 mostly low-confidence hits (XAML-bound
 # properties, serialized DTOs) in 17 to 30 s against 20 in 2.5 s. Test fixtures and convention-invoked shapes (xUnit,

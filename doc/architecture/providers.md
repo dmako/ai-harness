@@ -44,6 +44,18 @@ empty answers.
   member, up to `depth` hops (default 4), each member once at its first hop. A mapping's
   `overloads` call lists the symbols an overloaded name stands for; when it lists them, the
   mapping's call is made once per symbol with its handle in place of every `{query}` argument.
+- A provider's `symbols` mapping (TASK-0322) serves capabilities with `overloads`, on servers that know a symbol by its
+  full name or handle only. For a dotted name the `known` call (or the capability's own, when it is the same tool) says
+  whether it is a full one; any other name goes to the `tool` that searches symbols, and `SymbolName` decides which of
+  the listed symbols it stands for: whole segments from the end, case counting, type arguments and parameters ignored,
+  constructors only as `Type.Type` or `Type..ctor`, symbols in the solution's files before others. Each is asked by its
+  handle, up to 10 names; `ProviderResult.Note` says which, or that nothing has the name. Impact starts its walk from
+  the full names found. Why not ask with the name as given: Roslyn-Backed-MCP 5.5.0's `find_references` compares a name
+  it does not know with every symbol of every compilation, libraries included, before it answers `NotFound`: 4 to 15 s
+  on this repository, where its `callers_callees` says so in about 10 ms and `symbol_search` lists the matches in 0.2
+  to 0.7 s. That comparison was the cause of the 4 s a warm question took; a full name takes 20 to 70 ms. What stays is
+  the server's: the first question after a load takes about 4 s more (first use of the compilations), and the first
+  after any edit waits until it has loaded (12 to 14 s) and compiled (4 to 5 s) the whole solution again.
 - A provider with `shared = true` (TASK-0232) has one server process per key, the SHA-256 of its name, command,
   arguments, directory, canonical root and environment, for every harness process on the machine.
   `ProviderProcessFactory` hands `McpSupervisor` a `SharedServerConnection` (an `IProviderProcess` over a
@@ -52,7 +64,14 @@ empty answers.
   live in `<global config dir>/shared-servers` (spec, record, lock, log). The broker starts the server, forwards the
   first `initialize` and answers later ones from it, renumbers request ids per connection, answers `ping` itself,
   forwards `notifications/cancelled` and drops other notifications. It keeps the `load` tool's answer per arguments
-  for the life of the server process, so each server process loads once. With no question for `idle_minutes` (120)
+  for the life of the server process, so each server process loads once. It also puts agents' questions before
+  background work of any process (TASK-0322, `QuestionGate`): a provider brackets each question, a whole impact walk
+  as one, with `notifications/harness/question`, and marks a background call with `harness/background` in its `_meta`.
+  While a question or an unmarked call is open, a marked call is held back; one the server already has is left to
+  finish. Each held call goes through after 5 minutes (`ProviderLimits.BackgroundHold`) at the latest, a cancelled one
+  or one whose connection ends is dropped, and a connection that ends closes its questions. The answer's
+  `harness/held_ms` takes the wait out of the recorded latency. Neither mark reaches the server. A provider that is not
+  shared has a server per process and needs none of this. With no question for `idle_minutes` (120)
   it stops; past `memory_mb` with nothing pending it kills the server. A server that ends closes every connection
   and the sessions' supervisors reconnect and load again. `harness providers sessions` and harness ui list the
   brokers' records and send them `stop` or `restart` lines on the pipe.

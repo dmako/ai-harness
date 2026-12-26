@@ -221,9 +221,13 @@ and generated Dart files (`*.g.dart`, `*.freezed.dart`, `*.config.dart`,
   with `[providers.roslyn-backed-mcp.load]` and `args = { path = "src/App.slnx" }`
   plus `tool = "workspace_load"` and `value = "workspaceId"`. That first
   question waits for the load (seconds, or minutes for a hundred projects);
-  the server then follows edits itself. It knows symbols by their qualified
-  name (`Namespace.Type.Member`), not a short one. Callers and references
-  come from the server; an overloaded name is asked once per overload by
+  the server then follows edits itself. A symbol may be named in full
+  (`Namespace.Type.Member`) or short (`Member`, `Type.Member`; case counts):
+  harness looks a short name up in the server first and asks about each
+  symbol of the solution it names, up to 10 (overloads of one name count
+  once), and the answer's `note` says which. A name nothing in the solution
+  has is answered as not found; a library's symbol needs its full name.
+  Callers and references come from the server; an overloaded name is asked once per overload by
   its handle, every page of the server's candidate list read
   (`candidateOffset`, 5.4.0 and later); impact walks the callers four hops. The pack shares
   one server per solution (`shared = true`): every agent session on the
@@ -449,7 +453,7 @@ exact, and why the others wait), `waiting` (nothing measured yet) or `failed`
 
 ### Background measuring of C#
 
-Exact complexity and side effects need the C# server, minutes of asking on a
+Exact complexity, side effects and dead code need the C# server, minutes of asking on a
 large solution, and a server that answers only so many calls a minute. So a
 sync does not wait for them: `harness sync`, a Git hook, **Sync now** in
 harness ui and `harness migrate` note the project and return, and one process
@@ -469,6 +473,10 @@ in the background asks for every file that waits. Loading the workspace
   `ROSLYNMCP_RATE_LIMIT_WINDOW_SECONDS`), spread evenly. When the server
   refuses a call all the same, it asks nothing for a whole window and then
   goes on. That is never shown as a failure.
+- **Questions first:** while an agent's question to the shared server is
+  open, the background starts no new call, whichever harness process asks. A
+  call the server already has is left to finish, and one that has waited 5
+  minutes goes through, so a busy day does not stop the measuring.
 - **Answers are kept as they come.** Stopped halfway, by you, a restart of the
   computer or a harness update, it goes on with the rest: another harness
   version takes over at its first sync, and after a restart the next sync
@@ -492,11 +500,14 @@ findings). Unused C# symbols (`dead-code` findings, Architecture ›
 Structure) come from roslyn-backed-mcp (`arch.dead_code`, its read-only
 `find_unused_symbols`; harness never calls its removal tools):
 
-- **When:** a sync asks for them only while a running server holds the
-  workspace; it never starts one for this. The background measuring of C# asks
-  too, while it has the server. Until a server answers, the findings of the last answer stay. On this repository
-  (21 projects) the call took 24 to 29 s the first time after a load and
-  2.5 to 3.3 s after that.
+- **When:** after a sync the background measuring of C# asks for them, when a
+  C# file, a solution, project or build file, or the provider's version changed
+  since the last answer; the sync itself never waits for it. Until the new
+  answer is there, the findings of the last one stay, with their marks. The
+  answer is kept in `metrics/<project id>/dead-code.json` next to the global
+  configuration. On this repository the call takes about 3 s, and up to a
+  minute right after a change, when the server first loads and compiles the
+  solution again.
 - **What:** one `info` finding per symbol nothing in the solution references
   (its type, method, property or field, with file and line; overloads are one
   finding), keyed by its file and name so a mark stays on it. Public symbols
@@ -1946,7 +1957,11 @@ unchanged, so a change to them applies to your next action.
   `harness doctor` in the repository shows the right ID; `harness projects
   forget <the other id>` removes the extra one (the real one registers
   itself again at the next sync anyway).
-- **Slow or empty C# answers:** see roslyn-backed-mcp under Providers.
+- **Slow or empty C# answers:** an empty answer's `note` says when no symbol
+  has the name. The first question after an edit or a load is slow, because
+  the server loads and compiles the solution again (10 to 20 s on a solution
+  of 21 projects); the next ones are not. See roslyn-backed-mcp under
+  Providers.
 - **codebase-memory does not start on Windows with Codex installed:**
   codebase-memory-mcp (0.10.8 and later) creates its coordination endpoint
   under `%LOCALAPPDATA%` and refuses to start when a folder on that path

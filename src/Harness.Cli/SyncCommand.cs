@@ -110,7 +110,8 @@ internal sealed class SyncCommand(
         {
             var measures =
                 provider is Core.Providers.IComplexityProvider { ComplexitySource.Length: > 0 }
-                || provider is Core.Providers.IMutationProvider { MutationsSource.Length: > 0 };
+                || provider is Core.Providers.IMutationProvider { MutationsSource.Length: > 0 }
+                || provider.Capabilities().Any(info => info.Capability is Core.Providers.Capabilities.ArchDeadCode);
             if (provider is Core.Providers.IProviderWake wake && !(measured && measures))
             {
                 _ = wake.Wake();

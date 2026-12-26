@@ -752,8 +752,8 @@ until `dnx` is found), and Architecture › Side effects (listed for projects wi
 C# code) has an **Enable** button while no provider answers it. Both write
 `[providers.roslyn-backed-mcp]` with `enabled = true` to the global
 configuration, which takes the pack's version. After a sync, harness asks it
-about the C# files that changed (exact complexity and side effects) in the
-background, with no agent session open; Architecture › Side effects shows how
+about the C# files that changed (exact complexity, side effects and dead code) in the
+background, giving way to agents' questions, with no agent session open; Architecture › Side effects shows how
 far it is and can stop it. It starts in the repository, so its first start
 downloads the package through the repository's NuGet configuration; if
 that configuration cannot reach nuget.org, give it the source the same

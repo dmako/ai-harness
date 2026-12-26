@@ -228,6 +228,24 @@ public static partial class ConfigurationExample
             ]
         ),
         new(
+            "providers.<name>.symbols",
+            "finds the symbols a short name (Member, Type.Member) stands for; capabilities with overloads ask each",
+            [
+                new("known", "\"callers_callees\"", "a quick call that knows full names only; asked first"),
+                new("known_args", "{ metadataName = \"{query}\", callersLimit = 1 }"),
+                new("tool", "\"symbol_search\""),
+                new("args", "{ query = \"{query}\", limit = 50 }"),
+                new("items", "\"symbols\""),
+                new("qualified", "\"fullyQualifiedName\""),
+                new("name", "\"name\""),
+                new("kind", "\"kind\""),
+                new("path", "\"filePath\"", "symbols in the solution's files are preferred"),
+                new("value", "\"symbolHandle\"", "goes to the overloads' arg"),
+                new("more", "\"hasMore\"", "a paged answer: true when more follow"),
+                new("page", "\"offset\"", "... and the argument that gets the next page's offset"),
+            ]
+        ),
+        new(
             "providers.<name>.load",
             "called once per server process; later calls use its value as {load}",
             [
@@ -398,6 +416,7 @@ public static partial class ConfigurationExample
                 "readiness",
                 "complexity",
                 "mutations",
+                "symbols",
                 "shared",
                 "idle_minutes",
                 "memory_mb",
@@ -421,6 +440,25 @@ public static partial class ConfigurationExample
         ("providers.*.refresh.args", null),
         ("providers.*.resolve", ["tool", "args", "items", "match", "value", "fix", "index"]),
         ("providers.*.resolve.args", null),
+        (
+            "providers.*.symbols",
+            [
+                "known",
+                "known_args",
+                "tool",
+                "args",
+                "items",
+                "qualified",
+                "name",
+                "kind",
+                "path",
+                "value",
+                "more",
+                "page",
+            ]
+        ),
+        ("providers.*.symbols.known_args", null),
+        ("providers.*.symbols.args", null),
         ("providers.*.load", ["tool", "args", "value", "close", "close_args"]),
         ("providers.*.load.args", null),
         ("providers.*.load.close_args", null),

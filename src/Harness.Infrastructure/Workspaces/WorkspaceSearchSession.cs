@@ -132,6 +132,13 @@ public sealed partial class WorkspaceSearchSession(
                 {
                     AddError(member, result, error);
                 }
+
+                // a member that has no such symbol says nothing: the others' answers count
+                if (result.Note.Length > 0 && (result.Items.Count > 0 || result.Truncated))
+                {
+                    _notes.Add(member.Name + ": " + result.Note);
+                }
+
                 _hits.AddRange(result.Items.Select(item => new WorkspaceHit(member, item, evidence)));
             }
         }

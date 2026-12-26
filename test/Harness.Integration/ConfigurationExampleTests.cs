@@ -31,6 +31,7 @@ public sealed class ConfigurationExampleTests
             { typeof(ReadinessMapping), "providers.<name>.readiness" },
             { typeof(ComplexityMapping), "providers.<name>.complexity" },
             { typeof(MutationsMapping), "providers.<name>.mutations" },
+            { typeof(SymbolsMapping), "providers.<name>.symbols" },
             { typeof(OverloadMapping), "providers.<name>.capabilities.\"code.symbol_search\".overloads" },
         };
 
@@ -48,6 +49,7 @@ public sealed class ConfigurationExampleTests
             "readiness",
             "complexity",
             "mutations",
+            "symbols",
             "overloads",
             "csharp",
             "go",

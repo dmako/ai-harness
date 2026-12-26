@@ -155,6 +155,12 @@ public sealed class ConfigurationTests
     [InlineData(
         "[providers.x]\ntype = 'mcp'\ncommand = 'x'\n[providers.x.capabilities.'code.callers']\ntool = 'x'\n[providers.x.capabilities.'code.callers'.overloads]\ntool = 'list'\nitems = 'candidates'\nvalue = 'handle'"
     )]
+    [InlineData(
+        "[providers.x]\ntype = 'mcp'\ncommand = 'x'\n[providers.x.capabilities.'code.callers']\ntool = 'x'\n[providers.x.symbols]\ntool = 'search'\nitems = 'symbols'"
+    )]
+    [InlineData(
+        "[providers.x]\ntype = 'mcp'\ncommand = 'x'\n[providers.x.capabilities.'code.callers']\ntool = 'x'\n[providers.x.symbols]\ntool = 'search'\nitems = 'symbols'\nqualified = 'name'\nvalue = 'handle'\nmore = 'hasMore'"
+    )]
     [InlineData("[providers.x]\ntype = 'harness'\ncommand = 'x'\nshared = true")]
     [InlineData(
         "[providers.x]\ntype = 'mcp'\ncommand = 'x'\nidle_minutes = 5\n[providers.x.capabilities.'code.callers']\ntool = 'x'"
