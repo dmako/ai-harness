@@ -7,7 +7,7 @@ namespace Harness.Unit.Telemetry;
 /// <summary>When a provider's recent calls make it degraded, and when it is ready again (TASK-0267).</summary>
 public sealed class ProviderDegradationTests
 {
-    // newest first; "" is a success, "timeout" a timed out call
+    // newest first; "" is a success, "timeout" a timed out call, "skipped" one harness did not make
     private static ProviderDegradation? Assess(params string[] outcomes) =>
         ProviderDegradation.Assess([
             .. outcomes.Select(
@@ -15,7 +15,8 @@ public sealed class ProviderDegradationTests
                     new ProviderCallSample(
                         $"t{index}",
                         outcome is "" or "timeout" ? null : outcome,
-                        outcome is "timeout"
+                        outcome is "timeout",
+                        outcome is "skipped"
                     )
             ),
         ]);
@@ -46,6 +47,19 @@ public sealed class ProviderDegradationTests
 
         degraded!.Error.Should().Be(ProviderDegradation.TimeoutText);
         degraded.ErrorCount.Should().Be(3);
+    }
+
+    [Fact]
+    public void SkippedQuestionsAreNoCallsNeitherFailuresNorSuccesses()
+    {
+        Assess("skipped", "skipped", "skipped", "skipped", "skipped", "skipped").Should().BeNull();
+        Assess("x", "x", "x", "x", "skipped", "skipped").Should().BeNull("only four calls were made");
+        Assess("x", "", "skipped", "skipped", "", "x", "", "skipped").Should().BeNull("2 of 5 calls failed");
+
+        // nor do they hide real failures: neither by thinning the share nor as the latest successes
+        var degraded = Assess("skipped", "skipped", "skipped", "x", "x", "skipped", "x", "skipped", "", "x");
+        degraded.Should().NotBeNull();
+        (degraded.Calls, degraded.Failures, degraded.Error).Should().Be((5, 4, "x"));
     }
 
     [Fact]

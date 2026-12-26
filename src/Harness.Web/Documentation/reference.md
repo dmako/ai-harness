@@ -560,12 +560,17 @@ tool).
 A provider can start and report `ready` while most of its calls fail. From the
 recorded calls of the last 24 hours harness reports it as **degraded** when at
 least 5 calls were recorded and more than half of them failed (an error or a
-timeout). The rule is one: `provider_status`, `harness doctor` and harness ui
+timeout). A question harness did not ask (**skipped**: no running server holds
+the workspace, or the provider has no index of this repository) is neither a
+call nor a failure. The rule is one: `provider_status`, `harness doctor` and harness ui
 use it.
 
 - `provider_status`: `state` is `degraded` (instead of `ready`; `failed` and
   `idle` stay as they are) and `degraded` holds `calls`, `failures`, the most
-  frequent `error`, its `error_count` and `last_at`.
+  frequent `error`, its `error_count` and `last_at`. `recent_24h` counts the
+  `calls`, their `errors` and, apart from them, the `skipped` questions. A
+  provider that runs but has no index of this repository has the state
+  `not_indexed`, with the `fix`; it is not degraded.
 - `harness doctor`: a warning named after the provider, with the same
   detail.
 - harness ui: the provider's card on Agents › Tools & providers shows the

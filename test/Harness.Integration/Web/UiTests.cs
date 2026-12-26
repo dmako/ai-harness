@@ -335,6 +335,10 @@ public sealed class UiTests
             var store = new Harness.Infrastructure.Telemetry.TelemetryStore(database);
             store.RecordProvider(new(now, "lazy", "code.callers", "Run", 2, 40, 12, false), Token);
             store.RecordProvider(new(now, "lazy", "code.callers", "Gone", 0, 40, 8, false, "symbol not found"), Token);
+            store.RecordProvider(
+                new(now, "lazy", "code.callers", "Run", 0, 0, 0, false, "no index", Skipped: true),
+                Token
+            );
             store.RecordProvider(new(now, "lazy", "harness:workspace.load", "a.slnx", 0, 10, 900, false), Token);
         }
 
@@ -350,10 +354,16 @@ public sealed class UiTests
             .Equal(new List<string> { "code.callers", "harness:workspace.load" });
         kinds[0]!["results"]!["items"]!.GetValue<int>().Should().Be(1);
         kinds[0]!["results"]!["not_found"]!.GetValue<int>().Should().Be(1);
+        kinds[0]!["calls"]!.GetValue<int>().Should().Be(2, "a skipped question is no call");
+        kinds[0]!["results"]!["skipped"]!.GetValue<int>().Should().Be(1);
+        kinds[0]!["skip_reason"]!.GetValue<string>().Should().Be("no index");
+        stats["recent"]![1]!["result"]!.GetValue<string>().Should().Be("skipped");
+        stats["recent"]![1]!["error"].Should().BeNull();
+        stats["recent"]![1]!["reason"]!.GetValue<string>().Should().Be("no index");
         kinds[1]!["internal"]!.GetValue<bool>().Should().BeTrue();
         kinds[1]!["median_ms"]!.GetValue<long>().Should().Be(900);
-        stats["series"]!.AsArray().Sum(s => s!["calls"]!.GetValue<int>()).Should().Be(3);
-        stats["recent"]!.AsArray().Should().HaveCount(3);
+        stats["series"]!.AsArray().Sum(s => s!["calls"]!.GetValue<int>()).Should().Be(4);
+        stats["recent"]!.AsArray().Should().HaveCount(4);
         stats["recent"]![0]!["kind"]!.GetValue<string>().Should().Be("harness:workspace.load");
         var capabilities = (await ReadAsync(server.Client, $"/api/projects/{id}/providers"))["providers"]!
             .AsArray()
@@ -393,7 +403,7 @@ public sealed class UiTests
     public async Task ExistingReadStateIsNotCreatedOrMigratedAndMachineMetadataExcludesTokens()
     {
         using var fixture = await SyncFixture.CreateAsync();
-        fixture.Sql("DELETE FROM schema_migrations WHERE version=30");
+        fixture.Sql("DELETE FROM schema_migrations WHERE version=31");
         await File.WriteAllTextAsync(
             Path.Combine(fixture.Global, "telemetry.json"),
             """{"enabled":true,"endpoint":"https://telemetry.invalid","token":"must-stay-private","projects":{}}""",
@@ -416,7 +426,7 @@ public sealed class UiTests
         Convert
             .ToInt32(await command.ExecuteScalarAsync(Token), System.Globalization.CultureInfo.InvariantCulture)
             .Should()
-            .Be(29);
+            .Be(30);
     }
 
     [Fact]

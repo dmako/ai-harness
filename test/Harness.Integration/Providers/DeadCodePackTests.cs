@@ -195,6 +195,7 @@ public sealed class DeadCodePackTests
 
         var answer = await provider.ExecuteAsync(new(Capabilities.ArchDeadCode, Limit: DeadCodeReader.Asked), Token);
 
+        answer.Skipped.Should().BeTrue("harness did not ask, so nothing failed (TASK-0324)");
         answer.Error.Should().NotBeNull();
         answer.Error.Message.Should().Contain("no running server holds the workspace");
         Called(fixture.Root).Should().BeEmpty("a sync never starts a server for dead code");

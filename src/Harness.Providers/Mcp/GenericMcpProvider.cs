@@ -351,7 +351,8 @@ public partial class GenericMcpProvider
         }
         catch (ProviderNotIndexedException error)
         {
-            return new("degraded", error.Message, (error.InnerException as ProviderException)?.Hint);
+            // Nothing is wrong with the provider: it runs, only this repository is not in its index (TASK-0324).
+            return new("not_indexed", error.Message, error.Fix);
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
@@ -391,6 +392,7 @@ public partial class GenericMcpProvider
             // A sync asks for dead code only of a server that holds the workspace, as for complexity (TASK-0274).
             return new()
             {
+                Skipped = true,
                 Error = Failure("", "no running server holds the workspace; a later sync reads the dead code"),
             };
         }

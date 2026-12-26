@@ -56,6 +56,7 @@ internal sealed partial class UiReadService
                         ["p95_ms"] = kind.P95Ms,
                         ["sampled"] = kind.Sampled,
                         ["last"] = kind.Last,
+                        ["skip_reason"] = kind.SkipReason,
                     })
                     .ToList(),
                 ["series"] = stats
@@ -76,7 +77,9 @@ internal sealed partial class UiReadService
                         ["result"] = call.Result,
                         ["items"] = call.Items,
                         ["duration_ms"] = call.DurationMs,
-                        ["error"] = call.Error,
+                        // a question harness did not ask has a reason, not an error (TASK-0324)
+                        ["error"] = call.Result is ProviderCallResults.Skipped ? null : call.Error,
+                        ["reason"] = call.Result is ProviderCallResults.Skipped ? call.Error : null,
                     })
                     .ToList(),
                 ["sampled_since"] = stats.SampledSince,

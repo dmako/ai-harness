@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using AwesomeAssertions;
+using Harness.Core.Providers;
 using Harness.Core.Telemetry;
 using Harness.Infrastructure.Projects;
 using Harness.Infrastructure.Storage;
@@ -22,8 +23,9 @@ public sealed class ProviderStatsTests
         long ms = 10,
         string error = "",
         bool timeout = false,
-        bool truncated = false
-    ) => new(at, provider, kind, "Run", items, 100, ms, timeout, error, truncated);
+        bool truncated = false,
+        bool skipped = false
+    ) => new(at, provider, kind, "Run", items, 100, ms, timeout, error, truncated, Skipped: skipped);
 
     [Theory]
     [InlineData("code.callers", 3, false, false, "", "items")]
@@ -41,6 +43,190 @@ public sealed class ProviderStatsTests
         string error,
         string expected
     ) => ProviderCallResults.Classify(kind, items, truncated, timeout, error).Should().Be(expected);
+
+    [Fact]
+    public void AQuestionHarnessDidNotAskIsSkippedWhateverItsReasonSaysAndTheSameTextOfARealCallIsNot()
+    {
+        const string Reason = "this repository is not known to cm (/a/not found)";
+        ProviderCallResults.Classify("arch.duplicates", 0, false, false, Reason, skipped: true).Should().Be("skipped");
+        ProviderCallResults
+            .Classify("arch.duplicates", 0, false, false, "provider process exited")
+            .Should()
+            .Be("error");
+        ProviderCallResults
+            .Classify("arch.duplicates", 0, false, true, "timed out", skipped: true)
+            .Should()
+            .Be("timeout", "a call that ran out of time was made");
+        ProviderCallResults.All.Should().Contain(ProviderCallResults.Skipped);
+        new ProviderResult { Error = new ProviderNotIndexedException("no index") }
+            .Skipped.Should()
+            .BeTrue();
+        new ProviderResult { Error = new IOException("no index") }
+            .Skipped.Should()
+            .BeFalse();
+    }
+
+    [Fact]
+    public void SkippedQuestionsCountOnlyAsSkippedInTheStatisticsTheMetricsTheTrendsAndTheDegradedRule()
+    {
+        using var directory = new Scratch();
+        using var database = HarnessDatabase.Open(directory.DatabasePath, cancellationToken: Token);
+        var store = new TelemetryStore(database);
+        var now = DateTimeOffset.UtcNow;
+        const string Kind = "harness:sync.arch.dead_code";
+        store.RecordProvider(Call(now.AddMinutes(-9), "roslyn", Kind, items: 4, ms: 900), Token);
+        store.RecordProvider(Call(now.AddMinutes(-8), "roslyn", Kind, items: 0, ms: 700, error: "exited"), Token);
+        for (var i = 0; i < 6; i++)
+        {
+            store.RecordProvider(
+                Call(now.AddMinutes(-i), "roslyn", Kind, items: 0, ms: 0, error: "no server " + i, skipped: true),
+                Token
+            );
+        }
+
+        store.RecordProvider(Call(now, "roslyn", "arch.duplicates", 0, 0, "no index", skipped: true), Token);
+
+        var stats = store.ProviderStats("roslyn", now.AddDays(-7));
+        var asked = stats.Kinds.Single(k => k.Kind == Kind);
+        asked.Calls.Should().Be(2);
+        asked
+            .Results.Should()
+            .BeEquivalentTo(
+                new Dictionary<string, int>
+                {
+                    ["items"] = 1,
+                    ["error"] = 1,
+                    ["skipped"] = 6,
+                }
+            );
+        (asked.Sampled, asked.MedianMs, asked.P95Ms, asked.AverageItems).Should().Be((2, 700, 900, 2));
+        asked.Last.Should().Be(HarnessDatabase.FormatTime(now.AddMinutes(-8)));
+        asked.SkipReason.Should().Be("no server 5", "the one recorded last");
+        var never = stats.Kinds.Single(k => k.Kind == "arch.duplicates");
+        (never.Calls, never.Sampled, never.Last, never.SkipReason).Should().Be((0, 0, null, "no index"));
+        stats.Recent[0].Should().BeEquivalentTo(new { Result = "skipped", Error = "no index" });
+
+        var metrics = store.Metrics(now.AddDays(-7)).Providers.Should().ContainSingle().Which;
+        (metrics.Calls, metrics.Errors, metrics.ErrorRate, metrics.P95MS).Should().Be((2, 1, 0.5, 900));
+        var trend = store.Trends(now.AddDays(-7), now).Should().ContainSingle().Which;
+        (trend.Days.Sum(d => d.Calls), trend.Days.Sum(d => d.Errors), trend.CallsAfterError).Should().Be((2, 1, 0));
+        store.Degraded(now).Should().BeEmpty();
+        ProjectLifecycle.DegradedProviders(database).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void TheUpgradeMovesTheRecordedSkipsAndTheirDaysOnceAndLeavesTheRest()
+    {
+        // TASK-0324: provider_calls and provider_call_days as schema 30 recorded them, skips as errors
+        using var directory = new Scratch();
+        var day = new DateTimeOffset(DateTimeOffset.UtcNow.AddDays(-3).UtcDateTime.Date.AddHours(8), TimeSpan.Zero);
+        const string DeadCode = "harness:sync.arch.dead_code";
+        const string Duplicates = "harness:sync.arch.duplicates";
+        const string NoServer = "roslyn: no running server holds the workspace; a later sync reads the dead code";
+        const string Unknown = "this repository is not known to code_memory (/work/app)";
+        using (
+            var old = HarnessDatabase.Open(
+                directory.DatabasePath,
+                new StorageOptions(),
+                MigrationCatalog.All.Take(30).ToArray(),
+                Token
+            )
+        )
+        {
+            var store = new TelemetryStore(old);
+            void Failed(int hour, string provider, string kind, string error, long ms = 0, bool timeout = false) =>
+                store.RecordProvider(Call(day.AddHours(hour), provider, kind, 0, ms, error, timeout), Token);
+
+            store.RecordProvider(Call(day, "roslyn", DeadCode, items: 3, ms: 800), Token);
+            Failed(1, "roslyn", DeadCode, "roslyn (workspace_load): internal error", 50);
+            Failed(2, "roslyn", DeadCode, NoServer);
+            Failed(3, "roslyn", DeadCode, NoServer, 3);
+            // a day of nothing but skips, one asked, one remembered, and a worktree's
+            Failed(1, "code_memory", Duplicates, Unknown, 400);
+            Failed(2, "code_memory", Duplicates, Unknown + " (answered 2026-12-20 10:00 UTC; asked again ...)");
+            Failed(
+                3,
+                "code_memory",
+                Duplicates,
+                "this worktree is not indexed by code_memory (/work/app-2); live providers answered"
+            );
+            // real failures, and texts that only resemble a skip
+            Failed(4, "code_memory", "code.symbol_search", "code_memory: list_projects: provider process exited");
+            Failed(5, "code_memory", "code.symbol_search", "this repository is not known to codeXmemory (/work/app)");
+            Failed(6, "code_memory", "code.symbol_search", "failed: " + Unknown);
+            Failed(7, "code_memory", "code.symbol_search", Unknown, timeout: true);
+
+            // a skip whose raw call is no longer kept cannot be told apart from an error
+            Failed(-24, "roslyn", DeadCode, NoServer);
+            using var connection = old.OpenConnection();
+            using var command = connection.CreateCommand();
+            command.CommandText = "DELETE FROM provider_calls WHERE at < $day";
+            command.Parameters.AddWithValue("$day", HarnessDatabase.FormatTime(day));
+            command.ExecuteNonQuery().Should().Be(1);
+        }
+
+        for (var open = 0; open < 2; open++)
+        {
+            using var database = HarnessDatabase.Open(directory.DatabasePath, cancellationToken: Token);
+            if (open > 0)
+            {
+                // the ledger runs it once; were it run again, it would change nothing
+                RunAgain(database, MigrationCatalog.All[30]);
+            }
+
+            string[] days =
+            [
+                $"{TelemetryStore.Day(day.AddDays(-1))}|roslyn|{DeadCode}|error|1|0|{At(-24)}",
+                $"{TelemetryStore.Day(day)}|code_memory|code.symbol_search|error|3|0|{At(6)}",
+                $"{TelemetryStore.Day(day)}|code_memory|code.symbol_search|timeout|1|0|{At(7)}",
+                $"{TelemetryStore.Day(day)}|code_memory|{Duplicates}|skipped|3|400|{At(3)}",
+                $"{TelemetryStore.Day(day)}|roslyn|{DeadCode}|error|1|50|{At(1)}",
+                $"{TelemetryStore.Day(day)}|roslyn|{DeadCode}|items|1|800|{At(0)}",
+                $"{TelemetryStore.Day(day)}|roslyn|{DeadCode}|skipped|2|3|{At(3)}",
+            ];
+            Rows(
+                    database,
+                    "SELECT day||'|'||provider||'|'||kind||'|'||result||'|'||calls||'|'||duration_ms||'|'||last_at FROM provider_call_days ORDER BY 1"
+                )
+                .Should()
+                .Equal(days);
+            Rows(
+                    database,
+                    "SELECT provider||'|'||result||'|'||COUNT(*) FROM provider_calls GROUP BY provider,result ORDER BY 1"
+                )
+                .Should()
+                .Equal(
+                    "code_memory|error|3",
+                    "code_memory|skipped|3",
+                    "code_memory|timeout|1",
+                    "roslyn|error|1",
+                    "roslyn|items|1",
+                    "roslyn|skipped|2"
+                );
+        }
+
+        string At(int hour) => HarnessDatabase.FormatTime(day.AddHours(hour));
+    }
+
+    [SuppressMessage(
+        "Security",
+        "CA2100:Review SQL queries for security vulnerabilities",
+        Justification = "The statements are this test's own."
+    )]
+    private static List<string> Rows(HarnessDatabase database, string sql)
+    {
+        using var connection = database.OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        using var reader = command.ExecuteReader();
+        List<string> rows = [];
+        while (reader.Read())
+        {
+            rows.Add(reader.GetString(0));
+        }
+
+        return rows;
+    }
 
     [Fact]
     public void StatisticsCountEachQueryTypeByResultPerDayWithDurationsAndRecentCalls()
@@ -236,7 +422,7 @@ public sealed class ProviderStatsTests
         for (var open = 0; open < 2; open++)
         {
             using var database = HarnessDatabase.Open(directory.DatabasePath, cancellationToken: Token);
-            database.SchemaVersion().Should().Be(30);
+            database.SchemaVersion().Should().Be(31);
             if (open > 0)
             {
                 // the ledger runs it once; were it run again, it would change nothing

@@ -54,6 +54,8 @@ internal sealed partial class UiReadService
                         health.State switch
                         {
                             "ready" or "idle" => "ok",
+                            // the provider works; only this repository is not in its index
+                            "not_indexed" => "info",
                             "degraded" => "warn",
                             _ => "fail",
                         },

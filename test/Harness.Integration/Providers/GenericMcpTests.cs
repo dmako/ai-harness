@@ -4,6 +4,7 @@ using Harness.Core.Providers;
 using Harness.Infrastructure.Configuration;
 using Harness.Infrastructure.Processes;
 using Harness.Providers.Mcp;
+using Harness.Providers.Registry;
 using Xunit;
 
 namespace Harness.Integration.Providers;
@@ -552,6 +553,34 @@ public sealed class GenericMcpTests
         next.Detail.Should().Contain("not known to fakeidx").And.Contain("asked again once its index");
         File.Exists(asked).Should().BeFalse("the remembered answer spares starting the provider");
 
+        // Both are recorded as skipped with the fix, never as failures, and the probe says so too (TASK-0324).
+        await using (var registry = new ProviderRegistry())
+        {
+            registry.Register(
+                GenericMcpProvider.Build(
+                    "fakeidx",
+                    configuration with
+                    {
+                        Args = [ProviderFixture.Worker, "normal", fixture.Root],
+                    },
+                    fixture.Root,
+                    new ProviderProcessFactory(),
+                    linkedWorktree: false,
+                    notIndexed: memo
+                )
+            );
+            var remembered = (await registry.CallAsync(new(Capabilities.SymbolSearch), cancellationToken: Token))
+                .Should()
+                .ContainSingle()
+                .Which;
+            remembered.Skipped.Should().BeTrue();
+            remembered.ErrorText.Should().Contain("asked again once its index").And.EndWith("index " + fixture.Root);
+            var health = await registry.Providers().Single().HealthAsync(true, Token);
+            health.State.Should().Be("not_indexed");
+            health.Fix.Should().Be("index " + fixture.Root);
+            File.Exists(asked).Should().BeFalse();
+        }
+
         // A provider merely running (SQLite sidecars) changes nothing; a new index file asks again.
         await File.WriteAllTextAsync(Path.Combine(index, "other.db-wal"), "", Token);
         await SyncAsync(configuration);
@@ -706,7 +735,7 @@ public sealed class GenericMcpTests
         );
         provider.Capabilities().Should().Contain(info => info.Capability == Capabilities.SymbolSearch);
         var health = await provider.HealthAsync(true, Token);
-        health.State.Should().Be("degraded");
+        health.State.Should().Be("not_indexed");
         var receipt = Environment.GetEnvironmentVariable("HARNESS_PROVIDER_SMOKE_RECEIPT");
         if (!string.IsNullOrWhiteSpace(receipt))
         {

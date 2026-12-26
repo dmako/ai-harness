@@ -18,6 +18,7 @@ public sealed record ResultKey(string Result, string Brush, string Label)
         new("not_found", "Warning", "not found"),
         new("error", "Critical", "error"),
         new("timeout", "Serious", "timeout"),
+        new("skipped", "Skipped", "skipped"),
     ];
 
     public static ResultKey Of(string result) =>
@@ -34,6 +35,9 @@ public sealed record ResultKey(string Result, string Brush, string Label)
     }
 
     public bool Bad => Result is "error" or "timeout" or "not_found";
+
+    /// <summary>Not a call: harness did not ask (TASK-0324).</summary>
+    public bool IsSkipped => Result is "skipped";
 }
 
 /// <summary>A query type's row: its calls, how they turned out, how long they took and their answers' size.</summary>
@@ -59,6 +63,12 @@ public sealed record ProviderKindRow(ProviderKindStat Stat)
     public string Size =>
         $"{Stat.AverageItems.ToString("0.#", CultureInfo.InvariantCulture)} items · {ProviderStatsViewModel.Bytes(Stat.AverageBytes)} on average";
 
+    /// <summary>How long the calls took and how much they answered; only skipped questions have neither.</summary>
+    public string Details => Stat.Calls > 0 ? $"{Timing} · {Size}" : "not asked";
+
+    public bool HasSkipReason => Stat.SkipReason is { Length: > 0 };
+    public string SkipLine => "Last skipped: " + Stat.SkipReason;
+
     public string Last => Stat.Last is { } last ? "last " + Shell.Ago(last) : "";
     public bool Failing => Stat.Results.Where(p => ResultKey.Of(p.Key).Bad).Sum(p => p.Value) > 0;
 }
@@ -75,10 +85,11 @@ public sealed record ProviderCallRow(ProviderCall Call)
     public string Query => Call.Query.Length > 0 ? Call.Query : "—";
     public ResultKey Key => ResultKey.Of(Call.Result);
     public string Outcome =>
-        $"{Key.Label} · {ProviderStatsViewModel.Ms(Call.DurationMs)}"
-        + (Call.Items > 0 ? $" · {Shell.Plural(Call.Items, "item")}" : "");
+        Key.IsSkipped ? Key.Label : $"{Key.Label} · {ProviderStatsViewModel.Ms(Call.DurationMs)}{Answered}";
+    private string Answered => Call.Items > 0 ? $" · {Shell.Plural(Call.Items, "item")}" : "";
     public bool Bad => Key.Bad;
     public bool HasError => Call.Error is { Length: > 0 };
+    public bool HasReason => Call.Reason is { Length: > 0 };
 }
 
 /// <summary>A choice of the chart's query type; "" is all of them.</summary>
@@ -243,25 +254,28 @@ public sealed partial class ProviderStatsViewModel(UiServices services, string p
             var key = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             var counts = byDay.GetValueOrDefault(key) ?? [];
             var segments = order
-                .Select(r => new DaySegment(r.Brush, counts.Where(c => c.Result == r.Result).Sum(c => c.Calls)))
+                .Select(r => new DaySegment(
+                    r.Brush,
+                    counts.Where(c => c.Result == r.Result).Sum(c => c.Calls),
+                    r.IsSkipped
+                ))
                 .ToArray();
-            var parts = order
-                .Zip(segments)
-                .Where(p => p.Second.Calls > 0)
-                .Select(p => $"{p.Second.Calls} {p.First.Label}");
-            var total = segments.Sum(s => s.Calls);
             var label = day.ToString("MMM d", CultureInfo.InvariantCulture);
-            bars.Add(
-                new StackedDay(
-                    segments,
-                    total is 0
-                        ? $"{label}: no calls"
-                        : $"{label}: {Shell.Plural(total, "call")} ({string.Join(", ", parts)})"
-                )
-            );
+            bars.Add(new StackedDay(segments, $"{label}: {DayText(order, segments)}"));
         }
 
         Bars = bars;
         Legend = [.. order.Where(r => series.Any(s => s.Result == r.Result && s.Calls > 0))];
+    }
+
+    /// <summary>A day in words: its calls by result, and apart from them what harness did not ask.</summary>
+    private static string DayText(IReadOnlyList<ResultKey> order, IReadOnlyList<DaySegment> segments)
+    {
+        var made = order.Zip(segments).Where(p => !p.First.IsSkipped && p.Second.Calls > 0).ToArray();
+        var skipped = segments.Where(s => s.Skipped).Sum(s => s.Calls);
+        var calls = made.Length is 0
+            ? "no calls"
+            : $"{Shell.Plural(made.Sum(p => p.Second.Calls), "call")} ({string.Join(", ", made.Select(p => $"{p.Second.Calls} {p.First.Label}"))})";
+        return skipped is 0 ? calls : $"{calls}, {skipped} skipped";
     }
 }

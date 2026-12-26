@@ -223,9 +223,8 @@
                                           <TextBlock Classes="muted small" Text="{Binding Last}" />
                                         </WrapPanel>
                                         <TextBlock Classes="small" Classes.error="{Binding Failing}" Text="{Binding ResultsLine}" TextWrapping="Wrap" />
-                                        <TextBlock Classes="muted small" TextWrapping="Wrap">
-                                          <Run Text="{Binding Timing, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding Size, Mode=OneWay}" />
-                                        </TextBlock>
+                                        <TextBlock Classes="muted small" Text="{Binding Details}" TextWrapping="Wrap" />
+                                        <SelectableTextBlock Classes="muted small" Text="{Binding SkipLine}" IsVisible="{Binding HasSkipReason}" TextWrapping="Wrap" />
                                       </StackPanel>
                                     </DataTemplate>
                                   </ItemsControl.ItemTemplate>
@@ -244,9 +243,8 @@
                                           <TextBlock Classes="muted small" Text="{Binding Last}" />
                                         </WrapPanel>
                                         <TextBlock Classes="small" Classes.error="{Binding Failing}" Text="{Binding ResultsLine}" TextWrapping="Wrap" />
-                                        <TextBlock Classes="muted small" TextWrapping="Wrap">
-                                          <Run Text="{Binding Timing, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding Size, Mode=OneWay}" />
-                                        </TextBlock>
+                                        <TextBlock Classes="muted small" Text="{Binding Details}" TextWrapping="Wrap" />
+                                        <SelectableTextBlock Classes="muted small" Text="{Binding SkipLine}" IsVisible="{Binding HasSkipReason}" TextWrapping="Wrap" />
                                       </StackPanel>
                                     </DataTemplate>
                                   </ItemsControl.ItemTemplate>
@@ -292,6 +290,7 @@
                                         </WrapPanel>
                                         <SelectableTextBlock Classes="mono small" Text="{Binding Query}" TextWrapping="Wrap" />
                                         <SelectableTextBlock Classes="error small" Text="{Binding Call.Error}" IsVisible="{Binding HasError}" TextWrapping="Wrap" />
+                                        <SelectableTextBlock Classes="muted small" Text="{Binding Call.Reason}" IsVisible="{Binding HasReason}" TextWrapping="Wrap" />
                                       </StackPanel>
                                     </DataTemplate>
                                   </ItemsControl.ItemTemplate>

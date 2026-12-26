@@ -79,7 +79,7 @@ public sealed class ProviderStatsAnswer
     public required string Provider { get; init; }
     public required int Days { get; init; }
 
-    /// <summary>Every result in the order to show them: items, truncated, ok, empty, not_found, error, timeout.</summary>
+    /// <summary>Every result in the order to show them: items, truncated, ok, empty, not_found, error, timeout, skipped.</summary>
     public IReadOnlyList<string> Results { get; init; } = [];
 
     public IReadOnlyList<ProviderKindStat> Kinds { get; init; } = [];
@@ -97,6 +97,7 @@ public sealed class ProviderKindStat
     /// <summary>A call harness makes itself (harness:…), not an agent's question.</summary>
     public bool Internal { get; init; }
 
+    /// <summary>The calls made: the skipped results are not among them.</summary>
     public int Calls { get; init; }
     public IReadOnlyDictionary<string, int> Results { get; init; } = new Dictionary<string, int>();
     public double AverageItems { get; init; }
@@ -108,6 +109,9 @@ public sealed class ProviderKindStat
     public int Sampled { get; init; }
 
     public string? Last { get; init; }
+
+    /// <summary>Why harness last did not ask (a skipped result), when it did not.</summary>
+    public string? SkipReason { get; init; }
 }
 
 public sealed class ProviderDayStat
@@ -127,6 +131,9 @@ public sealed class ProviderCall
     public int Items { get; init; }
     public long DurationMs { get; init; }
     public string? Error { get; init; }
+
+    /// <summary>Why a skipped question was not asked.</summary>
+    public string? Reason { get; init; }
 }
 
 public sealed class ProviderCapability

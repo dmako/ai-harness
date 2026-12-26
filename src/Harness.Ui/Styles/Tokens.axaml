@@ -95,6 +95,8 @@
       <SolidColorBrush x:Key="GoodInk" Color="#146c3a" />
       <SolidColorBrush x:Key="Warning" Color="#e2a33b" />
       <SolidColorBrush x:Key="Serious" Color="#d9733f" />
+      <!-- what harness did not ask (a skipped result in the statistics): blue, apart from good, bad and the greys -->
+      <SolidColorBrush x:Key="Skipped" Color="#3f74b5" />
       <SolidColorBrush x:Key="Critical" Color="#c7413b" />
       <!-- text on a Critical fill (danger buttons, failure ticks): white on the light red, near black on the dark one -->
       <SolidColorBrush x:Key="OnCritical" Color="#ffffff" />
@@ -261,6 +263,7 @@
       <SolidColorBrush x:Key="GoodInk" Color="#52c784" />
       <SolidColorBrush x:Key="Warning" Color="#e2a33b" />
       <SolidColorBrush x:Key="Serious" Color="#e0874f" />
+      <SolidColorBrush x:Key="Skipped" Color="#6ea3e0" />
       <SolidColorBrush x:Key="Critical" Color="#e0605a" />
       <SolidColorBrush x:Key="OnCritical" Color="#141413" />
       <SolidColorBrush x:Key="CGoal" Color="#4fb4b1" />

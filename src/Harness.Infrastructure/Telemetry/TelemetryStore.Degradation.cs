@@ -14,11 +14,11 @@ public sealed partial class TelemetryStore
         var since = Stamp(now.AddHours(-ProviderDegradation.WindowHours));
         var rows = provider is null
             ? Query(
-                "SELECT provider,at,error,timeout FROM provider_calls WHERE at >= $from ORDER BY id DESC",
+                "SELECT provider,at,error,timeout,result FROM provider_calls WHERE at >= $from ORDER BY id DESC",
                 ("$from", since)
             )
             : Query(
-                "SELECT provider,at,error,timeout FROM provider_calls WHERE provider=$provider AND at >= $from ORDER BY id DESC",
+                "SELECT provider,at,error,timeout,result FROM provider_calls WHERE provider=$provider AND at >= $from ORDER BY id DESC",
                 ("$provider", provider),
                 ("$from", since)
             );
@@ -26,7 +26,12 @@ public sealed partial class TelemetryStore
         foreach (var group in rows.GroupBy(row => Text(row[0]), StringComparer.Ordinal))
         {
             var samples = group
-                .Select(row => new ProviderCallSample(Text(row[1]), row[2] as string, Int(row[3]) is not 0))
+                .Select(row => new ProviderCallSample(
+                    Text(row[1]),
+                    row[2] as string,
+                    Int(row[3]) is not 0,
+                    Text(row[4]) is ProviderCallResults.Skipped
+                ))
                 .ToList();
             if (ProviderDegradation.Assess(samples) is { } degraded)
             {

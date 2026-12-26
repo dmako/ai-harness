@@ -277,7 +277,11 @@ flight or next; and what needs a person, most urgent first. Then:
   **Statistics** fold over the report window: for each query type (a
   capability such as callers or impact) its calls, how they turned out (with
   items, truncated, empty, not found, error, timeout), the median and p95
-  duration, the average items and answer size, and the last call. The calls
+  duration, the average items and answer size, and the last call. **Skipped**
+  is what harness did not ask, with the reason: no running server holds the
+  workspace yet, or the provider has no index of this repository (with how to
+  index it). It is no call and no failure, so it counts in none of the other
+  numbers. The calls
   harness makes itself (workspace load, reload and readiness, exact complexity
   during sync, overload lookups, each hop of an impact walk, index refreshes)
   are listed apart from the agents' questions. A chart shows the calls per day

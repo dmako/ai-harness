@@ -153,6 +153,22 @@ public sealed record ProviderResult
     public int Bytes { get; init; }
     public bool TimedOut { get; init; }
     public Exception? Error { get; init; }
+
+    /// <summary>
+    /// The question was not asked, for the reason in <see cref="Error"/> (TASK-0324); always so when the provider has no
+    /// index of the repository. It is recorded as skipped, not as a failure.
+    /// </summary>
+    public bool Skipped
+    {
+        get => field || Error is ProviderNotIndexedException;
+        init;
+    }
+
+    /// <summary>What is recorded of <see cref="Error"/>: its message, with the fix of a missing index.</summary>
+    public string ErrorText =>
+        Error is ProviderNotIndexedException { Fix.Length: > 0 } unindexed
+            ? $"{unindexed.Message} — {unindexed.Fix}"
+            : Error?.Message ?? "";
 }
 
 public sealed record ProviderHealth(

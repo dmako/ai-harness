@@ -300,11 +300,12 @@ public sealed record ProviderObservation(
     bool Timeout,
     string Error = "",
     bool Truncated = false,
-    bool Text = false
+    bool Text = false,
+    bool Skipped = false
 )
 {
     /// <summary>How the call turned out (<see cref="ProviderCallResults"/>).</summary>
-    public string Result => ProviderCallResults.Classify(Capability, Items, Truncated, Timeout, Error, Text);
+    public string Result => ProviderCallResults.Classify(Capability, Items, Truncated, Timeout, Error, Text, Skipped);
 }
 
 public sealed record ContextUnitObservation(

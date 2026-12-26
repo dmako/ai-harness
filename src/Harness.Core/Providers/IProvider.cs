@@ -70,6 +70,7 @@ public sealed class UnsupportedCapabilityException : Exception
         : base(message, innerException) { }
 }
 
+/// <summary>The provider has no index of this repository, so the question was not asked; <see cref="Fix"/> says how to get one.</summary>
 public sealed class ProviderNotIndexedException : Exception
 {
     public ProviderNotIndexedException()
@@ -80,6 +81,9 @@ public sealed class ProviderNotIndexedException : Exception
 
     public ProviderNotIndexedException(string message, Exception innerException)
         : base(message, innerException) { }
+
+    /// <summary>How to have the repository indexed; empty when the provider gave none.</summary>
+    public string Fix => (InnerException as ProviderException)?.Hint ?? "";
 }
 
 /// <summary>

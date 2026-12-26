@@ -505,13 +505,17 @@ public sealed class DayBars : Chart, ICustomHitTest
     }
 }
 
-/// <summary>A part of a stacked day: its calls in a colour token.</summary>
-public sealed record DaySegment(string Brush, int Calls);
+/// <summary>A part of a stacked day: its calls in a colour token, or what was skipped and so is no call.</summary>
+public sealed record DaySegment(string Brush, int Calls, bool Skipped = false);
 
 /// <summary>A day of a stacked strip: its parts from the bottom up, and what hovering its column says.</summary>
 public sealed record StackedDay(IReadOnlyList<DaySegment> Segments, string Tip)
 {
-    public int Calls => Segments.Sum(s => s.Calls);
+    /// <summary>The column's height: the calls and the skipped ones.</summary>
+    public int Total => Segments.Sum(s => s.Calls);
+
+    public int Calls => Segments.Where(s => !s.Skipped).Sum(s => s.Calls);
+    public int Skipped => Total - Calls;
 }
 
 /// <summary>
@@ -547,11 +551,14 @@ public sealed class StackedDayBars : Chart, ICustomHitTest
         base.OnPropertyChanged(change);
         if (change.Property == DaysProperty)
         {
-            ToolTip.SetTip(
-                this,
-                Days is { Count: > 0 } days ? $"{days.Sum(d => d.Calls)} calls over {days.Count} days" : null
-            );
+            ToolTip.SetTip(this, Days is { Count: > 0 } days ? Summary(days) : null);
         }
+    }
+
+    private static string Summary(IReadOnlyList<StackedDay> days)
+    {
+        var skipped = days.Sum(d => d.Skipped);
+        return $"{days.Sum(d => d.Calls)} calls{(skipped > 0 ? $" and {skipped} skipped" : "")} over {days.Count} days";
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
@@ -572,7 +579,7 @@ public sealed class StackedDayBars : Chart, ICustomHitTest
         {
             return;
         }
-        var most = Math.Max(1, days.Max(d => d.Calls));
+        var most = Math.Max(1, days.Max(d => d.Total));
         var column = Bounds.Width / days.Count;
         var width = Math.Max(1, Math.Min(22, column - 2));
         var height = Bounds.Height;
@@ -581,7 +588,7 @@ public sealed class StackedDayBars : Chart, ICustomHitTest
         {
             var day = days[i];
             var x = i * column + (column - width) / 2;
-            var calls = day.Calls;
+            var calls = day.Total;
             if (calls is 0)
             {
                 context.FillRectangle(none, new Rect(x, height - 2, width, 2));

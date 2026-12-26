@@ -22,7 +22,7 @@ public sealed class MemoryMcpProcessTests
                 )
             )
             {
-                database.SchemaVersion().Should().Be(30);
+                database.SchemaVersion().Should().Be(31);
             }
 
             await using var claude = await StartAsync(root, "claude-code");

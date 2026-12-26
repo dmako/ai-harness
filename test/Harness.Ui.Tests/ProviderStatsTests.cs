@@ -31,7 +31,7 @@ public sealed class ProviderStatsTests
 
     private static string Stats =>
         $$"""
-        {"provider":"roslyn-backed-mcp","days":30,"results":["items","truncated","ok","empty","not_found","error","timeout"],
+        {"provider":"roslyn-backed-mcp","days":30,"results":["items","truncated","ok","empty","not_found","error","timeout","skipped"],
          "kinds":[
            {"kind":"code.callers","internal":false,"calls":12,"results":{"items":9,"empty":2,"not_found":1},"average_items":3.5,"average_bytes":2048,"median_ms":120,"p95_ms":900,"sampled":12,"last":"{{Day(
             0
@@ -41,14 +41,17 @@ public sealed class ProviderStatsTests
         )}}T09:00:00.000Z"},
            {"kind":"harness:workspace.load","internal":true,"calls":1,"results":{"ok":1},"average_items":0,"average_bytes":300,"median_ms":42000,"p95_ms":42000,"sampled":1,"last":"{{Day(
             2
-        )}}T08:00:00.000Z"}],
+        )}}T08:00:00.000Z"},
+           {"kind":"harness:sync.arch.duplicates","internal":true,"calls":0,"results":{"skipped":4},"average_items":0,"average_bytes":0,"median_ms":0,"p95_ms":0,"sampled":0,"last":null,"skip_reason":"{{NoIndex}}"}],
          "series":[
            {"day":"{{Day(0)}}","kind":"code.callers","result":"items","calls":9},
            {"day":"{{Day(0)}}","kind":"code.callers","result":"empty","calls":2},
            {"day":"{{Day(1)}}","kind":"code.callers","result":"not_found","calls":1},
            {"day":"{{Day(1)}}","kind":"code.impact","result":"truncated","calls":1},
            {"day":"{{Day(1)}}","kind":"code.impact","result":"timeout","calls":1},
-           {"day":"{{Day(2)}}","kind":"harness:workspace.load","result":"ok","calls":1}],
+           {"day":"{{Day(2)}}","kind":"harness:workspace.load","result":"ok","calls":1},
+           {"day":"{{Day(2)}}","kind":"harness:sync.arch.duplicates","result":"skipped","calls":3},
+           {"day":"{{Day(3)}}","kind":"harness:sync.arch.duplicates","result":"skipped","calls":1}],
          "recent":[
            {"at":"{{Day(
             0
@@ -58,9 +61,15 @@ public sealed class ProviderStatsTests
         )}}T09:00:00.000Z","kind":"code.impact","query":"App.Core.Service.ALongMemberNameThatKeepsGoingAndGoingUntilItWrapsOnANarrowScreen(System.String, System.Int32)","result":"timeout","items":0,"duration_ms":30000,"error":"the call timed out after 30 s"},
            {"at":"{{Day(
             2
-        )}}T08:00:00.000Z","kind":"harness:workspace.load","query":"App.slnx","result":"ok","items":0,"duration_ms":42000,"error":null}],
+        )}}T08:00:00.000Z","kind":"harness:workspace.load","query":"App.slnx","result":"ok","items":0,"duration_ms":42000,"error":null},
+           {"at":"{{Day(
+            2
+        )}}T07:00:00.000Z","kind":"harness:sync.arch.duplicates","query":"","result":"skipped","items":0,"duration_ms":0,"error":null,"reason":"{{NoIndex}}"}],
          "sampled_since":"{{Day(2)}}T08:00:00.000Z"}
         """;
+
+    private const string NoIndex =
+        "this repository is not known to codebase-memory (/work/app) — index the repository once";
 
     private const string Empty = """
         {"provider":"roslyn-backed-mcp","days":30,"results":["items"],"kinds":[],"series":[],"recent":[],"sampled_since":null}
@@ -112,36 +121,68 @@ public sealed class ProviderStatsTests
             stats.AgentKinds[0].Size.Should().Be("3.5 items · 2 KB on average");
             stats.AgentKinds[0].Failing.Should().BeTrue();
             stats.AgentKinds[1].Timing.Should().Be("median 15 s · p95 30 s");
-            stats.HarnessKinds.Should().ContainSingle().Which.Name.Should().Be("workspace.load");
+            stats
+                .HarnessKinds.Select(k => k.Name)
+                .Should()
+                .Equal(new List<string> { "workspace.load", "sync.arch.duplicates" });
+
+            // what harness did not ask is no failure and has no duration: only its count and why (TASK-0324)
+            var skipped = stats.HarnessKinds[1];
+            (skipped.CallsText, skipped.ResultsLine, skipped.Details, skipped.Failing)
+                .Should()
+                .Be(("0 calls", "4 skipped", "not asked", false));
+            skipped.SkipLine.Should().Be("Last skipped: " + NoIndex);
+            stats.HarnessKinds[0].HasSkipReason.Should().BeFalse();
 
             // a column per day of the window, stacked by result
             stats.Bars.Should().HaveCount(30);
             stats.Bars[^1].Calls.Should().Be(11);
             stats.Bars[^1].Tip.Should().EndWith("11 calls (9 with items, 2 empty)");
             stats.Bars[^2].Calls.Should().Be(3);
+            (stats.Bars[^3].Calls, stats.Bars[^3].Skipped).Should().Be((1, 3));
+            stats.Bars[^3].Tip.Should().EndWith("1 call (1 ok), 3 skipped");
+            stats.Bars[^4].Tip.Should().EndWith("no calls, 1 skipped");
             stats.Bars[0].Tip.Should().EndWith("no calls");
             stats
                 .Legend.Select(k => k.Label)
                 .Should()
-                .Equal(new List<string> { "with items", "truncated", "ok", "empty", "not found", "timeout" });
+                .Equal(
+                    new List<string> { "with items", "truncated", "ok", "empty", "not found", "timeout", "skipped" }
+                );
 
             // one query type at a time
             stats
                 .Filters.Select(f => f.Label)
                 .Should()
-                .Equal(new List<string> { "All query types", "callers", "impact", "harness: workspace.load" });
+                .Equal(
+                    new List<string>
+                    {
+                        "All query types",
+                        "callers",
+                        "impact",
+                        "harness: workspace.load",
+                        "harness: sync.arch.duplicates",
+                    }
+                );
             stats.Filter = stats.Filters[2];
             stats.Bars[^1].Calls.Should().Be(0);
             stats.Bars[^2].Calls.Should().Be(2);
             stats.Legend.Select(k => k.Label).Should().Equal(new List<string> { "truncated", "timeout" });
 
-            stats.Recent.Should().HaveCount(3);
+            stats.Recent.Should().HaveCount(4);
+            var unasked = stats.Recent[3];
+            (unasked.Outcome, unasked.Bad, unasked.HasError, unasked.HasReason)
+                .Should()
+                .Be(("skipped", false, false, true));
             stats.Recent[1].Outcome.Should().Be("timeout · 30 s");
             stats.Recent[1].Bad.Should().BeTrue();
             stats.Recent[1].HasError.Should().BeTrue();
             stats.Recent[2].Kind.Should().Be("workspace.load");
             stats.HasSampled.Should().BeTrue();
 
+            // the legend of all query types again, skipped among them
+            stats.Filter = stats.Filters[0];
+            Ui.Settle();
             var fold = window
                 .GetVisualDescendants()
                 .OfType<Expander>()
@@ -151,6 +192,8 @@ public sealed class ProviderStatsTests
             fold.OfType<StackedDayBars>().Should().ContainSingle().Which.IsEffectivelyVisible.Should().BeTrue();
             fold.OfType<ItemsControl>().Single(c => c.Name == "RecentCalls").IsEffectivelyVisible.Should().BeTrue();
             fold.OfType<TextBlock>().Should().Contain(t => t.Text == "Calls harness makes itself");
+            fold.OfType<Swatch>().Should().ContainSingle(s => s.BrushKey == "Skipped" && s.IsEffectivelyVisible);
+            fold.OfType<TextBlock>().Where(t => t.Text == NoIndex).Should().ContainSingle();
             window.Close();
         });
 
