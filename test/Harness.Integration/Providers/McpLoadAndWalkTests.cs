@@ -21,7 +21,7 @@ public sealed class McpLoadAndWalkTests
             {
                 Command = "dotnet",
                 Args = [ProviderFixture.Worker, "normal", fixture.Root],
-                TimeoutMs = 10000,
+                TimeoutMs = ProviderFixture.HangGuardMs,
             },
             fixture.Root,
             new ProviderProcessFactory(),
@@ -359,7 +359,7 @@ public sealed class McpLoadAndWalkTests
                 {
                     Command = "dotnet",
                     Args = [ProviderFixture.Worker, "normal", fixture.Root],
-                    TimeoutMs = 10000,
+                    TimeoutMs = ProviderFixture.HangGuardMs,
                 },
                 fixture.Root,
                 new ProviderProcessFactory(),

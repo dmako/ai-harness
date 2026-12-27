@@ -39,7 +39,7 @@ public sealed class CodebaseMemoryProjectTests : IDisposable
         {
             Command = "dotnet",
             Args = [ProviderFixture.Worker, "normal", _fixture.Root],
-            TimeoutMs = 10000,
+            TimeoutMs = ProviderFixture.HangGuardMs,
         };
         _names = new(Path.Combine(_fixture.Root, "names"));
         Directory.CreateDirectory(Path.Combine(_fixture.Root, "index"));

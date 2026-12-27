@@ -135,7 +135,7 @@ public sealed class CodebaseMemoryPackTests
             {
                 Command = "dotnet",
                 Args = [ProviderFixture.Worker, "normal", fixture.Root],
-                TimeoutMs = 10000,
+                TimeoutMs = ProviderFixture.HangGuardMs,
             },
             fixture.Root,
             new ProviderProcessFactory()
@@ -269,7 +269,7 @@ public sealed class CodebaseMemoryPackTests
             {
                 Command = "dotnet",
                 Args = [ProviderFixture.Worker, "normal", fixture.Root],
-                TimeoutMs = 10000,
+                TimeoutMs = ProviderFixture.HangGuardMs,
             },
             fixture.Root,
             new ProviderProcessFactory()
@@ -315,7 +315,7 @@ public sealed class CodebaseMemoryPackTests
             Type = "mcp",
             Command = "dotnet",
             Args = [ProviderFixture.Worker, "acl-start", fixture.Root],
-            TimeoutMs = 10000,
+            TimeoutMs = ProviderFixture.HangGuardMs,
             Capabilities = new(StringComparer.Ordinal)
             {
                 [Capabilities.SymbolSearch] = new() { Tool = "answer", Kind = "symbol" },

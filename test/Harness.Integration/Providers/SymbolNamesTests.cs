@@ -276,7 +276,7 @@ public sealed class SymbolNamesTests : IDisposable
             {
                 Command = "dotnet",
                 Args = [ProviderFixture.Worker, "normal", _fixture.Root],
-                TimeoutMs = 10000,
+                TimeoutMs = ProviderFixture.HangGuardMs,
                 Shared = false,
                 Env = new(StringComparer.Ordinal)
                 {

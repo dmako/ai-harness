@@ -24,7 +24,7 @@ public sealed class GenericMcpTests
             Type = "mcp",
             Command = "dotnet",
             Args = [],
-            TimeoutMs = 10000,
+            TimeoutMs = ProviderFixture.HangGuardMs,
             Capabilities = mappings.ToDictionary(pair => pair.Capability, pair => pair.Mapping, StringComparer.Ordinal),
         };
 
@@ -703,7 +703,7 @@ public sealed class GenericMcpTests
         {
             Command = executable,
             Dir = "project",
-            TimeoutMs = 10000,
+            TimeoutMs = ProviderFixture.HangGuardMs,
         };
         var home = Directory.CreateDirectory(Path.Combine(fixture.Root, "home")).FullName;
         var environment = new Dictionary<string, string?>

@@ -49,7 +49,7 @@ public sealed class MutationsPackTests
         {
             Command = "dotnet",
             Args = [ProviderFixture.Worker, "normal", worker],
-            TimeoutMs = 10000,
+            TimeoutMs = ProviderFixture.HangGuardMs,
             Shared = false,
             Env = new(StringComparer.Ordinal) { ["HARNESS_PROVIDER_CALLS"] = Path.Combine(worker, "calls.log") },
         };

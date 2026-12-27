@@ -799,7 +799,7 @@ public sealed class SharedServerTests
     private static Task<McpProcessClient> ClientAsync(SharedServers brokers, ProviderProcessOptions options) =>
         McpProcessClient.StartAsync(
             new ProviderProcessFactory(brokers),
-            new McpProcessOptions("fixture", options) { CallTimeout = TimeSpan.FromSeconds(10) },
+            new McpProcessOptions("fixture", options) { CallTimeout = ProviderFixture.HangGuard },
             Token
         );
 

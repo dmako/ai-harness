@@ -304,6 +304,13 @@ internal sealed class CountingFactory : IProviderProcessFactory
 
 internal sealed class ProviderFixture : IDisposable
 {
+    /// <summary>
+    /// Bounds what only a hang makes last long: no test verifies it, so it is far above what a busy machine needs.
+    /// </summary>
+    public const int HangGuardMs = 60_000;
+
+    public static readonly TimeSpan HangGuard = TimeSpan.FromMilliseconds(HangGuardMs);
+
     public string Root { get; } = Directory.CreateTempSubdirectory("harness-provider-").FullName;
     public static string RepositoryRoot
     {
@@ -335,7 +342,7 @@ internal sealed class ProviderFixture : IDisposable
         );
 
     public McpProcessOptions Options(string mode = "normal") =>
-        new("fixture", new("dotnet", [Worker, mode, Root])) { CallTimeout = TimeSpan.FromSeconds(5) };
+        new("fixture", new("dotnet", [Worker, mode, Root])) { CallTimeout = HangGuard };
 
     public void Write(string name, string content) =>
         File.WriteAllText(Path.Combine(Root, name), content, new UTF8Encoding(false));
@@ -343,7 +350,7 @@ internal sealed class ProviderFixture : IDisposable
     public async Task WaitForFileAsync(string name)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        timeout.CancelAfter(HangGuard);
         while (!File.Exists(Path.Combine(Root, name)))
         {
             await Task.Delay(10, timeout.Token);
@@ -353,7 +360,7 @@ internal sealed class ProviderFixture : IDisposable
     public static async Task GoneAsync(int pid)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        timeout.CancelAfter(HangGuard);
         try
         {
             using var process = Process.GetProcessById(pid);
@@ -386,7 +393,7 @@ internal sealed class ProviderFixture : IDisposable
     public static async Task EventuallyAsync(Func<bool> condition, TimeSpan? wait = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        timeout.CancelAfter(wait ?? TimeSpan.FromSeconds(5));
+        timeout.CancelAfter(wait ?? HangGuard);
         while (!condition())
         {
             await Task.Delay(10, timeout.Token);
