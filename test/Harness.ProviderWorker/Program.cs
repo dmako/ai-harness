@@ -58,6 +58,9 @@ using var writes = new SemaphoreSlim(1, 1);
 // rate-limit: "<calls> <window ms>", counted as Roslyn-Backed-MCP does: every answered call of the last window, all
 // sessions together; a refused call is not counted (TASK-0301).
 var answered = new Queue<long>();
+
+// <tool>.after: the calls asked for while that file exists, by tool
+var held = new System.Collections.Concurrent.ConcurrentDictionary<string, int>(StringComparer.Ordinal);
 while (await Console.In.ReadLineAsync() is { } line)
 {
     _ = HandleAsync(line);
@@ -212,6 +215,20 @@ async Task HandleAsync(string line)
             while (File.Exists(Path.Combine(directory, tool + ".gate")))
             {
                 await Task.Delay(10, CancellationToken.None);
+            }
+
+            // <tool>.after: how many calls are answered; the later ones wait until the test removes the file
+            var after = Path.Combine(directory, tool + ".after");
+            if (
+                File.Exists(after)
+                && held.AddOrUpdate(tool, 1, (_, calls) => calls + 1)
+                    > int.Parse(await File.ReadAllTextAsync(after), CultureInfo.InvariantCulture)
+            )
+            {
+                while (File.Exists(after))
+                {
+                    await Task.Delay(10, CancellationToken.None);
+                }
             }
 
             var delay = Path.Combine(directory, tool + ".delay");

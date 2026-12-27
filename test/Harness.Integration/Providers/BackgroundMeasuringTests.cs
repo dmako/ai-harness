@@ -261,7 +261,9 @@ public sealed class BackgroundMeasuringTests
         // Ask now, seen on the page while it goes on, and Stop: what is answered stays
         var before = await EffectsAsync(third);
         ((string?)before["state"], (bool?)before["askable"]).Should().Be(("waiting", true));
+        // the answers last beyond the first save, and a third of them never comes: however late Stop is, it finds some
         fixture.Server.Write("mutations.delay", "1000");
+        fixture.Server.Write("mutations.after", "40");
         using var follow = CancellationTokenSource.CreateLinkedTokenSource(Token);
         follow.CancelAfter(TimeSpan.FromSeconds(60));
         var opened = new TaskCompletionSource();

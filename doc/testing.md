@@ -65,8 +65,9 @@ line target, mandatory control-flow braces, pattern matching and `is null` /
 Test classes run in parallel, those that start processes, brokers and servers
 included: every fixture has its own temporary folder, configuration, home and pipes,
 and servers take a free port. So a test must hold on a busy machine. To show that
-something does not wait, hold back what it could wait for (`<tool>.gate` of
-`Harness.ProviderWorker`, a `TaskCompletionSource`, an injected `TimeProvider`)
+something does not wait, hold back what it could wait for (`<tool>.gate`, or
+`<tool>.after` to answer only so many calls, of `Harness.ProviderWorker`; a
+`TaskCompletionSource`; an injected `TimeProvider`)
 instead of measuring how long it took. Classes that really share something get an
 xunit collection whose definition says what they share; there is none today.
 
