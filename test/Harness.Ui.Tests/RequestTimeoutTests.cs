@@ -288,6 +288,9 @@ public sealed class RequestTimeoutTests
                     ["Links.MiddleClickOpens"] = 1,
                     ["Links.MiddleClick"] = 1,
                     ["Links.CopyClick"] = 1,
+                    // no request, and what the clipboard throws is a toast:
+                    // PackagesBadgeTests.ALinkThatCouldNotBeCopiedIsSaidAndShown
+                    ["ArchitectureView.CopyAdvisoryClick"] = 1,
                 }
             );
     }

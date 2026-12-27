@@ -12,7 +12,8 @@ namespace Harness.Ui.Controls;
 /// What a canvas page lacks of a browser's links (TASK-0144): every HyperlinkButton gets a context menu with Open in
 /// new tab and Copy link, and a middle click opens it in a new tab (Links.Menu, set for all by Styles/Buttons.axaml).
 /// Button.copychip with Links.Copy copies its text and shows that it did. Opening goes through
-/// <see cref="Opener"/>, the host's launcher (a new tab in the browser), which tests replace.
+/// <see cref="Opener"/>, the host's launcher (a new tab in the browser), and copying through <see cref="Copier"/>,
+/// the window's clipboard; tests replace both.
 /// </summary>
 public static class Links
 {
@@ -60,6 +61,18 @@ public static class Links
             }
         };
 
+    /// <summary>Puts a text on the window's clipboard, false when it has none; tests replace it.</summary>
+    public static Func<TopLevel?, string, Task<bool>> Copier { get; set; } =
+        async (top, text) =>
+        {
+            if (top?.Clipboard is not { } clipboard)
+            {
+                return false;
+            }
+            await clipboard.SetTextAsync(text);
+            return true;
+        };
+
     public static bool GetMenu(HyperlinkButton link) => link.GetValue(MenuProperty);
 
     public static void SetMenu(HyperlinkButton link, bool value) => link.SetValue(MenuProperty, value);
@@ -68,12 +81,22 @@ public static class Links
 
     public static void SetCopy(Button button, string? value) => button.SetValue(CopyProperty, value);
 
-    /// <summary>Puts <paramref name="text"/> on the clipboard of <paramref name="from"/>'s window.</summary>
-    public static async Task CopyAsync(Visual from, string text)
+    /// <summary>
+    /// Puts <paramref name="text"/> on the clipboard of <paramref name="from"/>'s window; false when there is none.
+    /// </summary>
+    public static Task<bool> CopyAsync(Visual from, string text) => Copier(TopLevel.GetTopLevel(from), text);
+
+    /// <summary><see cref="CopyAsync"/> for a caller that says how it ended: a refusal is false, not thrown.</summary>
+    public static async Task<bool> TryCopyAsync(Visual from, string text)
     {
-        if (TopLevel.GetTopLevel(from)?.Clipboard is { } clipboard)
+        try
         {
-            await clipboard.SetTextAsync(text);
+            return await CopyAsync(from, text);
+        }
+        catch (Exception)
+        {
+            // what a clipboard throws depends on the platform: a browser's refusal, a desktop's locked clipboard
+            return false;
         }
     }
 

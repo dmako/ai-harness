@@ -13,10 +13,14 @@ public sealed record AdvisoryChip(string Severity, string? Link, string? Version
     public bool Severe => Severity is "high" or "critical";
     public string Id => Link is { Length: > 0 } link ? link.TrimEnd('/').Split('/')[^1] : "advisory";
     public string Label => $"{Severity} {Id}";
+    public bool HasLink => Link is { Length: > 0 };
 
     public string Detail =>
         $"Known {Severity} vulnerability: {Link ?? Id} (affects {Versions ?? "some versions"})"
         + (Fixed is { Length: > 0 } f ? $"; fixed in {f}" : "");
+
+    /// <summary>The badge's tooltip and name: the detail, and that pressing one with a link copies it.</summary>
+    public string Tip => HasLink ? $"{Detail}. Click to copy the link" : Detail;
 }
 
 /// <summary>
@@ -593,6 +597,20 @@ public sealed partial class PackagesTable(UiServices services, string projectId,
         }
         var key = $"{package.Name}@{version.Trim().TrimStart('[').TrimEnd(']')}";
         return marks.Packages.FirstOrDefault(m => string.Equals(m.Key, key, StringComparison.OrdinalIgnoreCase)).Value;
+    }
+
+    /// <summary>Says how copying the link of a pressed badge ended; a link not copied is shown to be read.</summary>
+    public void SayCopied(AdvisoryChip advisory, bool copied)
+    {
+        ArgumentNullException.ThrowIfNull(advisory);
+        if (copied)
+        {
+            services.Toasts.Show($"Link copied: {advisory.Id}");
+        }
+        else
+        {
+            services.Toasts.Fail("The link could not be copied", advisory.Link);
+        }
     }
 
     /// <summary>Create task on a row: a task to update that package.</summary>

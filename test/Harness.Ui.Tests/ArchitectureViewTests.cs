@@ -1867,7 +1867,10 @@ public sealed class ArchitectureViewTests
                 .OfType<Border>()
                 .Where(b => b.Classes.Contains("advisory"))
                 .ToArray();
-            pills.Select(p => ToolTip.GetTip(p)).Should().Equal(json.Advisories.Select(a => a.Detail));
+            pills
+                .Select(p => ToolTip.GetTip(p.FindAncestorOfType<Button>()!))
+                .Should()
+                .Equal(json.Advisories.Select(a => $"{a.Detail}. Click to copy the link"));
             foreach (var theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
             {
                 Application.Current!.RequestedThemeVariant = theme;

@@ -258,14 +258,13 @@
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                   <DataTemplate x:DataType="vm:AdvisoryChip">
-                                    <Border Classes="pill advisory" Classes.lv-problem="{Binding Severe}" Classes.lv-warn="{Binding !Severe}" Classes.severe="{Binding Severe}"
-                                            ToolTip.Tip="{Binding Detail}" AutomationProperties.Name="{Binding Detail}">
-                                      <!-- docked, so a label wider than the column wraps beside the icon -->
-                                      <DockPanel>
-                                        <c:Icon Kind="st-warn" />
-                                        <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
-                                      </DockPanel>
-                                    </Border>
+                                    <!-- with a link the pill is a button that copies it; without one it is only the pill -->
+                                    <Panel>
+                                      <Button Classes="advisory-copy" IsVisible="{Binding HasLink}" Content="{Binding}" ContentTemplate="{StaticResource AdvisoryPill}"
+                                              ToolTip.Tip="{Binding Tip}" AutomationProperties.Name="{Binding Tip}" Click="CopyAdvisoryClick" />
+                                      <ContentControl IsVisible="{Binding !HasLink}" Content="{Binding}" ContentTemplate="{StaticResource AdvisoryPill}"
+                                                      ToolTip.Tip="{Binding Tip}" AutomationProperties.Name="{Binding Tip}" />
+                                    </Panel>
                                   </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                               </ItemsControl>
@@ -564,6 +563,15 @@
   </StackPanel>
 
   <UserControl.Resources>
+    <DataTemplate x:Key="AdvisoryPill" x:DataType="vm:AdvisoryChip">
+      <Border Classes="pill advisory" Classes.lv-problem="{Binding Severe}" Classes.lv-warn="{Binding !Severe}" Classes.severe="{Binding Severe}">
+        <!-- docked, so a label wider than the column wraps beside the icon -->
+        <DockPanel>
+          <c:Icon Kind="st-warn" />
+          <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
+        </DockPanel>
+      </Border>
+    </DataTemplate>
     <DataTemplate x:Key="RelatedTemplate" x:DataType="vm:RelatedRow">
       <Button Classes="ghost small" HorizontalAlignment="Left" Content="{Binding Name}" AutomationProperties.Name="{Binding Name}" ToolTip.Tip="{Binding Path}"
               Command="{Binding $parent[views:ArchitectureView].((vm:ArchitectureViewModel)DataContext).Structure.PickCommand}" CommandParameter="{Binding}" />

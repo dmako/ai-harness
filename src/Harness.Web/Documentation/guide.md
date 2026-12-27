@@ -897,7 +897,9 @@ package, so equal names stay apart. A row shows a tick when the newest
 stable version is used, else an exclamation mark with that version, a
 *deprecated* pill for a deprecated npm version or a discontinued pub package,
 a *retracted* pill for a retracted pub version, and the known advisories
-with their severity (high and critical stand out). *Create task* on a row,
+with their severity (high and critical stand out). Clicking a vulnerability
+badge (or Enter or Space on it) copies its advisory's link to the clipboard and
+says so; harness does not open the link. *Create task* on a row,
 or *Create task for all*, makes one ARCH task to update the outdated or
 vulnerable packages, with the versions in use, the version to move to, the
 advisories (and a deprecation or retraction) in its goal and the manifests using

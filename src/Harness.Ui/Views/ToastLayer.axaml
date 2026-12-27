@@ -18,21 +18,22 @@
     <ItemsControl.ItemTemplate>
       <DataTemplate x:DataType="s:Toast">
         <Border Classes="toast" Classes.bad="{Binding Bad}" Classes.leaving="{Binding Leaving}">
-          <StackPanel Orientation="Horizontal">
+          <!-- docked, so the words and a long detail (a link) wrap in the width left -->
+          <DockPanel>
             <Border Classes="tick" VerticalAlignment="Top">
               <Panel>
                 <c:Icon Kind="status-done" IsVisible="{Binding !Bad}" />
                 <c:Icon Kind="close" IsVisible="{Binding Bad}" />
               </Panel>
             </Border>
+            <!-- its one action (Undo), before the words so that they get the rest -->
+            <Button DockPanel.Dock="Right" Classes="toast-action" Content="{Binding ActionLabel}" Command="{Binding Action}"
+                    IsVisible="{Binding HasAction}" AutomationProperties.Name="{Binding ActionLabel}" />
             <StackPanel>
               <TextBlock Text="{Binding Text}" />
               <TextBlock Classes="detail" Text="{Binding Detail}" IsVisible="{Binding HasDetail}" />
             </StackPanel>
-            <!-- its one action (Undo) -->
-            <Button Classes="toast-action" Content="{Binding ActionLabel}" Command="{Binding Action}"
-                    IsVisible="{Binding HasAction}" AutomationProperties.Name="{Binding ActionLabel}" />
-          </StackPanel>
+          </DockPanel>
         </Border>
       </DataTemplate>
     </ItemsControl.ItemTemplate>

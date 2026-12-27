@@ -153,6 +153,31 @@
     <Setter Property="Foreground" Value="{DynamicResource Ink}" />
     <Setter Property="FontWeight" Value="SemiBold" />
   </Style>
+  <!-- an advisory pill with a link, as a button that copies it: the button draws nothing and is the pill and 2 px above
+       and below it (24 px to hit), taken back by its margin so the rows are laid out as with the pill alone; pointed at
+       or focused the pill is washed in the accent, a severe one keeping its danger edge -->
+  <Style Selector="Button.advisory-copy">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="{StaticResource RadiusPill}" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Margin" Value="0,-2" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.advisory-copy:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.advisory-copy:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="Button.advisory-copy Border.pill">
+    <Setter Property="Margin" Value="0,2" />
+  </Style>
+  <Style Selector="Button.advisory-copy:pointerover Border.pill, Button.advisory-copy:focus-visible Border.pill">
+    <Setter Property="Background" Value="{DynamicResource AccentWash}" />
+  </Style>
+  <Style Selector="Button.advisory-copy:pointerover Border.pill.lv-warn, Button.advisory-copy:focus-visible Border.pill.lv-warn">
+    <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+  </Style>
   <!-- a layer graph node (style.css .anode): one 1 px Border line with its role's colour (Axis without one) as its 3 px
        left edge, drawn by NodeFrame; the button itself draws nothing. The rules follow style.css's order, as the later
        one wins in both: hovering outlines it in Accent but keeps the role's edge; the selected node, what it references
