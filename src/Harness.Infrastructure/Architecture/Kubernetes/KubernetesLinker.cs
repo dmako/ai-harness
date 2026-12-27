@@ -14,6 +14,47 @@ internal sealed class KubernetesLinker
 
     private readonly record struct Key(string Api, string Kind, string Space, string Name);
 
+    /// <summary>What a resource of a kind refers to, beyond what its pods need.</summary>
+    private static readonly Dictionary<
+        (string Kind, string Api),
+        Action<KubernetesLinker, KubernetesItem, Table?>
+    > References = new()
+    {
+        [("Ingress", KubernetesKinds.Networking)] = static (linker, item, spec) => linker.Ingress(item, spec),
+        [("IngressRoute", KubernetesKinds.Traefik)] = static (linker, item, spec) => linker.IngressRoute(item, spec),
+        [("IngressRouteTCP", KubernetesKinds.Traefik)] = static (linker, item, spec) => linker.IngressRoute(item, spec),
+        [("IngressRouteUDP", KubernetesKinds.Traefik)] = static (linker, item, spec) => linker.IngressRoute(item, spec),
+        [("TraefikService", KubernetesKinds.Traefik)] = static (linker, item, spec) =>
+            linker.TraefikService(item, spec),
+        [("HTTPRoute", KubernetesKinds.Gateway)] = static (linker, item, spec) => linker.GatewayRoute(item, spec),
+        [("GRPCRoute", KubernetesKinds.Gateway)] = static (linker, item, spec) => linker.GatewayRoute(item, spec),
+        [("TLSRoute", KubernetesKinds.Gateway)] = static (linker, item, spec) => linker.GatewayRoute(item, spec),
+        [("TCPRoute", KubernetesKinds.Gateway)] = static (linker, item, spec) => linker.GatewayRoute(item, spec),
+        [("UDPRoute", KubernetesKinds.Gateway)] = static (linker, item, spec) => linker.GatewayRoute(item, spec),
+        [("Gateway", KubernetesKinds.Gateway)] = static (linker, item, spec) => linker.Listeners(item, spec),
+        [("Service", "")] = static (linker, item, spec) =>
+            linker.Select(item, KubernetesLinkKinds.Selects, KubernetesSelector.Labels(spec.Map("selector"))),
+        [("PodDisruptionBudget", "policy")] = static (linker, item, spec) =>
+            linker.Select(item, KubernetesLinkKinds.Protects, KubernetesSelector.Full(spec.Map("selector"))),
+        [("NetworkPolicy", KubernetesKinds.Networking)] = static (linker, item, spec) =>
+            linker.Select(item, KubernetesLinkKinds.Restricts, KubernetesSelector.Full(spec.Map("podSelector") ?? [])),
+        [("HorizontalPodAutoscaler", KubernetesKinds.Autoscaling)] = static (linker, item, spec) =>
+            linker.Scale(item, spec.Map("scaleTargetRef")),
+        [("ScaledObject", KubernetesKinds.Keda)] = static (linker, item, spec) =>
+            linker.Scale(item, spec.Map("scaleTargetRef")),
+        [("VerticalPodAutoscaler", KubernetesKinds.VerticalAutoscaling)] = static (linker, item, spec) =>
+            linker.Scale(item, spec.Map("targetRef")),
+        [("RoleBinding", KubernetesKinds.Rbac)] = static (linker, item, _) => linker.Binding(item),
+        [("ClusterRoleBinding", KubernetesKinds.Rbac)] = static (linker, item, _) => linker.Binding(item),
+        [("ServiceAccount", "")] = static (linker, item, _) => linker.AccountSecrets(item),
+        [("ExternalSecret", KubernetesKinds.ExternalSecrets)] = static (linker, item, spec) =>
+            linker.Named(item, spec.Map("secretStoreRef"), KubernetesKinds.ExternalSecrets, "SecretStore"),
+        [("Certificate", KubernetesKinds.CertManager)] = static (linker, item, spec) =>
+            linker.Named(item, spec.Map("issuerRef"), KubernetesKinds.CertManager, "Issuer"),
+        [("PersistentVolumeClaim", "")] = static (linker, item, spec) =>
+            linker.Use(item, "PersistentVolume", spec.Text("volumeName")),
+    };
+
     private readonly IReadOnlyList<KubernetesItem> _items;
     private readonly KubernetesIds _ids;
     private readonly KubernetesLimits _limits;
@@ -114,65 +155,32 @@ internal sealed class KubernetesLinker
 
     private void One(KubernetesItem item)
     {
-        var spec = item.Body.Map("spec");
-        switch (item.Resource.Kind, item.Api)
+        if (References.TryGetValue((item.Resource.Kind, item.Api), out var refer))
         {
-            case ("Ingress", KubernetesKinds.Networking):
-                Ingress(item, spec);
-                break;
-            case ("IngressRoute" or "IngressRouteTCP" or "IngressRouteUDP", KubernetesKinds.Traefik):
-                IngressRoute(item, spec);
-                break;
-            case ("TraefikService", KubernetesKinds.Traefik):
-                Traefik(item, spec.Maps("weighted", "services"));
-                Traefik(item, spec.Maps("mirroring", "mirrors"));
-                Traefik(item, spec.Map("mirroring") is { } mirrored ? [mirrored] : []);
-                break;
-            case ("HTTPRoute" or "GRPCRoute" or "TLSRoute" or "TCPRoute" or "UDPRoute", KubernetesKinds.Gateway):
-                GatewayRoute(item, spec);
-                break;
-            case ("Gateway", KubernetesKinds.Gateway):
-                foreach (var secret in spec.Maps("listeners").SelectMany(one => one.Maps("tls", "certificateRefs")))
-                {
-                    Refer(item, KubernetesLinkKinds.Uses, "", "Secret", secret, foreign: true);
-                }
+            refer(this, item, item.Body.Map("spec"));
+        }
+    }
 
-                break;
-            case ("Service", ""):
-                Select(item, KubernetesLinkKinds.Selects, KubernetesSelector.Labels(spec.Map("selector")));
-                break;
-            case ("PodDisruptionBudget", "policy"):
-                Select(item, KubernetesLinkKinds.Protects, KubernetesSelector.Full(spec.Map("selector")));
-                break;
-            case ("NetworkPolicy", KubernetesKinds.Networking):
-                Select(item, KubernetesLinkKinds.Restricts, KubernetesSelector.Full(spec.Map("podSelector") ?? []));
-                break;
-            case ("HorizontalPodAutoscaler", KubernetesKinds.Autoscaling):
-            case ("ScaledObject", KubernetesKinds.Keda):
-                Scale(item, spec.Map("scaleTargetRef"));
-                break;
-            case ("VerticalPodAutoscaler", KubernetesKinds.VerticalAutoscaling):
-                Scale(item, spec.Map("targetRef"));
-                break;
-            case ("RoleBinding" or "ClusterRoleBinding", KubernetesKinds.Rbac):
-                Binding(item);
-                break;
-            case ("ServiceAccount", ""):
-                foreach (var secret in item.Body.Maps("imagePullSecrets").Concat(item.Body.Maps("secrets")))
-                {
-                    Refer(item, KubernetesLinkKinds.Uses, "", "Secret", secret);
-                }
+    private void TraefikService(KubernetesItem item, Table? spec)
+    {
+        Traefik(item, spec.Maps("weighted", "services"));
+        Traefik(item, spec.Maps("mirroring", "mirrors"));
+        Traefik(item, spec.Map("mirroring") is { } mirrored ? [mirrored] : []);
+    }
 
-                break;
-            case ("ExternalSecret", KubernetesKinds.ExternalSecrets):
-                Named(item, spec.Map("secretStoreRef"), KubernetesKinds.ExternalSecrets, "SecretStore");
-                break;
-            case ("Certificate", KubernetesKinds.CertManager):
-                Named(item, spec.Map("issuerRef"), KubernetesKinds.CertManager, "Issuer");
-                break;
-            case ("PersistentVolumeClaim", ""):
-                Use(item, "PersistentVolume", spec.Text("volumeName"));
-                break;
+    private void Listeners(KubernetesItem item, Table? spec)
+    {
+        foreach (var secret in spec.Maps("listeners").SelectMany(one => one.Maps("tls", "certificateRefs")))
+        {
+            Refer(item, KubernetesLinkKinds.Uses, "", "Secret", secret, foreign: true);
+        }
+    }
+
+    private void AccountSecrets(KubernetesItem item)
+    {
+        foreach (var secret in item.Body.Maps("imagePullSecrets").Concat(item.Body.Maps("secrets")))
+        {
+            Refer(item, KubernetesLinkKinds.Uses, "", "Secret", secret);
         }
     }
 
