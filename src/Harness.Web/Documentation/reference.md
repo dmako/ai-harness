@@ -747,14 +747,38 @@ package source mapping applied; local folder sources are not read):
   version list and a service index are kept 24 h; the vulnerability index
   is read again after 24 h and only the pages whose update time changed are
   downloaded. harness ui asks for the marks after it has drawn the view
-  (`GET /api/projects/{id}/packages?packages=name@version,…`, at most 30 s);
-  a sync builds the findings from the cache alone (up to a week old) and
+  (`GET /api/projects/{id}/packages?packages=name@version,…`, at most 30 s;
+  *When packages were checked* below); a sync builds the findings from the cache alone (up to a week old) and
   never waits for a source. `HARNESS_NUGET_OFFLINE=1` keeps every lookup to
   the cache.
 - **Doctor:** `package-sources` reads each enabled source's service index
   and gives the reason and fix for a source it cannot read. It also warns,
   with the fix, when package source mapping gives a referenced package no
   enabled source (the guide's package marks describe this case).
+
+**When packages were checked** (NuGet, npm and pub alike): the packages
+answer carries `checked_at`, the time of the **oldest** answer behind its
+marks (null when no source has answered), so everything shown is at least
+that fresh. The answers counted are each package's versions, a NuGet
+source's service and vulnerability indexes, and npm and pub advisories. A
+source that could not be read does not count; it is one of the `problems`.
+`can_check` says whether lookups are on.
+
+- An answer younger than 24 h is used as it is when the page is opened or
+  reloaded. `?refresh=1` (*Check now*) asks the sources again whatever the
+  age, downloads only the vulnerability pages that changed, and updates the
+  cache every project and `package_api` share. It needs the
+  `X-Harness-UI: 1` header, as the reads that start a provider do.
+- When a source fails during such a check, its cached answers (up to a week
+  old) stay in use and in the cache, with their time, and the source is
+  listed as a problem; the other sources are still updated. When the 30 s
+  are up, `check_error` says so and what was not answered comes from the
+  cache.
+- An ecosystem whose `HARNESS_…_OFFLINE` variable is set is not asked by a
+  check either, which a note says. With `[architecture.packages] enabled =
+  false` there is neither a time nor *Check now*.
+- A sync reads the cache alone also after a check, so the package findings
+  follow at the next sync.
 
 Only packages a project references directly are looked up; transitive ones
 are out of scope. The built-in nuget provider's `package_api` (see
@@ -933,7 +957,9 @@ folder names, as npm would; npm's own cache is never read.
 - **Cache:** beside the global configuration in `cache/npm/<registry
   hash>/` (`registry.json`, `packuments/` with versions, dist-tags and
   deprecations only, `advisories/` per package with the versions asked, and
-  `manifests/` and `search/`). An answer is kept 24 h; a cache-only lookup
+  `manifests/` and `search/`). An answer is kept 24 h (or until *Check
+  now*); advisories are asked again also for the versions cached ones cover,
+  so folders using different versions of a package share them. A cache-only lookup
   (a sync's findings) uses one up to a week old. `HARNESS_NPM_OFFLINE=1`
   keeps every npm lookup to the cache, as `HARNESS_NUGET_OFFLINE=1` does for
   NuGet; `[architecture.packages] enabled = false` reads no registry.
@@ -1012,7 +1038,7 @@ are.
   one above the version in use that this advisory does not affect and that is
   not retracted.
 - **Cache:** `cache/pub/` beside the global configuration (`packages/`,
-  `manifests/`, `search/`), kept as npm's: 24 h, and up to a week for a
+  `manifests/`, `search/`), kept as npm's: 24 h or until *Check now*, and up to a week for a
   sync, which reads nothing else. `HARNESS_PUB_OFFLINE=1` keeps every pub
   lookup to the cache; `[architecture.packages] enabled = false` reads
   nothing.

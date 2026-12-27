@@ -66,13 +66,19 @@ public sealed partial class HarnessApi(HttpClient http)
         }
     }
 
+    /// <param name="ownPage">Says that harness ui's own page asks, for a read the server does for nobody else.</param>
     internal async Task<T> GetAsync<T>(
         string path,
         System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type,
-        CancellationToken token
+        CancellationToken token,
+        bool ownPage = false
     )
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, path);
+        if (ownPage)
+        {
+            request.Headers.Add("X-Harness-UI", "1");
+        }
         using var response = await SendAsync(request, token);
         await EnsureAsync(response, token);
         try

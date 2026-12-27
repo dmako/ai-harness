@@ -368,6 +368,12 @@ public sealed partial class StructureSection : SectionViewModel
     private readonly UiServices _services;
     private StructureAnswer? _structure;
     private PackageMarks? _marks;
+
+    /// <summary>Counts what may change the marks, so an answer that something newer overtook is dropped.</summary>
+    private int _marksAsked;
+
+    /// <summary>The page was reloaded while a check ran: its marks are read once the check has ended.</summary>
+    private bool _marksDue;
     private int _common;
 
     public StructureSection(UiServices services, string projectId)
@@ -382,7 +388,7 @@ public sealed partial class StructureSection : SectionViewModel
         {
             Section = this,
         };
-        Dependencies = new PackagesTable(services, projectId, this);
+        Dependencies = new PackagesTable(services, projectId, this, CheckPackagesAsync);
     }
 
     /// <summary>The findings and their triage.</summary>
@@ -839,16 +845,86 @@ public sealed partial class StructureSection : SectionViewModel
         {
             return;
         }
+        if (Dependencies.Checking)
+        {
+            _marksDue = true; // the check's answer is newer; what it does not cover is read after it
+            return;
+        }
+        var asked = ++_marksAsked;
+        PackageMarks marks;
         try
         {
-            _marks = await _services.Api.PackageMarksAsync(ProjectId!, wanted, CancellationToken.None);
+            marks = await _services.Api.PackageMarksAsync(ProjectId!, wanted, CancellationToken.None);
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
-            _marks = new PackageMarks { Notes = ["the package sources could not be asked: " + exception.Message] };
+            // what the page already shows stays, and with it Check now
+            marks = new PackageMarks
+            {
+                Packages = _marks?.Packages ?? new Dictionary<string, PackageMark>(),
+                Problems = _marks?.Problems ?? [],
+                Notes = ["the package sources could not be asked: " + exception.Message],
+                CheckedAt = _marks?.CheckedAt,
+                CanCheck = _marks?.CanCheck ?? false,
+            };
         }
+        if (asked == _marksAsked)
+        {
+            ShowMarks(marks);
+        }
+    }
+
+    private void ShowMarks(PackageMarks marks)
+    {
+        _marks = marks;
         DrawSide();
-        Dependencies.Show(_structure.Architecture, _structure.Inventory, _structure.PackageTasks, _marks);
+        Dependencies.Show(_structure?.Architecture, _structure?.Inventory, _structure?.PackageTasks, _marks);
+    }
+
+    /// <summary>
+    /// Check now: the package sources asked again for the packages shown. What fails leaves the marks and their time
+    /// as they were; marks asked for before it are dropped when they arrive after it.
+    /// </summary>
+    private async Task CheckPackagesAsync()
+    {
+        Dependencies.Checking = true;
+        try
+        {
+            var answer = await CheckAnswerAsync();
+            _marksAsked++;
+            // no source answered and nothing was cached: what the page has is still the best known
+            var shown =
+                answer is { CheckedAt: null, CanCheck: true } && _marks?.CheckedAt is not null ? _marks : answer;
+            Dependencies.CheckEnded(answer, shown);
+            ShowMarks(shown);
+        }
+        finally
+        {
+            Dependencies.Checking = false;
+        }
+        if (_marksDue)
+        {
+            _marksDue = false;
+            await MarksAsync(); // from the cache the check filled
+        }
+    }
+
+    private async Task<PackageMarks> CheckAnswerAsync()
+    {
+        var wanted = PackagesTable.Wanted(_structure?.Architecture, _structure?.Inventory);
+        try
+        {
+            return await _services.Api.PackageMarksAsync(ProjectId!, wanted, CancellationToken.None, refresh: true);
+        }
+        catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
+        {
+            return new PackageMarks
+            {
+                Notes = _marks?.Notes ?? [],
+                CanCheck = true,
+                CheckError = "The packages could not be checked: " + exception.Message,
+            };
+        }
     }
 }
 

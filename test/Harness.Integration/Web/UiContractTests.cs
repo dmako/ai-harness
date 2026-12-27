@@ -578,7 +578,12 @@ public sealed class UiContractTests
         (paged.Rows.Single().Name, paged.More).Should().Be(("Save", true));
         var fields = await api.SideEffectsAsync(id, 0, 20, "FieldWrite", Token);
         (fields.Rows.Single().Name, fields.Members).Should().Be(("Name", 1));
-        (await api.PackageMarksAsync(id, [], Token)).Packages.Should().BeEmpty();
+        var unasked = await api.PackageMarksAsync(id, [], Token);
+        (unasked.Packages.Count, unasked.CheckedAt, unasked.CanCheck).Should().Be((0, null, false));
+        var unknown = await api.PackageMarksAsync(id, ["Nothing.Here@1.0.0"], Token, refresh: true);
+        (unknown.Packages.Count, unknown.CheckedAt, unknown.CanCheck, unknown.CheckError)
+            .Should()
+            .Be((0, null, true, null));
 
         // the workspace pages: system, build dependencies, stack, findings rollup, issues, shared code, a library, members
         var system = await api.SystemAsync("main", Token);

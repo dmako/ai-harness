@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 using Harness.Core.Architecture;
 using Harness.Core.Web;
@@ -23,9 +24,19 @@ internal sealed partial class UiReadService
     /// (NuGet's lower-case name@version, npm:name@version, pub:name@version), and sources that cannot be read are its
     /// problems.
     /// HARNESS_NUGET_OFFLINE, HARNESS_NPM_OFFLINE and HARNESS_PUB_OFFLINE answer from the cache alone.
+    /// checked_at is when the oldest answer behind the marks was given (null without one), can_check whether lookups are
+    /// on. ?refresh=1, the user's own Check now, asks the sources again whatever the age of the cached answers
+    /// (TASK-0327), only from harness ui's own page; what a source then does not answer stays as it was, and check_error
+    /// says so when the time was up.
     /// </summary>
     private async Task<JsonNode?> PackagesAsync(JsonObject project, UiReadRequest request, CancellationToken token)
     {
+        var refresh = request.Parameter("refresh") is "1" or "true";
+        if (refresh)
+        {
+            Trusted(request, "the package sources are asked again only by harness ui's own page");
+        }
+
         var root = UiProjectCatalog.Text(project, "root");
         var wanted = request
             .Parameter("packages")
@@ -39,6 +50,8 @@ internal sealed partial class UiReadService
             ["packages"] = new JsonObject(),
             ["problems"] = new JsonArray(),
             ["notes"] = new JsonArray(),
+            ["checked_at"] = null,
+            ["can_check"] = false,
         };
         if (wanted.Length is 0 || root.Length is 0 || !Directory.Exists(root))
         {
@@ -53,16 +66,61 @@ internal sealed partial class UiReadService
             return result;
         }
 
+        result["can_check"] = true;
         var inventory = wanted.Any(package => !ReferenceEquals(package.Ecosystem, PackageEcosystem.NuGet))
             ? await InventoryAsync(project, token)
             : PackageInventory.Empty;
-        if (await LookupAsync(project, inventory, wanted, token) is not { } lookup)
+        var lookup = await LookupAsync(
+            project,
+            inventory,
+            wanted,
+            refresh ? PackageLookupMode.Refresh : PackageLookupMode.Network,
+            token
+        );
+        if (lookup is null && refresh)
+        {
+            result["check_error"] =
+                $"The package sources did not answer within {PackagesWait.TotalSeconds:0} s. What they did not answer is shown as it was known before.";
+            lookup = await LookupAsync(project, inventory, wanted, PackageLookupMode.CacheOnly, token);
+        }
+
+        if (lookup is null)
         {
             result["notes"]!.AsArray().Add((JsonNode)NoAnswer);
             return result;
         }
 
-        var packages = result["packages"]!.AsObject();
+        result["checked_at"] = lookup.Checked?.ToString("O", CultureInfo.InvariantCulture);
+        result["packages"] = Marks(lookup);
+        result["problems"] = SourceProblems(lookup.Problems);
+        result["notes"] = new JsonArray([.. lookup.Notes.Concat(OfflineNotes(wanted)).Select(note => (JsonNode)note)]);
+        return result;
+    }
+
+    /// <summary>Which of the ecosystems asked about are kept to the cache.</summary>
+    private static IEnumerable<string> OfflineNotes(WantedPackage[] wanted)
+    {
+        bool Asks(PackageEcosystem ecosystem) => wanted.Any(package => ReferenceEquals(package.Ecosystem, ecosystem));
+        if (PackageMetadata.Offline && Asks(PackageEcosystem.NuGet))
+        {
+            yield return OfflineNote;
+        }
+
+        if (NpmMetadata.Offline && Asks(PackageEcosystem.Npm))
+        {
+            yield return NpmOfflineNote;
+        }
+
+        if (PubMetadata.Offline && Asks(PackageEcosystem.Pub))
+        {
+            yield return PubOfflineNote;
+        }
+    }
+
+    /// <summary>What is known of each package, by its key.</summary>
+    private static JsonObject Marks(PackageLookup lookup)
+    {
+        JsonObject packages = [];
         foreach (var (key, status) in lookup.Packages)
         {
             JsonObject mark = new()
@@ -101,31 +159,7 @@ internal sealed partial class UiReadService
             packages[key] = mark;
         }
 
-        result["problems"] = SourceProblems(lookup.Problems);
-        var notes = result["notes"]!.AsArray();
-        foreach (var note in lookup.Notes)
-        {
-            notes.Add((JsonNode)note);
-        }
-
-        if (
-            PackageMetadata.Offline && wanted.Any(package => ReferenceEquals(package.Ecosystem, PackageEcosystem.NuGet))
-        )
-        {
-            notes.Add((JsonNode)OfflineNote);
-        }
-
-        if (NpmMetadata.Offline && wanted.Any(package => ReferenceEquals(package.Ecosystem, PackageEcosystem.Npm)))
-        {
-            notes.Add((JsonNode)NpmOfflineNote);
-        }
-
-        if (PubMetadata.Offline && wanted.Any(package => ReferenceEquals(package.Ecosystem, PackageEcosystem.Pub)))
-        {
-            notes.Add((JsonNode)PubOfflineNote);
-        }
-
-        return result;
+        return packages;
     }
 
     /// <summary>
@@ -226,7 +260,7 @@ internal sealed partial class UiReadService
             .Where(package => ids.Contains(PackageUpdates.Id(package.Ecosystem, package.Name)))
             .Distinct()
             .ToArray();
-        var lookup = await LookupAsync(project, inventory, wanted, token)
+        var lookup = await LookupAsync(project, inventory, wanted, PackageLookupMode.Network, token)
             ?? throw new UiRequestException(400, NoAnswer.Replace("no marks", "no task", StringComparison.Ordinal));
         List<PackageUpdate> due = [];
         foreach (var ecosystem in inventory.Ecosystems())
@@ -277,36 +311,36 @@ internal sealed partial class UiReadService
     /// The packages' versions, deprecations and advisories from the project's NuGet sources, npm registries and
     /// pub.dev (the cache alone with HARNESS_NUGET_OFFLINE, HARNESS_NPM_OFFLINE, HARNESS_PUB_OFFLINE); null when they did
     /// not answer within
-    /// <see cref="PackagesWait"/>. The requests made count in the project's statistics as harness's own (TASK-0321).
+    /// <see cref="PackagesWait"/>. <paramref name="mode"/> is how those not kept to the cache are read. The requests made count in the project's statistics as harness's own (TASK-0321).
     /// </summary>
     private async Task<PackageLookup?> LookupAsync(
         JsonObject project,
         PackageInventory inventory,
         IReadOnlyCollection<WantedPackage> wanted,
+        PackageLookupMode mode,
         CancellationToken token
     )
     {
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
-        limit.CancelAfter(PackagesWait);
         RegistryCalls calls = new();
         try
         {
-            return await InventoryLookup.LookupAsync(
-                UiProjectCatalog.Text(project, "root"),
-                inventory,
-                wanted,
-                lifecycle.GlobalConfigurationPath,
-                lifecycle.NuGetUserFile,
-                PackageMetadata.Offline ? PackageLookupMode.CacheOnly : PackageLookupMode.Network,
-                NpmMetadata.Offline ? PackageLookupMode.CacheOnly : PackageLookupMode.Network,
-                PubMetadata.Offline ? PackageLookupMode.CacheOnly : PackageLookupMode.Network,
-                limit.Token,
-                calls: calls
+            return await InventoryLookup.WithinAsync(
+                PackagesWait,
+                limited =>
+                    InventoryLookup.LookupAsync(
+                        UiProjectCatalog.Text(project, "root"),
+                        inventory,
+                        wanted,
+                        lifecycle.GlobalConfigurationPath,
+                        lifecycle.NuGetUserFile,
+                        PackageMetadata.Offline ? PackageLookupMode.CacheOnly : mode,
+                        NpmMetadata.Offline ? PackageLookupMode.CacheOnly : mode,
+                        PubMetadata.Offline ? PackageLookupMode.CacheOnly : mode,
+                        limited,
+                        calls: calls
+                    ),
+                token
             );
-        }
-        catch (OperationCanceledException) when (!token.IsCancellationRequested)
-        {
-            return null;
         }
         finally
         {

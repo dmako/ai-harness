@@ -134,8 +134,9 @@ public sealed class UiTests
             );
             response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         }
-        // only the endpoints that start providers need harness ui's own header; coupling reads Git alone
-        foreach (var endpoint in new[] { "architecture", "health?probe=1" })
+        // only the endpoints that start providers or ask package sources again need harness ui's own header; coupling
+        // reads Git alone
+        foreach (var endpoint in new[] { "architecture", "health?probe=1", "packages?refresh=1&packages=A@1.0.0" })
         {
             using var response = await server.Client.GetAsync($"/api/projects/{id}/{endpoint}", Token);
             response.StatusCode.Should().Be(HttpStatusCode.Forbidden);

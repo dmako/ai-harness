@@ -16,7 +16,8 @@ public sealed record NpmRegistryState(NpmRegistryEntry Registry, PackageSourcePr
 /// npm configuration routes them to (TASK-0287), with a cache on disk as for NuGet: an answer is kept 24 h, and a
 /// cache-only lookup (sync's findings, HARNESS_NPM_OFFLINE) uses one up to a week old. A package's name goes only to
 /// the registry that serves it; a registry without the advisories endpoint gives a note and is never replaced by
-/// another one.
+/// another one. Check now (TASK-0327) asks again whatever the age; what a registry then does not answer comes from the
+/// cache.
 /// </summary>
 public sealed class NpmMetadata(
     NpmMetadataCache cache,
@@ -28,6 +29,9 @@ public sealed class NpmMetadata(
 {
     /// <summary>Package names per bulk advisories request.</summary>
     private const int BulkSize = 200;
+
+    /// <summary>The versions of a package its advisories are asked and kept for: the most, those in use first.</summary>
+    private const int MostVersions = 50;
 
     /// <summary>Requests to the same registry and package in flight, shared by concurrent lookups of this process.</summary>
     private static readonly ConcurrentDictionary<string, Lazy<Task>> InFlight = new(StringComparer.Ordinal);
@@ -45,8 +49,9 @@ public sealed class NpmMetadata(
     public static NpmMetadata For(
         string globalConfigurationPath,
         HttpClient? http = null,
-        RegistryCalls? calls = null
-    ) => new(NpmMetadataCache.For(globalConfigurationPath), http, calls: calls);
+        RegistryCalls? calls = null,
+        Func<DateTimeOffset>? clock = null
+    ) => new(NpmMetadataCache.For(globalConfigurationPath), http, clock, calls: calls);
 
     /// <summary>Whether this process must not read npm registries (HARNESS_NPM_OFFLINE=1): the cache alone.</summary>
     public static bool Offline =>
@@ -58,11 +63,15 @@ public sealed class NpmMetadata(
     /// <see cref="PackageEcosystem.Key"/> of npm: the highest stable version above it up to dist-tags.latest, its
     /// deprecation and the advisories its registry knows.
     /// </summary>
+    /// <param name="since">
+    /// When a check of several lookups began: what one of them asked is not asked again. Null for one lookup.
+    /// </param>
     public async Task<PackageLookup> LookupAsync(
         NpmSettings settings,
         IEnumerable<(string Name, string Version)> packages,
         PackageLookupMode mode,
-        CancellationToken token
+        CancellationToken token,
+        DateTimeOffset? since = null
     )
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -75,10 +84,12 @@ public sealed class NpmMetadata(
         List<PackageSourceProblem> problems = [];
         HashSet<string> notes = new(StringComparer.Ordinal);
         List<PackageStatus> statuses = [];
+        AnswerTimes times = new();
+        var began = since ?? Now;
         foreach (var group in wanted.GroupBy(package => settings.RegistryFor(package.Name)))
         {
             var registry = group.Key;
-            var reading = new Reading(registry, mode);
+            var reading = new Reading(registry, mode) { Since = began, Times = times };
             using var gate = new SemaphoreSlim(6);
             var documents = await Task.WhenAll(
                     group
@@ -147,7 +158,10 @@ public sealed class NpmMetadata(
             statuses.ToDictionary(status => status.Key, StringComparer.Ordinal),
             problems.DistinctBy(problem => problem.Location, StringComparer.OrdinalIgnoreCase).ToArray(),
             [.. notes.Order(StringComparer.Ordinal)]
-        );
+        )
+        {
+            Checked = times.Oldest,
+        };
     }
 
     /// <summary>
@@ -272,10 +286,12 @@ public sealed class NpmMetadata(
         return states;
     }
 
-    internal bool Usable(DateTimeOffset fetched, PackageLookupMode mode) =>
-        Now - fetched is var age
-        && age >= TimeSpan.Zero
-        && age < (mode is PackageLookupMode.CacheOnly ? PackageMetadata.KeptAtMost : PackageMetadata.Fresh);
+    internal bool Usable(DateTimeOffset fetched, PackageLookupMode mode) => PackageMetadata.Usable(Now, fetched, mode);
+
+    private bool Usable(DateTimeOffset fetched, Reading reading) =>
+        reading.Mode is PackageLookupMode.Refresh
+            ? fetched >= reading.Since && fetched <= Now
+            : Usable(fetched, reading.Mode);
 
     /// <summary>The versions up to dist-tags.latest (all of them without it): npm's latest is what it installs.</summary>
     private static IEnumerable<string> UpToLatest(NpmPackument? packument, IReadOnlyList<string> versions) =>
@@ -291,9 +307,21 @@ public sealed class NpmMetadata(
     )
     {
         var registry = reading.Registry.Location;
-        if (cache.Packument(registry, name) is { } cached && Usable(cached.Fetched, reading.Mode))
+        CachedPackument? Cached() =>
+            cache.Packument(registry, name) is { } stored && Usable(stored.Fetched, reading) ? stored : null;
+        NpmPackument? Answer(CachedPackument? answer)
         {
-            return cached.Found ? cached.Packument : null;
+            if (answer is not null)
+            {
+                reading.Times.Add(answer.Fetched);
+            }
+
+            return answer is { Found: true } ? answer.Packument : null;
+        }
+
+        if (Cached() is { } cached)
+        {
+            return Answer(cached);
         }
 
         if (reading.Mode is PackageLookupMode.CacheOnly || reading.Failed)
@@ -303,7 +331,7 @@ public sealed class NpmMetadata(
 
         try
         {
-            return await Shared(
+            var read = await Shared(
                     cache.Directory,
                     "packument " + registry + " " + name + " " + Trust(settings, registry),
                     async () =>
@@ -318,25 +346,30 @@ public sealed class NpmMetadata(
                                 found => found?.Versions.Count
                             )
                             .ConfigureAwait(false);
-                        cache.SavePackument(
-                            registry,
-                            new(Now, packument is not null, packument ?? new(name, [], Empty, Empty))
+                        CachedPackument answer = new(
+                            Now,
+                            packument is not null,
+                            packument ?? new(name, [], Empty, Empty)
                         );
-                        return packument;
+                        cache.SavePackument(registry, answer);
+                        return answer;
                     }
                 )
                 .ConfigureAwait(false);
+            return Answer(read);
         }
         catch (PackageSourceException error) when (!reading.Rethrow)
         {
             reading.Fail(PackageSourceProblem.Npm(reading.Registry, settings, error));
-            return null;
+            return Answer(Cached());
         }
     }
 
     /// <summary>
     /// The advisories of the packages at the versions in use: cached ones while they cover those versions, the rest
-    /// in bulk requests to the registry; nothing (and a note) when it does not answer the endpoint.
+    /// in bulk requests to the registry (a check that fails takes the cached ones after all); nothing (and a note)
+    /// when it does not answer the endpoint. The versions cached ones cover are asked about again too, so that two
+    /// package folders or repositories using different versions do not take each other's answer away.
     /// </summary>
     private async Task<Dictionary<string, IReadOnlyList<NpmAdvisory>>> AdvisoriesAsync(
         NpmSettings settings,
@@ -349,24 +382,32 @@ public sealed class NpmMetadata(
         var registry = reading.Registry.Location;
         Dictionary<string, IReadOnlyList<NpmAdvisory>> found = new(StringComparer.Ordinal);
         Dictionary<string, IReadOnlyList<string>> missing = new(StringComparer.Ordinal);
-        foreach (var (name, used) in versions)
+        bool TakeCached(string name, IReadOnlyList<string> used)
         {
             if (
-                cache.Advisories(registry, name) is { } cached
-                && Usable(cached.Fetched, reading.Mode)
-                && used.All(version => cached.Versions.Contains(version, StringComparer.Ordinal))
+                cache.Advisories(registry, name) is not { } cached
+                || !Usable(cached.Fetched, reading)
+                || !used.All(version => cached.Versions.Contains(version, StringComparer.Ordinal))
             )
             {
-                found[name] = cached.Advisories;
+                return false;
             }
-            else
+
+            reading.Times.Add(cached.Fetched);
+            found[name] = cached.Advisories;
+            return true;
+        }
+
+        foreach (var (name, used) in versions)
+        {
+            if (!TakeCached(name, used))
             {
-                missing[name] = used;
+                missing[name] = AskedFor(registry, name, used);
             }
         }
 
         var offered = cache.AdvisoriesOffered(registry);
-        if (offered is { Offered: false } known && Usable(known.Fetched, reading.Mode))
+        if (offered is { Offered: false } known && Usable(known.Fetched, reading))
         {
             notes.Add(NoAdvisories(reading.Registry));
             return found;
@@ -402,6 +443,11 @@ public sealed class NpmMetadata(
             catch (PackageSourceException error)
             {
                 reading.Fail(PackageSourceProblem.Npm(reading.Registry, settings, error));
+                foreach (var name in missing.Keys.Where(name => !found.ContainsKey(name)))
+                {
+                    TakeCached(name, versions[name]);
+                }
+
                 return found;
             }
 
@@ -415,12 +461,24 @@ public sealed class NpmMetadata(
             foreach (var (name, used) in chunk)
             {
                 var listed = answer.Packages.GetValueOrDefault(name) ?? [];
-                cache.SaveAdvisories(registry, name, new(Now, used, listed));
+                var at = Now;
+                cache.SaveAdvisories(registry, name, new(at, used, listed));
+                reading.Times.Add(at);
                 found[name] = listed;
             }
         }
 
         return found;
+    }
+
+    /// <summary>The versions in use, then those the cached advisories still cover.</summary>
+    private string[] AskedFor(string registry, string name, IReadOnlyList<string> used)
+    {
+        var covered =
+            cache.Advisories(registry, name) is { } cached && Usable(cached.Fetched, PackageLookupMode.CacheOnly)
+                ? cached.Versions
+                : [];
+        return [.. used, .. covered.Except(used, StringComparer.Ordinal).Take(Math.Max(0, MostVersions - used.Count))];
     }
 
     private static string NoAdvisories(NpmRegistryEntry registry) =>
@@ -503,7 +561,15 @@ public sealed class NpmMetadata(
 
         public NpmRegistryEntry Registry => registry;
 
-        public PackageLookupMode Mode => mode;
+        /// <summary>A check of a registry that failed goes on as a cache-only lookup.</summary>
+        public PackageLookupMode Mode =>
+            mode is PackageLookupMode.Refresh && Failed ? PackageLookupMode.CacheOnly : mode;
+
+        /// <summary>A check takes answers given since then: its own.</summary>
+        public DateTimeOffset Since { get; init; } = DateTimeOffset.MaxValue;
+
+        /// <summary>When the answers used were given.</summary>
+        public AnswerTimes Times { get; init; } = new();
 
         public bool Rethrow => rethrow;
 

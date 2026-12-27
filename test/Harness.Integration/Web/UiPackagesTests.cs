@@ -68,6 +68,11 @@ public sealed class UiPackagesTests
         mark.Vulnerabilities.Should()
             .ContainSingle(v => v.Severity == "high" && v.Advisory == "https://github.com/advisories/GHSA-test-json");
         marks.Notes.Should().ContainSingle(n => n.Contains("HARNESS_NUGET_OFFLINE", StringComparison.Ordinal));
+        (marks.CheckedAt, marks.CanCheck).Should().Be((at, true));
+
+        // Check now while offline: the source is not asked, which the note says, and the answer stays as old as it is
+        var check = await api.PackageMarksAsync(id, ["Newtonsoft.Json@13.0.1"], Token, refresh: true);
+        check.Should().BeEquivalentTo(marks);
 
         // Create task: one task, the versions and advisories in its goal, linked to the package
         var made = await api.PackageTaskAsync(id, ["Newtonsoft.Json"], Token);
@@ -126,9 +131,79 @@ public sealed class UiPackagesTests
         var config = Path.Combine(fixture.Root, ".harness", "config.toml");
         Directory.CreateDirectory(Path.GetDirectoryName(config)!);
         await File.AppendAllTextAsync(config, "\n[architecture.packages]\nenabled = false\n", Token);
-        (await api.PackageMarksAsync(id, ["Newtonsoft.Json@13.0.1"], Token))
-            .Notes.Should()
-            .ContainSingle(n => n.Contains("enabled = false", StringComparison.Ordinal));
+        var off = await api.PackageMarksAsync(id, ["Newtonsoft.Json@13.0.1"], Token);
+        off.Notes.Should().ContainSingle(n => n.Contains("enabled = false", StringComparison.Ordinal));
+        (off.CheckedAt, off.CanCheck).Should().Be((null, false));
+    }
+
+    /// <summary>
+    /// Check now against a real harness ui (TASK-0327): the npm registry is asked again although its answers are
+    /// fresh, while a NuGet source that refuses keeps its cached marks and their time, with the reason.
+    /// </summary>
+    [Fact]
+    public async Task CheckNowAsksTheSourcesAgainAndKeepsWhatAFailingOneSaidBefore()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        UiFixtureShapeTests.Seed(fixture);
+        await UiFixtureShapeTests.CodeAsync(fixture);
+        using var authority = new TestAuthority();
+        await using var feed = new TlsPackageServer();
+        await using var registry = new TlsPackageServer(authority: authority);
+        var source = feed.Url + "index.json";
+        fixture.Write("nuget.config", NuGetConfig(source));
+        fixture.Write("ClientApp/ca.pem", authority.Pem);
+        fixture.Write("ClientApp/.npmrc", $"registry={registry.Url}\n//127.0.0.1:{registry.Port}/:cafile=ca.pem\n");
+        fixture.Write("ClientApp/package.json", """{ "name": "client", "dependencies": { "left-pad": "1.0.0" } }""");
+        fixture.Write(
+            "ClientApp/package-lock.json",
+            """
+            { "name": "client", "lockfileVersion": 3, "requires": true,
+              "packages": {
+                "": { "name": "client", "dependencies": { "left-pad": "1.0.0" } },
+                "node_modules/left-pad": { "version": "1.0.0" }
+              } }
+            """
+        );
+        await fixture.CommitAsync("a client app");
+        var cache = PackageMetadataCache.For(Path.Combine(fixture.Global, "config.toml"));
+        var at = DateTimeOffset.UtcNow.AddHours(-2);
+        cache.SaveService(source, new(at, feed.Url + "flat/", ""));
+        cache.SaveVersions(source, "Newtonsoft.Json", new(at, true, ["13.0.1", "13.0.3"]));
+        var absent = Path.Combine(fixture.DirectoryRoot, "absent.npmrc");
+        await using var server = await UiFixture.StartAsync(
+            fixture,
+            environment: new Dictionary<string, string>
+            {
+                ["HARNESS_NUGET_OFFLINE"] = "0",
+                ["HARNESS_NPM_OFFLINE"] = "0",
+                ["npm_config_userconfig"] = absent,
+                ["npm_config_globalconfig"] = absent,
+                ["NO_PROXY"] = "127.0.0.1",
+            }
+        );
+        var id = (string)
+            JsonNode.Parse(await server.Client.GetStringAsync("/api/projects", Token))!["projects"]![0]!["id"]!;
+        var api = new HarnessApi(server.Client) { Origin = "http://" + server.Client.BaseAddress!.Authority };
+
+        var opened = await api.PackageMarksAsync(id, ["npm:left-pad@1.0.0"], Token);
+        opened.CheckedAt.Should().BeAfter(at).And.BeBefore(DateTimeOffset.UtcNow.AddSeconds(1));
+        var asked = registry.Requests;
+        asked.Should().BeGreaterThan(0);
+        (await api.PackageMarksAsync(id, ["npm:left-pad@1.0.0"], Token)).CheckedAt.Should().Be(opened.CheckedAt);
+        registry.Requests.Should().Be(asked, "a reload uses the answers of the last 24 h");
+
+        var check = await api.PackageMarksAsync(id, ["npm:left-pad@1.0.0"], Token, refresh: true);
+        registry.Requests.Should().Be(asked * 2, "all that the marks rest on is asked again");
+        check.CheckedAt.Should().BeAfter(opened.CheckedAt.Value);
+        check.Packages.Should().BeEquivalentTo(opened.Packages);
+
+        string[] both = ["Newtonsoft.Json@13.0.1", "npm:left-pad@1.0.0"];
+        check = await api.PackageMarksAsync(id, both, Token, refresh: true);
+        registry.Requests.Should().Be(asked * 3);
+        check.Packages["newtonsoft.json@13.0.1"].Latest.Should().Be("13.0.3", "what the source said before stays");
+        check.CheckedAt.Should().Be(at);
+        check.Problems.Should().ContainSingle().Which.Kind.Should().Be("tls");
+        cache.Versions(source, "Newtonsoft.Json")!.Fetched.Should().Be(at);
     }
 
     private const string NpmRegistry = "https://npm.test/";

@@ -905,13 +905,26 @@ them in its notes and scope; the packages link to it (through their
 `vulnerable-package` and `outdated-package` findings), so the row shows the
 task's id, which opens it.
 
+What the package sources answer is kept for 24 hours, so opening the page
+usually asks nobody. *Last checked 6 h ago* above the table is the age of the
+oldest answer behind the marks (its tooltip gives the exact local time);
+*No successful check yet* means that no source has answered. **Check now**
+asks the sources again for the packages on the page, whatever the age of the
+answers, and updates the marks and the time in place. If a source fails or
+nothing comes within 30 seconds, the page says why and keeps the earlier
+marks with their time. An ecosystem kept offline by `HARNESS_NUGET_OFFLINE`,
+`HARNESS_NPM_OFFLINE` or `HARNESS_PUB_OFFLINE` is not asked, which the page
+says too. Package findings follow at the next sync, which reads only what is
+kept.
+
 A vulnerable package, NuGet, npm or pub, is also an architecture finding
 (`vulnerable-package`: a warning for low and moderate, a problem for high
 and critical, keyed by its manifest and name), with the usual marks (by
 design, review); a sync builds these findings from the package cache alone
 and never waits for a source or registry. Turn on `outdated = true` under
 `[architecture.packages]` to get an info finding per outdated package too,
-or `enabled = false` to read no package source at all.
+or `enabled = false` to read no package source at all (then there is no
+*Check now* either).
 
 ## Helm charts
 

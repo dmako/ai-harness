@@ -70,17 +70,24 @@ public sealed partial class HarnessApi
 
     /// <summary>
     /// Newer stable versions, deprecations and known vulnerabilities of these packages: name@version (NuGet) or
-    /// npm:name@version (npm), pub:name@version (pub) each.
+    /// npm:name@version (npm), pub:name@version (pub) each. With <paramref name="refresh"/> (Check now) their sources
+    /// are asked again whatever harness has kept, which the server does only for harness ui's own page.
     /// </summary>
     public Task<PackageMarks> PackageMarksAsync(
         string projectId,
         IEnumerable<string> packages,
-        CancellationToken token
+        CancellationToken token,
+        bool refresh = false
     ) =>
         GetAsync(
-            Project(projectId, "packages?packages=" + Uri.EscapeDataString(string.Join(',', packages))),
+            Project(
+                projectId,
+                (refresh ? "packages?refresh=1&packages=" : "packages?packages=")
+                    + Uri.EscapeDataString(string.Join(',', packages))
+            ),
             UiJsonContext.Default.PackageMarks,
-            token
+            token,
+            ownPage: refresh
         );
 
     /// <summary>One task to update the outdated or vulnerable ones of these packages, linked to them.</summary>

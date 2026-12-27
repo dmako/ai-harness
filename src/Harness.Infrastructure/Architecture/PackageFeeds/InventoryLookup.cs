@@ -56,6 +56,7 @@ public static class InventoryLookup
     /// <param name="nugetUserFile">The user's NuGet.Config: null for this system's, empty for none.</param>
     /// <param name="http">The client every ecosystem is read through: null for each one's own.</param>
     /// <param name="calls">Counts the requests made to registries; null for nobody.</param>
+    /// <param name="clock">The time every ecosystem's answers are dated and aged by; null for the system's.</param>
     public static async Task<PackageLookup> LookupAsync(
         string root,
         PackageInventory inventory,
@@ -67,10 +68,13 @@ public static class InventoryLookup
         PackageLookupMode pubMode,
         CancellationToken token,
         HttpClient? http = null,
-        RegistryCalls? calls = null
+        RegistryCalls? calls = null,
+        Func<DateTimeOffset>? clock = null
     )
     {
         ArgumentNullException.ThrowIfNull(inventory);
+        var began = clock?.Invoke() ?? DateTimeOffset.UtcNow;
+        AnswerTimes times = new();
         var used = InUse(inventory).ToArray();
         var asked = wanted ?? [.. used.Select(use => use.Package)];
         var keys = asked.Select(package => package.Key).ToHashSet(StringComparer.Ordinal);
@@ -85,10 +89,10 @@ public static class InventoryLookup
         if (nuget.Length > 0)
         {
             var lookup = await PackageMetadata
-                .For(globalConfigurationPath, http, calls)
+                .For(globalConfigurationPath, http, calls, clock)
                 .LookupAsync(NuGetSettings.Load(root, nugetUserFile), nuget, nugetMode, token)
                 .ConfigureAwait(false);
-            Merge(lookup, statuses, problems, notes);
+            Merge(lookup, statuses, problems, notes, times);
         }
 
         // npm: each package with the settings of the first package folder using it, else the repository root's
@@ -102,7 +106,7 @@ public static class InventoryLookup
                     group => Folder(root, group.First().Manifest),
                     StringComparer.Ordinal
                 );
-            var metadata = NpmMetadata.For(globalConfigurationPath, http, calls);
+            var metadata = NpmMetadata.For(globalConfigurationPath, http, calls, clock);
             Dictionary<string, NpmSettings> settings = new(StringComparer.Ordinal);
             foreach (
                 var group in npm.GroupBy(
@@ -120,9 +124,15 @@ public static class InventoryLookup
                 }
 
                 var lookup = await metadata
-                    .LookupAsync(loaded, group.Select(package => (package.Name, package.Version)), npmMode, token)
+                    .LookupAsync(
+                        loaded,
+                        group.Select(package => (package.Name, package.Version)),
+                        npmMode,
+                        token,
+                        began
+                    )
                     .ConfigureAwait(false);
-                Merge(lookup, statuses, problems, notes);
+                Merge(lookup, statuses, problems, notes, times);
             }
         }
 
@@ -134,17 +144,40 @@ public static class InventoryLookup
         if (pub.Length > 0)
         {
             var lookup = await PubMetadata
-                .For(globalConfigurationPath, http, calls)
+                .For(globalConfigurationPath, http, calls, clock)
                 .LookupAsync(pub, pubMode, token)
                 .ConfigureAwait(false);
-            Merge(lookup, statuses, problems, notes);
+            Merge(lookup, statuses, problems, notes, times);
         }
 
         return new(
             statuses,
             problems.DistinctBy(problem => problem.Location, StringComparer.OrdinalIgnoreCase).ToArray(),
             notes.Distinct(StringComparer.Ordinal).ToArray()
-        );
+        )
+        {
+            Checked = times.Oldest,
+        };
+    }
+
+    /// <summary>What a lookup gives within <paramref name="limit"/>; null when its sources did not answer by then.</summary>
+    public static async Task<PackageLookup?> WithinAsync(
+        TimeSpan limit,
+        Func<CancellationToken, Task<PackageLookup>> lookup,
+        CancellationToken token
+    )
+    {
+        ArgumentNullException.ThrowIfNull(lookup);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
+        stop.CancelAfter(limit);
+        try
+        {
+            return await lookup(stop.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            return null;
+        }
     }
 
     private static string Folder(string root, string manifest) =>
@@ -154,7 +187,8 @@ public static class InventoryLookup
         PackageLookup lookup,
         Dictionary<string, PackageStatus> statuses,
         List<PackageSourceProblem> problems,
-        List<string> notes
+        List<string> notes,
+        AnswerTimes times
     )
     {
         foreach (var (key, status) in lookup.Packages)
@@ -164,5 +198,6 @@ public static class InventoryLookup
 
         problems.AddRange(lookup.Problems);
         notes.AddRange(lookup.Notes);
+        times.Add(lookup.Checked);
     }
 }

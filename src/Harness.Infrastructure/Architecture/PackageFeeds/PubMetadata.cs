@@ -45,7 +45,8 @@ public sealed record PubPackage(PubListing Listing, IReadOnlyList<PackageAdvisor
 /// <summary>
 /// Newer versions, retractions, discontinued packages and known vulnerabilities of pub packages from pub.dev
 /// (TASK-0314), with a cache on disk as npm's: an answer is kept 24 h, and a cache-only lookup (sync's findings,
-/// HARNESS_PUB_OFFLINE) uses one up to a week old. Whoever calls it gives only packages that come from pub.dev
+/// HARNESS_PUB_OFFLINE) uses one up to a week old. Check now (TASK-0327) asks again whatever the age; what pub.dev
+/// then does not answer comes from the cache. Whoever calls it gives only packages that come from pub.dev
 /// (<see cref="InventoryLookup"/>, <see cref="RepositoryPackages.WithheldAsync"/>).
 /// </summary>
 public sealed class PubMetadata(
@@ -64,8 +65,9 @@ public sealed class PubMetadata(
     public static PubMetadata For(
         string globalConfigurationPath,
         HttpClient? http = null,
-        RegistryCalls? calls = null
-    ) => new(CacheFor(globalConfigurationPath), http, calls: calls);
+        RegistryCalls? calls = null,
+        Func<DateTimeOffset>? clock = null
+    ) => new(CacheFor(globalConfigurationPath), http, clock, calls: calls);
 
     /// <summary>
     /// The cache beside the machine's configuration (cache/pub): packages/ (versions and advisories, never pubspecs),
@@ -97,6 +99,7 @@ public sealed class PubMetadata(
             .ToArray();
         PackageSourceProblem? problem = null;
         var unreachable = false;
+        AnswerTimes times = new();
         using var gate = new SemaphoreSlim(6);
         var read = await Task.WhenAll(
                 wanted
@@ -105,10 +108,13 @@ public sealed class PubMetadata(
                     .Select(async name =>
                     {
                         await gate.WaitAsync(token).ConfigureAwait(false);
+                        var from = Volatile.Read(ref unreachable) ? PackageLookupMode.CacheOnly : mode;
                         try
                         {
-                            var from = Volatile.Read(ref unreachable) ? PackageLookupMode.CacheOnly : mode;
-                            return (Name: name, Package: await ReadAsync(name, from, token).ConfigureAwait(false));
+                            return (
+                                Name: name,
+                                Package: await ReadAsync(name, from, token, times).ConfigureAwait(false)
+                            );
                         }
                         catch (PackageSourceException error)
                         {
@@ -119,7 +125,13 @@ public sealed class PubMetadata(
                                 Volatile.Write(ref unreachable, true);
                             }
 
-                            return (Name: name, Package: null);
+                            return (
+                                Name: name,
+                                Package: from is PackageLookupMode.Refresh
+                                    ? await ReadAsync(name, PackageLookupMode.CacheOnly, token, times)
+                                        .ConfigureAwait(false)
+                                    : null
+                            );
                         }
                         finally
                         {
@@ -136,7 +148,10 @@ public sealed class PubMetadata(
                 .ToDictionary(status => status.Key, StringComparer.Ordinal),
             problem is null ? [] : [problem],
             []
-        );
+        )
+        {
+            Checked = times.Oldest,
+        };
     }
 
     /// <summary>A package's versions and advisories; null when pub.dev or a cache-only lookup does not have it.</summary>
@@ -248,12 +263,15 @@ public sealed class PubMetadata(
     private Task<T> Named<T>(Func<Task<T>> read) =>
         PackageSourceException.NamingAsync(read, error => PackageSourceProblem.Pub(location, error));
 
-    private bool Usable(DateTimeOffset fetched, PackageLookupMode mode) =>
-        Now - fetched is var age
-        && age >= TimeSpan.Zero
-        && age < (mode is PackageLookupMode.CacheOnly ? PackageMetadata.KeptAtMost : PackageMetadata.Fresh);
+    private bool Usable(DateTimeOffset fetched, PackageLookupMode mode) => PackageMetadata.Usable(Now, fetched, mode);
 
-    private async Task<PubPackage?> ReadAsync(string name, PackageLookupMode mode, CancellationToken token)
+    /// <param name="times">Gets when the answer was given, if there is one.</param>
+    private async Task<PubPackage?> ReadAsync(
+        string name,
+        PackageLookupMode mode,
+        CancellationToken token,
+        AnswerTimes? times = null
+    )
     {
         var stored = cache.Document(location, "packages", name);
         var cached = stored is { Text.Length: > 0 } document
@@ -262,14 +280,20 @@ public sealed class PubMetadata(
         // an empty document says that pub.dev does not have the package
         if (stored is { } known && Usable(known.Fetched, mode) && (cached is not null || known.Text.Length is 0))
         {
+            times?.Add(known.Fetched);
             return cached;
         }
 
-        return mode is PackageLookupMode.CacheOnly
-            ? null
-            : await NpmMetadata
-                .Shared(cache.Directory, "pub " + location + " " + name, () => FetchAsync(name, cached, token))
-                .ConfigureAwait(false);
+        if (mode is PackageLookupMode.CacheOnly)
+        {
+            return null;
+        }
+
+        var package = await NpmMetadata
+            .Shared(cache.Directory, "pub " + location + " " + name, () => FetchAsync(name, cached, token))
+            .ConfigureAwait(false);
+        times?.Add(Now);
+        return package;
     }
 
     /// <summary>

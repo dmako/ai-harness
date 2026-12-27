@@ -177,9 +177,22 @@
             <TextBlock Name="PackagesEmpty" Classes="empty" Text="{Binding EmptyText}" IsVisible="{Binding IsEmpty}" TextWrapping="Wrap" />
             <WrapPanel ItemSpacing="8" LineSpacing="6" IsVisible="{Binding !IsEmpty}">
               <TextBlock Name="PackagesSummary" Classes="small" Text="{Binding Summary}" TextWrapping="Wrap" VerticalAlignment="Center" />
+              <TextBlock Name="PackagesChecked" Classes="muted small" Text="{Binding CheckedText}" ToolTip.Tip="{Binding CheckedTip}" VerticalAlignment="Center"
+                         IsVisible="{Binding CheckedText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              <!-- asks the sources again; while it runs it says Checking… and is off, and the marks stay -->
+              <Button Name="PkgCheck" Classes="ghost small" IsVisible="{Binding ShowsCheck}" Command="{Binding CheckCommand}"
+                      ToolTip.Tip="Ask the package sources again now. Otherwise an answer is kept for 24 hours."
+                      AutomationProperties.Name="{Binding CheckLabel}">
+                <StackPanel Orientation="Horizontal">
+                  <c:Icon Kind="refresh" Size="14" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding CheckLabel}" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
               <Button Name="PkgTaskAll" Classes="ghost small" Content="{Binding TaskAllLabel}" AutomationProperties.Name="{Binding TaskAllLabel}"
                       IsVisible="{Binding CanTaskAll}" Command="{Binding CreateAllCommand}" />
             </WrapPanel>
+            <TextBlock Name="PackagesCheckError" Classes="small error" Text="{Binding CheckError}" TextWrapping="Wrap"
+                       IsVisible="{Binding CheckError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
             <!-- the sources that could not be read: why, and how to fix it -->
             <ItemsControl Name="PackagesProblems" ItemsSource="{Binding Problems}" IsVisible="{Binding HasProblems}">
               <ItemsControl.ItemsPanel>
