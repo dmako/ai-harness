@@ -6,7 +6,6 @@ using Xunit;
 namespace Harness.Integration.Web;
 
 /// <summary>GET /api/projects answers without waiting for a program outside harness (TASK-0294).</summary>
-[Collection("Provider processes")]
 public sealed class UiProjectListTests
 {
     private const int Extra = 5;

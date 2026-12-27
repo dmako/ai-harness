@@ -17,7 +17,6 @@ namespace Harness.Integration.Providers;
 /// of its name, only of a loaded workspace, its members mapped with their scopes and callers; a server without the
 /// tool fails the question saying so.
 /// </summary>
-[Collection("Provider processes")]
 public sealed class MutationsPackTests
 {
     private const string Name = "roslyn-backed-mcp";
@@ -55,8 +54,7 @@ public sealed class MutationsPackTests
             Env = new(StringComparer.Ordinal) { ["HARNESS_PROVIDER_CALLS"] = Path.Combine(worker, "calls.log") },
         };
 
-    private static string[] Called(string worker) =>
-        File.Exists(Path.Combine(worker, "calls.log")) ? File.ReadAllLines(Path.Combine(worker, "calls.log")) : [];
+    private static string[] Called(string worker) => ProviderFixture.Lines(Path.Combine(worker, "calls.log"));
 
     private static ProviderFixture Worker(string root, bool offers = true)
     {

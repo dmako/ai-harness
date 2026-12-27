@@ -132,7 +132,8 @@ public sealed class TaskDetailsTests
         Ui.RunAsync(async () =>
         {
             var (window, api, model) = await OpenAsync();
-            api.Delays[Tasks] = TimeSpan.FromMilliseconds(400);
+            var read = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            api.Gates[Tasks] = read.Task;
             var dialog = Open(model, "TASK-0002");
             Ui.Settle();
             dialog.Title.Should().StartWith("TASK-0002 · ");
@@ -144,6 +145,7 @@ public sealed class TaskDetailsTests
             preview.GetVisualDescendants().OfType<TextBlock>().First().Text.Should().Be(dialog.Preview!.Line);
             dialog.Preview.Line.Should().Contain("in progress");
 
+            read.SetResult();
             await dialog.Loaded;
             Ui.Settle();
             dialog.Previewing.Should().BeFalse();

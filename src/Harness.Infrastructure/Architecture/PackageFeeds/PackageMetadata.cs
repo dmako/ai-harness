@@ -256,7 +256,7 @@ public sealed class PackageMetadata(
             return null;
         }
 
-        var service = await Shared("service " + source.Location, () =>
+        var service = await Shared(cache.Directory, "service " + source.Location, () =>
                 AskAsync(
                     RegistryCalls.Source,
                     PackageSourceProblem.Shown(source.Key),
@@ -284,7 +284,7 @@ public sealed class PackageMetadata(
             return cached is not null && Usable(cached.Fetched, mode) ? cached.Pages : [];
         }
 
-        return await Shared("vulnerabilities " + source.Location, () =>
+        return await Shared(cache.Directory, "vulnerabilities " + source.Location, () =>
                 AskAsync(
                     RegistryCalls.Vulnerabilities,
                     PackageSourceProblem.Shown(source.Key),
@@ -416,7 +416,7 @@ public sealed class PackageMetadata(
             return null;
         }
 
-        return await Shared("versions " + source.Location + " " + name.ToLowerInvariant(), async () =>
+        return await Shared(cache.Directory, "versions " + source.Location + " " + name.ToLowerInvariant(), async () =>
             {
                 var list = await AskAsync(
                         RegistryCalls.Versions,
@@ -432,9 +432,15 @@ public sealed class PackageMetadata(
             .ConfigureAwait(false);
     }
 
-    /// <summary>One request per key at a time in this process; later callers wait for the first one's answer.</summary>
-    internal static async Task<T> Shared<T>(string key, Func<Task<T>> request)
+    /// <summary>
+    /// One request per key and cache at a time in this process; later callers wait for the first one's answer. The cache
+    /// is part of it because the request fills it: one that joined another cache's request would find its own empty.
+    /// </summary>
+    /// <param name="cache">The directory of the cache the answer is kept in.</param>
+    /// <param name="request">Asks the source.</param>
+    internal static async Task<T> Shared<T>(string cache, string key, Func<Task<T>> request)
     {
+        key += " " + cache;
         var lazy = InFlight.GetOrAdd(key, _ => new Lazy<Task>(request));
         try
         {

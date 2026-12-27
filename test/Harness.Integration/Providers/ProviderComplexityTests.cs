@@ -13,7 +13,6 @@ namespace Harness.Integration.Providers;
 /// The roslyn-backed-mcp pack's complexity call against the fake MCP worker (TASK-0245): asked only of a loaded
 /// workspace, a batch whose answer reaches the limit is split, and each item becomes a member with a relative path.
 /// </summary>
-[Collection("Provider processes")]
 public sealed class ProviderComplexityTests
 {
     private const string Name = "roslyn-backed-mcp";
@@ -31,8 +30,7 @@ public sealed class ProviderComplexityTests
             Complexity = ConfigurationLoader.PackDefaults(Name)!.Complexity! with { Limit = limit },
         };
 
-    private static string[] Called(string worker) =>
-        File.Exists(Path.Combine(worker, "calls.log")) ? File.ReadAllLines(Path.Combine(worker, "calls.log")) : [];
+    private static string[] Called(string worker) => ProviderFixture.Lines(Path.Combine(worker, "calls.log"));
 
     private static ProviderFixture Worker(string root)
     {

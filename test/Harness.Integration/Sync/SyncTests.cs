@@ -16,7 +16,6 @@ using Xunit;
 
 namespace Harness.Integration.Sync;
 
-[Collection("Provider processes")]
 public sealed class SyncTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;

@@ -14,7 +14,6 @@ using Xunit;
 
 namespace Harness.Integration.Web;
 
-[Collection("Provider processes")]
 public sealed class UiTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -71,12 +70,7 @@ public sealed class UiTests
     public async Task WithoutAddrTheListenerBindsTheConfiguredDefault()
     {
         // A free port of its own through HARNESS_UI_ADDR: the developer's harness ui keeps 17477.
-        int port;
-        using (var probe = new TcpListener(IPAddress.Loopback, 0))
-        {
-            probe.Start();
-            port = ((IPEndPoint)probe.LocalEndpoint).Port;
-        }
+        var port = FreePort.Next();
         using var fixture = await SyncFixture.CreateAsync();
         await using var server = await UiFixture.StartAsync(
             fixture,
@@ -313,6 +307,30 @@ public sealed class UiTests
         (await AnswerAsync()).Should().Be((true, "typescript"));
     }
 
+    /// <summary>
+    /// The projects list once every project was read: the list waits a second at most, and one that takes longer, as on
+    /// a busy machine, is "checking" until a later list, or after a change still as it was before. So
+    /// <paramref name="shown"/> says what the first project has to show by then.
+    /// </summary>
+    internal static async Task<JsonNode> ProjectsAsync(HttpClient client, Func<JsonNode, bool>? shown = null)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        limit.CancelAfter(TimeSpan.FromSeconds(30));
+        while (true)
+        {
+            var projects = await ReadAsync(client, "/api/projects");
+            var all = projects["projects"]!.AsArray();
+            if (
+                all.All(one => (string?)one!["live"]!["state"] is not "checking") && shown?.Invoke(all[0]!) is not false
+            )
+            {
+                return projects;
+            }
+
+            await Task.Delay(50, limit.Token);
+        }
+    }
+
     internal static async Task<JsonNode> ReadAsync(HttpClient client, string path)
     {
         using var response = await client.GetAsync(path, Token);
@@ -410,7 +428,7 @@ public sealed class UiTests
             Token
         );
         await using var server = await UiFixture.StartAsync(fixture);
-        var projects = await ReadAsync(server.Client, "/api/projects");
+        var projects = await ProjectsAsync(server.Client);
         var id = projects["projects"]![0]!["id"]!.GetValue<string>();
         projects["projects"]![0]!["live"]!["state"]!.GetValue<string>().Should().Be("schema_outdated");
         using var tasks = await server.Client.GetAsync($"/api/projects/{id}/tasks", Token);

@@ -9,7 +9,6 @@ using Xunit;
 namespace Harness.Integration.Web;
 
 /// <summary>The installed sidecar bundle: root routing, encoding negotiation, cache policy and path guards.</summary>
-[Collection("Provider processes")]
 public sealed class UiBundleTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;

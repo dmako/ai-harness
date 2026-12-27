@@ -1,11 +1,14 @@
-using System.Diagnostics;
+using System.Text;
 
 namespace Harness.Infrastructure.Storage;
 
 internal static class StorageFiles
 {
-    /// <summary>How long another process may hold a file that is replaced or read: it only reads or replaces it.</summary>
-    private static readonly TimeSpan HeldLimit = TimeSpan.FromSeconds(1);
+    /// <summary>
+    /// How often a file that another process holds is tried, about a second in all: it only reads or replaces it.
+    /// Tries are counted, not time: on a busy machine a single one can take most of a second.
+    /// </summary>
+    private const int Tries = 50;
 
     private static readonly TimeSpan Pause = TimeSpan.FromMilliseconds(20);
 
@@ -34,9 +37,16 @@ internal static class StorageFiles
     /// <summary>A file's text, or null when there is none; tried again while another process replaces it.</summary>
     internal static string? ReadText(string path) => WhileHeld(() => File.Exists(path) ? File.ReadAllText(path) : null);
 
+    /// <summary>The same for a file that must exist: a missing one is the caller's to handle.</summary>
+    internal static string ReadText(string path, Encoding encoding) =>
+        WhileHeld(() => File.ReadAllText(path, encoding));
+
+    /// <inheritdoc cref="ReadText(string, Encoding)"/>
+    internal static byte[] ReadBytes(string path) => WhileHeld(() => File.ReadAllBytes(path));
+
     private static T WhileHeld<T>(Func<T> use)
     {
-        var since = Stopwatch.GetTimestamp();
+        var attempt = 0;
         while (true)
         {
             try
@@ -46,7 +56,7 @@ internal static class StorageFiles
             catch (Exception error)
                 when (error is IOException or UnauthorizedAccessException
                     && error is not (FileNotFoundException or DirectoryNotFoundException or PathTooLongException)
-                    && Stopwatch.GetElapsedTime(since) < HeldLimit
+                    && ++attempt < Tries
                 )
             {
                 Thread.Sleep(Pause);

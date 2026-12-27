@@ -14,7 +14,6 @@ using Xunit;
 namespace Harness.Integration.Providers;
 
 /// <summary>A shared provider server: one server process per key for every harness process, kept by its broker.</summary>
-[Collection("Provider processes")]
 public sealed class SharedServerTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -165,16 +164,14 @@ public sealed class SharedServerTests
                 Lines(starts).Should().ContainSingle();
                 Loads().Should().Be(1);
 
-                // the broker stops, as after idle_minutes without a question; its next load is slow
+                // the broker stops, as after idle_minutes without a question; its next load is held back
                 await StopAsync();
-                fixture.Write("workspace_load.delay", "3000");
+                fixture.Write("workspace_load.gate", "");
                 // past the restart backoff the ended connection set (an idle stop is long past by the next call)
                 await Task.Delay(TimeSpan.FromSeconds(1), Token);
 
                 // a call that is no provider question starts it, and answers without waiting for it
-                var asked = Stopwatch.StartNew();
                 (await session.CallToolAsync("ping", cancellationToken: Token)).IsError.Should().NotBe(true);
-                asked.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(2.5), "the call does not wait for the start");
                 await ProviderFixture.EventuallyAsync(() => Lines(starts).Length is 2, TimeSpan.FromSeconds(30));
                 await ProviderFixture.EventuallyAsync(() => Loads() is 2, TimeSpan.FromSeconds(30));
 
@@ -183,11 +180,11 @@ public sealed class SharedServerTests
                     Enumerable.Range(0, 5).Select(_ => session.CallToolAsync("ping", cancellationToken: Token).AsTask())
                 );
                 Lines(starts).Should().HaveCount(2);
+                File.Delete(Path.Combine(data, "workspace_load.gate"));
             }
 
             // stopped again: harness sync (as the Git hooks run it) starts it, and the broker replays the load
             await StopAsync();
-            File.Delete(Path.Combine(data, "workspace_load.delay"));
             var synced = await CliAsync(config, project, "sync");
             synced.Code.Should().Be(0, synced.Error);
             await ProviderFixture.EventuallyAsync(() => Lines(starts).Length is 3, TimeSpan.FromSeconds(30));
@@ -211,8 +208,8 @@ public sealed class SharedServerTests
         var calls = Path.Combine(data, "calls.log");
         var files = new SharedServerFiles(Path.Combine(config, "shared-servers"));
         fixture.Write("workspace_load.json", """{"workspaceId":"ws-1"}""");
-        // a slow load: the request answers long before it ends
-        fixture.Write("workspace_load.delay", "2000");
+        // the load is held back until the requests are answered
+        fixture.Write("workspace_load.gate", "");
         await File.AppendAllTextAsync(
             Path.Combine(config, "config.toml"),
             $"""
@@ -241,7 +238,7 @@ public sealed class SharedServerTests
         try
         {
             await using var server = await UiFixture.StartAsync(sync);
-            var id = (string)(await UiTests.ReadAsync(server.Client, "/api/projects"))["projects"]![0]!["id"]!;
+            var id = (string)(await UiTests.ProjectsAsync(server.Client))["projects"]![0]!["id"]!;
             var path = "/api/shared-servers?project=" + id;
             var stopped = (await UiTests.ReadAsync(server.Client, path))["servers"]!.AsArray().Single()!;
             (
@@ -255,14 +252,13 @@ public sealed class SharedServerTests
             File.Exists(starts).Should().BeFalse("listing starts nothing");
 
             var body = new JsonObject { ["project"] = id, ["provider"] = "fake" }.ToJsonString();
-            var asked = Stopwatch.StartNew();
             var started = await UiWriteTests.PostAsync(server.Client, "/api/shared-servers/start", body);
-            asked.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(2), "Start answers before the server runs");
             ((bool?)started["started"]).Should().BeTrue();
             // a second Start while the first is under way starts nothing
             ((bool?)(await UiWriteTests.PostAsync(server.Client, "/api/shared-servers/start", body))["started"])
                 .Should()
                 .BeFalse();
+            File.Delete(Path.Combine(data, "workspace_load.gate"));
 
             await ProviderFixture.EventuallyAsync(() => files.Running().Count is 1, TimeSpan.FromSeconds(30));
             await ProviderFixture.EventuallyAsync(
@@ -409,14 +405,18 @@ public sealed class SharedServerTests
             Log().Should().NotContain("replaying", "the first server of a key has nothing to replay");
 
             // a restarted server gets the load replayed; a load asked while it runs waits for it
-            fixture.Write("workspace_load.delay", "1500");
+            fixture.Write("workspace_load.gate", "");
             await SharedServers.ControlAsync(key, "restart", Token);
             await ProviderFixture.EventuallyAsync(() =>
                 files.Read(key) is { Restarts: 1, ServerPid: 0, LoadedAt: null }
             );
             await using (var client = await ClientAsync(brokers, options))
             {
-                (await LoadAsync(client)).Should().Be("ws-1");
+                var load = LoadAsync(client);
+                await ProviderFixture.EventuallyAsync(() => Loads() is 2);
+                load.IsCompleted.Should().BeFalse("it waits for the replay, which is held back");
+                File.Delete(Path.Combine(fixture.Root, "workspace_load.gate"));
+                (await load).Should().Be("ws-1");
             }
 
             Loads().Should().Be(2, "the replay answered the load asked meanwhile");
@@ -429,7 +429,6 @@ public sealed class SharedServerTests
         });
 
         // a broker started after the last one stopped (idle) replays it too, with no load asked
-        File.Delete(Path.Combine(fixture.Root, "workspace_load.delay"));
         await RunBrokerAsync(options, files, log, async () =>
         {
             await using var client = await ClientAsync(brokers, options);
@@ -531,13 +530,142 @@ public sealed class SharedServerTests
         }
     }
 
+    /// <summary>
+    /// On Windows a process started at the same moment inherits the server's output and keeps it open: the broker took
+    /// a killed server for a running one until that process ended.
+    /// </summary>
+    [Fact]
+    public async Task ARestartedServerIsGoneAlthoughItsOutputDoesNotEnd()
+    {
+        using var fixture = new ProviderFixture();
+        var (options, starts, _) = Shared(fixture, TimeSpan.FromMinutes(5), memoryLimit: 0);
+        var key = options.Shared!.Key;
+        var files = new SharedServerFiles(Path.Combine(fixture.Root, "shared"));
+        using var host = new SharedServerHost(
+            options,
+            files,
+            TextWriter.Null,
+            new OpenEndedFactory(),
+            TimeSpan.FromMilliseconds(100)
+        );
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var running = host.RunAsync(stop.Token);
+        try
+        {
+            await ProviderFixture.EventuallyAsync(() => File.Exists(files.Record(key)));
+            var brokers = new SharedServers(files, new("not-started", []));
+            await using (var client = await ClientAsync(brokers, options))
+            {
+                (await LoadAsync(client)).Should().Be("ws-1");
+            }
+
+            await SharedServers.ControlAsync(key, "restart", Token);
+
+            await ProviderFixture.EventuallyAsync(() => files.Read(key) is { Restarts: 1, ServerPid: 0 });
+            await using (var client = await ClientAsync(brokers, options))
+            {
+                (await LoadAsync(client)).Should().Be("ws-1");
+            }
+
+            Lines(starts).Should().HaveCount(2);
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            await running;
+        }
+    }
+
+    /// <summary>Starts real processes whose output never says that it ended.</summary>
+    private sealed class OpenEndedFactory : IProviderProcessFactory
+    {
+        public IProviderProcess Start(ProviderProcessOptions options) =>
+            new OpenEndedProcess(new ProviderProcessFactory().Start(options));
+    }
+
+    private sealed class OpenEndedProcess(IProviderProcess process) : IProviderProcess
+    {
+        public int Id => process.Id;
+        public Stream Input => process.Input;
+        public Stream Output { get; } = new OpenEndedStream(process.Output);
+        public Stream Error => process.Error;
+        public Task<int> Completion => process.Completion;
+
+        public void KillTree() => process.KillTree();
+
+        public async ValueTask DisposeAsync()
+        {
+            await Output.DisposeAsync();
+            await process.DisposeAsync();
+        }
+    }
+
+    private sealed class OpenEndedStream(Stream inner) : Stream
+    {
+        private readonly TaskCompletionSource _disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override async ValueTask<int> ReadAsync(
+            Memory<byte> buffer,
+            CancellationToken cancellationToken = default
+        )
+        {
+            var read = await inner.ReadAsync(buffer, cancellationToken);
+            if (read is 0)
+            {
+                await _disposed.Task.WaitAsync(cancellationToken);
+            }
+
+            return read;
+        }
+
+        public override Task<int> ReadAsync(
+            byte[] buffer,
+            int offset,
+            int count,
+            CancellationToken cancellationToken
+        ) => ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override void Flush() => throw new NotSupportedException();
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            _disposed.TrySetResult();
+            base.Dispose(disposing);
+        }
+    }
+
     [Fact]
     public async Task AnIdleBrokerStopsWithItsServerAndASecondBrokerForTheSameKeyLeavesAtOnce()
     {
         using var fixture = new ProviderFixture();
-        var (options, starts, _) = Shared(fixture, TimeSpan.FromSeconds(1), memoryLimit: 0);
+        var (options, starts, _) = Shared(fixture, TimeSpan.FromMinutes(5), memoryLimit: 0);
         var files = new SharedServerFiles(Path.Combine(fixture.Root, "shared"));
-        using var host = new SharedServerHost(options, files, TextWriter.Null, check: TimeSpan.FromMilliseconds(100));
+        var clock = new LaterClock();
+        using var host = new SharedServerHost(
+            options,
+            files,
+            TextWriter.Null,
+            check: TimeSpan.FromMilliseconds(100),
+            time: clock
+        );
         var running = host.RunAsync(Token);
         await ProviderFixture.EventuallyAsync(() => File.Exists(files.Record(options.Shared!.Key)));
 
@@ -554,6 +682,8 @@ public sealed class SharedServerTests
         }
 
         var server = int.Parse(Lines(starts).Single(), System.Globalization.CultureInfo.InvariantCulture);
+        running.IsCompleted.Should().BeFalse("it was called within the idle time");
+        clock.Later = TimeSpan.FromMinutes(6);
         (await running.WaitAsync(TimeSpan.FromSeconds(20), Token)).Should().Be(0);
         File.Exists(files.Record(options.Shared!.Key)).Should().BeFalse();
         await ProviderFixture.EventuallyAsync(() => !Alive(server));
@@ -685,23 +815,21 @@ public sealed class SharedServerTests
         return JsonNode.Parse(text)!["workspaceId"]!.GetValue<string>();
     }
 
-    /// <summary>The file's lines, read while the worker may be appending to it.</summary>
-    private static string[] Lines(string path)
+    /// <summary>The system's clock, as much later as the test says.</summary>
+    private sealed class LaterClock : TimeProvider
     {
-        try
+        private long _later;
+
+        public TimeSpan Later
         {
-            using var reader = new StreamReader(
-                new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)
-            );
-            return reader
-                .ReadToEnd()
-                .Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            get => new(Interlocked.Read(ref _later));
+            set => Interlocked.Exchange(ref _later, value.Ticks);
         }
-        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
-        {
-            return [];
-        }
+
+        public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + Later;
     }
+
+    private static string[] Lines(string path) => ProviderFixture.Lines(path);
 
     private static bool Alive(int pid)
     {

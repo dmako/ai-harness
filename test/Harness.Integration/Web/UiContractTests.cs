@@ -17,7 +17,6 @@ namespace Harness.Integration.Web;
 /// round-trip, a change arrives on /api/events, and a refusal carries the server's message. A view task adds its
 /// endpoints here with its contracts.
 /// </summary>
-[Collection("Provider processes")]
 public sealed class UiContractTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -101,6 +100,7 @@ public sealed class UiContractTests
         var api = new HarnessApi(server.Client) { Origin = "http://" + server.Client.BaseAddress!.Authority };
 
         // projects and workspaces
+        await UiTests.ProjectsAsync(server.Client, one => (string?)one["title"] is "Fixture project");
         var project = (await api.ProjectsAsync(Token)).Should().ContainSingle().Subject;
         project.Id.Should().Be(id);
         project.DisplayName.Should().Be("Fixture project");
@@ -664,6 +664,7 @@ public sealed class UiContractTests
         (changes.Current.Registry || changes.Current.Projects.Contains(id)).Should().BeTrue();
         await follow.CancelAsync();
         await changes.DisposeAsync();
+        await UiTests.ProjectsAsync(server.Client, one => (string?)one["name"] is "fixture-short");
         (await api.ProjectsAsync(Token)).Single().Name.Should().Be("fixture-short");
 
         // a refusal carries the server's message

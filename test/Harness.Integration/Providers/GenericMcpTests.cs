@@ -9,7 +9,6 @@ using Xunit;
 
 namespace Harness.Integration.Providers;
 
-[Collection("Provider processes")]
 public sealed class GenericMcpTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;

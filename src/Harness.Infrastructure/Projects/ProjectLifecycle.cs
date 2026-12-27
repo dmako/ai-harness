@@ -266,7 +266,7 @@ public sealed class ProjectLifecycle(string? globalConfigurationPath = null, str
         string text;
         try
         {
-            text = File.ReadAllText(path);
+            text = StorageFiles.ReadText(path, Encoding.UTF8);
         }
         catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
         {

@@ -34,6 +34,7 @@ public sealed class SharedServerHost : IDisposable
     )]
     private readonly TextWriter _log;
     private readonly TimeSpan _check;
+    private readonly TimeProvider _time;
     private readonly QuestionGate _questions;
     private readonly object _gate = new();
     private readonly object _recording = new();
@@ -58,7 +59,7 @@ public sealed class SharedServerHost : IDisposable
     private int _restarts;
     private long _memory;
     private long _peakMemory;
-    private DateTimeOffset _lastCall = DateTimeOffset.UtcNow;
+    private DateTimeOffset _lastCall;
     private DateTimeOffset? _lastCallRecorded;
     private DateTimeOffset? _loadedAt;
 
@@ -78,6 +79,8 @@ public sealed class SharedServerHost : IDisposable
         _log = log;
         _processes = processes ?? new ProviderProcessFactory();
         _questions = new(ProviderLimits.BackgroundHold, time);
+        _time = time ?? TimeProvider.System;
+        _lastCall = _time.GetUtcNow();
         _check = check
             ?? TimeSpan.FromTicks(
                 Math.Clamp(_shared.Idle.Ticks / 4, TimeSpan.TicksPerSecond, 30 * TimeSpan.TicksPerSecond)
@@ -193,7 +196,7 @@ public sealed class SharedServerHost : IDisposable
     {
         lock (_gate)
         {
-            if (DateTimeOffset.UtcNow - _lastCall > _shared.Idle && _pending.Count is 0 && _answering is 0)
+            if (_time.GetUtcNow() - _lastCall > _shared.Idle && _pending.Count is 0 && _answering is 0)
             {
                 _log.WriteLine($"{DateTimeOffset.UtcNow:O} idle for {_shared.Idle}; stopping");
                 return (true, null);
@@ -266,6 +269,17 @@ public sealed class SharedServerHost : IDisposable
         }
 
         server.Process.KillTree();
+        _ = KilledAsync(server);
+    }
+
+    /// <summary>
+    /// A killed server is gone with its process. Its output may end much later: on Windows any process that harness
+    /// starts at the same moment can inherit the other end and keep it open for as long as it runs.
+    /// </summary>
+    private async Task KilledAsync(Server server)
+    {
+        await ((Task)server.Process.Completion).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        await ServerGoneAsync(server).ConfigureAwait(false);
     }
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage(
@@ -444,7 +458,7 @@ public sealed class SharedServerHost : IDisposable
         {
             _calls++;
             _answering++;
-            _lastCall = DateTimeOffset.UtcNow;
+            _lastCall = _time.GetUtcNow();
         }
 
         try

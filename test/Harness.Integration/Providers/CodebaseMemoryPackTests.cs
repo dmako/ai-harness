@@ -8,7 +8,6 @@ using Xunit;
 
 namespace Harness.Integration.Providers;
 
-[Collection("Provider processes")]
 public sealed class CodebaseMemoryPackTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;

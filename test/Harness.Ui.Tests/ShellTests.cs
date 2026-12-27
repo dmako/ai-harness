@@ -62,7 +62,8 @@ public sealed class ShellTests
         Ui.RunAsync(async () =>
         {
             var api = new FixtureApi();
-            api.Delays[$"/api/projects/{Fixtures.ProjectId}/stack"] = TimeSpan.FromMilliseconds(400);
+            var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            api.Gates[$"/api/projects/{Fixtures.ProjectId}/stack"] = answer.Task;
             var (window, _, model) = await Ui.OpenMainAsync(1280, 800, api: api, address: "#/");
             var home = (HomePage)model.Page!;
             await Ui.UntilAsync(() => home.WorkspaceCards.Count > 0 && home.Outside.Count > 0);
@@ -75,6 +76,7 @@ public sealed class ShellTests
             var outside = view.FindControl<ItemsControl>("OutsideCards")!.ContainerFromIndex(0)!;
             member.HasLanguage.Should().BeFalse("its stack has not answered yet");
 
+            answer.SetResult();
             await Ui.UntilAsync(() => member.HasLanguage);
             Ui.Settle();
 

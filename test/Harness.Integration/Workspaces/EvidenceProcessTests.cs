@@ -9,7 +9,6 @@ using Xunit;
 
 namespace Harness.Integration.Workspaces;
 
-[Collection("Provider processes")]
 public sealed class EvidenceProcessTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;

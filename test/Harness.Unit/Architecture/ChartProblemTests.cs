@@ -1,7 +1,7 @@
-using System.Diagnostics;
 using System.Text.Json;
 using AwesomeAssertions;
 using Harness.Core.Architecture;
+using Harness.Infrastructure.Architecture;
 using Harness.Infrastructure.Architecture.Helm;
 using Harness.Infrastructure.Architecture.Helm.Download;
 using Harness.Infrastructure.Configuration;
@@ -337,18 +337,92 @@ public sealed class ChartProblemTests
         fixture.Write("other/Chart.yaml", "name: other\nversion: 1.0.0\n");
         fixture.Write("other/templates/web.yaml", Web("image: web, " + Limits));
 
-        var start = Stopwatch.GetTimestamp();
-        var read = await ReadAsync(fixture, new() { TimeoutMs = 2_000 });
-        Stopwatch.GetElapsedTime(start).Should().BeLessThan(TimeSpan.FromSeconds(10));
+        var clock = new SlowChart("deploy");
+        var read = await new ChartProblems(
+            clock.Renderer,
+            new HelmChartCache(Path.Combine(fixture.Root, "no-cache")),
+            new() { TimeoutMs = 2_000_000 },
+            clock
+        ).ReadAsync(fixture.Repository, TestContext.Current.CancellationToken);
         read.Findings.Should().ContainSingle().Which.Project.Should().Be("other");
         read.Findings.Should().NotContain(one => one.Kind == "chart-template", "a limit is harness's, not the chart's");
-        if (read.Unread.Count > 0)
+        read.Unread.Should().Equal("deploy");
+        read.Stands(new() { Kind = "container-image", Project = "deploy" }).Should().BeTrue();
+        read.Stands(new() { Kind = "chart-credential", Project = "deploy" }).Should().BeFalse();
+        read.Stands(new() { Kind = "container-image", Project = "other" }).Should().BeFalse();
+    }
+
+    /// <summary>When the time is over before a chart's own files are read, what was found in them stands too.</summary>
+    [Fact]
+    public async Task AChartWithoutTimeToReadItsFilesKeepsWhatWasFoundInThem()
+    {
+        using var fixture = Shop(Web("image: 'web:1', " + Limits));
+        var clock = new SlowChart("deploy");
+        clock.Run();
+        var read = await new ChartProblems(
+            new HelmRenderer(),
+            new HelmChartCache(Path.Combine(fixture.Root, "no-cache")),
+            new() { TimeoutMs = 1 },
+            clock
+        ).ReadAsync(fixture.Repository, TestContext.Current.CancellationToken);
+        read.Unread.Should().Equal("deploy");
+        read.Stands(new() { Kind = "chart-credential", Project = "deploy" }).Should().BeTrue();
+        read.Stands(new() { Kind = "chart-credential", Project = "other" }).Should().BeFalse();
+    }
+
+    /// <summary>
+    /// A clock for one chart that takes long, however fast or busy the machine is: time stands still until another chart
+    /// is rendered, then every look at it is 50 s later than the last. The limit is as long, because a regular expression
+    /// gets what is left of it as a timeout in real time.
+    /// </summary>
+    private sealed class SlowChart(string slow) : TimeProvider
+    {
+        private readonly TaskCompletionSource _other = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private long _now;
+        private int _runs;
+
+        public IHelmRenderer Renderer => new Charts(this);
+
+        public void Run() => Volatile.Write(ref _runs, 1);
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() =>
+            Volatile.Read(ref _runs) is 0
+                ? Volatile.Read(ref _now)
+                : Interlocked.Add(ref _now, 50 * TimeSpan.TicksPerSecond);
+
+        private sealed class Charts(SlowChart clock) : IHelmRenderer
         {
-            read.Unread.Should().Equal("deploy");
-            read.Stands(new() { Kind = "container-image", Project = "deploy" }).Should().BeTrue();
-            read.Stands(new() { Kind = "chart-credential", Project = "deploy" }).Should().BeFalse();
+            private readonly HelmRenderer _renderer = new();
+
+            IReadOnlyList<HelmChartInfo> IHelmRenderer.Charts(AnalysisRepository repository) =>
+                _renderer.Charts(repository);
+
+            public async Task<HelmRenderResult> RenderAsync(
+                AnalysisRepository repository,
+                HelmRenderRequest request,
+                CancellationToken token
+            ) => await clock.RenderAsync(_renderer, repository, request, token);
         }
 
-        read.Stands(new() { Kind = "container-image", Project = "other" }).Should().BeFalse();
+        private async Task<HelmRenderResult> RenderAsync(
+            HelmRenderer renderer,
+            AnalysisRepository repository,
+            HelmRenderRequest request,
+            CancellationToken token
+        )
+        {
+            if (request.Chart == slow)
+            {
+                await _other.Task.WaitAsync(token);
+                Run();
+                return await renderer.RenderAsync(repository, request, token);
+            }
+
+            var rendered = await renderer.RenderAsync(repository, request, token);
+            _other.TrySetResult();
+            return rendered;
+        }
     }
 }

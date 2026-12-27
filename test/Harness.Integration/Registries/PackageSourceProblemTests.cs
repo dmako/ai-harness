@@ -265,12 +265,7 @@ public sealed class PackageSourceProblemTests : IDisposable
     [InlineData(true)]
     public async Task ARefusedConnectionNamesThePort(bool npm)
     {
-        int port;
-        using (var probe = new TcpListener(IPAddress.Loopback, 0))
-        {
-            probe.Start();
-            port = ((IPEndPoint)probe.LocalEndpoint).Port;
-        }
+        var port = FreePort.Next();
 
         using var handler = new SocketsHttpHandler { UseProxy = false };
         var problem = await ProblemAsync(npm, $"https://127.0.0.1:{port}/", handler);

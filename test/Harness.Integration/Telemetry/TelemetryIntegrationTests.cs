@@ -20,7 +20,6 @@ using Xunit;
 
 namespace Harness.Integration.Telemetry;
 
-[Collection("Provider processes")]
 public sealed class TelemetryIntegrationTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;

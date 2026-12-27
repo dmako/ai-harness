@@ -48,6 +48,9 @@ internal sealed class UiBackground(
     /// <summary>How long a server asked to stop may take before it is killed.</summary>
     public TimeSpan StopTimeout { get; init; } = TimeSpan.FromSeconds(10);
 
+    /// <summary>What <see cref="StartTimeout"/> is measured with.</summary>
+    public TimeProvider Clock { get; init; } = TimeProvider.System;
+
     // as long as another --detach can take: the wait for a silent listener, then for the server it starts
     private TimeSpan CommandWait => StartTimeout + StartTimeout + StopTimeout;
 
@@ -192,10 +195,10 @@ internal sealed class UiBackground(
     /// </summary>
     private async Task<UiServerProbe> SettledAsync(Target target, CancellationToken token)
     {
-        var since = Stopwatch.GetTimestamp();
+        var since = Clock.GetTimestamp();
         while (true)
         {
-            var left = StartTimeout - Stopwatch.GetElapsedTime(since);
+            var left = StartTimeout - Clock.GetElapsedTime(since);
             var answer = await AskAsync(target, left, null, token);
             if (answer is not UiServerProbe.Nothing || !target.Files.IsRunning())
             {
@@ -286,14 +289,14 @@ internal sealed class UiBackground(
         CancellationToken token
     )
     {
-        var since = Stopwatch.GetTimestamp();
+        var since = Clock.GetTimestamp();
         while (true)
         {
             // read before asking: once it has exited, an answer comes from another server
             var exited = process.Completion.IsCompleted;
             var answer = await AskAsync(
                 target,
-                StartTimeout - Stopwatch.GetElapsedTime(since),
+                StartTimeout - Clock.GetElapsedTime(since),
                 exited ? null : process.Completion,
                 token
             );
@@ -312,7 +315,7 @@ internal sealed class UiBackground(
                 return Start.Up;
             }
 
-            if (Stopwatch.GetElapsedTime(since) >= StartTimeout)
+            if (Clock.GetElapsedTime(since) >= StartTimeout)
             {
                 return Start.Late;
             }
@@ -325,18 +328,13 @@ internal sealed class UiBackground(
     /// Asks once and waits for that answer for <paramref name="limit"/> (at least a moment), or until
     /// <paramref name="exit"/> ends: then Silent.
     /// </summary>
-    private static async Task<UiServerProbe> AskAsync(
-        Target target,
-        TimeSpan limit,
-        Task? exit,
-        CancellationToken token
-    )
+    private async Task<UiServerProbe> AskAsync(Target target, TimeSpan limit, Task? exit, CancellationToken token)
     {
         using var handler = UiProbe.CreateHandler();
         using var probe = new UiProbe(handler);
-        using var abandon = CancellationTokenSource.CreateLinkedTokenSource(token);
         var shortest = TimeSpan.FromSeconds(1);
-        abandon.CancelAfter(limit > shortest ? limit : shortest);
+        using var late = new CancellationTokenSource(limit > shortest ? limit : shortest, Clock);
+        using var abandon = CancellationTokenSource.CreateLinkedTokenSource(token, late.Token);
         var asked = probe.AskAsync(new Uri(target.Url), abandon.Token);
         if (exit is not null && await Task.WhenAny(asked, exit) == exit)
         {

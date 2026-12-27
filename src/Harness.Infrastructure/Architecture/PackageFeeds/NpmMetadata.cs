@@ -195,7 +195,7 @@ public sealed class NpmMetadata(
         var manifest = await PackageSourceException
             .NamingAsync(
                 () =>
-                    Shared("manifest " + registry + " " + key + " " + Trust(settings, registry), () =>
+                    Shared(cache.Directory, "manifest " + registry + " " + key + " " + Trust(settings, registry), () =>
                         _registry.ManifestAsync(settings, registry, name, version, token)
                     ),
                 error => PackageSourceProblem.Npm(entry, settings, error)
@@ -303,24 +303,28 @@ public sealed class NpmMetadata(
 
         try
         {
-            return await Shared("packument " + registry + " " + name + " " + Trust(settings, registry), async () =>
-                {
-                    var packument = await RegistryCalls
-                        .AskAsync(
-                            calls,
-                            PackageTools.NpmProviderName,
-                            RegistryCalls.Versions,
-                            name,
-                            () => _registry.PackumentAsync(settings, registry, name, token),
-                            found => found?.Versions.Count
-                        )
-                        .ConfigureAwait(false);
-                    cache.SavePackument(
-                        registry,
-                        new(Now, packument is not null, packument ?? new(name, [], Empty, Empty))
-                    );
-                    return packument;
-                })
+            return await Shared(
+                    cache.Directory,
+                    "packument " + registry + " " + name + " " + Trust(settings, registry),
+                    async () =>
+                    {
+                        var packument = await RegistryCalls
+                            .AskAsync(
+                                calls,
+                                PackageTools.NpmProviderName,
+                                RegistryCalls.Versions,
+                                name,
+                                () => _registry.PackumentAsync(settings, registry, name, token),
+                                found => found?.Versions.Count
+                            )
+                            .ConfigureAwait(false);
+                        cache.SavePackument(
+                            registry,
+                            new(Now, packument is not null, packument ?? new(name, [], Empty, Empty))
+                        );
+                        return packument;
+                    }
+                )
                 .ConfigureAwait(false);
         }
         catch (PackageSourceException error) when (!reading.Rethrow)
@@ -469,9 +473,15 @@ public sealed class NpmMetadata(
     private static string Trust(NpmSettings settings, string registry) =>
         settings.AuthoritiesFor(new Uri(registry))?.Key ?? "";
 
-    /// <summary>One request per key at a time in this process; later callers wait for the first one's answer.</summary>
-    internal static async Task<T> Shared<T>(string key, Func<Task<T>> request)
+    /// <summary>
+    /// One request per key and cache at a time in this process; later callers wait for the first one's answer. The cache
+    /// is part of it because the request fills it: one that joined another cache's request would find its own empty.
+    /// </summary>
+    /// <param name="cache">The directory of the cache the answer is kept in.</param>
+    /// <param name="request">Asks the source.</param>
+    internal static async Task<T> Shared<T>(string cache, string key, Func<Task<T>> request)
     {
+        key += " " + cache;
         var lazy = InFlight.GetOrAdd(key, _ => new Lazy<Task>(request));
         try
         {

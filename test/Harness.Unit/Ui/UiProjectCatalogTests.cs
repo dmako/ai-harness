@@ -191,8 +191,9 @@ public sealed class UiProjectCatalogTests : IDisposable
             Inspect = async _ =>
             {
                 most = Math.Max(most, Interlocked.Increment(ref running));
-                begun.TrySetResult();
-                var live = Volatile.Read(ref state) is "before" ? await old.Task : Live("after");
+                var seen = Volatile.Read(ref state);
+                begun.TrySetResult(); // only now: the test changes the state as soon as it knows
+                var live = seen is "before" ? await old.Task : Live("after");
                 Interlocked.Decrement(ref running);
                 return live;
             },

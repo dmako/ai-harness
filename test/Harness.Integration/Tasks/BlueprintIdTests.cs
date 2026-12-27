@@ -9,7 +9,6 @@ using Xunit;
 namespace Harness.Integration.Tasks;
 
 /// <summary>Every blueprint id harness generates or accepts for a new blueprint is valid: letters, an optional dash, digits.</summary>
-[Collection("Provider processes")]
 public sealed class BlueprintIdTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;

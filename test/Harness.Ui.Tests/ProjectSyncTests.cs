@@ -100,7 +100,8 @@ public sealed class ProjectSyncTests
         {
             var api = new FixtureApi { Reply = (path, _) => path == Fix ? Ok : null };
             api.Answers["/api/projects"] = Projects(Never);
-            api.Delays[Fix] = TimeSpan.FromMilliseconds(400);
+            var synced = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            api.Gates[Fix] = synced.Task;
             var (window, _, model) = await OpenAsync(1280, 800, api);
             var page = (ProjectPage)model.Page!;
             var notice = Named<Border>(window, "SyncNotice");
@@ -125,6 +126,7 @@ public sealed class ProjectSyncTests
             model.Services.Toasts.Items.Select(t => t.Text).Should().Contain("Fixture project is already syncing");
 
             api.Answers["/api/projects"] = Fixtures.Projects;
+            synced.SetResult();
             await Ui.UntilAsync(() => !page.Sync.Running);
             await Ui.UntilAsync(() => !notice.IsVisible);
             api.Posts.Where(p => p.Path == Fix).Select(p => p.Body).Should().Equal("""{"sync":true}""");
@@ -177,7 +179,8 @@ public sealed class ProjectSyncTests
         {
             var api = new FixtureApi { Reply = (path, _) => path == Fix ? Ok : null };
             api.Answers["/api/projects"] = Projects(Moved);
-            api.Delays[Fix] = TimeSpan.FromMilliseconds(300);
+            var synced = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            api.Gates[Fix] = synced.Task;
             var (window, _, model) = await OpenAsync(1280, 800, api, "#/p/prj_other/health");
             ((ProjectPage)model.Page!).Id.Should().Be("prj_other");
 
@@ -200,6 +203,7 @@ public sealed class ProjectSyncTests
             Row(window).Should().BeSameAs(row, "the row is kept: only its mark follows the sync");
             ToolTip.GetTip(mark).Should().Be("syncing…");
             model.Services.Toasts.Items.Select(t => t.Text).Should().Contain("Syncing Fixture project…");
+            synced.SetResult();
             await Ui.UntilAsync(() => !model.Services.Syncs.For("prj_fixture").Running);
             api.Posts.Select(p => p.Path).Should().Equal(Fix);
             ((ProjectPage)model.Page).Id.Should().Be("prj_other", "the page shown stays");

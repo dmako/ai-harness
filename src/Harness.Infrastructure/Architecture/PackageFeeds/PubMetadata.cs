@@ -268,7 +268,7 @@ public sealed class PubMetadata(
         return mode is PackageLookupMode.CacheOnly
             ? null
             : await NpmMetadata
-                .Shared("pub " + location + " " + cache.Directory + " " + name, () => FetchAsync(name, cached, token))
+                .Shared(cache.Directory, "pub " + location + " " + name, () => FetchAsync(name, cached, token))
                 .ConfigureAwait(false);
     }
 

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 
@@ -10,7 +9,7 @@ internal sealed class HelmBudget(HelmLimits limits, CancellationToken token)
     /// <summary>What a copied value costs of <see cref="HelmLimits.Work"/>: about the memory it takes.</summary>
     private const int ValueCost = 64;
 
-    private readonly long _start = Stopwatch.GetTimestamp();
+    private readonly long _start = limits.Clock.GetTimestamp();
     private long _work;
     private long _bytes;
     private int _files;
@@ -24,7 +23,7 @@ internal sealed class HelmBudget(HelmLimits limits, CancellationToken token)
     /// <summary>Starts one part of the work, which may take half of what is left and not all of it.</summary>
     public void Share()
     {
-        var spent = Stopwatch.GetElapsedTime(_start);
+        var spent = Limits.Clock.GetElapsedTime(_start);
         _shareTime = spent < Limits.Time ? spent + (Limits.Time - spent) / 2 : Limits.Time;
         _shareWork = _work + Math.Max(0, Limits.Work - _work) / 2;
     }
@@ -92,7 +91,7 @@ internal sealed class HelmBudget(HelmLimits limits, CancellationToken token)
     public TimeSpan Left()
     {
         Check();
-        var left = _shareTime - Stopwatch.GetElapsedTime(_start);
+        var left = _shareTime - Limits.Clock.GetElapsedTime(_start);
         return left > TimeSpan.FromMilliseconds(1) ? left : TimeSpan.FromMilliseconds(1);
     }
 
@@ -132,7 +131,7 @@ internal sealed class HelmBudget(HelmLimits limits, CancellationToken token)
     public void Check()
     {
         token.ThrowIfCancellationRequested();
-        if (Stopwatch.GetElapsedTime(_start) > _shareTime)
+        if (Limits.Clock.GetElapsedTime(_start) > _shareTime)
         {
             throw HelmException.Limit(
                 string.Create(

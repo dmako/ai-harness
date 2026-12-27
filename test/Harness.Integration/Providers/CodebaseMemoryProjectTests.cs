@@ -14,7 +14,6 @@ namespace Harness.Integration.Providers;
 /// looked up in every process, and a refresh that meets another index run or is aborted is asked again. The messages are
 /// those of codebase-memory 0.11 to 0.13.
 /// </summary>
-[Collection("Provider processes")]
 public sealed class CodebaseMemoryProjectTests : IDisposable
 {
     private const string Unknown = """{"error":"project not found or not indexed","hint":"Use list_projects"}""";
@@ -351,7 +350,7 @@ public sealed class CodebaseMemoryProjectTests : IDisposable
     private string[] Calls()
     {
         var log = Path.Combine(_fixture.Root, "calls.log");
-        var calls = File.Exists(log) ? File.ReadAllLines(log) : [];
+        var calls = ProviderFixture.Lines(log);
         File.Delete(log);
         return calls;
     }

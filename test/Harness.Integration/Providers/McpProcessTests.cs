@@ -10,7 +10,6 @@ using Xunit;
 
 namespace Harness.Integration.Providers;
 
-[Collection("Provider processes")]
 public sealed class McpProcessTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -96,12 +95,11 @@ public sealed class McpProcessTests
         );
         using var parent = CancellationTokenSource.CreateLinkedTokenSource(Token);
         parent.CancelAfter(TimeSpan.FromSeconds(20));
-        var elapsed = Stopwatch.StartNew();
         await FluentActions
             .Awaiting(() => client.CallToolAsync("hang", new Dictionary<string, object?>(), parent.Token))
             .Should()
             .ThrowAsync<TimeoutException>();
-        elapsed.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(3));
+        parent.IsCancellationRequested.Should().BeFalse("the configured deadline ended the call");
         await client.Completion.WaitAsync(TimeSpan.FromSeconds(5), Token);
         client.Alive.Should().BeFalse();
         await ProviderFixture.GoneAsync(client.Id);
@@ -364,6 +362,24 @@ internal sealed class ProviderFixture : IDisposable
         }
         catch (ArgumentException)
         { /* The OS has already reaped it. */
+        }
+    }
+
+    /// <summary>The file's lines, read while the worker may be appending to it; none when it wrote nothing yet.</summary>
+    public static string[] Lines(string path)
+    {
+        try
+        {
+            using var reader = new StreamReader(
+                new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)
+            );
+            return reader
+                .ReadToEnd()
+                .Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return [];
         }
     }
 

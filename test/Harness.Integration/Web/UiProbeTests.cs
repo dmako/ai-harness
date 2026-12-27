@@ -12,7 +12,6 @@ using Xunit;
 namespace Harness.Integration.Web;
 
 /// <summary>GET /api/version and the desktop app's probe of it, over real connections (TASK-0295).</summary>
-[Collection("Provider processes")]
 public sealed class UiProbeTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -78,10 +77,7 @@ public sealed class UiProbeTests
     [Fact]
     public async Task AClosedPortHasNothingOnIt()
     {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var address = Address(listener);
-        listener.Stop();
+        var address = new Uri($"http://127.0.0.1:{FreePort.Next()}");
         using var handler = UiProbe.CreateHandler();
         using var probe = new UiProbe(handler);
 

@@ -50,7 +50,8 @@ public static class ConfigurationLoader
 
             try
             {
-                var text = planned?.GetValueOrDefault(path) ?? StrictUtf8.GetString(File.ReadAllBytes(path));
+                var text = planned?.GetValueOrDefault(path)
+                    ?? StrictUtf8.GetString(Storage.StorageFiles.ReadBytes(path));
                 var layer = Parse(text.StartsWith('\uFEFF', StringComparison.Ordinal) ? text[1..] : text);
                 // Validate unknown keys and types before pack expansion can obscure the source.
                 _ = HarnessJson.Deserialize<HarnessConfiguration>(layer, JsonOptions);

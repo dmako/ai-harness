@@ -14,7 +14,6 @@ namespace Harness.Integration.Providers;
 /// A sync leaves what waits for the C# server to one background measurer (TASK-0301): with the real harness and fake
 /// servers, in a configuration directory and home of its own.
 /// </summary>
-[Collection("Provider processes")]
 public sealed class BackgroundMeasuringTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;

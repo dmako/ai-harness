@@ -132,13 +132,15 @@ public sealed class MachinePagesTests
             state.IsVisible.Should().BeFalse();
 
             // running: Checking…, and a second start sends nothing more
-            api.Delays["/api/update"] = TimeSpan.FromMilliseconds(400);
+            var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            api.Gates["/api/update"] = answer.Task;
             var checking = update.CheckCommand.ExecuteAsync(null);
             update.Checking.Should().BeTrue();
             update.Heading.Should().Be("Checking…");
             Ui.Settle();
             state.IsVisible.Should().BeTrue("while it runs the badge says Checking…");
             await update.CheckCommand.ExecuteAsync(null);
+            answer.SetResult();
             await checking;
             Ui.Settle();
 

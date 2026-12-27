@@ -383,6 +383,10 @@ public sealed class RgFdProvider : IProvider
             }
 
             var exitCode = await process.Completion.WaitAsync(linked).ConfigureAwait(false);
+
+            // The callback that stops the tool ends its output and the process too, and either can be seen before the
+            // cancellation is: what was read until then is not the tool's answer.
+            linked.ThrowIfCancellationRequested();
             return new(exitCode, bytes, stopped, capped, false, await error.ConfigureAwait(false));
         }
         catch (Exception exception)

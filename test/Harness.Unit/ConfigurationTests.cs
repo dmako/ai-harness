@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Harness.Core.Architecture;
 using Harness.Core.Providers;
 using Harness.Infrastructure.Configuration;
+using Harness.Infrastructure.Storage;
 using Xunit;
 
 namespace Harness.Unit;
@@ -374,6 +375,26 @@ public sealed class ConfigurationTests
         var providers = ConfigurationLoader.LoadFiles(directory.Global, directory.Project).Value.Providers;
 
         providers["graphify-csharp"].IsEnabled().Should().BeFalse();
+    }
+
+    /// <summary>
+    /// Windows refuses to open a file at the moment it is replaced: of several harness processes started together one
+    /// failed because another was just writing the global configuration.
+    /// </summary>
+    [Fact]
+    public async Task TheConfigurationIsReadWhileAnotherHarnessReplacesIt()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var directory = new ConfigurationDirectory();
+        await File.WriteAllTextAsync(directory.Global, "[log]\nlevel = \"debug\"\n", token);
+        // one read against one replacement at a time: whoever comes second finds the file free again
+        for (var round = 0; round < 200; round++)
+        {
+            await File.WriteAllTextAsync(directory.Global + ".tmp", "[log]\nlevel = \"debug\"\n", token);
+            var replacing = Task.Run(() => StorageFiles.Replace(directory.Global + ".tmp", directory.Global), token);
+            ConfigurationLoader.LoadFiles(directory.Global, "").Value.Log.Level.Should().Be("debug");
+            await replacing;
+        }
     }
 
     private sealed class ConfigurationDirectory : IDisposable

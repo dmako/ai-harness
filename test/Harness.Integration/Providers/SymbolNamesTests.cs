@@ -14,7 +14,6 @@ namespace Harness.Integration.Providers;
 /// (TASK-0322): each symbol a name stands for is asked by its handle, and a name the server does not know never reaches
 /// find_references, which takes seconds to say so.
 /// </summary>
-[Collection("Provider processes")]
 public sealed class SymbolNamesTests : IDisposable
 {
     private readonly ProviderFixture _fixture = new();
@@ -260,7 +259,7 @@ public sealed class SymbolNamesTests : IDisposable
     }
 
     private int Called(string tool) =>
-        File.ReadAllLines(Path.Combine(_fixture.Root, "calls.log")).Count(call => call == tool);
+        ProviderFixture.Lines(Path.Combine(_fixture.Root, "calls.log")).Count(call => call == tool);
 
     private IProvider Provider(bool search = true)
     {

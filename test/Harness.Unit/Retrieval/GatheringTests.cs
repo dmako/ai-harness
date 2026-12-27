@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using AwesomeAssertions;
 using Harness.Core.Memory;
@@ -127,12 +126,24 @@ public sealed class GatheringTests
     {
         await using var registry = new ProviderRegistry(TimeSpan.FromSeconds(20));
         var release = new TaskCompletionSource<ProviderResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var slow = new Fake("slow", _ => []) { Execute = (_, _) => release.Task };
-        registry.Register(new Fake("fast", _ => [new() { Name = "OrderService", Path = "src/A.cs" }]));
+        var fastAnswered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var slowAsked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var slow = new Fake("slow", _ => [])
+        {
+            Execute = (_, _) =>
+            {
+                slowAsked.TrySetResult();
+                return release.Task;
+            },
+        };
+        registry.Register(new Fake("fast", _ =>
+            {
+                fastAnswered.TrySetResult();
+                return [new() { Name = "OrderService", Path = "src/A.cs" }];
+            }));
         registry.Register(slow);
         var memoryCalls = 0;
         var gitCalls = 0;
-        var watch = Stopwatch.StartNew();
         try
         {
             var gathered = await RetrievalGatherer.GatherAsync(
@@ -148,11 +159,14 @@ public sealed class GatheringTests
                         gitCalls++;
                         return Task.FromResult<IReadOnlyList<RetrievalCommit>>([]);
                     }
-                ),
+                )
+                {
+                    Clock = new LateClock(Task.WhenAll(fastAnswered.Task, slowAsked.Task)),
+                },
                 new("fix OrderService", CodeTimeout: TimeSpan.FromMilliseconds(150)),
                 Token
             );
-            watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(3));
+            release.Task.IsCompleted.Should().BeFalse("it never waits for the slow provider");
             gathered.Candidates.Should().ContainSingle().Which.Name.Should().Be("OrderService");
             gathered.Notes.Should().ContainSingle().Which.Should().Contain("stopped after 150ms");
             gathered.Errors.Should().BeEmpty();

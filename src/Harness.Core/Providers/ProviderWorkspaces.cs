@@ -57,6 +57,9 @@ public sealed class ProviderWorkspaces(string directory)
     public static string DirectoryFor(string globalConfigurationPath) =>
         Path.Combine(Path.GetDirectoryName(Path.GetFullPath(globalConfigurationPath))!, "providers", "workspaces");
 
+    /// <summary>Waits before the next try of a write that found its file open elsewhere.</summary>
+    public Action<TimeSpan> Wait { get; init; } = Thread.Sleep;
+
     public void Write(string provider, string root, ProviderWorkspace workspace)
     {
         ArgumentNullException.ThrowIfNull(workspace);
@@ -89,9 +92,10 @@ public sealed class ProviderWorkspaces(string directory)
                 File.Move(temporary, path, overwrite: true);
                 return;
             }
-            catch (IOException) when (attempt < 4)
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException && attempt < 4)
             {
-                Thread.Sleep(20 * (attempt + 1));
+                // Windows refuses to replace a file that someone has open, with either of the two errors
+                Wait(TimeSpan.FromMilliseconds(20 * (attempt + 1)));
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {

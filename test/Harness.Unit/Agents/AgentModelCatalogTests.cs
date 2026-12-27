@@ -353,4 +353,29 @@ public sealed class AgentModelCatalogTests : IDisposable
     }
 
     public void Dispose() => Directory.Delete(_root, recursive: true);
+
+    /// <summary>
+    /// Windows refuses to replace a file that someone has open: a session's models were lost when harness ui read the
+    /// catalog at that moment.
+    /// </summary>
+    [Fact]
+    public async Task ARefreshWhileSomeoneReadsTheCatalogIsNotLost()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var store = new AgentModelStore(Path.Combine(_root, AgentModelStore.FileName));
+        await store.SeenAsync(AgentClients.Claude, [("seen", Now)], token);
+        Task<bool> write;
+        using (File.OpenRead(store.Path))
+        {
+            write = store.FailedAsync(AgentClients.Claude, "no answer", Now, token);
+            // the reader is done once the new file is there and only has to take the old one's place
+            while (!write.IsCompleted && !Directory.EnumerateFiles(_root, "*.tmp").Any())
+            {
+                await Task.Yield();
+            }
+        }
+
+        (await write).Should().BeTrue();
+        store.Read(AgentClients.Claude).Error.Should().Be("no answer");
+    }
 }

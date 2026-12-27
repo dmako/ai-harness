@@ -10,7 +10,6 @@ using Xunit;
 namespace Harness.Integration.Providers;
 
 /// <summary>A pack's env, its load step and a walk (code.impact), against the fake MCP worker.</summary>
-[Collection("Provider processes")]
 public sealed class McpLoadAndWalkTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;

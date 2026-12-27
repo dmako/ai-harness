@@ -3,6 +3,34 @@ on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
+  # The formatting, the analyzers and the code style once per push: every system compiles the same source (one target
+  # framework, no condition on the system), so the test jobs build without them.
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_CLI_HOME: ${{ github.workspace }}/artifacts/cli-home
+      NUGET_PACKAGES: ${{ github.workspace }}/artifacts/packages
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: true
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - name: Formatting, analyzers and code style
+        run: python scripts/verify.py --no-tests
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: checks
+          retention-days: 7
+          path: artifacts/**/*.binlog
   test:
     strategy:
       fail-fast: false
@@ -30,8 +58,8 @@ jobs:
           global-json-file: global.json
       - name: Locked restore
         run: dotnet restore Harness.slnx --locked-mode "-bl:artifacts/restore-$([guid]::NewGuid().ToString('N')).binlog"
-      - name: Unit and integration tests
-        run: dotnet test --solution Harness.slnx --no-restore "-bl:artifacts/test-$([guid]::NewGuid().ToString('N')).binlog" --report-trx --results-directory "$PWD/artifacts/tests"
+      - name: Unit, integration and UI tests
+        run: python scripts/verify.py --no-restore --no-checks
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -75,16 +103,15 @@ jobs:
           $report | Write-Output
           $report[-1] | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY
           exit $code
-      - name: Headless view tests, contract tests and the browser smoke test
+      # the headless view tests run in the test job, on this system too, and the analyzers in the checks job
+      - name: Contract tests and the browser smoke test
         run: |
-          dotnet test --project test/Harness.Ui.Tests/Harness.Ui.Tests.csproj --no-restore --report-trx --results-directory "$PWD/artifacts/tests"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet test --project test/Harness.Integration/Harness.Integration.csproj --no-restore --report-trx --results-directory "$PWD/artifacts/tests" -- --filter-class Harness.Integration.Web.UiBundleBudgetTests --filter-class Harness.Integration.Web.UiContractTests --filter-class Harness.Integration.Web.UiBundleTests
+          dotnet test --project test/Harness.Integration/Harness.Integration.csproj --no-restore -p:RunAnalyzers=false --report-trx --results-directory "$PWD/artifacts/tests" -- --filter-class Harness.Integration.Web.UiBundleBudgetTests --filter-class Harness.Integration.Web.UiContractTests --filter-class Harness.Integration.Web.UiBundleTests
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -c "import sys; from pathlib import Path; sys.path.insert(0, 'scripts'); from publish_release import stage_ui_bundle; stage_ui_bundle(Path('artifacts/ui/wwwroot'), Path('artifacts/ui-embedded'))"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:HARNESS_UI_TEST_EMBEDDED = '1'
-          dotnet test --project test/Harness.Integration/Harness.Integration.csproj --no-restore "-p:HarnessUiBundle=$PWD/artifacts/ui-embedded" -- --filter-class Harness.Integration.Web.UiBrowserSmokeTests
+          dotnet test --project test/Harness.Integration/Harness.Integration.csproj --no-restore -p:RunAnalyzers=false "-p:HarnessUiBundle=$PWD/artifacts/ui-embedded" -- --filter-class Harness.Integration.Web.UiBrowserSmokeTests
       - uses: actions/upload-artifact@v7
         if: always()
         with:

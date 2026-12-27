@@ -11,7 +11,6 @@ using Xunit;
 namespace Harness.Integration.Web;
 
 /// <summary><c>harness ui --detach</c> and <c>--stop</c> through the built CLI (TASK-0299).</summary>
-[Collection("Provider processes")]
 public sealed class UiDetachTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -236,10 +235,7 @@ public sealed class UiDetachTests
         public static async Task<Installation> CreateAsync()
         {
             var fixture = await SyncFixture.CreateAsync();
-            using var free = new TcpListener(IPAddress.Loopback, 0);
-            free.Start();
-            var port = ((IPEndPoint)free.LocalEndpoint).Port;
-            return new(fixture, port);
+            return new(fixture, FreePort.Next());
         }
 
         public Process? Server() => Files.Read()?.Find();

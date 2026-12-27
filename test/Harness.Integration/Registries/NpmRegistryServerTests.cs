@@ -213,14 +213,7 @@ public sealed class NpmRegistryServerTests : IAsyncLifetime
             while (true)
             {
                 attempt++;
-                int port;
-                using (var probe = new TcpListener(IPAddress.Loopback, 0))
-                {
-                    probe.Start();
-                    port = ((IPEndPoint)probe.LocalEndpoint).Port;
-                    probe.Stop();
-                }
-
+                var port = FreePort.Next();
                 var listener = new HttpListener();
                 listener.Prefixes.Add($"http://{Host}:{port}/");
                 try
@@ -360,8 +353,9 @@ public sealed class NpmRegistryServerTests : IAsyncLifetime
                 {
                     context = await _listener.GetContextAsync();
                 }
-                catch (Exception exception) when (exception is HttpListenerException or ObjectDisposedException)
+                catch (Exception exception) when (exception is HttpListenerException or InvalidOperationException)
                 {
+                    // stopped: while it waited, before that (disposed), or since the loop asked whether it listens
                     return;
                 }
 

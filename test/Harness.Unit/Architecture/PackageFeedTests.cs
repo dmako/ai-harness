@@ -214,6 +214,31 @@ public sealed class PackageFeedTests : IDisposable
         _feed.Requests.Should().BeEmpty();
     }
 
+    /// <summary>
+    /// A request fills the cache of the lookup that made it. Lookups with other caches (other tests here, which use the
+    /// same address) once joined it and were left without the pages and versions they then read from their own.
+    /// </summary>
+    [Fact]
+    public async Task LookupsJoinARequestInFlightOnlyWhenTheyShareItsCache()
+    {
+        using var held = new FakeFeed { Hold = new(TaskCreationOptions.RunContinuationsAsynchronously) };
+        using var http = new HttpClient(held, false);
+        var other = new PackageMetadata(new(Path.Combine(_root, "other")), http, () => _now);
+        var waiting = other.LookupAsync(Settings(), [("Acme.Json", "8.0.1")], PackageLookupMode.Network, Token);
+        held.Requests.Should().ContainSingle("the other lookup waits for the service index");
+
+        var metadata = Metadata();
+        await metadata.LookupAsync(Settings(), [("Acme.Json", "8.0.1")], PackageLookupMode.Network, Token);
+        _feed.Requests.Should().HaveCount(5, "it asked for everything itself");
+        (await metadata.LookupAsync(Settings(), [("Acme.Json", "8.0.1")], PackageLookupMode.CacheOnly, Token))
+            .Packages["acme.json@8.0.1"]
+            .Vulnerabilities.Should()
+            .ContainSingle();
+
+        held.Hold.SetResult();
+        (await waiting).Problems.Should().ContainSingle("its own source has nothing");
+    }
+
     [Fact]
     public async Task ASourceThatCannotBeReadIsReportedAndLeavesNoMarks()
     {
@@ -533,6 +558,9 @@ public sealed class PackageFeedTests : IDisposable
         public List<string> Requests { get; } = [];
         public List<string> Authorizations { get; } = [];
 
+        /// <summary>Keeps every answer back until it is set.</summary>
+        public TaskCompletionSource? Hold { get; init; }
+
         public void Answer(string url, string body, HttpStatusCode status = HttpStatusCode.OK)
         {
             _failing.Remove(url);
@@ -541,7 +569,7 @@ public sealed class PackageFeedTests : IDisposable
 
         public void Fail(string url) => _failing.Add(url);
 
-        protected override Task<HttpResponseMessage> SendAsync(
+        protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken
         )
@@ -553,15 +581,21 @@ public sealed class PackageFeedTests : IDisposable
                 Authorizations.Add(request.Headers.Authorization?.ToString() ?? "");
             }
 
+            if (Hold is not null)
+            {
+                await Hold.Task.WaitAsync(cancellationToken);
+            }
+
             if (_failing.Contains(url))
             {
                 throw new HttpRequestException("No such host is known. (feed.test:443)");
             }
 
             var (status, body) = _answers.TryGetValue(url, out var answer) ? answer : (HttpStatusCode.NotFound, "");
-            return Task.FromResult(
-                new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") }
-            );
+            return new HttpResponseMessage(status)
+            {
+                Content = new StringContent(body, Encoding.UTF8, "application/json"),
+            };
         }
     }
 }

@@ -27,7 +27,23 @@ public sealed class UiBackgroundTests : IDisposable
     public async Task AServerThatDoesNotAnswerWithinTheLimitIsEnded()
     {
         var address = FreeAddress();
-        var background = Background(TimeSpan.FromSeconds(2));
+        // the limit is for the server it starts: on a busy machine finding the address free took longer than that
+        var started = new TaskCompletionSource();
+        var background = new UiBackground(
+            _directory,
+            (_, _) =>
+            {
+                started.SetResult();
+                return Sleep();
+            },
+            _output,
+            _error,
+            _ => { }
+        )
+        {
+            StartTimeout = TimeSpan.FromSeconds(2),
+            Clock = new LateClock(started.Task),
+        };
 
         var code = await background.DetachAsync(new UiSettings { Address = address, NoOpen = true }, Token);
 
@@ -126,10 +142,6 @@ public sealed class UiBackgroundTests : IDisposable
         return held;
     }
 
-    private static string FreeAddress()
-    {
-        using var free = new TcpListener(IPAddress.Loopback, 0);
-        free.Start();
-        return "127.0.0.1:" + ((IPEndPoint)free.LocalEndpoint).Port;
-    }
+    private static string FreeAddress() =>
+        "127.0.0.1:" + FreePort.Next().ToString(System.Globalization.CultureInfo.InvariantCulture);
 }

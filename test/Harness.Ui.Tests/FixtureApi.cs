@@ -21,6 +21,12 @@ internal sealed class FixtureApi : HttpMessageHandler
     /// <summary>Answers delayed by the given time (a slow endpoint), by concrete path or template.</summary>
     public Dictionary<string, TimeSpan> Delays { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// Endpoints that answer, a write included, only once the task ends, by concrete path or template: for what a page
+    /// shows until then, where a delay can be over before a busy machine has drawn it.
+    /// </summary>
+    public Dictionary<string, Task> Gates { get; } = new(StringComparer.Ordinal);
+
     /// <summary>Endpoints answered with this status and {"error": …} instead, by concrete path or template.</summary>
     public Dictionary<string, HttpStatusCode> Failures { get; } = new(StringComparer.Ordinal);
 
@@ -69,6 +75,10 @@ internal sealed class FixtureApi : HttpMessageHandler
         {
             await Task.Delay(delay, cancellationToken);
         }
+        if (Entry(Gates, path) is { } gate)
+        {
+            await gate.WaitAsync(cancellationToken);
+        }
         // a write is recorded whether it is answered or refused
         if (request.Method == HttpMethod.Post)
         {
@@ -113,7 +123,7 @@ internal sealed class FixtureApi : HttpMessageHandler
                 Content = new StreamContent(new EventStream(_events.Reader)),
             };
         }
-        var found = ByQuery(path, request.RequestUri.Query) ?? Find(Answers, path) ?? Find(_files, path);
+        var found = ByQuery(path, request.RequestUri.Query) ?? Entry(Answers, path) ?? Entry(_files, path);
         if (Hold is { } hold)
         {
             await hold(path).WaitAsync(cancellationToken);
@@ -154,7 +164,8 @@ internal sealed class FixtureApi : HttpMessageHandler
         return FirstMatch(entries, path) is { } key ? entries[key] : null;
     }
 
-    private static string? Find(Dictionary<string, string> entries, string path)
+    private static T? Entry<T>(Dictionary<string, T> entries, string path)
+        where T : class
     {
         if (entries.TryGetValue(path, out var exact))
         {

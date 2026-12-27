@@ -15,7 +15,6 @@ namespace Harness.Integration.Providers;
 /// settable property FieldWrite, a caller outside the type is counted with its phase, and a static class answers
 /// nothing. Runs the real server through dnx (it downloads it from nuget.org), so only with HARNESS_REAL_ROSLYN=1.
 /// </summary>
-[Collection("Provider processes")]
 public sealed class RealRoslynMutationTests
 {
     private const string Name = "roslyn-backed-mcp";

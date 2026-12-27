@@ -377,7 +377,8 @@ public sealed class UiServerTests : IDisposable
         Ui.RunAsync(async () =>
         {
             var api = new FixtureApi();
-            api.Delays["/api/activity"] = UiStartup.ReadyCap + TimeSpan.FromSeconds(5);
+            var never = new TaskCompletionSource();
+            api.Gates["/api/activity"] = never.Task;
             using var http = new HttpClient(api) { BaseAddress = Ui.Server };
             var told = new List<string?>();
             var startup = new UiStartup
@@ -389,14 +390,12 @@ public sealed class UiServerTests : IDisposable
             var host = new ContentControl();
             var window = Ui.Show(host, 1280, 800);
 
-            var waited = System.Diagnostics.Stopwatch.StartNew();
-            await App.ShowAsync(startup, host);
+            // a slow section shows its own loading line; waiting for this one would never end
+            await App.ShowAsync(startup, host).WaitAsync(TimeSpan.FromSeconds(30));
 
             told.Should().ContainSingle().Which.Should().BeNull();
-            waited
-                .Elapsed.Should()
-                .BeLessThan(UiStartup.ReadyCap + TimeSpan.FromSeconds(2), "a slow section shows its own loading line");
             window.Close();
+            never.SetResult();
         });
 
     [Fact]

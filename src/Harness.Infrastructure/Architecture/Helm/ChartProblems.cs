@@ -16,6 +16,11 @@ namespace Harness.Infrastructure.Architecture.Helm;
 /// <param name="Unread">The folders of charts that were not rendered in every environment, for want of time.</param>
 public sealed record ChartFindings(IReadOnlyList<ArchitectureFinding> Findings, IReadOnlySet<string> Unread)
 {
+    /// <summary>
+    /// The folders of charts whose own files (value files, dependencies) were not all read either, for want of time.
+    /// </summary>
+    public IReadOnlySet<string> Unlooked { get; init; } = new HashSet<string>();
+
     /// <summary>How many charts were looked at.</summary>
     public int Charts { get; init; }
 
@@ -25,12 +30,17 @@ public sealed record ChartFindings(IReadOnlyList<ArchitectureFinding> Findings, 
     /// <summary>How many folders of plain manifests were looked at.</summary>
     public int Folders { get; init; }
 
-    /// <summary>Whether one of before still stands: only a rendered chart could have confirmed it.</summary>
+    /// <summary>
+    /// Whether one of before still stands: only a rendered chart could have confirmed it, or for one in the chart's own
+    /// files only a chart that was read.
+    /// </summary>
     public bool Stands(ArchitectureFinding before)
     {
         ArgumentNullException.ThrowIfNull(before);
-        return Unread.Contains(before.Project is "." or null ? "" : before.Project)
-            && before.Kind is not (ChartProblems.Dependency or ChartProblems.Package or ChartProblems.Credential);
+        var folder = before.Project is "." or null ? "" : before.Project;
+        return before.Kind is ChartProblems.Dependency or ChartProblems.Package or ChartProblems.Credential
+            ? Unlooked.Contains(folder)
+            : Unread.Contains(folder);
     }
 }
 
@@ -42,7 +52,8 @@ public sealed record ChartFindings(IReadOnlyList<ArchitectureFinding> Findings, 
 public sealed partial class ChartProblems(
     IHelmRenderer renderer,
     HelmChartCache cache,
-    DeploymentConfiguration settings
+    DeploymentConfiguration settings,
+    TimeProvider? clock = null
 )
 {
     /// <summary>The source tool of the findings.</summary>
@@ -79,7 +90,8 @@ public sealed partial class ChartProblems(
     );
 
     private readonly HelmDeploymentReader _reader = new(renderer, cache);
-    private readonly long _start = Stopwatch.GetTimestamp();
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+    private readonly long _start = (clock ?? TimeProvider.System).GetTimestamp();
 
     /// <summary>A chart with what was read of its files.</summary>
     private sealed record Chart(HelmChartInfo Info, IReadOnlyList<HelmEnvironment> Environments)
@@ -107,6 +119,7 @@ public sealed partial class ChartProblems(
         List<Chart> charts = [];
         List<ArchitectureFinding> found = [];
         HashSet<string> unread = new(StringComparer.Ordinal);
+        HashSet<string> unlooked = new(StringComparer.Ordinal);
         foreach (var info in HelmChartReader.Find(repository, Limits(), token).Where(info => Counts(info.Path)))
         {
             IReadOnlyList<HelmEnvironment> environments;
@@ -116,7 +129,7 @@ public sealed partial class ChartProblems(
             }
             catch (HelmException)
             {
-                unread.Add(info.Path);
+                unlooked.Add(info.Path);
                 continue;
             }
 
@@ -126,8 +139,14 @@ public sealed partial class ChartProblems(
             found.AddRange(Dependencies(repository, files, chart, token));
             found.AddRange(Packages(files, chart));
             found.AddRange(Credentials(repository, chart, token));
+            if (Left() == TimeSpan.Zero)
+            {
+                // whatever was read last may have been cut short
+                unlooked.Add(info.Path);
+            }
         }
 
+        unread.UnionWith(unlooked);
         var manifests = Manifests(repository, token);
         var applications = Applications(repository, token);
         found.AddRange(Credentials(manifests));
@@ -137,6 +156,7 @@ public sealed partial class ChartProblems(
         {
             return new(found, unread)
             {
+                Unlooked = unlooked,
                 Charts = charts.Count,
                 Applications = applications.Count,
                 Folders = manifests.Count,
@@ -180,6 +200,7 @@ public sealed partial class ChartProblems(
 
         return new(found, unread)
         {
+            Unlooked = unlooked,
             Applications = applications.Count,
             Folders = manifests.Count,
             Charts = charts.Count + unread.Count(one => !charts.Exists(chart => chart.Folder == one)),
@@ -193,11 +214,11 @@ public sealed partial class ChartProblems(
 
     private TimeSpan Left()
     {
-        var left = TimeSpan.FromMilliseconds(settings.TimeoutMs) - Stopwatch.GetElapsedTime(_start);
+        var left = TimeSpan.FromMilliseconds(settings.TimeoutMs) - _clock.GetElapsedTime(_start);
         return left > TimeSpan.Zero ? left : TimeSpan.Zero;
     }
 
-    private HelmLimits Limits() => new() { Time = Left() };
+    private HelmLimits Limits() => new() { Time = Left(), Clock = _clock };
 
     /// <summary>One environment; without a result when there is no time left or harness fails at it.</summary>
     private async Task<Rendered> RenderAsync(
@@ -212,7 +233,7 @@ public sealed partial class ChartProblems(
         try
         {
             // one that never ends leaves half of the time to the others
-            var limits = new HelmLimits { Time = Left() / 2 };
+            var limits = new HelmLimits { Time = Left() / 2, Clock = _clock };
             return new(
                 chart,
                 environment,

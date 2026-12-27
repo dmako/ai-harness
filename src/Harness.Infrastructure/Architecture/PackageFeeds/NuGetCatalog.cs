@@ -391,7 +391,7 @@ public sealed class NuGetCatalog(
             + ".nupkg";
         var credential = settings.Credentials.GetValueOrDefault(found.Source.Key);
         var content = await PackageMetadata
-            .Shared("package " + location, () => metadata.Feed.BytesAsync(location, credential, token))
+            .Shared(Cache.Directory, "package " + location, () => metadata.Feed.BytesAsync(location, credential, token))
             .ConfigureAwait(false)
             ?? throw new PackageNotFoundException(
                 $"{found.Source.Key} lists {id} {found.Version} but has no .nupkg for it"
@@ -474,7 +474,9 @@ public sealed class NuGetCatalog(
 
         var credential = settings.Credentials.GetValueOrDefault(source.Key);
         var text = await PackageMetadata
-            .Shared(kind + " " + location, () => metadata.Feed.OptionalTextAsync(location, credential, token))
+            .Shared(Cache.Directory, kind + " " + location, () =>
+                metadata.Feed.OptionalTextAsync(location, credential, token)
+            )
             .ConfigureAwait(false);
         // a document the source does not have is stored empty, so it is not asked for again while fresh
         Cache.SaveDocument(source.Location, kind, name, text ?? "");

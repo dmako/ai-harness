@@ -15,7 +15,6 @@ namespace Harness.Integration.Web;
 /// makes one update task with the versions and advisories in its goal, linked through the packages' finding keys so
 /// the structure names it; a linked package or one with nothing to update is refused with the reason.
 /// </summary>
-[Collection("Provider processes")]
 public sealed class UiPackagesTests
 {
     private const string Feed = "https://feed.test/v3/index.json";

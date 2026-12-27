@@ -10,7 +10,6 @@ using Xunit;
 namespace Harness.Integration.Web;
 
 /// <summary>A project's SCM card endpoints (TASK-0132): read, choose and test, with the scm_ call statistics.</summary>
-[Collection("Provider processes")]
 public sealed class UiScmProjectTests
 {
     private const string Good = "glpat-good-token-0123456789";

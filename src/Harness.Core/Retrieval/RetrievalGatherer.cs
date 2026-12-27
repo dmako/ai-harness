@@ -81,7 +81,7 @@ public static class RetrievalGatherer
         private async Task CodeAsync(IProviderRegistry registry, IReadOnlyList<string> phrases, CancellationToken token)
         {
             var duration = task.CodeTimeout > TimeSpan.Zero ? task.CodeTimeout : TimeSpan.FromSeconds(10);
-            using var deadline = new CancellationTokenSource(duration);
+            using var deadline = new CancellationTokenSource(duration, sources.Clock);
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
             var session = new CodeSession(registry, registry as IContextProviderRegistry, linked.Token);
             try
