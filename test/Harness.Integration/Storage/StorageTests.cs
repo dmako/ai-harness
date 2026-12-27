@@ -652,7 +652,10 @@ public sealed class StorageTests
         command.ExecuteNonQuery();
     }
 
-    private static Process StartWorker(params string[] arguments)
+    private static Process StartWorker(params string[] arguments) =>
+        Process.Start(WorkerStart(arguments)) ?? throw new InvalidOperationException("Could not start storage worker.");
+
+    internal static ProcessStartInfo WorkerStart(params string[] arguments)
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (root is not null && !File.Exists(Path.Combine(root.FullName, "Harness.slnx")))
@@ -678,12 +681,7 @@ public sealed class StorageTests
             "Harness.StorageWorker.dll"
         );
         File.Exists(worker).Should().BeTrue($"Missing storage worker: {worker}");
-        return Start("dotnet", [worker, .. arguments]);
-    }
-
-    private static Process Start(string executable, params string[] arguments)
-    {
-        var start = new ProcessStartInfo(executable)
+        var start = new ProcessStartInfo("dotnet")
         {
             UseShellExecute = false,
             RedirectStandardInput = true,
@@ -693,15 +691,15 @@ public sealed class StorageTests
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
-        foreach (var argument in arguments)
+        foreach (var argument in arguments.Prepend(worker))
         {
             start.ArgumentList.Add(argument);
         }
 
-        return Process.Start(start) ?? throw new InvalidOperationException("Could not start storage worker.");
+        return start;
     }
 
-    private static async Task<string> ExpectSuccess(Process child)
+    internal static async Task<string> ExpectSuccess(Process child)
     {
         try
         {

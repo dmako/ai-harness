@@ -1,7 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
-using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text;
@@ -15,17 +14,17 @@ internal sealed class WindowsProviderProcess : IProviderProcess
 {
     private readonly Process _process;
     private readonly SafeFileHandle _job;
-    private readonly AnonymousPipeServerStream _input;
-    private readonly AnonymousPipeServerStream _output;
-    private readonly AnonymousPipeServerStream _error;
+    private readonly FileStream _input;
+    private readonly FileStream _output;
+    private readonly FileStream _error;
     private int _disposed;
 
     private WindowsProviderProcess(
         Process process,
         SafeFileHandle job,
-        AnonymousPipeServerStream input,
-        AnonymousPipeServerStream output,
-        AnonymousPipeServerStream error
+        FileStream input,
+        FileStream output,
+        FileStream error
     )
     {
         _process = process;
@@ -62,25 +61,22 @@ internal sealed class WindowsProviderProcess : IProviderProcess
             job.Dispose();
             throw new Win32Exception(Marshal.GetLastPInvokeError());
         }
-        AnonymousPipeServerStream? input = null;
-        AnonymousPipeServerStream? output = null;
-        AnonymousPipeServerStream? error = null;
         try
         {
             // JOBOBJECT_EXTENDED_LIMIT_INFORMATION is 144 bytes on all supported 64-bit Windows RIDs.
             using var limits = new NativeMemory(144);
             Marshal.WriteInt32(limits.Pointer, 16, 0x2000 | (allowDetachedChildren ? 0x800 : 0)); // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
             Check(Native.SetInformationJobObject(job, 9, limits.Pointer, 144));
-            input = new(PipeDirection.Out, HandleInheritability.Inheritable);
-            output = new(PipeDirection.In, HandleInheritability.Inheritable);
-            error = new(PipeDirection.In, HandleInheritability.Inheritable);
+            using var input = new ChildPipe(FileAccess.Write);
+            using var output = new ChildPipe(FileAccess.Read);
+            using var error = new ChildPipe(FileAccess.Read);
             using var handles = new NativeMemory(IntPtr.Size * 3);
             Marshal.Copy(
                 new[]
                 {
-                    input.ClientSafePipeHandle.DangerousGetHandle(),
-                    output.ClientSafePipeHandle.DangerousGetHandle(),
-                    error.ClientSafePipeHandle.DangerousGetHandle(),
+                    input.Child.DangerousGetHandle(),
+                    output.Child.DangerousGetHandle(),
+                    error.Child.DangerousGetHandle(),
                 },
                 0,
                 handles.Pointer,
@@ -123,9 +119,9 @@ internal sealed class WindowsProviderProcess : IProviderProcess
                     {
                         Size = Marshal.SizeOf<StartupInfoEx>(),
                         Flags = 0x100,
-                        Input = input.ClientSafePipeHandle.DangerousGetHandle(),
-                        Output = output.ClientSafePipeHandle.DangerousGetHandle(),
-                        Error = error.ClientSafePipeHandle.DangerousGetHandle(),
+                        Input = input.Child.DangerousGetHandle(),
+                        Output = output.Child.DangerousGetHandle(),
+                        Error = error.Child.DangerousGetHandle(),
                     },
                     Attributes = attributes.Pointer,
                 };
@@ -160,10 +156,7 @@ internal sealed class WindowsProviderProcess : IProviderProcess
                 try
                 {
                     _ = process.SafeHandle; // Capture a handle before releasing CreateProcess's handle.
-                    input.DisposeLocalCopyOfClientHandle();
-                    output.DisposeLocalCopyOfClientHandle();
-                    error.DisposeLocalCopyOfClientHandle();
-                    return new(process, job, input, output, error);
+                    return new(process, job, input.TakeStream(), output.TakeStream(), error.TakeStream());
                 }
                 catch
                 {
@@ -179,9 +172,6 @@ internal sealed class WindowsProviderProcess : IProviderProcess
         catch
         {
             job.Dispose();
-            input?.Dispose();
-            output?.Dispose();
-            error?.Dispose();
             throw;
         }
     }
@@ -265,6 +255,55 @@ internal sealed class WindowsProviderProcess : IProviderProcess
                 _error.Dispose();
                 _process.Dispose();
             }
+        }
+    }
+
+    /// <summary>
+    /// One redirected standard stream. Harness's end is overlapped: a read that waits for an idle server, or a write
+    /// that waits for a busy one, holds no thread. Without that every running server takes two pool threads, and a few
+    /// servers on a small machine stop everything else in the process. The child's end is an ordinary synchronous
+    /// handle, as programs expect, and the only one that can be inherited.
+    /// </summary>
+    private sealed class ChildPipe : IDisposable
+    {
+        private readonly FileAccess _access;
+        private readonly SafeFileHandle _child;
+        private SafeFileHandle? _own;
+
+        internal ChildPipe(FileAccess access)
+        {
+            _access = access;
+            if (access is FileAccess.Read)
+            {
+                SafeFileHandle.CreateAnonymousPipe(out _own, out _child, asyncRead: true, asyncWrite: false);
+            }
+            else
+            {
+                SafeFileHandle.CreateAnonymousPipe(out _child, out _own, asyncRead: false, asyncWrite: true);
+            }
+
+            if (!Native.SetHandleInformation(Child, 1, 1)) // HANDLE_FLAG_INHERIT
+            {
+                var error = Marshal.GetLastPInvokeError();
+                Dispose();
+                throw new Win32Exception(error);
+            }
+        }
+
+        internal SafeFileHandle Child => _child;
+
+        internal FileStream TakeStream()
+        {
+            var stream = new FileStream(_own!, _access, bufferSize: 0, isAsync: true);
+            _own = null;
+            return stream;
+        }
+
+        /// <summary>Closes the child's end, whose own copy then is the last, and harness's end unless it was taken.</summary>
+        public void Dispose()
+        {
+            _child.Dispose();
+            _own?.Dispose();
         }
     }
 
