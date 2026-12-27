@@ -1,0 +1,5 @@
+# CSharpier reads this file instead of .editorconfig, so the width and the indent are repeated from there.
+# Line endings are left to git, which stores LF and checks out CRLF on Windows only.
+endOfLine: auto
+printWidth: 120
+indentSize: 4
