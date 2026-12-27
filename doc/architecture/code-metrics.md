@@ -24,7 +24,7 @@ measured after a sync:
   limit and takes the findings again when it is done. Until then files keep
   their lexical count.
 - **Batches and time:** ten files go in one call, with `filePaths` and
-  `limit = 1000`. Version 5.5.0 has no paging, so an answer of 1000 items is
+  `limit = 1000`. Version 5.6.0 has no paging, so an answer of 1000 items is
   split in half and asked again. `timeout_ms` (default 120 s) only bounds a
   sync of a program that cannot start the measurer (harness as a library): it
   measures by itself, from a running server only.

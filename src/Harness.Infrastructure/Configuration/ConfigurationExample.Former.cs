@@ -69,6 +69,7 @@ public static partial class ConfigurationExample
         ("providers.roslyn-backed-mcp", new("command", "\"roslynmcp\"", "dotnet tool install -g Darylmcd.RoslynMcp")),
         ("providers.roslyn-backed-mcp", new("args", "[\"Darylmcd.RoslynMcp@5.3.0\", \"--yes\"]")),
         ("providers.roslyn-backed-mcp", new("args", "[\"Darylmcd.RoslynMcp@5.4.1\", \"--yes\"]")),
+        ("providers.roslyn-backed-mcp", new("args", "[\"Darylmcd.RoslynMcp@5.5.0\", \"--yes\"]")),
         ("providers.nuget", new("", "", "package_api for C# packages")),
         ("providers.<name>", new("type", "\"mcp\"", "mcp, or harness for a built-in one")),
         ("providers.<name>", new("languages", "[\"csharp\"]", "answer for these languages only")),

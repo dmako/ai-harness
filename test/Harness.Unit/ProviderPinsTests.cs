@@ -18,12 +18,13 @@ public sealed class ProviderPinsTests
     [Fact]
     public void HarnessPinsThePacksVersionAndNoLongerTheNugetServer()
     {
-        RoslynDefault.Should().Be("5.5.0");
+        RoslynDefault.Should().Be("5.6.0");
         ProviderPins.DefaultOf("DimonSmart.NugetMcpServer").Should().BeEmpty("the built-in NuGet provider replaced it");
         ProviderPins.DefaultOf("Some.Other").Should().BeEmpty();
         ProviderPins.IsHarnessDefault("Darylmcd.RoslynMcp", "5.3.0").Should().BeTrue("5.3.0 was the pack's version");
-        ProviderPins.IsHarnessDefault("darylmcd.roslynmcp", "5.5.0").Should().BeTrue();
+        ProviderPins.IsHarnessDefault("darylmcd.roslynmcp", "5.6.0").Should().BeTrue();
         ProviderPins.IsHarnessDefault("Darylmcd.RoslynMcp", "5.4.1").Should().BeTrue("5.4.1 was the pack's version");
+        ProviderPins.IsHarnessDefault("Darylmcd.RoslynMcp", "5.5.0").Should().BeTrue("5.5.0 was the pack's version");
         ProviderPins.IsHarnessDefault("Darylmcd.RoslynMcp", "5.2.0").Should().BeFalse();
     }
 
@@ -113,6 +114,24 @@ public sealed class ProviderPinsTests
             );
         ProviderPins.Update(update.Text).Changed.Should().BeFalse("a second run has nothing to move");
         ProviderPins.Update("not [ toml").Moved.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("5.3.0", true)]
+    [InlineData("5.4.1", true)]
+    [InlineData("5.5.0", true)]
+    [InlineData("5.5.1", false)]
+    [InlineData("5.2.0", false)]
+    public void OnlyAVersionAnEarlierHarnessPinnedMovesToThePacks(string version, bool moves)
+    {
+        var text =
+            $"[providers.roslyn-backed-mcp]\ncommand = \"dnx\"\nargs = [\"Darylmcd.RoslynMcp@{version}\", \"--yes\"]\n";
+
+        var update = ProviderPins.Update(text);
+
+        update.Changed.Should().Be(moves);
+        update.Text.Should().Be(moves ? text.Replace(version, RoslynDefault, StringComparison.Ordinal) : text);
+        update.Kept.Select(pin => pin.Version).Should().BeEquivalentTo(moves ? Array.Empty<string>() : [version]);
     }
 
     [Fact]
@@ -252,7 +271,7 @@ public sealed class ProviderPinsTests
     public void TheUpdateSummarySaysWhichProvidersMovedAndWhichWereKept()
     {
         var json = """
-            {"machine":{"items":[{"kind":"provider","target":"config.toml","state":"updated","detail":"[providers.roslyn-backed-mcp] Darylmcd.RoslynMcp 5.4.1 to 5.5.0"}]},
+            {"machine":{"items":[{"kind":"provider","target":"config.toml","state":"updated","detail":"[providers.roslyn-backed-mcp] Darylmcd.RoslynMcp 5.5.0 to 5.6.0"}]},
              "projects":[{"items":[{"kind":"provider","target":"repo/.harness/config.toml","state":"kept","detail":"[providers.r] pins Darylmcd.RoslynMcp 5.2.0, chosen by you"}]}]}
             """;
 
@@ -260,7 +279,7 @@ public sealed class ProviderPinsTests
             .Cli.UpdateCommand.ProviderLines(json)
             .Should()
             .Equal(
-                "Provider moved: config.toml: [providers.roslyn-backed-mcp] Darylmcd.RoslynMcp 5.4.1 to 5.5.0",
+                "Provider moved: config.toml: [providers.roslyn-backed-mcp] Darylmcd.RoslynMcp 5.5.0 to 5.6.0",
                 "Provider kept: repo/.harness/config.toml: [providers.r] pins Darylmcd.RoslynMcp 5.2.0, chosen by you"
             );
         Harness

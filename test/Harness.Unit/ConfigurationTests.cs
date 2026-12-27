@@ -256,7 +256,7 @@ public sealed class ConfigurationTests
         using var directory = new ConfigurationDirectory();
         File.WriteAllText(directory.Project, "[providers.roslyn-backed-mcp]\n");
         var pack = ConfigurationLoader.LoadFiles("", directory.Project).Value.Providers["roslyn-backed-mcp"];
-        (pack.Command, pack.Args).Should().BeEquivalentTo(("dnx", new[] { "Darylmcd.RoslynMcp@5.5.0", "--yes" }));
+        (pack.Command, pack.Args).Should().BeEquivalentTo(("dnx", new[] { "Darylmcd.RoslynMcp@5.6.0", "--yes" }));
 
         File.WriteAllText(directory.Project, "[providers.roslyn-backed-mcp]\ncommand = \"roslynmcp\"\n");
         var installed = ConfigurationLoader.LoadFiles("", directory.Project).Value.Providers["roslyn-backed-mcp"];

@@ -9,15 +9,14 @@ namespace Harness.Unit.Providers;
 /// <summary>
 /// The roslyn-backed-mcp pack against the protocol of the Roslyn-Backed-MCP version it pins: every tool it calls and
 /// every argument it sends are in that version's tools/list, and every answer field it reads is one that version
-/// answers with. Taken from Darylmcd.RoslynMcp 5.5.0 (tools/list, and answers to workspace_load, find_references,
-/// callers_callees, get_complexity_metrics, find_unused_symbols and find_type_mutations on this repository); when the pack moves to another
-/// version, take them again from it.
+/// answers with. Taken from Darylmcd.RoslynMcp 5.6.0 (tools/list, and an answer of each of the ten tools on this
+/// repository); when the pack moves to another version, take them again from it.
 /// </summary>
 public sealed class RoslynMcpContractTests
 {
-    private const string Pinned = "5.5.0";
+    private const string Pinned = "5.6.0";
 
-    /// <summary>Each tool's input properties (tools/list) and the answer fields seen from it, by version 5.5.0.</summary>
+    /// <summary>Each tool's input properties (tools/list) and the answer fields seen from it, by version 5.6.0.</summary>
     private const string Surface = """
         {
           "workspace_load": {
@@ -257,7 +256,7 @@ public sealed class RoslynMcpContractTests
             .GetInt32()
             .Should()
             .Be(complexity.Limit, "a full answer is split at the limit it asks");
-        complexity.Limit.Should().Be(1000, "5.5.0 (as 5.4.1) refuses a limit above 1000 and has no paging");
+        complexity.Limit.Should().Be(1000, "5.6.0 (as 5.4.1 and 5.5.0) refuses a limit above 1000 and has no paging");
         complexity.Files.Should().Be("filePaths");
         complexity.Batch.Should().BeInRange(1, 40);
         Answers(complexity.Tool)
@@ -285,7 +284,7 @@ public sealed class RoslynMcpContractTests
         mutations.Args["workspaceId"].GetString().Should().Be("{load}");
         mutations.Args["filePath"].GetString().Should().Be("{file}");
         mutations.Args["line"].GetString().Should().Be("{line}");
-        mutations.Args["column"].GetString().Should().Be("{column}", "5.5.0 finds the type by its name token");
+        mutations.Args["column"].GetString().Should().Be("{column}", "5.6.0 finds the type by its name token");
         mutations.Args["limit"].GetInt32().Should().BePositive();
         mutations.Batch.Should().BeInRange(1, 8);
         Answers(mutations.Tool)

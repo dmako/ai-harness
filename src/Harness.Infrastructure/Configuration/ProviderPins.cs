@@ -55,7 +55,7 @@ public static partial class ProviderPins
     /// </summary>
     private static readonly Dictionary<string, string[]> Earlier = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["Darylmcd.RoslynMcp"] = ["5.3.0", "5.4.1"],
+        ["Darylmcd.RoslynMcp"] = ["5.3.0", "5.4.1", "5.5.0"],
     };
 
     [GeneratedRegex(

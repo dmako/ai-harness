@@ -114,7 +114,7 @@ public sealed class ConfigurationExampleTests
             [providers.roslyn-backed-mcp]
             command = "dnx"
             args = [
-              "Darylmcd.RoslynMcp@5.5.0",
+              "Darylmcd.RoslynMcp@5.6.0",
               "--yes",
               "--source",
               "https://api.nuget.org/v3/index.json",
@@ -145,7 +145,7 @@ public sealed class ConfigurationExampleTests
         text.Should().Contain("busy_timeout_ms = 10000   # mine, kept\n# db_path = \".harness/harness.db\"");
         text.Should()
             .Contain(
-                "args = [\n  \"Darylmcd.RoslynMcp@5.5.0\",\n  \"--yes\",\n  \"--source\",\n  \"https://api.nuget.org/v3/index.json\",\n]\n"
+                "args = [\n  \"Darylmcd.RoslynMcp@5.6.0\",\n  \"--yes\",\n  \"--source\",\n  \"https://api.nuget.org/v3/index.json\",\n]\n"
             );
         text.Should().NotContain("retired_option").And.NotContain("old_example").And.NotContain("stale");
         text.Should().NotContain("obsolete").And.NotContain("x = 1").And.NotContain("# y = 2");

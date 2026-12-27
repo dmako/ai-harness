@@ -160,7 +160,7 @@ command = "/path/to/ripwire"
 
 [providers.roslyn-backed-mcp]      # compiler-exact C# callers, references, impact, dead code
 command = "dnx"
-args = ["Darylmcd.RoslynMcp@5.5.0", "--yes"]
+args = ["Darylmcd.RoslynMcp@5.6.0", "--yes"]
 
 [providers.nuget]                  # built-in package_api for C# packages
 enabled = true
@@ -218,7 +218,7 @@ and generated Dart files (`*.g.dart`, `*.freezed.dart`, `*.config.dart`,
   sync: the sync then takes part in that run or waits for it, asks again when
   files changed during the run, and after 30 s leaves the refresh *pending*
   for the next sync.
-- **roslyn-backed-mcp** starts `dnx Darylmcd.RoslynMcp@5.5.0 --yes`
+- **roslyn-backed-mcp** starts `dnx Darylmcd.RoslynMcp@5.6.0 --yes`
   (the .NET 10 SDK is the only prerequisite; the first start downloads the
   package, from the feeds of the project's NuGet configuration). To use a globally installed tool instead
   (`dotnet tool install -g Darylmcd.RoslynMcp`), set `command = "roslynmcp"`:
@@ -293,7 +293,7 @@ and generated Dart files (`*.g.dart`, `*.freezed.dart`, `*.config.dart`,
 
 ### Roslyn-Backed-MCP settings
 
-The server (Darylmcd.RoslynMcp 5.5.0) reads these `ROSLYNMCP_*` variables from
+The server (Darylmcd.RoslynMcp 5.6.0) reads these `ROSLYNMCP_*` variables from
 the provider's `env`; an unset one keeps the server's default. The pack sets
 the first, raises the request timeout to `timeout_ms` (a large solution loads
 longer than 120 s) and the rate limit above what one impact search asks.
@@ -600,13 +600,13 @@ for the failed calls to leave the 24 hour window.
 ### Provider versions
 
 A provider started with `dnx` names its package and version in `args`
-(`Darylmcd.RoslynMcp@5.5.0`). A table without `args` takes the pack's, so it
+(`Darylmcd.RoslynMcp@5.6.0`). A table without `args` takes the pack's, so it
 moves with harness. A table that sets them keeps that version until it is
 changed:
 
 - **harness update and harness migrate** move a version that an earlier
-  harness pinned itself (roslyn-backed-mcp 5.3.0, as `harness init` and this
-  page once suggested) to the current one, in the global and every project's
+  harness pinned itself (roslyn-backed-mcp 5.3.0, 5.4.1 or 5.5.0, as `harness init` and
+  this page once suggested) to the current one, in the global and every project's
   `config.toml`, line by line. A version you chose is kept and reported
   (*kept*: harness's version is newer). `harness migrate --providers` does only
   this; `--dry-run` shows it.
