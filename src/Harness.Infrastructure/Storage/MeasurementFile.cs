@@ -23,12 +23,13 @@ internal sealed class MeasurementFile<T>(string directory, string name)
         }
     }
 
-    internal void Save(T measurement)
+    /// <inheritdoc cref="StorageFiles.Replace"/>
+    internal void Save(T measurement, Action? wait = null)
     {
         StorageFiles.CreateDirectory(directory);
         var temporary = FilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         File.WriteAllText(temporary, HarnessJson.Serialize(measurement));
-        StorageFiles.Replace(temporary, FilePath);
+        StorageFiles.Replace(temporary, FilePath, wait);
         StorageFiles.OwnerOnly(FilePath);
     }
 }
