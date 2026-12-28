@@ -10,7 +10,6 @@ using Xunit;
 namespace Harness.Integration.Providers;
 
 /// <summary>A pack's env, its load step and a walk (code.impact), against the fake MCP worker.</summary>
-[Collection("Provider processes")]
 public sealed class McpLoadAndWalkTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -22,7 +21,7 @@ public sealed class McpLoadAndWalkTests
             {
                 Command = "dotnet",
                 Args = [ProviderFixture.Worker, "normal", fixture.Root],
-                TimeoutMs = 10000,
+                TimeoutMs = ProviderFixture.HangGuardMs,
             },
             fixture.Root,
             new ProviderProcessFactory(),
@@ -43,6 +42,8 @@ public sealed class McpLoadAndWalkTests
     public async Task ThePackAnswersReferencesCallersAndImpactInTheWorkspaceItLoaded()
     {
         using var fixture = new ProviderFixture();
+        // a short or unknown name is searched among the solution's symbols: none here
+        fixture.Write("symbol_search.json", """{"symbols":[],"hasMore":false}""");
         fixture.Write("App.slnx", "<Solution />");
         fixture.Write("workspace_load.json", """{"workspaceId":"ws-1","projectCount":3}""");
         var handler = Path.Combine(fixture.Root, "src", "Web", "Handler.cs");
@@ -207,6 +208,8 @@ public sealed class McpLoadAndWalkTests
     public async Task AnOverloadedNameIsAskedOnceForEachOverloadByItsHandle()
     {
         using var fixture = new ProviderFixture();
+        // a short or unknown name is searched among the solution's symbols: none here
+        fixture.Write("symbol_search.json", """{"symbols":[],"hasMore":false}""");
         fixture.Write("App.slnx", "<Solution />");
         fixture.Write("workspace_load.json", """{"workspaceId":"ws-1"}""");
         var service = Path.Combine(fixture.Root, "src", "Service.cs");
@@ -356,7 +359,7 @@ public sealed class McpLoadAndWalkTests
                 {
                     Command = "dotnet",
                     Args = [ProviderFixture.Worker, "normal", fixture.Root],
-                    TimeoutMs = 10000,
+                    TimeoutMs = ProviderFixture.HangGuardMs,
                 },
                 fixture.Root,
                 new ProviderProcessFactory(),

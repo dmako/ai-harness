@@ -15,7 +15,6 @@ namespace Harness.Integration.Web;
 /// It reuses the published bundle (HARNESS_UI_TEST_BUNDLE, else artifacts/ui/wwwroot) and the browser of
 /// HARNESS_UI_BROWSER, and is skipped, saying why, when either is missing.
 /// </summary>
-[Collection("Provider processes")]
 public sealed class UiBrowserSmokeTests(SharedBrowser browser)
 {
     /// <summary>Collects what the page reports as wrong: console errors, uncaught errors, refused content.</summary>

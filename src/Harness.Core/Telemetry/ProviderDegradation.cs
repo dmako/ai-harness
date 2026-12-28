@@ -1,9 +1,12 @@
 namespace Harness.Core.Telemetry;
 
-/// <summary>One recorded provider call as the degraded check sees it; a timeout counts as a failure (TASK-0267).</summary>
-public sealed record ProviderCallSample(string At, string? Error, bool Timeout)
+/// <summary>
+/// One recorded provider call as the degraded check sees it; a timeout counts as a failure (TASK-0267), a question
+/// harness did not ask (<see cref="ProviderCallResults.Skipped"/>) as no call at all.
+/// </summary>
+public sealed record ProviderCallSample(string At, string? Error, bool Timeout, bool Skipped = false)
 {
-    public bool Failed => Timeout || !string.IsNullOrEmpty(Error);
+    public bool Failed => !Skipped && (Timeout || !string.IsNullOrEmpty(Error));
 }
 
 /// <summary>A provider whose recent calls mostly fail: the dominant error, how often it came and when it last did.</summary>
@@ -27,12 +30,14 @@ public sealed record ProviderDegradation(int Calls, int Failures, string Error, 
         $"{Failures} of {Calls} calls in the last {WindowHours} h failed; most often: {Error} ({ErrorCount}x, last {LastAt})";
 
     /// <summary>
-    /// The verdict for a provider's calls in the window, <paramref name="latestFirst"/> (newest call first): null when
-    /// there are too few calls to judge, failures are at most the share, or the latest calls succeeded.
+    /// The verdict for a provider's calls in the window, <paramref name="samples"/> (newest call first): null when
+    /// there are too few calls to judge, failures are at most the share, or the latest calls succeeded. Skipped ones
+    /// are left out before anything is counted.
     /// </summary>
-    public static ProviderDegradation? Assess(IReadOnlyList<ProviderCallSample> latestFirst)
+    public static ProviderDegradation? Assess(IReadOnlyList<ProviderCallSample> samples)
     {
-        ArgumentNullException.ThrowIfNull(latestFirst);
+        ArgumentNullException.ThrowIfNull(samples);
+        var latestFirst = samples.Where(call => !call.Skipped).ToList();
         if (latestFirst.Count < MinimumCalls || latestFirst.Take(RecoveryCalls).All(call => !call.Failed))
         {
             return null;

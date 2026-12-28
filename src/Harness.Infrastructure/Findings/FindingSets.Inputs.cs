@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Harness.Core.Memory;
+using Harness.Infrastructure.Architecture.DeadCode;
 using Harness.Infrastructure.Architecture.Metrics;
 using Harness.Infrastructure.Architecture.Mutations;
 using Harness.Infrastructure.Configuration;
@@ -28,7 +29,7 @@ public sealed partial class FindingSets
     /// and project configuration (thresholds, rules, providers); this repository's and its workspace members' HEAD
     /// and changed or untracked paths with size and modification time (members' builds decide which published code
     /// is unused); the file hashes sync recorded; when the NuGet package cache last changed; the constraints,
-    /// decisions and conventions of the project, its workspaces and the user (boundary rules and knowledge drift); the exact C# complexity (TASK-0245) and side effects (TASK-0283); and the
+    /// decisions and conventions of the project, its workspaces and the user (boundary rules and knowledge drift); the exact C# complexity (TASK-0245), side effects (TASK-0283) and unused symbols (TASK-0322); and the
     /// configured providers' executables. Providers are not asked: their answers change only with their index,
     /// which a sync refreshes after a change (a refreshing sync never keeps the findings), their configuration or
     /// their executable. Null when an input cannot be read: the findings are then computed.
@@ -101,7 +102,7 @@ public sealed partial class FindingSets
     }
 
     /// <summary>
-    /// The exact complexity and the side effects the findings are made from. False while files of either still wait: a
+    /// The exact complexity, side effects and unused symbols the findings are made from. False while any still waits: a
     /// later sync finds more, so the findings are computed again, and the sync notes that files wait. With no
     /// measurement (no provider measures C# here) there is nothing to add.
     /// </summary>
@@ -134,6 +135,19 @@ public sealed partial class FindingSets
             }
 
             text.Append("side effects ").Append(asked.Source).Append(' ').Append(asked.MeasuredAt).Append('\n');
+        }
+
+        if (DeadCodeStore.For(globalConfigurationPath, projectId).Load() is { } read)
+        {
+            if (InBackground && read.Waiting is not null)
+            {
+                return false;
+            }
+
+            foreach (var reading in read.Readings)
+            {
+                text.Append("dead code ").Append(reading.Provider).Append(' ').Append(reading.ReadAt).Append('\n');
+            }
         }
 
         return true;

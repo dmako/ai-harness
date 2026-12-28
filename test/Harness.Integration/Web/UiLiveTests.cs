@@ -8,7 +8,6 @@ using Xunit;
 
 namespace Harness.Integration.Web;
 
-[Collection("Provider processes")]
 public sealed class UiLiveTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -46,7 +45,9 @@ public sealed class UiLiveTests
         using var again = await server.Client.GetAsync("/api/events", HttpCompletionOption.ResponseHeadersRead, Token);
         using var againReader = new StreamReader(await again.Content.ReadAsStreamAsync(Token));
         (await FrameAsync(againReader)).Should().Contain("retry: 3000");
-        (await UiTests.ReadAsync(server.Client, "/api/projects"))["projects"]![0]!["name"]!
+        (await UiTests.ProjectsAsync(server.Client, one => (string?)one["name"] is "changed-outside-server"))[
+            "projects"
+        ]![0]!["name"]!
             .GetValue<string>()
             .Should()
             .Be("changed-outside-server");

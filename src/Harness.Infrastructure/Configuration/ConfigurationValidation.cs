@@ -272,12 +272,25 @@ internal static class ConfigurationValidation
                     && !string.IsNullOrWhiteSpace(resolve.Value),
                 $"{key}.resolve: tool, match and value are required"
             );
+            Require(
+                resolve.IndexNames is "" or ResolveMapping.NamedByRoot,
+                $"{key}.resolve.index_names must be \"{ResolveMapping.NamedByRoot}\" or left out"
+            );
+            Require(
+                resolve.Check is null
+                    || !string.IsNullOrWhiteSpace(resolve.Check.Tool)
+                        && !string.IsNullOrWhiteSpace(resolve.Check.Match),
+                $"{key}.resolve.check: tool and match are required"
+            );
+            CheckRegex(resolve.Unknown, $"{key}.resolve.unknown");
         }
 
         if (provider.Refresh is { } refresh)
         {
             Require(!string.IsNullOrWhiteSpace(refresh.Tool), $"{key}.refresh.tool is required");
             CheckRegex(refresh.Skip, $"{key}.refresh.skip");
+            CheckRegex(refresh.Busy, $"{key}.refresh.busy");
+            CheckRegex(refresh.Retry, $"{key}.refresh.retry");
         }
 
         Require(
@@ -295,6 +308,7 @@ internal static class ConfigurationValidation
             CheckArguments(load.Args, $"{key}.load.args");
         }
 
+        ValidateSymbols(key + ".symbols", provider.Symbols);
         Require(
             provider.IdleMinutes is >= 0 and <= 10080 && provider.MemoryMb >= 0,
             $"{key}: idle_minutes must be between 0 and 10080 (a week) and memory_mb not negative"
@@ -307,6 +321,25 @@ internal static class ConfigurationValidation
         {
             ValidateMapping($"{key}.capabilities.{capability}", capability, mapping, provider.Capabilities);
         }
+    }
+
+    private static void ValidateSymbols(string key, SymbolsMapping? symbols)
+    {
+        if (symbols is null)
+        {
+            return;
+        }
+
+        Require(
+            !string.IsNullOrWhiteSpace(symbols.Tool)
+                && symbols.Items.Length > 0
+                && symbols.Qualified.Length > 0
+                && symbols.Value.Length > 0,
+            $"{key} needs tool, items, qualified and value"
+        );
+        Require(symbols.More.Length > 0 == symbols.Page.Length > 0, $"{key}.more and page go together");
+        CheckArguments(symbols.Args, $"{key}.args");
+        CheckArguments(symbols.KnownArgs, $"{key}.known_args");
     }
 
     private static void ValidateMapping(

@@ -37,7 +37,8 @@ internal sealed class SyncProviders : IMeasuringProviders
             observations: new ProviderObservations(
                 ProviderObservations.DirectoryFor(lifecycle.GlobalConfigurationPath)
             ),
-            workspaces: new ProviderWorkspaces(ProviderWorkspaces.DirectoryFor(lifecycle.GlobalConfigurationPath))
+            workspaces: new ProviderWorkspaces(ProviderWorkspaces.DirectoryFor(lifecycle.GlobalConfigurationPath)),
+            projectNames: new ProjectNameMemo(ProjectNameMemo.DirectoryFor(lifecycle.GlobalConfigurationPath))
         );
         Registry.SetObserver(
             (answer, request) =>

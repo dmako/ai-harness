@@ -73,7 +73,7 @@ public sealed class UnicodeHashMigrationTests
 
             using (var database = HarnessDatabase.Open(path, cancellationToken: Token))
             {
-                database.SchemaVersion().Should().Be(30);
+                database.SchemaVersion().Should().Be(31);
                 using var connection = database.OpenConnection();
                 Hash(connection, "memories", capital).Should().Be(MemoryText.Hash(Small));
                 Hash(connection, "memories", shared).Should().Be(MemoryText.Hash(Small));
@@ -145,7 +145,7 @@ public sealed class UnicodeHashMigrationTests
 
             using (var database = HarnessDatabase.Open(path, cancellationToken: Token))
             {
-                database.SchemaVersion().Should().Be(30);
+                database.SchemaVersion().Should().Be(31);
                 using var connection = database.OpenConnection();
                 Hash(connection, "memories", capital).Should().Be(Legacy(Capital));
                 Hash(connection, "memories", small).Should().Be(MemoryText.Hash(Small));

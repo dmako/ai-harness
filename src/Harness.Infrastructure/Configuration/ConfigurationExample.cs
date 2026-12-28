@@ -152,7 +152,7 @@ public static partial class ConfigurationExample
         new(
             "providers.roslyn-backed-mcp",
             "compiler-exact C# callers, references, impact",
-            [new("command", "\"dnx\""), new("args", "[\"Darylmcd.RoslynMcp@5.5.0\", \"--yes\"]")]
+            [new("command", "\"dnx\""), new("args", "[\"Darylmcd.RoslynMcp@5.6.0\", \"--yes\"]")]
         ),
         new(
             "providers.nuget",
@@ -228,6 +228,24 @@ public static partial class ConfigurationExample
             ]
         ),
         new(
+            "providers.<name>.symbols",
+            "finds the symbols a short name (Member, Type.Member) stands for; capabilities with overloads ask each",
+            [
+                new("known", "\"callers_callees\"", "a quick call that knows full names only; asked first"),
+                new("known_args", "{ metadataName = \"{query}\", callersLimit = 1 }"),
+                new("tool", "\"symbol_search\""),
+                new("args", "{ query = \"{query}\", limit = 50 }"),
+                new("items", "\"symbols\""),
+                new("qualified", "\"fullyQualifiedName\""),
+                new("name", "\"name\""),
+                new("kind", "\"kind\""),
+                new("path", "\"filePath\"", "symbols in the solution's files are preferred"),
+                new("value", "\"symbolHandle\"", "goes to the overloads' arg"),
+                new("more", "\"hasMore\"", "a paged answer: true when more follow"),
+                new("page", "\"offset\"", "... and the argument that gets the next page's offset"),
+            ]
+        ),
+        new(
             "providers.<name>.load",
             "called once per server process; later calls use its value as {load}",
             [
@@ -244,7 +262,10 @@ public static partial class ConfigurationExample
             [
                 new("tool", "\"index\""),
                 new("args", "{ path = \"{root}\" }"),
+                new("worktree_args", "{}", "added in a linked worktree"),
                 new("skip", "''"),
+                new("busy", "''", "the error while another index run is in the way: asked again, then left pending"),
+                new("retry", "''", "the error of a run worth asking again"),
                 new("paths", "[]", "only when a changed file's name matches one (\"*.csproj\"); empty: every sync"),
             ]
         ),
@@ -314,6 +335,21 @@ public static partial class ConfigurationExample
                 new("value", "\"name\""),
                 new("fix", "\"\""),
                 new("index", "[\"$INDEX_DIR\", \"~/.cache/indexes\"]", "where its indexes are; a change asks again"),
+                new(
+                    "index_names",
+                    "\"root\"",
+                    "its files are named after the repositories' paths: only this one's asks"
+                ),
+                new("unknown", "''", "the error about a project that is gone: found again"),
+            ]
+        ),
+        new(
+            "providers.<name>.resolve.check",
+            "remembers the project found; a new process checks it with this call",
+            [
+                new("tool", "\"index_status\""),
+                new("args", "{ project = \"{project}\" }"),
+                new("match", "\"root_path\"", "where its answer says the project's root"),
             ]
         ),
         new(
@@ -398,6 +434,7 @@ public static partial class ConfigurationExample
                 "readiness",
                 "complexity",
                 "mutations",
+                "symbols",
                 "shared",
                 "idle_minutes",
                 "memory_mb",
@@ -417,10 +454,35 @@ public static partial class ConfigurationExample
         ("providers.*.capabilities.*.chain.where", null),
         ("providers.*.capabilities.*.overloads", ["tool", "args", "items", "value", "arg", "next", "page"]),
         ("providers.*.capabilities.*.overloads.args", null),
-        ("providers.*.refresh", ["tool", "args", "skip", "paths"]),
+        ("providers.*.refresh", ["tool", "args", "worktree_args", "skip", "busy", "retry", "paths"]),
         ("providers.*.refresh.args", null),
-        ("providers.*.resolve", ["tool", "args", "items", "match", "value", "fix", "index"]),
+        ("providers.*.refresh.worktree_args", null),
+        (
+            "providers.*.resolve",
+            ["tool", "args", "items", "match", "value", "fix", "index", "index_names", "check", "unknown"]
+        ),
         ("providers.*.resolve.args", null),
+        ("providers.*.resolve.check", ["tool", "args", "match"]),
+        ("providers.*.resolve.check.args", null),
+        (
+            "providers.*.symbols",
+            [
+                "known",
+                "known_args",
+                "tool",
+                "args",
+                "items",
+                "qualified",
+                "name",
+                "kind",
+                "path",
+                "value",
+                "more",
+                "page",
+            ]
+        ),
+        ("providers.*.symbols.known_args", null),
+        ("providers.*.symbols.args", null),
         ("providers.*.load", ["tool", "args", "value", "close", "close_args"]),
         ("providers.*.load.args", null),
         ("providers.*.load.close_args", null),

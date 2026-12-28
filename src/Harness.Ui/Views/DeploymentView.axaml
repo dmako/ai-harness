@@ -243,7 +243,7 @@
       </WrapPanel>
       <WrapPanel Name="LinkedPart" ItemSpacing="8" LineSpacing="4" IsVisible="{Binding HasLinkedOf}">
         <TextBlock Classes="small" Text="{Binding LinkedLine}" TextWrapping="Wrap" VerticalAlignment="Center" />
-        <Button Name="ShowWhole" Classes="ghost small" Content="Show the whole graph" AutomationProperties.Name="Show the whole graph" Command="{Binding ShowWholeCommand}" />
+        <Button Name="ShowWhole" Classes="primary small" Content="Show the whole graph" AutomationProperties.Name="Show the whole graph" Command="{Binding ShowWholeCommand}" />
       </WrapPanel>
       <TextBlock Name="AllHidden" Classes="empty" Text="Nothing to show with this filter: switch a kind on above." IsVisible="{Binding AllHidden}" TextWrapping="Wrap" />
 

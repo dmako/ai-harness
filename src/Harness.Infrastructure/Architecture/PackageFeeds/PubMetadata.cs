@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Harness.Core.Architecture;
+using Harness.Core.Providers;
 
 namespace Harness.Infrastructure.Architecture.PackageFeeds;
 
@@ -44,22 +45,29 @@ public sealed record PubPackage(PubListing Listing, IReadOnlyList<PackageAdvisor
 /// <summary>
 /// Newer versions, retractions, discontinued packages and known vulnerabilities of pub packages from pub.dev
 /// (TASK-0314), with a cache on disk as npm's: an answer is kept 24 h, and a cache-only lookup (sync's findings,
-/// HARNESS_PUB_OFFLINE) uses one up to a week old. Whoever calls it gives only packages that come from pub.dev
+/// HARNESS_PUB_OFFLINE) uses one up to a week old. Check now (TASK-0327) asks again whatever the age; what pub.dev
+/// then does not answer comes from the cache. Whoever calls it gives only packages that come from pub.dev
 /// (<see cref="InventoryLookup"/>, <see cref="RepositoryPackages.WithheldAsync"/>).
 /// </summary>
 public sealed class PubMetadata(
     NpmMetadataCache cache,
     HttpClient? http = null,
     Func<DateTimeOffset>? clock = null,
-    string location = PubRegistry.Location
+    string location = PubRegistry.Location,
+    RegistryCalls? calls = null
 )
 {
     private readonly PubRegistry _registry = new(http ?? PubRegistry.Default, location);
 
     private DateTimeOffset Now => clock?.Invoke() ?? DateTimeOffset.UtcNow;
 
-    public static PubMetadata For(string globalConfigurationPath, HttpClient? http = null) =>
-        new(CacheFor(globalConfigurationPath), http);
+    /// <param name="calls">Counts the requests of a lookup harness makes itself; null for nobody.</param>
+    public static PubMetadata For(
+        string globalConfigurationPath,
+        HttpClient? http = null,
+        RegistryCalls? calls = null,
+        Func<DateTimeOffset>? clock = null
+    ) => new(CacheFor(globalConfigurationPath), http, clock, calls: calls);
 
     /// <summary>
     /// The cache beside the machine's configuration (cache/pub): packages/ (versions and advisories, never pubspecs),
@@ -91,6 +99,7 @@ public sealed class PubMetadata(
             .ToArray();
         PackageSourceProblem? problem = null;
         var unreachable = false;
+        AnswerTimes times = new();
         using var gate = new SemaphoreSlim(6);
         var read = await Task.WhenAll(
                 wanted
@@ -99,10 +108,13 @@ public sealed class PubMetadata(
                     .Select(async name =>
                     {
                         await gate.WaitAsync(token).ConfigureAwait(false);
+                        var from = Volatile.Read(ref unreachable) ? PackageLookupMode.CacheOnly : mode;
                         try
                         {
-                            var from = Volatile.Read(ref unreachable) ? PackageLookupMode.CacheOnly : mode;
-                            return (Name: name, Package: await ReadAsync(name, from, token).ConfigureAwait(false));
+                            return (
+                                Name: name,
+                                Package: await ReadAsync(name, from, token, times).ConfigureAwait(false)
+                            );
                         }
                         catch (PackageSourceException error)
                         {
@@ -113,7 +125,13 @@ public sealed class PubMetadata(
                                 Volatile.Write(ref unreachable, true);
                             }
 
-                            return (Name: name, Package: null);
+                            return (
+                                Name: name,
+                                Package: from is PackageLookupMode.Refresh
+                                    ? await ReadAsync(name, PackageLookupMode.CacheOnly, token, times)
+                                        .ConfigureAwait(false)
+                                    : null
+                            );
                         }
                         finally
                         {
@@ -130,7 +148,10 @@ public sealed class PubMetadata(
                 .ToDictionary(status => status.Key, StringComparer.Ordinal),
             problem is null ? [] : [problem],
             []
-        );
+        )
+        {
+            Checked = times.Oldest,
+        };
     }
 
     /// <summary>A package's versions and advisories; null when pub.dev or a cache-only lookup does not have it.</summary>
@@ -242,12 +263,15 @@ public sealed class PubMetadata(
     private Task<T> Named<T>(Func<Task<T>> read) =>
         PackageSourceException.NamingAsync(read, error => PackageSourceProblem.Pub(location, error));
 
-    private bool Usable(DateTimeOffset fetched, PackageLookupMode mode) =>
-        Now - fetched is var age
-        && age >= TimeSpan.Zero
-        && age < (mode is PackageLookupMode.CacheOnly ? PackageMetadata.KeptAtMost : PackageMetadata.Fresh);
+    private bool Usable(DateTimeOffset fetched, PackageLookupMode mode) => PackageMetadata.Usable(Now, fetched, mode);
 
-    private async Task<PubPackage?> ReadAsync(string name, PackageLookupMode mode, CancellationToken token)
+    /// <param name="times">Gets when the answer was given, if there is one.</param>
+    private async Task<PubPackage?> ReadAsync(
+        string name,
+        PackageLookupMode mode,
+        CancellationToken token,
+        AnswerTimes? times = null
+    )
     {
         var stored = cache.Document(location, "packages", name);
         var cached = stored is { Text.Length: > 0 } document
@@ -256,14 +280,20 @@ public sealed class PubMetadata(
         // an empty document says that pub.dev does not have the package
         if (stored is { } known && Usable(known.Fetched, mode) && (cached is not null || known.Text.Length is 0))
         {
+            times?.Add(known.Fetched);
             return cached;
         }
 
-        return mode is PackageLookupMode.CacheOnly
-            ? null
-            : await NpmMetadata
-                .Shared("pub " + location + " " + cache.Directory + " " + name, () => FetchAsync(name, cached, token))
-                .ConfigureAwait(false);
+        if (mode is PackageLookupMode.CacheOnly)
+        {
+            return null;
+        }
+
+        var package = await NpmMetadata
+            .Shared(cache.Directory, "pub " + location + " " + name, () => FetchAsync(name, cached, token))
+            .ConfigureAwait(false);
+        times?.Add(Now);
+        return package;
     }
 
     /// <summary>
@@ -273,13 +303,26 @@ public sealed class PubMetadata(
     private async Task<PubPackage?> FetchAsync(string name, PubPackage? cached, CancellationToken token)
     {
         PubPackage? package = null;
-        if (await _registry.ListingAsync(name, token).ConfigureAwait(false) is { } listing)
+        var read = await AskAsync(
+                RegistryCalls.Versions,
+                name,
+                () => _registry.ListingAsync(name, token),
+                found => found?.Versions.Count
+            )
+            .ConfigureAwait(false);
+        if (read is { } listing)
         {
             var advisories = listing.AdvisoriesUpdated switch
             {
                 "" => [],
                 var updated when updated == cached?.Listing.AdvisoriesUpdated => cached.Advisories,
-                _ => await _registry.AdvisoriesAsync(name, token).ConfigureAwait(false),
+                _ => await AskAsync(
+                        RegistryCalls.Vulnerabilities,
+                        name,
+                        () => _registry.AdvisoriesAsync(name, token),
+                        found => found.Count
+                    )
+                    .ConfigureAwait(false),
             };
             package = new(listing, advisories);
         }
@@ -287,6 +330,9 @@ public sealed class PubMetadata(
         cache.SaveDocument(location, "packages", name, package is null ? "" : Serialize(package), Now);
         return package;
     }
+
+    private Task<T> AskAsync<T>(string kind, string query, Func<Task<T>> request, Func<T, int?> items) =>
+        RegistryCalls.AskAsync(calls, PackageTools.PubProviderName, kind, query, request, items);
 
     /// <summary>What <paramref name="read"/> makes of a cached document; null when it is damaged.</summary>
     private static T? Parsed<T>(string json, Func<JsonElement, T> read)

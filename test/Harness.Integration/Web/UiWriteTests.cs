@@ -17,7 +17,6 @@ using Xunit;
 
 namespace Harness.Integration.Web;
 
-[Collection("Provider processes")]
 public sealed class UiWriteTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -390,7 +389,7 @@ public sealed class UiWriteTests
         approved["proposals"]![0]!["decided_by"]!.GetValue<string>().Should().Be("external: change board");
         var pending = await UiTests.ReadAsync(server.Client, root + "/task-proposals?status=pending");
         pending["proposals"]!.AsArray().Should().BeEmpty();
-        var live = (await UiTests.ReadAsync(server.Client, "/api/projects"))["projects"]![0]!["live"]!;
+        var live = (await UiTests.ProjectsAsync(server.Client))["projects"]![0]!["live"]!;
         live["pending_task_proposals"]!.GetValue<int>().Should().Be(0);
         live["pending_blueprint_proposals"]!.GetValue<int>().Should().Be(0);
     }
@@ -407,7 +406,7 @@ public sealed class UiWriteTests
         var root = $"/api/projects/{ProjectId(fixture)}";
         var listed = await UiTests.ReadAsync(server.Client, root + "/blueprint-proposals?status=pending");
         listed["proposals"]!.AsArray().Should().HaveCount(2);
-        var projects = await UiTests.ReadAsync(server.Client, "/api/projects");
+        var projects = await UiTests.ProjectsAsync(server.Client);
         projects["projects"]![0]!["live"]!["pending_blueprint_proposals"]!.GetValue<int>().Should().Be(2);
 
         var approved = await PostAsync(
@@ -874,28 +873,28 @@ public sealed class UiWriteTests
             .Should()
             .Equal(("roslyn-backed-mcp", "5.3.0"));
 
-        var updated = await PostAsync(server.Client, "/api/tools/roslyn-backed-mcp/update", """{"version":"5.5.0"}""");
+        var updated = await PostAsync(server.Client, "/api/tools/roslyn-backed-mcp/update", """{"version":"5.6.0"}""");
         updated["result"]!["changed"]!.GetValue<bool>().Should().BeTrue();
         updated["result"]!["message"]!
             .GetValue<string>()
             .Should()
-            .Contain("now starts Darylmcd.RoslynMcp 5.5.0 (was 5.3.0)");
+            .Contain("now starts Darylmcd.RoslynMcp 5.6.0 (was 5.3.0)");
         updated["running"]!.GetValue<int>().Should().Be(0, "no shared server runs in the fixture");
         var text = await File.ReadAllTextAsync(global, Token);
         text.Should()
             .Contain("[providers.roslyn-backed-mcp]      # compiler-exact C#")
-            .And.Contain("args = [\"Darylmcd.RoslynMcp@5.5.0\", \"--yes\"]");
+            .And.Contain("args = [\"Darylmcd.RoslynMcp@5.6.0\", \"--yes\"]");
         updated["tools"]!.AsArray().Single(t => t!["name"]!.GetValue<string>() == "roslyn-backed-mcp")!["version"]!
             .GetValue<string>()
             .Should()
-            .Be("5.5.0");
+            .Be("5.6.0");
 
         var restarted = await PostAsync(server.Client, "/api/tools/roslyn-backed-mcp/restart", "{}");
         restarted["result"]!["message"]!
             .GetValue<string>()
             .Should()
             .StartWith(
-                "No shared server of Roslyn-Backed-MCP is running: the next question starts Darylmcd.RoslynMcp 5.5.0"
+                "No shared server of Roslyn-Backed-MCP is running: the next question starts Darylmcd.RoslynMcp 5.6.0"
             );
 
         using var refused = Request(server.Client, "/api/tools/ripwire/update", """{"version":"1.0.0"}""");
@@ -1077,16 +1076,16 @@ public sealed class UiWriteTests
         var fix = $"/api/projects/{ProjectId(fixture)}/fix";
 
         // never synced: the projects list says why, and Sync now (the fix endpoint's sync) syncs it
-        (await StaleAsync(server)).Should().StartWith("this worktree has never been synced");
+        await StaleAsync(server, "this worktree has never been synced");
         var synced = await PostAsync(server.Client, fix, """{"sync":true}""");
         synced["ok"]!.GetValue<bool>().Should().BeTrue(synced.ToJsonString());
         synced["message"]!.GetValue<string>().Should().Be("harness sync done");
-        (await StaleAsync(server)).Should().BeEmpty();
+        await StaleAsync(server, "");
 
         // stale (HEAD moved): two at once are one sync, and both get its answer
         fixture.Write("c.cs", "c");
         await fixture.CommitAsync("next");
-        (await StaleAsync(server)).Should().StartWith("HEAD moved since the last sync");
+        await StaleAsync(server, "HEAD moved since the last sync");
         var runs = SyncRuns(fixture);
         var both = await Task.WhenAll(
             PostAsync(server.Client, fix, """{"sync":true}"""),
@@ -1094,23 +1093,41 @@ public sealed class UiWriteTests
         );
         both.Select(answer => answer["ok"]!.GetValue<bool>()).Should().Equal(true, true);
         SyncRuns(fixture).Should().Be(runs + 1, "a sync asked for while one runs joins it");
-        (await StaleAsync(server)).Should().BeEmpty();
+        await StaleAsync(server, "");
 
         // a provider's refresh that failed in the last sync, or a last sync that failed, leave it not synced
         fixture.Sql("UPDATE sync_state SET providers_stale=1");
-        (await StaleAsync(server)).Should().StartWith("a provider's index refresh failed in the last sync");
+        await StaleAsync(server, "a provider's index refresh failed in the last sync");
         fixture.Sql("UPDATE sync_state SET providers_stale=0");
         fixture.Sql("UPDATE sync_runs SET status='failed', error='disk full' WHERE id=(SELECT MAX(id) FROM sync_runs)");
-        (await StaleAsync(server))
+        (await StaleAsync(server, "the last sync failed"))
             .Should()
             .Be("the last sync failed: disk full; indexed results may be out of date (run 'harness sync')");
         (await PostAsync(server.Client, fix, """{"sync":true}"""))["ok"]!.GetValue<bool>().Should().BeTrue();
-        (await StaleAsync(server)).Should().BeEmpty();
+        await StaleAsync(server, "");
     }
 
-    private static async Task<string> StaleAsync(UiFixture server) =>
-        (await UiTests.ReadAsync(server.Client, "/api/projects"))["projects"]![0]!["live"]!["stale"]?.GetValue<string>()
-        ?? "";
+    /// <summary>
+    /// Waits until the list says why the project is not synced with <paramref name="expected"/> at the start, or
+    /// nothing when that is empty: a list whose reading takes longer than a second answers what it last saw.
+    /// </summary>
+    private static async Task<string> StaleAsync(UiFixture server, string expected)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        limit.CancelAfter(TimeSpan.FromSeconds(30));
+        while (true)
+        {
+            var live = (await UiTests.ProjectsAsync(server.Client))["projects"]![0]!["live"]!;
+            var stale = (string?)live["stale"] ?? "";
+            if (expected.Length is 0 ? stale.Length is 0 : stale.StartsWith(expected, StringComparison.Ordinal))
+            {
+                return stale;
+            }
+
+            limit.IsCancellationRequested.Should().BeFalse($"the list should say '{expected}', not '{stale}'");
+            await Task.Delay(50, Token);
+        }
+    }
 
     private static long SyncRuns(SyncFixture fixture)
     {

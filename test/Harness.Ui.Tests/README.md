@@ -30,6 +30,7 @@ drawing: no window and no browser. Each test opens a view against `FixtureApi`, 
 | --- | --- |
 | Replace an answer | `Answers[path or template]` |
 | Slow an endpoint | `Delays[...]` |
+| Keep an endpoint waiting while the test looks at the page | `Gates[...]`, a task the test ends |
 | Fail an endpoint | `Failures[...]` |
 | Time an endpoint out | `Timeouts.Add(...)` |
 | Keep answers back until the test says so | `Hold` |
@@ -45,6 +46,12 @@ must exist in the server's answer.
 To capture fresh answers, run that test class with `HARNESS_CAPTURE_UI_FIXTURES` set to a folder. It writes the
 server's answers there as `api/...{id}....json` files, with the fixture project's id replaced by `{id}`. Review them
 and copy what a test needs into `Fixtures/`.
+
+## Running
+
+`python scripts/verify.py --project ui` runs each class in a process of its own, several at a time: Avalonia keeps the
+dispatcher and the application in statics, so a process has one UI thread, and tests in it run one after the other.
+A new class is found by itself. Split a class that takes much longer than the others: it runs on one thread.
 
 ## Two traps
 

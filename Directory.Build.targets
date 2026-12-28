@@ -13,8 +13,9 @@
     <_SarifOutputDirPath Condition=" Exists('$(MSBuildThisFileDirectory)\artifacts\sarif\') ">$(MSBuildThisFileDirectory)\artifacts\sarif\</_SarifOutputDirPath>
     <CodeAnalysisIgnoreGeneratedCode>true</CodeAnalysisIgnoreGeneratedCode>
     <ErrorLog Condition=" '$(DisableSastOnProject)' != 'true' AND '$(ProductionOutput)' == 'true' ">$(_SarifOutputDirPath)$(TargetName).$(TargetFramework).sarif,version=2.1</ErrorLog>
+    <!-- The CA rules come from the pinned Microsoft.CodeAnalysis.NetAnalyzers package below, which brings the rules of
+         AnalysisLevel too. The SDK's own copy of the same analyzers stays off: with both, every CA rule ran twice. -->
     <EnableNETAnalyzers>false</EnableNETAnalyzers>
-    <EnableNETAnalyzers Condition=" '$(DisableSastOnProject)' != 'true' ">true</EnableNETAnalyzers>
     <AnalysisLevel>latest-all</AnalysisLevel>
   </PropertyGroup>
 
@@ -42,6 +43,12 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
     </PackageReference>
 
+  </ItemGroup>
+
+  <!-- What was compiled without the analyzers (scripts/verify.py with no-checks) is compiled again by a build with
+       them: otherwise that build would find it up to date and report no violation. -->
+  <ItemGroup>
+    <CoreCompileCache Include="RunAnalyzers=$(RunAnalyzers)" />
   </ItemGroup>
 
   <Target Name="EmbedBannedSymbolsInBinLog" AfterTargets="CoreCompile">

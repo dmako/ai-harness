@@ -44,6 +44,7 @@ public sealed class ProviderFacadeTests
                     {
                         Bytes = 123,
                         Truncated = true,
+                        Note = "Alpha is A.Alpha",
                         Items =
                         [
                             new()
@@ -72,6 +73,7 @@ public sealed class ProviderFacadeTests
         result.GetProperty("results")[0].TryGetProperty("tool", out _).Should().BeFalse();
         result.GetProperty("errors")[0].GetString().Should().Be("grep: not installed");
         result.GetProperty("truncated").GetBoolean().Should().BeTrue();
+        result.GetProperty("note").GetString().Should().Be("Alpha is A.Alpha");
         result.TryGetProperty("calls", out _).Should().BeFalse();
         var debug = await Call(tools, "search_project", """{"query":"Alpha","limit":2,"debug":true}""");
         debug.GetProperty("calls").GetArrayLength().Should().Be(2);
@@ -794,7 +796,7 @@ public sealed class ProviderFacadeTests
         Directory.Exists(Path.Combine(fixture.Root, ".harness")).Should().BeFalse();
         using (var database = HarnessDatabase.Open(location.DatabasePath, cancellationToken: Token))
         {
-            database.SchemaVersion().Should().Be(30);
+            database.SchemaVersion().Should().Be(31);
         }
 
         await using (var recorder = new ProviderCallRecorder(location.DatabasePath))
@@ -819,10 +821,22 @@ public sealed class ProviderFacadeTests
                 },
                 new(Capabilities.SymbolSearch)
             );
+            // a question harness did not ask is no call: neither an error nor a 0 ms duration (TASK-0324)
+            recorder.Observe(
+                new()
+                {
+                    Provider = "p",
+                    Capability = Capabilities.SymbolSearch,
+                    Error = new ProviderNotIndexedException("not known to p"),
+                },
+                new(Capabilities.SymbolSearch)
+            );
         }
         var stats = await session.ReadProviderStatisticsAsync("p", Token);
         stats["recent_24h"].GetProperty("calls").GetInt32().Should().Be(2);
         stats["recent_24h"].GetProperty("errors").GetInt32().Should().Be(1);
+        stats["recent_24h"].GetProperty("skipped").GetInt32().Should().Be(1);
+        stats["recent_24h"].GetProperty("avg_ms").GetDouble().Should().Be(5);
         stats["recent_24h"].GetProperty("avg_bytes").GetInt32().Should().Be(8);
     }
 

@@ -1566,7 +1566,7 @@ public sealed partial class MachineToolRow(ToolEntry entry) : ObservableObject
 
     public bool HasReleaseFix => ReleaseFix is { Length: > 0 };
 
-    /// <summary>"Darylmcd.RoslynMcp 5.4.1 · 5.5.0 available": the pinned package and version, and a newer one.</summary>
+    /// <summary>"Darylmcd.RoslynMcp 5.5.0 · 5.6.0 available": the pinned package and version, and a newer one.</summary>
     public string PinLine
     {
         get
@@ -1697,7 +1697,7 @@ public sealed partial class MachineToolsSection(UiServices services)
     private ToolVersion? Released(ToolEntry tool) =>
         tool.Package is null ? _versions.GetValueOrDefault(tool.Name) : null;
 
-    /// <summary>Compares the numbers of two versions ("5.5.0" above "5.4.1"); labels are not compared.</summary>
+    /// <summary>Compares the numbers of two versions ("5.6.0" above "5.5.0"); labels are not compared.</summary>
     private static int Compare(string left, string right)
     {
         static long[] Numbers(string text) =>

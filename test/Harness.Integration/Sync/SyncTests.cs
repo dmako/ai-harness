@@ -16,7 +16,6 @@ using Xunit;
 
 namespace Harness.Integration.Sync;
 
-[Collection("Provider processes")]
 public sealed class SyncTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -172,6 +171,30 @@ public sealed class SyncTests
         recovered.Base.Should().Be(first.State.Commit);
         recovered.Files.Changed.Should().Equal("a.cs");
         recovered.Files.Added.Should().Equal("z.cs");
+    }
+
+    [Fact]
+    public async Task APendingRefreshIsNoFailureAndIsAskedAgainByAnOtherwiseEmptySync()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        await fixture.RunAsync();
+        await using var index = new Index { Pending = true };
+        fixture.Write("a.cs", "edited");
+        var options = new SyncOptions { Refreshers = [index] };
+        var pending = await fixture.RunAsync(options);
+        pending.Files!.Providers.Should().Equal(new ProviderOutcome(index.Name, "pending", "busy"));
+        pending.State.ProvidersStale.Should().BeTrue("its index does not cover this commit yet");
+        SyncFreshness.Failure(pending.State, "ok", "").Should().Contain("still pending");
+        using (var db = fixture.Database())
+        {
+            SyncStore.RecentRuns(db, fixture.Worktree)[0].Status.Should().Be("ok");
+        }
+
+        index.Pending = false;
+        var next = await fixture.RunAsync(options);
+        next.Files!.Files.Processed.Should().BeFalse();
+        next.Files.Providers.Single().Status.Should().Be("refreshed");
+        next.State.ProvidersStale.Should().BeFalse();
     }
 
     [Fact]
@@ -506,6 +529,7 @@ public sealed class SyncTests
         public List<RefreshRequest> Requests { get; } = [];
         public Exception? Failure { get; set; }
         public bool Delay { get; set; }
+        public bool Pending { get; set; }
         public TaskCompletionSource? Started { get; init; }
 
         /// <summary>The refresh ends only after this, and after <see cref="Pause"/>.</summary>
@@ -554,7 +578,7 @@ public sealed class SyncTests
                 throw Failure;
             }
 
-            return new(false, "refreshed fixture");
+            return Pending ? new(Detail: "busy", Pending: true) : new(false, "refreshed fixture");
         }
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;

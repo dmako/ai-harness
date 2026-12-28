@@ -20,8 +20,14 @@ public sealed class ProviderInfo
 {
     public required string Name { get; init; }
 
-    /// <summary>harness (provider protocol) or mcp.</summary>
+    /// <summary>harness (provider protocol), builtin (part of harness) or mcp.</summary>
     public required string Type { get; init; }
+
+    /// <summary>A built-in package provider's ecosystem as it is shown: NuGet, npm, pub. They share one card (TASK-0321).</summary>
+    public string? Ecosystem { get; init; }
+
+    /// <summary>The package providers a Packages card stands for; harness ui's own, never in the server's answer.</summary>
+    public IReadOnlyList<ProviderInfo> Members { get; init; } = [];
 
     public string? Command { get; init; }
     public required bool Enabled { get; init; }
@@ -71,7 +77,7 @@ public sealed class ProviderDegraded
 }
 
 /// <summary>
-/// GET …/provider-stats?provider=X&amp;days=N (TASK-0265): a provider's calls over the window by query type (its
+/// GET …/provider-stats?provider=X&amp;days=N (TASK-0265; X,Y,… for several at once): a provider's calls over the window by query type (its
 /// capabilities, and harness:… for the calls harness makes itself) and result, per day, and the recent calls.
 /// </summary>
 public sealed class ProviderStatsAnswer
@@ -79,7 +85,7 @@ public sealed class ProviderStatsAnswer
     public required string Provider { get; init; }
     public required int Days { get; init; }
 
-    /// <summary>Every result in the order to show them: items, truncated, ok, empty, not_found, error, timeout.</summary>
+    /// <summary>Every result in the order to show them: items, truncated, ok, empty, not_found, error, timeout, skipped.</summary>
     public IReadOnlyList<string> Results { get; init; } = [];
 
     public IReadOnlyList<ProviderKindStat> Kinds { get; init; } = [];
@@ -92,11 +98,15 @@ public sealed class ProviderStatsAnswer
 
 public sealed class ProviderKindStat
 {
+    /// <summary>The provider asked; told apart when the statistics are of several.</summary>
+    public string Provider { get; init; } = "";
+
     public required string Kind { get; init; }
 
     /// <summary>A call harness makes itself (harness:…), not an agent's question.</summary>
     public bool Internal { get; init; }
 
+    /// <summary>The calls made: the skipped results are not among them.</summary>
     public int Calls { get; init; }
     public IReadOnlyDictionary<string, int> Results { get; init; } = new Dictionary<string, int>();
     public double AverageItems { get; init; }
@@ -108,10 +118,14 @@ public sealed class ProviderKindStat
     public int Sampled { get; init; }
 
     public string? Last { get; init; }
+
+    /// <summary>Why harness last did not ask (a skipped result), when it did not.</summary>
+    public string? SkipReason { get; init; }
 }
 
 public sealed class ProviderDayStat
 {
+    public string Provider { get; init; } = "";
     public required string Day { get; init; }
     public required string Kind { get; init; }
     public required string Result { get; init; }
@@ -120,6 +134,7 @@ public sealed class ProviderDayStat
 
 public sealed class ProviderCall
 {
+    public string Provider { get; init; } = "";
     public required string At { get; init; }
     public required string Kind { get; init; }
     public string Query { get; init; } = "";
@@ -127,6 +142,9 @@ public sealed class ProviderCall
     public int Items { get; init; }
     public long DurationMs { get; init; }
     public string? Error { get; init; }
+
+    /// <summary>Why a skipped question was not asked.</summary>
+    public string? Reason { get; init; }
 }
 
 public sealed class ProviderCapability

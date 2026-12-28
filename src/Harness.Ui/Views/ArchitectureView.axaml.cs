@@ -1,5 +1,8 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Harness.Ui.Controls;
+using Harness.Ui.ViewModels;
 
 namespace Harness.Ui.Views;
 
@@ -13,6 +16,18 @@ public sealed partial class ArchitectureView : UserControl
     {
         InitializeComponent();
         LayersGrid.SizeChanged += (_, e) => Place(e.NewSize.Width);
+    }
+
+    /// <summary>A vulnerability badge of Packages: copies its advisory's link, never opens it, and says so.</summary>
+    private async void CopyAdvisoryClick(object? sender, RoutedEventArgs e)
+    {
+        if (
+            sender is Button { DataContext: AdvisoryChip { Link: { } link } advisory } badge
+            && DataContext is ArchitectureViewModel model
+        )
+        {
+            model.Structure.Dependencies.SayCopied(advisory, await Links.TryCopyAsync(badge, link));
+        }
     }
 
     private void Place(double width)

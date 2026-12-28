@@ -10,7 +10,6 @@ using Xunit;
 
 namespace Harness.Integration.Clients;
 
-[Collection("Provider processes")]
 public sealed class SetupProcessTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;

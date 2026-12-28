@@ -40,6 +40,9 @@ public sealed record HelmLimits
 {
     public TimeSpan Time { get; init; } = TimeSpan.FromSeconds(20);
 
+    /// <summary>What <see cref="Time"/> is measured with.</summary>
+    internal TimeProvider Clock { get; init; } = TimeProvider.System;
+
     /// <summary>Characters of all rendered manifests together.</summary>
     public int Output { get; init; } = 16 * 1024 * 1024;
 

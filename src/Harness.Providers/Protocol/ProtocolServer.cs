@@ -115,6 +115,11 @@ public static class ProtocolServer
                                 envelope["skipped"] = true;
                             }
 
+                            if (refreshed.Pending)
+                            {
+                                envelope["pending"] = true;
+                            }
+
                             if (refreshed.Detail.Length > 0)
                             {
                                 envelope["detail"] = refreshed.Detail;

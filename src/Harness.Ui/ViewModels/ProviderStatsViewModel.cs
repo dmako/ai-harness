@@ -18,6 +18,7 @@ public sealed record ResultKey(string Result, string Brush, string Label)
         new("not_found", "Warning", "not found"),
         new("error", "Critical", "error"),
         new("timeout", "Serious", "timeout"),
+        new("skipped", "Skipped", "skipped"),
     ];
 
     public static ResultKey Of(string result) =>
@@ -34,11 +35,16 @@ public sealed record ResultKey(string Result, string Brush, string Label)
     }
 
     public bool Bad => Result is "error" or "timeout" or "not_found";
+
+    /// <summary>Not a call: harness did not ask (TASK-0324).</summary>
+    public bool IsSkipped => Result is "skipped";
 }
 
 /// <summary>A query type's row: its calls, how they turned out, how long they took and their answers' size.</summary>
-public sealed record ProviderKindRow(ProviderKindStat Stat)
+/// <param name="Ecosystem">The package ecosystem asked, on the Packages card (TASK-0321).</param>
+public sealed record ProviderKindRow(ProviderKindStat Stat, string? Ecosystem = null)
 {
+    public bool HasEcosystem => Ecosystem is not null;
     public string Name => ProviderStatsViewModel.KindName(Stat.Kind);
     public string CallsText => Shell.Plural(Stat.Calls, "call");
 
@@ -56,16 +62,35 @@ public sealed record ProviderKindRow(ProviderKindStat Stat)
             ? $"median {ProviderStatsViewModel.Ms(Stat.MedianMs)} · p95 {ProviderStatsViewModel.Ms(Stat.P95Ms)}"
             : "durations no longer kept";
 
+    /// <summary>What the calls answered with; no size for a registry's answers, which are not measured.</summary>
     public string Size =>
-        $"{Stat.AverageItems.ToString("0.#", CultureInfo.InvariantCulture)} items · {ProviderStatsViewModel.Bytes(Stat.AverageBytes)} on average";
+        $"{Stat.AverageItems.ToString("0.#", CultureInfo.InvariantCulture)} items"
+        + (
+            Stat.Kind.StartsWith("harness:registry.", StringComparison.Ordinal)
+                ? ""
+                : " · " + ProviderStatsViewModel.Bytes(Stat.AverageBytes)
+        )
+        + " on average";
+
+    /// <summary>How long the calls took and how much they answered; only skipped questions have neither.</summary>
+    public string Details => Stat.Calls > 0 ? $"{Timing} · {Size}" : "not asked";
+
+    public bool HasSkipReason => Stat.SkipReason is { Length: > 0 };
+    public string SkipLine => "Last skipped: " + Stat.SkipReason;
 
     public string Last => Stat.Last is { } last ? "last " + Shell.Ago(last) : "";
     public bool Failing => Stat.Results.Where(p => ResultKey.Of(p.Key).Bad).Sum(p => p.Value) > 0;
 }
 
 /// <summary>A recent call: when, what was asked, how it turned out and how long it took.</summary>
-public sealed record ProviderCallRow(ProviderCall Call)
+/// <param name="Ecosystem">The package ecosystem asked, on the Packages card (TASK-0321).</param>
+public sealed record ProviderCallRow(ProviderCall Call, string? Ecosystem = null)
 {
+    public bool HasEcosystem => Ecosystem is not null;
+
+    /// <summary>A call harness made itself, not an agent's question.</summary>
+    public bool IsOwn => ProviderStatsViewModel.IsOwn(Call.Kind);
+
     public string When =>
         DateTimeOffset.TryParse(Call.At, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at)
             ? at.ToLocalTime().ToString("MMM d HH:mm:ss", CultureInfo.InvariantCulture)
@@ -75,14 +100,15 @@ public sealed record ProviderCallRow(ProviderCall Call)
     public string Query => Call.Query.Length > 0 ? Call.Query : "—";
     public ResultKey Key => ResultKey.Of(Call.Result);
     public string Outcome =>
-        $"{Key.Label} · {ProviderStatsViewModel.Ms(Call.DurationMs)}"
-        + (Call.Items > 0 ? $" · {Shell.Plural(Call.Items, "item")}" : "");
+        Key.IsSkipped ? Key.Label : $"{Key.Label} · {ProviderStatsViewModel.Ms(Call.DurationMs)}{Answered}";
+    private string Answered => Call.Items > 0 ? $" · {Shell.Plural(Call.Items, "item")}" : "";
     public bool Bad => Key.Bad;
     public bool HasError => Call.Error is { Length: > 0 };
+    public bool HasReason => Call.Reason is { Length: > 0 };
 }
 
-/// <summary>A choice of the chart's query type; "" is all of them.</summary>
-public sealed record KindFilter(string Kind, string Label)
+/// <summary>A choice of the chart's query type; "" is all of them. On the Packages card it is one ecosystem's.</summary>
+public sealed record KindFilter(string Kind, string Label, string Provider = "")
 {
     public override string ToString() => Label;
 }
@@ -92,8 +118,15 @@ public sealed record KindFilter(string Kind, string Label)
 /// card: per query type its calls, results, durations and last call; the agents' questions apart from the calls harness
 /// makes itself; calls per day stacked by result, for one query type or all; the recent calls. Loaded when opened.
 /// </summary>
-public sealed partial class ProviderStatsViewModel(UiServices services, string projectId, string provider, int days)
-    : ObservableObject
+/// <param name="provider">The provider, or several (nuget,npm) whose statistics are shown side by side.</param>
+/// <param name="ecosystems">How the providers of a Packages card are called, by name; null for any other card.</param>
+public sealed partial class ProviderStatsViewModel(
+    UiServices services,
+    string projectId,
+    string provider,
+    int days,
+    IReadOnlyDictionary<string, string>? ecosystems = null
+) : ObservableObject
 {
     private const string Internal = "harness:";
     private ProviderStatsAnswer? _answer;
@@ -145,9 +178,22 @@ public sealed partial class ProviderStatsViewModel(UiServices services, string p
 
     public bool HasSampled => Sampled is not null;
 
+    internal static bool IsOwn(string kind) => kind.StartsWith(Internal, StringComparison.Ordinal);
+
+    private string? EcosystemOf(string name) => ecosystems?.GetValueOrDefault(name, name);
+
+    private KindFilter FilterOf(ProviderKindStat stat) =>
+        new(
+            stat.Kind,
+            (EcosystemOf(stat.Provider) is { } ecosystem ? ecosystem + " · " : "")
+                + (stat.Internal ? "harness: " : "")
+                + KindName(stat.Kind),
+            stat.Provider
+        );
+
     public static string KindName(string kind)
     {
-        if (kind.StartsWith(Internal, StringComparison.Ordinal))
+        if (IsOwn(kind))
         {
             return kind[Internal.Length..];
         }
@@ -194,11 +240,17 @@ public sealed partial class ProviderStatsViewModel(UiServices services, string p
     internal void Draw(ProviderStatsAnswer answer)
     {
         _answer = answer;
-        AgentKinds = [.. answer.Kinds.Where(k => !k.Internal).Select(k => new ProviderKindRow(k))];
-        HarnessKinds = [.. answer.Kinds.Where(k => k.Internal).Select(k => new ProviderKindRow(k))];
+        AgentKinds =
+        [
+            .. answer.Kinds.Where(k => !k.Internal).Select(k => new ProviderKindRow(k, EcosystemOf(k.Provider))),
+        ];
+        HarnessKinds =
+        [
+            .. answer.Kinds.Where(k => k.Internal).Select(k => new ProviderKindRow(k, EcosystemOf(k.Provider))),
+        ];
         OnPropertyChanged(nameof(HasAgentKinds));
         Note = HasCalls ? null : $"Not called in {answer.Days} days.";
-        Recent = [.. answer.Recent.Select(c => new ProviderCallRow(c))];
+        Recent = [.. answer.Recent.Select(c => new ProviderCallRow(c, EcosystemOf(c.Provider)))];
         var start = DateTimeOffset.UtcNow.AddDays(-answer.Days);
         Sampled =
             HasCalls
@@ -212,11 +264,7 @@ public sealed partial class ProviderStatsViewModel(UiServices services, string p
             && oldest > start.AddDays(1)
                 ? $"Durations and recent calls come from the calls kept since {oldest.ToLocalTime():MMM d}; the counts cover the whole {answer.Days} days."
                 : null;
-        Filters =
-        [
-            new KindFilter("", "All query types"),
-            .. answer.Kinds.Select(k => new KindFilter(k.Kind, (k.Internal ? "harness: " : "") + KindName(k.Kind))),
-        ];
+        Filters = [new KindFilter("", "All query types"), .. answer.Kinds.Select(FilterOf)];
         Filter = Filters[0];
         Chart();
     }
@@ -230,8 +278,11 @@ public sealed partial class ProviderStatsViewModel(UiServices services, string p
             return;
         }
 
-        var kind = Filter?.Kind ?? "";
-        var series = answer.Series.Where(s => kind.Length is 0 || s.Kind == kind).ToArray();
+        var series = answer
+            .Series.Where(s =>
+                Filter is not { Kind.Length: > 0 } shown || (s.Kind == shown.Kind && s.Provider == shown.Provider)
+            )
+            .ToArray();
         var order = ResultKey.Ordered(answer.Results.Concat(series.Select(s => s.Result)));
         var today = DateTime.UtcNow.Date;
         var byDay = series
@@ -243,25 +294,28 @@ public sealed partial class ProviderStatsViewModel(UiServices services, string p
             var key = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             var counts = byDay.GetValueOrDefault(key) ?? [];
             var segments = order
-                .Select(r => new DaySegment(r.Brush, counts.Where(c => c.Result == r.Result).Sum(c => c.Calls)))
+                .Select(r => new DaySegment(
+                    r.Brush,
+                    counts.Where(c => c.Result == r.Result).Sum(c => c.Calls),
+                    r.IsSkipped
+                ))
                 .ToArray();
-            var parts = order
-                .Zip(segments)
-                .Where(p => p.Second.Calls > 0)
-                .Select(p => $"{p.Second.Calls} {p.First.Label}");
-            var total = segments.Sum(s => s.Calls);
             var label = day.ToString("MMM d", CultureInfo.InvariantCulture);
-            bars.Add(
-                new StackedDay(
-                    segments,
-                    total is 0
-                        ? $"{label}: no calls"
-                        : $"{label}: {Shell.Plural(total, "call")} ({string.Join(", ", parts)})"
-                )
-            );
+            bars.Add(new StackedDay(segments, $"{label}: {DayText(order, segments)}"));
         }
 
         Bars = bars;
         Legend = [.. order.Where(r => series.Any(s => s.Result == r.Result && s.Calls > 0))];
+    }
+
+    /// <summary>A day in words: its calls by result, and apart from them what harness did not ask.</summary>
+    private static string DayText(IReadOnlyList<ResultKey> order, IReadOnlyList<DaySegment> segments)
+    {
+        var made = order.Zip(segments).Where(p => !p.First.IsSkipped && p.Second.Calls > 0).ToArray();
+        var skipped = segments.Where(s => s.Skipped).Sum(s => s.Calls);
+        var calls = made.Length is 0
+            ? "no calls"
+            : $"{Shell.Plural(made.Sum(p => p.Second.Calls), "call")} ({string.Join(", ", made.Select(p => $"{p.Second.Calls} {p.First.Label}"))})";
+        return skipped is 0 ? calls : $"{calls}, {skipped} skipped";
     }
 }

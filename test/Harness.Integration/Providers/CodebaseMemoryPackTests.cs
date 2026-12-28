@@ -8,7 +8,6 @@ using Xunit;
 
 namespace Harness.Integration.Providers;
 
-[Collection("Provider processes")]
 public sealed class CodebaseMemoryPackTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -136,7 +135,7 @@ public sealed class CodebaseMemoryPackTests
             {
                 Command = "dotnet",
                 Args = [ProviderFixture.Worker, "normal", fixture.Root],
-                TimeoutMs = 10000,
+                TimeoutMs = ProviderFixture.HangGuardMs,
             },
             fixture.Root,
             new ProviderProcessFactory()
@@ -191,10 +190,10 @@ public sealed class CodebaseMemoryPackTests
     /// <summary>
     /// codebase-memory-mcp 0.13.0's answers (TASK-0279), cut from a real run against a test repository: the same
     /// shapes as 0.12.1's plus fields harness does not read (raw_matches, files_indexed, unresolved_calls_count); the
-    /// refresh asks for a linked worktree's index even when its ignore_worktrees setting is on.
+    /// refresh passes no option its watcher does not (TASK-0323).
     /// </summary>
     [Fact]
-    public async Task EmbeddedPackMapsVersion013AnswersAndRefreshesWorktreeIndexes()
+    public async Task EmbeddedPackMapsVersion013AnswersAndRefreshesTheIndex()
     {
         using var fixture = new ProviderFixture();
         fixture.Write("config.toml", "[providers.codebase-memory]\n");
@@ -270,7 +269,7 @@ public sealed class CodebaseMemoryPackTests
             {
                 Command = "dotnet",
                 Args = [ProviderFixture.Worker, "normal", fixture.Root],
-                TimeoutMs = 10000,
+                TimeoutMs = ProviderFixture.HangGuardMs,
             },
             fixture.Root,
             new ProviderProcessFactory()
@@ -304,7 +303,7 @@ public sealed class CodebaseMemoryPackTests
             await File.ReadAllTextAsync(Path.Combine(fixture.Root, "index_repository.args"), Token)
         );
         arguments.RootElement.GetProperty("repo_path").GetString().Should().Be(fixture.Root);
-        arguments.RootElement.GetProperty("index_worktree").GetBoolean().Should().BeTrue();
+        arguments.RootElement.TryGetProperty("index_worktree", out _).Should().BeFalse("this is no linked worktree");
     }
 
     [Fact]
@@ -316,7 +315,7 @@ public sealed class CodebaseMemoryPackTests
             Type = "mcp",
             Command = "dotnet",
             Args = [ProviderFixture.Worker, "acl-start", fixture.Root],
-            TimeoutMs = 10000,
+            TimeoutMs = ProviderFixture.HangGuardMs,
             Capabilities = new(StringComparer.Ordinal)
             {
                 [Capabilities.SymbolSearch] = new() { Tool = "answer", Kind = "symbol" },

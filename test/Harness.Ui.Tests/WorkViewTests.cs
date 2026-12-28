@@ -641,7 +641,8 @@ public sealed class WorkViewTests
                 .Be(0, "a hidden transcript is not built (TASK-0013)");
 
             // A slow read shows that it is loading; hiding meanwhile drops it, so it never shows when it arrives
-            api.Delays[Tail] = TimeSpan.FromMilliseconds(300);
+            var tail = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            api.Gates[Tail] = tail.Task;
             session.ToggleTranscriptCommand.Execute(null);
             var slow = session.TranscriptLoaded;
             Ui.Settle();
@@ -652,10 +653,11 @@ public sealed class WorkViewTests
                 .Contain(t => t.Text == "Loading the transcript…" && t.IsEffectivelyVisible);
             Shown().Should().BeEmpty();
             session.ToggleTranscriptCommand.Execute(null);
+            tail.SetResult();
             await slow;
             Ui.Settle();
             (session.TranscriptShown, session.Transcript).Should().Be((false, null));
-            api.Delays.Remove(Tail);
+            api.Gates.Remove(Tail);
 
             // An error stands in place of the transcript, and the next show tries again
             api.Failures[Tail] = HttpStatusCode.InternalServerError;

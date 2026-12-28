@@ -8,7 +8,6 @@ using Xunit;
 
 namespace Harness.Integration.Workspaces;
 
-[Collection("Provider processes")]
 public sealed class CouplingProcessTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;

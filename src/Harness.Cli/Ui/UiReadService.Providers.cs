@@ -22,6 +22,9 @@ namespace Harness.Cli.Ui;
 
 internal sealed partial class UiReadService
 {
+    private Harness.Providers.Mcp.ProjectNameMemo ProjectNames() =>
+        new(Harness.Providers.Mcp.ProjectNameMemo.DirectoryFor(lifecycle.GlobalConfigurationPath));
+
     private async Task<JsonNode?> HealthAsync(JsonObject project, UiReadRequest request, CancellationToken token)
     {
         RequirePresent(project);
@@ -42,7 +45,8 @@ internal sealed partial class UiReadService
                     lifecycle,
                     inspection.Location.Root,
                     inspection.Location.Configuration.Value
-                )
+                ),
+                projectNames: ProjectNames()
             );
             foreach (var provider in providers.Providers())
             {
@@ -54,6 +58,8 @@ internal sealed partial class UiReadService
                         health.State switch
                         {
                             "ready" or "idle" => "ok",
+                            // the provider works; only this repository is not in its index
+                            "not_indexed" => "info",
                             "degraded" => "warn",
                             _ => "fail",
                         },
@@ -251,7 +257,8 @@ internal sealed partial class UiReadService
         await using var registry = ConfiguredProviders.Build(
             location.Configuration.Value.Providers,
             root,
-            new ProviderProcessFactory()
+            new ProviderProcessFactory(),
+            projectNames: ProjectNames()
         );
         // at the deadline the overview answers with the providers that did, naming the others in its errors
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -357,6 +364,15 @@ internal sealed partial class UiReadService
             .Select(p =>
             {
                 var view = ProviderView(p.Key, p.Value, languages);
+                if (PackageTools.Find(p.Key) is { } package && PackageTools.BuiltIn(configuration.Providers, package))
+                {
+                    // harness ui shows the built-in package providers as one Packages card (TASK-0321)
+                    view["ecosystem"] = package.Display;
+                    if (configuration.Providers.GetValueOrDefault(p.Key) is not { Only.Length: > 0 })
+                    {
+                        view.Remove("only");
+                    }
+                }
                 if (degraded.TryGetValue(p.Key, out var failing))
                 {
                     view["degraded"] = new JsonObject

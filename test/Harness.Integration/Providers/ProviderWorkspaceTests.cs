@@ -18,7 +18,6 @@ namespace Harness.Integration.Providers;
 /// session starts, reloaded by a sync only when a solution or project file changed, closed once its solution is gone,
 /// and its state and readiness recorded.
 /// </summary>
-[Collection("Provider processes")]
 public sealed class ProviderWorkspaceTests
 {
     private const string Name = "roslyn-backed-mcp";
@@ -36,14 +35,14 @@ public sealed class ProviderWorkspaceTests
         {
             Command = "dotnet",
             Args = [ProviderFixture.Worker, "normal", worker],
-            TimeoutMs = 10000,
+            TimeoutMs = ProviderFixture.HangGuardMs,
             Shared = false,
             Env = new(StringComparer.Ordinal) { ["HARNESS_PROVIDER_CALLS"] = Calls(worker) },
         };
 
     private static string Calls(string worker) => Path.Combine(worker, "calls.log");
 
-    private static string[] Called(string worker) => File.Exists(Calls(worker)) ? File.ReadAllLines(Calls(worker)) : [];
+    private static string[] Called(string worker) => ProviderFixture.Lines(Calls(worker));
 
     private static ProviderFixture Worker()
     {
@@ -82,6 +81,7 @@ public sealed class ProviderWorkspaceTests
         using var fixture = Worker();
         fixture.Write("App.slnx", "<Solution />");
         fixture.Write("workspace_load.delay", "1500");
+        fixture.Write("workspace_load.gate", "");
         var store = new ProviderWorkspaces(Path.Combine(fixture.Root, "workspaces"));
         await using var registry = ConfiguredProviders.Build(
             new Dictionary<string, ProviderConfiguration>(StringComparer.Ordinal) { [Name] = Pack(fixture.Root) },
@@ -91,13 +91,12 @@ public sealed class ProviderWorkspaceTests
             workspaces: store
         );
 
-        var started = Stopwatch.StartNew();
+        // it returns while the load is held back: a session start never waits for it
         registry.Warm(Token);
-        started.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(1), "a session start never waits for the load");
-
         (await RecordedAsync(store, fixture.Root, recorded => recorded.State is "loading"))
             .Solution.Should()
             .Be(Path.Combine(fixture.Root, "App.slnx"));
+        File.Delete(Path.Combine(fixture.Root, "workspace_load.gate"));
         var loaded = await RecordedAsync(store, fixture.Root, recorded => recorded.Verdict.Length > 0);
         loaded
             .Should()
@@ -117,16 +116,22 @@ public sealed class ProviderWorkspaceTests
             );
         loaded.Ms.Should().BeGreaterThanOrEqualTo(1400);
 
-        var question = Stopwatch.StartNew();
+        // a question that loaded the workspace itself would not come back
+        fixture.Write("workspace_load.gate", "");
         var provider = registry.Providers().Single(provider => provider.Name == Name);
         (await provider.ExecuteAsync(new(Capabilities.References, "App.Core.Service.Run"), Token))
             .Error.Should()
             .BeNull();
-        question.Elapsed.Should().BeLessThan(TimeSpan.FromMilliseconds(1400), "the workspace was loaded before it");
-        // find_references twice: once for the name's overloads, once for its references.
+        // callers_callees says the name is a full one; find_references twice: its overloads, its references.
         Called(fixture.Root)
             .Should()
-            .Equal("workspace_load", "workspace_readiness_report", "find_references", "find_references");
+            .Equal(
+                "workspace_load",
+                "workspace_readiness_report",
+                "callers_callees",
+                "find_references",
+                "find_references"
+            );
     }
 
     [Fact]
@@ -375,18 +380,18 @@ public sealed class ProviderWorkspaceTests
     {
         using var fixture = Worker();
         fixture.Write("App.slnx", "<Solution />");
-        fixture.Write("workspace_load.delay", "1500");
+        fixture.Write("workspace_load.gate", "");
         var store = new ProviderWorkspaces(Path.Combine(fixture.Root, "workspaces"));
         var server = new StoppedSharedServer();
         await using var provider = SharedProvider(fixture, server, store);
         var wake = (IProviderWake)provider;
 
-        var started = Stopwatch.StartNew();
         wake.Wake().Should().BeTrue();
         // a burst of calls while the start and load are under way starts nothing more
         Enumerable.Range(0, 20).Select(_ => wake.Wake()).Should().AllBeEquivalentTo(false);
-        started.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(1), "a wake never waits for the start or the load");
+        wake.Waking.IsCompleted.Should().BeFalse("a wake never waits for the start or the load, which is held back");
 
+        File.Delete(Path.Combine(fixture.Root, "workspace_load.gate"));
         await wake.Waking.WaitAsync(TimeSpan.FromSeconds(30), Token);
         server.Starts.Should().Be(1);
         var loaded = store.Read(Name, fixture.Root)!;

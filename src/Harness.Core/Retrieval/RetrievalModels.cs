@@ -134,7 +134,11 @@ public sealed record RetrievalSources(
     Func<MemoryQuery, CancellationToken, Task<RetrievalMemories>>? Memory = null,
     Func<IReadOnlyList<string>, int, CancellationToken, Task<IReadOnlyList<RetrievalCommit>>>? RecentChanges = null,
     string Branch = ""
-);
+)
+{
+    /// <summary>What <see cref="RetrievalTask.CodeTimeout"/> is measured with.</summary>
+    public TimeProvider Clock { get; init; } = TimeProvider.System;
+}
 
 public sealed record RetrievalMemories(IReadOnlyList<MemoryRecord> Memories)
 {

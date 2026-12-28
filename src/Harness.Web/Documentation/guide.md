@@ -277,7 +277,11 @@ flight or next; and what needs a person, most urgent first. Then:
   **Statistics** fold over the report window: for each query type (a
   capability such as callers or impact) its calls, how they turned out (with
   items, truncated, empty, not found, error, timeout), the median and p95
-  duration, the average items and answer size, and the last call. The calls
+  duration, the average items and answer size, and the last call. **Skipped**
+  is what harness did not ask, with the reason: no running server holds the
+  workspace yet, or the provider has no index of this repository (with how to
+  index it). It is no call and no failure, so it counts in none of the other
+  numbers. The calls
   harness makes itself (workspace load, reload and readiness, exact complexity
   during sync, overload lookups, each hop of an impact walk, index refreshes)
   are listed apart from the agents' questions. A chart shows the calls per day
@@ -287,12 +291,26 @@ flight or next; and what needs a person, most urgent first. Then:
   the others' history; durations and recent calls come from each provider's
   last 2,000 calls, and the fold says when those reach back less than the
   window. A disabled provider has no card.
+
+  **Packages** (badge *built-in*) is one card for the package providers that
+  are part of harness: NuGet, npm and pub, those that serve this project. Its
+  statistics name the ecosystem of each query type and each call. The agents'
+  questions are their `package_api` calls. The calls harness makes itself are
+  the registry requests of its own lookups (Architecture › Packages and the
+  update tasks made there): `registry.versions` (a package's versions),
+  `registry.vulnerabilities` (known vulnerabilities) and `registry.source` (a
+  NuGet source's index), each with its outcome, duration and error. An answer
+  from the package cache asks no registry and is no call. Of these lookups the
+  last 500 per ecosystem are kept whole. They do not count in the card's
+  failure rate or its degraded state. An ecosystem turned off
+  (`[providers.npm] enabled = false`) is left out of the card, and a provider
+  of your own named `nuget`, `npm` or `pub` keeps its own card.
 - **Health:** the checks `harness doctor` runs; a check harness can fix
   itself has Fix it, and a stale index has Sync now.
 
 A project that is not synced (never synced, HEAD moved or the branch changed
 since the last sync, the last sync failed, or a provider's index refresh
-failed in it) shows a notice on its page with the reason and **Sync now**,
+failed or was still pending in it) shows a notice on its page with the reason and **Sync now**,
 which runs `harness sync` for it. The notice says while the sync runs and
 goes once the project is synced; a failed sync leaves the error, the end of
 its output and what to do. The same sync is **Sync** in the context menu
@@ -734,8 +752,8 @@ until `dnx` is found), and Architecture › Side effects (listed for projects wi
 C# code) has an **Enable** button while no provider answers it. Both write
 `[providers.roslyn-backed-mcp]` with `enabled = true` to the global
 configuration, which takes the pack's version. After a sync, harness asks it
-about the C# files that changed (exact complexity and side effects) in the
-background, with no agent session open; Architecture › Side effects shows how
+about the C# files that changed (exact complexity, side effects and dead code) in the
+background, giving way to agents' questions, with no agent session open; Architecture › Side effects shows how
 far it is and can stop it. It starts in the repository, so its first start
 downloads the package through the repository's NuGet configuration; if
 that configuration cannot reach nuget.org, give it the source the same
@@ -745,7 +763,7 @@ way:
 # .harness/config.toml
 [providers.roslyn-backed-mcp]
 command = "dnx"
-args = ["Darylmcd.RoslynMcp@5.5.0", "--yes", "--source", "https://api.nuget.org/v3/index.json"]
+args = ["Darylmcd.RoslynMcp@5.6.0", "--yes", "--source", "https://api.nuget.org/v3/index.json"]
 ```
 
 Its settings (the folders it may read, how long a load may take, how many
@@ -879,7 +897,9 @@ package, so equal names stay apart. A row shows a tick when the newest
 stable version is used, else an exclamation mark with that version, a
 *deprecated* pill for a deprecated npm version or a discontinued pub package,
 a *retracted* pill for a retracted pub version, and the known advisories
-with their severity (high and critical stand out). *Create task* on a row,
+with their severity (high and critical stand out). Clicking a vulnerability
+badge (or Enter or Space on it) copies its advisory's link to the clipboard and
+says so; harness does not open the link. *Create task* on a row,
 or *Create task for all*, makes one ARCH task to update the outdated or
 vulnerable packages, with the versions in use, the version to move to, the
 advisories (and a deprecation or retraction) in its goal and the manifests using
@@ -887,13 +907,26 @@ them in its notes and scope; the packages link to it (through their
 `vulnerable-package` and `outdated-package` findings), so the row shows the
 task's id, which opens it.
 
+What the package sources answer is kept for 24 hours, so opening the page
+usually asks nobody. *Last checked 6 h ago* above the table is the age of the
+oldest answer behind the marks (its tooltip gives the exact local time);
+*No successful check yet* means that no source has answered. **Check now**
+asks the sources again for the packages on the page, whatever the age of the
+answers, and updates the marks and the time in place. If a source fails or
+nothing comes within 30 seconds, the page says why and keeps the earlier
+marks with their time. An ecosystem kept offline by `HARNESS_NUGET_OFFLINE`,
+`HARNESS_NPM_OFFLINE` or `HARNESS_PUB_OFFLINE` is not asked, which the page
+says too. Package findings follow at the next sync, which reads only what is
+kept.
+
 A vulnerable package, NuGet, npm or pub, is also an architecture finding
 (`vulnerable-package`: a warning for low and moderate, a problem for high
 and critical, keyed by its manifest and name), with the usual marks (by
 design, review); a sync builds these findings from the package cache alone
 and never waits for a source or registry. Turn on `outdated = true` under
 `[architecture.packages]` to get an info finding per outdated package too,
-or `enabled = false` to read no package source at all.
+or `enabled = false` to read no package source at all (then there is no
+*Check now* either).
 
 ## Helm charts
 

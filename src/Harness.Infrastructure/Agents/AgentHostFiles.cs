@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Harness.Core.Providers;
 using Harness.Infrastructure.Processes;
+using Harness.Infrastructure.Storage;
 
 namespace Harness.Infrastructure.Agents;
 
@@ -76,7 +77,7 @@ public static class AgentHostFiles
         var path = StatePath(directory, key);
         var pending = path + ".tmp";
         File.WriteAllText(pending, state.ToJsonString(), new UTF8Encoding(false));
-        File.Move(pending, path, overwrite: true);
+        StorageFiles.Replace(pending, path);
     }
 
     /// <summary>
@@ -281,8 +282,9 @@ public sealed class AgentHostClient : IAsyncDisposable
         await _write.WaitAsync(cancellationToken);
         try
         {
+            // No flush: a pipe keeps nothing back, and a host that took "close" may be gone by then, which a flush
+            // would report as a broken pipe although the command arrived.
             await _pipe.WriteAsync(bytes, cancellationToken);
-            await _pipe.FlushAsync(cancellationToken);
         }
         finally
         {

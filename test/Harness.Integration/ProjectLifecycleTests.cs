@@ -132,7 +132,7 @@ public sealed class ProjectLifecycleTests
         inspection = await fixture.Lifecycle.InspectAsync(root, TestContext.Current.CancellationToken);
         _ = inspection.Checks("test");
         inspection.Project!.Id.Should().Be(initialized.Registration.Project.Id);
-        inspection.SchemaVersion.Should().Be(30);
+        inspection.SchemaVersion.Should().Be(31);
         fixture.Snapshot().Should().Equal(before);
 
         var config = Path.Combine(root, ".harness", "config.toml");
@@ -772,7 +772,7 @@ public sealed class ProjectLifecycleTests
         var before = (wal.Length, wal.LastWriteTimeUtc);
         var inspection = await fixture.Lifecycle.InspectAsync(root, TestContext.Current.CancellationToken);
         inspection.Project!.Id.Should().Be(initialized.Registration!.Project.Id);
-        inspection.SchemaVersion.Should().Be(30);
+        inspection.SchemaVersion.Should().Be(31);
         wal.Refresh();
         ((wal.Length, wal.LastWriteTimeUtc)).Should().Be(before);
         using var readOnly = HarnessDatabase.OpenReadOnly(initialized.Location.DatabasePath);
@@ -995,7 +995,7 @@ public sealed class ProjectLifecycleTests
         Directory.CreateDirectory(Path.GetDirectoryName(global)!);
         var globalText =
             (File.Exists(global) ? await File.ReadAllTextAsync(global, token) : "")
-            + "\n[providers.roslyn-backed-mcp]\ncommand = \"dnx\"\nargs = [\"Darylmcd.RoslynMcp@5.3.0\", \"--yes\"]\n";
+            + "\n[providers.roslyn-backed-mcp]\ncommand = \"dnx\"\nargs = [\"Darylmcd.RoslynMcp@5.5.0\", \"--yes\"]\n";
         await File.WriteAllTextAsync(global, globalText, token);
         var project = Path.Combine(root, ".harness", "config.toml");
         var projectText =
@@ -1019,13 +1019,13 @@ public sealed class ProjectLifecycleTests
         var run = await fixture.CliAsync("migrate", "--providers");
         run.Code.Should().Be(0, run.Output + run.Error);
         run.Output.Should()
-            .Contain($"[providers.roslyn-backed-mcp] Darylmcd.RoslynMcp 5.3.0 to {current}")
+            .Contain($"[providers.roslyn-backed-mcp] Darylmcd.RoslynMcp 5.5.0 to {current}")
             .And.Contain("pins Darylmcd.RoslynMcp 5.2.0, chosen by you");
         (await File.ReadAllTextAsync(global, token))
             .Should()
             .Be(
                 globalText.Replace(
-                    "Darylmcd.RoslynMcp@5.3.0",
+                    "Darylmcd.RoslynMcp@5.5.0",
                     "Darylmcd.RoslynMcp@" + current,
                     StringComparison.Ordinal
                 )

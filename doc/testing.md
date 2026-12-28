@@ -4,11 +4,36 @@ Use the SDK pinned in `global.json`. Dependencies use Central Package Management
 and committed lockfiles. Product code belongs in `src`, tests in `test`, benchmark
 scripts in `benchmarks`, and documentation in `doc`.
 
+One command verifies everything, the same on Windows, in WSL (`python3`) and on macOS:
+
 ```powershell
-dotnet restore Harness.slnx --locked-mode '-bl:artifacts/restore-{}.binlog'
-dotnet test --solution Harness.slnx --no-restore '-bl:artifacts/test-{}.binlog' --report-trx --results-directory artifacts/tests
-python scripts/format_csharp.py --check
+python scripts/verify.py
 ```
+
+It restores, checks the formatting, builds once with the analyzers, runs every test
+project and prints the slowest tests and every failure. The exit code is 0 only when
+all of it passed. Logs, trx files and binlogs are in `artifacts`. In WSL keep the
+checkout under the home folder: `/mnt/c` is slow and `/tmp` changes what the tests see.
+
+Unit and integration tests run in one process each. The UI tests run in a process per
+class, several at a time, because Avalonia has one UI thread in a process. The script
+reads the classes from the built tests and fails when a test it found has no result, so
+a new class needs no entry anywhere and none is lost.
+
+To run a part:
+
+```powershell
+python scripts/verify.py --project unit                       # or integration, ui; repeatable
+python scripts/verify.py --filter-class '*.WorkViewTests'     # with its namespace; * matches anything; repeatable
+python scripts/verify.py --no-restore --no-checks             # tests only: no formatting check, no analyzers
+python scripts/verify.py --no-restore --no-checks --no-build  # test what is built
+python scripts/verify.py --no-tests                           # formatting, analyzers and code style only
+```
+
+A build without the analyzers is much faster, and a later build with them compiles
+again and reports what they find (`Directory.Build.targets`). `--threads` and
+`--ui-processes` set how much runs at once; the defaults follow the machine's cores.
+`dotnet test` on one project works too, but runs all UI tests one after the other.
 
 The .NET 11 Microsoft Testing Platform runner forwards unrecognized options to
 the test applications. Do not pass the MSBuild `-m` flag to `dotnet test`: it
@@ -37,6 +62,15 @@ line target, mandatory control-flow braces, pattern matching and `is null` /
   DOTNET_ROOT is nonexistent and HOME/config/cache are private. Unix fixtures use
   native temporary storage so WSL permission checks are meaningful.
 
+Test classes run in parallel, those that start processes, brokers and servers
+included: every fixture has its own temporary folder, configuration, home and pipes,
+and servers take a free port. So a test must hold on a busy machine. To show that
+something does not wait, hold back what it could wait for (`<tool>.gate`, or
+`<tool>.after` to answer only so many calls, of `Harness.ProviderWorker`; a
+`TaskCompletionSource`; an injected `TimeProvider`)
+instead of measuring how long it took. Classes that really share something get an
+xunit collection whose definition says what they share; there is none today.
+
 Tests are independent of another repository or a separate language toolchain.
 Optional installed tools remain explicit: set `HARNESS_UI_BROWSER` for Chrome,
 or `HARNESS_REAL_CODEBASE_MEMORY` for that server. Missing optional tools, Unix-only link/mode scenarios on Windows, and an
@@ -50,8 +84,12 @@ browser that died or stopped answering is replaced before the next test. A test
 that passes `BrowseAsync` a profile gets a browser of its own on that profile.
 The whole-UI check runs its theme/width passes on parallel pages.
 
-`.github/workflows/tests.yml` runs standalone tests on Windows, Linux and macOS.
-It sets `HARNESS_REAL_ROSLYN=1`, so the `RealRoslyn*` tests start the pinned
+`.github/workflows/tests.yml` runs all tests on Windows, Linux and macOS through
+`scripts/verify.py`. Its `checks` job checks the formatting and builds with every
+analyzer once, on Linux: all systems compile the same source, so the test jobs build
+without analyzers. Code compiled only on one system would need its analyzers there.
+The `ui` job publishes the WebAssembly bundle and tests it in a browser. The test
+jobs set `HARNESS_REAL_ROSLYN=1`, so the `RealRoslyn*` tests start the pinned
 Roslyn-Backed-MCP through `dnx`, which downloads it from nuget.org; without the
 variable they are skipped.
 The release workflow adds native publish, repeat hashes and archive probes for

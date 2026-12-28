@@ -177,9 +177,22 @@
             <TextBlock Name="PackagesEmpty" Classes="empty" Text="{Binding EmptyText}" IsVisible="{Binding IsEmpty}" TextWrapping="Wrap" />
             <WrapPanel ItemSpacing="8" LineSpacing="6" IsVisible="{Binding !IsEmpty}">
               <TextBlock Name="PackagesSummary" Classes="small" Text="{Binding Summary}" TextWrapping="Wrap" VerticalAlignment="Center" />
+              <TextBlock Name="PackagesChecked" Classes="muted small" Text="{Binding CheckedText}" ToolTip.Tip="{Binding CheckedTip}" VerticalAlignment="Center"
+                         IsVisible="{Binding CheckedText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              <!-- asks the sources again; while it runs it says Checking… and is off, and the marks stay -->
+              <Button Name="PkgCheck" Classes="ghost small" IsVisible="{Binding ShowsCheck}" Command="{Binding CheckCommand}"
+                      ToolTip.Tip="Ask the package sources again now. Otherwise an answer is kept for 24 hours."
+                      AutomationProperties.Name="{Binding CheckLabel}">
+                <StackPanel Orientation="Horizontal">
+                  <c:Icon Kind="refresh" Size="14" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding CheckLabel}" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
               <Button Name="PkgTaskAll" Classes="ghost small" Content="{Binding TaskAllLabel}" AutomationProperties.Name="{Binding TaskAllLabel}"
                       IsVisible="{Binding CanTaskAll}" Command="{Binding CreateAllCommand}" />
             </WrapPanel>
+            <TextBlock Name="PackagesCheckError" Classes="small error" Text="{Binding CheckError}" TextWrapping="Wrap"
+                       IsVisible="{Binding CheckError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
             <!-- the sources that could not be read: why, and how to fix it -->
             <ItemsControl Name="PackagesProblems" ItemsSource="{Binding Problems}" IsVisible="{Binding HasProblems}">
               <ItemsControl.ItemsPanel>
@@ -245,14 +258,13 @@
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                   <DataTemplate x:DataType="vm:AdvisoryChip">
-                                    <Border Classes="pill advisory" Classes.lv-problem="{Binding Severe}" Classes.lv-warn="{Binding !Severe}" Classes.severe="{Binding Severe}"
-                                            ToolTip.Tip="{Binding Detail}" AutomationProperties.Name="{Binding Detail}">
-                                      <!-- docked, so a label wider than the column wraps beside the icon -->
-                                      <DockPanel>
-                                        <c:Icon Kind="st-warn" />
-                                        <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
-                                      </DockPanel>
-                                    </Border>
+                                    <!-- with a link the pill is a button that copies it; without one it is only the pill -->
+                                    <Panel>
+                                      <Button Classes="advisory-copy" IsVisible="{Binding HasLink}" Content="{Binding}" ContentTemplate="{StaticResource AdvisoryPill}"
+                                              ToolTip.Tip="{Binding Tip}" AutomationProperties.Name="{Binding Tip}" Click="CopyAdvisoryClick" />
+                                      <ContentControl IsVisible="{Binding !HasLink}" Content="{Binding}" ContentTemplate="{StaticResource AdvisoryPill}"
+                                                      ToolTip.Tip="{Binding Tip}" AutomationProperties.Name="{Binding Tip}" />
+                                    </Panel>
                                   </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                               </ItemsControl>
@@ -551,6 +563,15 @@
   </StackPanel>
 
   <UserControl.Resources>
+    <DataTemplate x:Key="AdvisoryPill" x:DataType="vm:AdvisoryChip">
+      <Border Classes="pill advisory" Classes.lv-problem="{Binding Severe}" Classes.lv-warn="{Binding !Severe}" Classes.severe="{Binding Severe}">
+        <!-- docked, so a label wider than the column wraps beside the icon -->
+        <DockPanel>
+          <c:Icon Kind="st-warn" />
+          <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
+        </DockPanel>
+      </Border>
+    </DataTemplate>
     <DataTemplate x:Key="RelatedTemplate" x:DataType="vm:RelatedRow">
       <Button Classes="ghost small" HorizontalAlignment="Left" Content="{Binding Name}" AutomationProperties.Name="{Binding Name}" ToolTip.Tip="{Binding Path}"
               Command="{Binding $parent[views:ArchitectureView].((vm:ArchitectureViewModel)DataContext).Structure.PickCommand}" CommandParameter="{Binding}" />

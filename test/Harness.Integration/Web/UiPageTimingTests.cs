@@ -22,7 +22,6 @@ namespace Harness.Integration.Web;
 /// HARNESS_UI_BROWSER. HARNESS_UI_PAGE_TIMING_PROJECT and _WORKSPACE choose the project and workspace (else the first);
 /// HARNESS_UI_PAGE_TIMING_ROUTES keeps only the routes containing one of its comma-separated words.
 /// </summary>
-[Collection("Provider processes")]
 public sealed class UiPageTimingTests(SharedBrowser browser)
 {
     /// <summary>Records every gap over 100 ms between two animation frames: the main thread was busy.</summary>

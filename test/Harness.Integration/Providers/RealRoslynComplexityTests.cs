@@ -18,7 +18,6 @@ namespace Harness.Integration.Providers;
 /// real server through dnx (it downloads it from nuget.org), so only with HARNESS_REAL_ROSLYN=1; CI sets it on
 /// Windows, Linux and macOS.
 /// </summary>
-[Collection("Provider processes")]
 public sealed class RealRoslynComplexityTests
 {
     private const string Name = "roslyn-backed-mcp";

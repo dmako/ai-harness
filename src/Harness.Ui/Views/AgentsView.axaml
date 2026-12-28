@@ -174,7 +174,8 @@
                         <Border Classes="pill" IsVisible="{Binding HasPack}"><TextBlock Text="{Binding PackTag}" /></Border>
                         <TextBlock Classes="muted small" Text="{Binding Summary}" VerticalAlignment="Center" />
                       </WrapPanel>
-                      <SelectableTextBlock Classes="mono small muted" Text="{Binding Info.Command}" TextWrapping="Wrap" />
+                      <SelectableTextBlock Classes="mono small muted" Text="{Binding Info.Command}" IsVisible="{Binding HasCommand}" TextWrapping="Wrap" />
+                      <TextBlock Name="Ecosystems" Classes="small" Text="{Binding EcosystemsLine}" IsVisible="{Binding IsPackages}" TextWrapping="Wrap" />
                       <TextBlock Classes="small" Text="{Binding OnlyLine}" IsVisible="{Binding HasOnly}" TextWrapping="Wrap" />
                       <TextBlock Classes="muted small" Text="{Binding Quiet}" IsVisible="{Binding HasQuiet}" TextWrapping="Wrap" />
                       <Border Name="ProviderDegraded" Classes="callout" IsVisible="{Binding IsDegraded}">
@@ -218,14 +219,14 @@
                                     <DataTemplate x:DataType="vm:ProviderKindRow">
                                       <StackPanel Spacing="1">
                                         <WrapPanel ItemSpacing="8">
+                                          <TextBlock Classes="small" FontWeight="SemiBold" Text="{Binding Ecosystem}" IsVisible="{Binding HasEcosystem}" />
                                           <TextBlock Classes="mono small" Text="{Binding Name}" />
                                           <TextBlock Classes="small" Text="{Binding CallsText}" />
                                           <TextBlock Classes="muted small" Text="{Binding Last}" />
                                         </WrapPanel>
                                         <TextBlock Classes="small" Classes.error="{Binding Failing}" Text="{Binding ResultsLine}" TextWrapping="Wrap" />
-                                        <TextBlock Classes="muted small" TextWrapping="Wrap">
-                                          <Run Text="{Binding Timing, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding Size, Mode=OneWay}" />
-                                        </TextBlock>
+                                        <TextBlock Classes="muted small" Text="{Binding Details}" TextWrapping="Wrap" />
+                                        <SelectableTextBlock Classes="muted small" Text="{Binding SkipLine}" IsVisible="{Binding HasSkipReason}" TextWrapping="Wrap" />
                                       </StackPanel>
                                     </DataTemplate>
                                   </ItemsControl.ItemTemplate>
@@ -239,14 +240,14 @@
                                     <DataTemplate x:DataType="vm:ProviderKindRow">
                                       <StackPanel Spacing="1">
                                         <WrapPanel ItemSpacing="8">
+                                          <TextBlock Classes="small" FontWeight="SemiBold" Text="{Binding Ecosystem}" IsVisible="{Binding HasEcosystem}" />
                                           <TextBlock Classes="mono small" Text="{Binding Name}" />
                                           <TextBlock Classes="small" Text="{Binding CallsText}" />
                                           <TextBlock Classes="muted small" Text="{Binding Last}" />
                                         </WrapPanel>
                                         <TextBlock Classes="small" Classes.error="{Binding Failing}" Text="{Binding ResultsLine}" TextWrapping="Wrap" />
-                                        <TextBlock Classes="muted small" TextWrapping="Wrap">
-                                          <Run Text="{Binding Timing, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding Size, Mode=OneWay}" />
-                                        </TextBlock>
+                                        <TextBlock Classes="muted small" Text="{Binding Details}" TextWrapping="Wrap" />
+                                        <SelectableTextBlock Classes="muted small" Text="{Binding SkipLine}" IsVisible="{Binding HasSkipReason}" TextWrapping="Wrap" />
                                       </StackPanel>
                                     </DataTemplate>
                                   </ItemsControl.ItemTemplate>
@@ -287,11 +288,14 @@
                                       <StackPanel Spacing="1">
                                         <WrapPanel ItemSpacing="8">
                                           <TextBlock Classes="muted small" Text="{Binding When}" />
+                                          <TextBlock Classes="small" FontWeight="SemiBold" Text="{Binding Ecosystem}" IsVisible="{Binding HasEcosystem}" />
+                                          <TextBlock Classes="muted small" Text="harness:" IsVisible="{Binding IsOwn}" />
                                           <TextBlock Classes="mono small" Text="{Binding Kind}" />
                                           <TextBlock Classes="small" Classes.error="{Binding Bad}" Text="{Binding Outcome}" />
                                         </WrapPanel>
                                         <SelectableTextBlock Classes="mono small" Text="{Binding Query}" TextWrapping="Wrap" />
                                         <SelectableTextBlock Classes="error small" Text="{Binding Call.Error}" IsVisible="{Binding HasError}" TextWrapping="Wrap" />
+                                        <SelectableTextBlock Classes="muted small" Text="{Binding Call.Reason}" IsVisible="{Binding HasReason}" TextWrapping="Wrap" />
                                       </StackPanel>
                                     </DataTemplate>
                                   </ItemsControl.ItemTemplate>

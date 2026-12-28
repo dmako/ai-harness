@@ -139,6 +139,16 @@ public sealed class McpSupervisor(
             .CallToolAsync(tool, arguments, cancellationToken)
             .ConfigureAwait(false);
 
+    /// <summary>A call that gives way to questions: <see cref="McpProcessClient.CallInBackgroundAsync"/>.</summary>
+    public async Task<CallToolResult> CallInBackgroundAsync(
+        string tool,
+        IReadOnlyDictionary<string, object?> arguments,
+        CancellationToken cancellationToken = default
+    ) =>
+        await (await ClientAsync(cancellationToken).ConfigureAwait(false))
+            .CallInBackgroundAsync(tool, arguments, cancellationToken)
+            .ConfigureAwait(false);
+
     public ProviderHealth Health()
     {
         lock (_gate)

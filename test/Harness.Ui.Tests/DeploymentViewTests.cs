@@ -711,6 +711,43 @@ public sealed class DeploymentViewTests
             window.Close();
         });
 
+    [Fact]
+    public Task TheWayBackToTheWholeGraphHasTheAccentOnlyWhileTheGraphIsFiltered() =>
+        Ui.RunAsync(async () =>
+        {
+            var (window, _, model) = await Ui.OpenMainAsync(1280, 1000, api: ShopApi(), address: Address);
+            var section = await DrawnAsync(model);
+            var view = View(window);
+            var line = view.FindControl<WrapPanel>("LinkedPart")!;
+            var back = view.FindControl<Button>("ShowWhole")!;
+            var all = section.Rows.Sum(row => row.Nodes.Count);
+            line.IsEffectivelyVisible.Should().BeFalse();
+
+            section.Selected = Web;
+            await Ui.UntilAsync(() => section.Panel.HasYaml);
+            var only = view.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "ShowLinked");
+            Click(only);
+            Ui.Settle();
+
+            line.IsEffectivelyVisible.Should().BeTrue();
+            section.Rows.Sum(row => row.Nodes.Count).Should().BeLessThan(all);
+            back.Classes.Should().Contain("primary").And.NotContain("ghost");
+            back.TryFindResource("Fill", back.ActualThemeVariant, out var fill).Should().BeTrue();
+            back.Background.Should().BeSameAs(fill);
+            foreach (var other in new[] { only, view.FindControl<Button>("AllKinds")! })
+            {
+                other.Classes.Should().Contain("ghost").And.NotContain("primary");
+            }
+
+            Click(back);
+            Ui.Settle();
+
+            line.IsEffectivelyVisible.Should().BeFalse();
+            section.Rows.Sum(row => row.Nodes.Count).Should().Be(all);
+            section.Selected.Should().Be(Web);
+            window.Close();
+        });
+
     [Theory]
     [InlineData(1280)]
     [InlineData(390)]
@@ -767,6 +804,7 @@ public sealed class DeploymentViewTests
     [InlineData("troubles")]
     [InlineData("large")]
     [InlineData("long")]
+    [InlineData("linked")]
     public Task PassesTheUiChecks(string what) =>
         Ui.RunAsync(() =>
             UiChecks.AssertAsync(
@@ -803,6 +841,11 @@ public sealed class DeploymentViewTests
                         section.AllKindsCommand.Execute(null);
                         section.Selected = section.Rows[what is "long" ? 0 : 2].Nodes[^1].Id;
                         await Ui.UntilAsync(() => section.Panel.HasYaml);
+                    }
+                    if (what is "linked")
+                    {
+                        section.ShowLinkedCommand.Execute(null);
+                        section.HasLinkedOf.Should().BeTrue();
                     }
                     for (var i = 0; i < 6; i++)
                     {

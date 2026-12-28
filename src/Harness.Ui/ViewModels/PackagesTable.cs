@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Harness.Ui.Api;
@@ -12,10 +13,14 @@ public sealed record AdvisoryChip(string Severity, string? Link, string? Version
     public bool Severe => Severity is "high" or "critical";
     public string Id => Link is { Length: > 0 } link ? link.TrimEnd('/').Split('/')[^1] : "advisory";
     public string Label => $"{Severity} {Id}";
+    public bool HasLink => Link is { Length: > 0 };
 
     public string Detail =>
         $"Known {Severity} vulnerability: {Link ?? Id} (affects {Versions ?? "some versions"})"
         + (Fixed is { Length: > 0 } f ? $"; fixed in {f}" : "");
+
+    /// <summary>The badge's tooltip and name: the detail, and that pressing one with a link copies it.</summary>
+    public string Tip => HasLink ? $"{Detail}. Click to copy the link" : Detail;
 }
 
 /// <summary>
@@ -116,11 +121,15 @@ public sealed record PackageDependency(
 /// NuGet, package.json npm, pubspec.yaml pub) once each per ecosystem, drawn at once from the structure read; the newest stable
 /// versions, deprecations and known vulnerabilities fill in when the package sources answer (the marks Structure asks
 /// for after drawing). A Create task makes one task to update the outdated or vulnerable ones, linked to them as a
-/// finding links its task; a linked package shows the task's id, which opens it.
+/// finding links its task; a linked package shows the task's id, which opens it. The marks come with the time of the
+/// oldest answer behind them, and Check now has the sources asked again (TASK-0327).
 /// </summary>
-public sealed partial class PackagesTable(UiServices services, string projectId, ILiveSection section)
+/// <param name="check">Asks the package sources again and shows what they said.</param>
+public sealed partial class PackagesTable(UiServices services, string projectId, ILiveSection section, Func<Task> check)
     : ObservableObject
 {
+    private FailedCheck? _failed;
+
     public ObservableCollection<PackageDependency> Rows { get; } = [];
 
     [ObservableProperty]
@@ -134,6 +143,30 @@ public sealed partial class PackagesTable(UiServices services, string projectId,
     /// <summary>Why some other marks are missing: lookups turned off, offline mode, a manifest without a lock file.</summary>
     [ObservableProperty]
     public partial string? Notes { get; private set; }
+
+    /// <summary>"Last checked 6 h ago", or that no source has answered; null while that is not known.</summary>
+    [ObservableProperty]
+    public partial string? CheckedText { get; private set; }
+
+    /// <summary>The time itself, local: what the words are about.</summary>
+    [ObservableProperty]
+    public partial string? CheckedTip { get; private set; }
+
+    /// <summary>Lookups are on and the server can check: Check now is there, also while it runs.</summary>
+    [ObservableProperty]
+    public partial bool ShowsCheck { get; private set; }
+
+    /// <summary>A check runs: the button says so and is off, the marks stay.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CheckLabel))]
+    [NotifyCanExecuteChangedFor(nameof(CheckCommand))]
+    public partial bool Checking { get; internal set; }
+
+    public string CheckLabel => Checking ? "Checking…" : "Check now";
+
+    /// <summary>Why the last check did not end well, beside the sources in the problems.</summary>
+    [ObservableProperty]
+    public partial string? CheckError { get; private set; }
 
     [ObservableProperty]
     public partial string EmptyText { get; private set; } = "";
@@ -193,7 +226,7 @@ public sealed partial class PackagesTable(UiServices services, string projectId,
         {
             notes.AddRange(marks.Notes);
         }
-        Lists.Sync(Problems, lookedUp ? marks?.Problems ?? [] : []);
+        ShowCheck(lookedUp ? marks : null);
         notes = [.. notes.Distinct(StringComparer.Ordinal)];
         Notes = notes.Count > 0 ? string.Join("; ", notes) : null;
         foreach (
@@ -210,6 +243,58 @@ public sealed partial class PackagesTable(UiServices services, string projectId,
             OnPropertyChanged(name);
         }
     }
+
+    /// <summary>When the marks were checked, whether they can be again, and what went wrong.</summary>
+    private void ShowCheck(PackageMarks? marks)
+    {
+        if (marks is null)
+        {
+            ShowsCheck = false;
+            CheckedText = CheckedTip = CheckError = null;
+            Problems.Clear();
+            return;
+        }
+        if (_failed is { } failed && failed.IsOvertakenBy(marks))
+        {
+            _failed = null;
+        }
+        ShowsCheck = marks.CanCheck;
+        (CheckedText, CheckedTip) = marks switch
+        {
+            { CanCheck: true, CheckedAt: { } at } => (
+                "Last checked " + Shell.Ago(at.ToString("O", CultureInfo.InvariantCulture)),
+                "The oldest answer shown is of "
+                    + at.ToLocalTime().ToString("d MMM yyyy HH:mm:ss", CultureInfo.InvariantCulture)
+            ),
+            { CanCheck: true } => ("No successful check yet", null),
+            _ => ((string?)null, (string?)null),
+        };
+        CheckError = _failed?.Error;
+        Lists.Sync(Problems, marks.Problems.Concat(_failed?.Problems ?? []).DistinctBy(p => (p.Source, p.Kind)));
+    }
+
+    /// <summary>
+    /// A check ended with <paramref name="answer"/>, after which the page shows <paramref name="shown"/>: what failed
+    /// stays to be read, also over a reload from the cache, until something newer is known.
+    /// </summary>
+    internal void CheckEnded(PackageMarks answer, PackageMarks shown) =>
+        _failed =
+            answer.CheckError is not null || answer.Problems.Count > 0
+                ? new(answer.CheckError, answer.Problems, shown)
+                : null;
+
+    private sealed record FailedCheck(string? Error, IReadOnlyList<PackageSourceFailure> Problems, PackageMarks Shown)
+    {
+        public bool IsOvertakenBy(PackageMarks marks) =>
+            marks.CheckedAt > (Shown.CheckedAt ?? DateTimeOffset.MinValue)
+            || marks.Packages.Keys.Except(Shown.Packages.Keys, StringComparer.Ordinal).Any();
+    }
+
+    /// <summary>Check now: the package sources are asked again, once at a time.</summary>
+    [RelayCommand(CanExecute = nameof(CanCheck))]
+    private Task CheckAsync() => ShowsCheck && CanCheck ? check() : Task.CompletedTask;
+
+    private bool CanCheck => !Checking;
 
     /// <summary>
     /// The packages to ask the packages endpoint about, each at a version in use once: name@version (NuGet),
@@ -512,6 +597,20 @@ public sealed partial class PackagesTable(UiServices services, string projectId,
         }
         var key = $"{package.Name}@{version.Trim().TrimStart('[').TrimEnd(']')}";
         return marks.Packages.FirstOrDefault(m => string.Equals(m.Key, key, StringComparison.OrdinalIgnoreCase)).Value;
+    }
+
+    /// <summary>Says how copying the link of a pressed badge ended; a link not copied is shown to be read.</summary>
+    public void SayCopied(AdvisoryChip advisory, bool copied)
+    {
+        ArgumentNullException.ThrowIfNull(advisory);
+        if (copied)
+        {
+            services.Toasts.Show($"Link copied: {advisory.Id}");
+        }
+        else
+        {
+            services.Toasts.Fail("The link could not be copied", advisory.Link);
+        }
     }
 
     /// <summary>Create task on a row: a task to update that package.</summary>

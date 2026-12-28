@@ -281,12 +281,42 @@ public sealed class BuiltInSearchTests
     {
         var factory = new FakeFactory { Hang = true };
         await using var provider = new RgFdProvider("search", Both, Root, factory);
-        using var cancel = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
-        await FluentActions
-            .Awaiting(() => provider.ExecuteAsync(new(Capabilities.TextSearch, "x"), cancel.Token))
-            .Should()
-            .ThrowAsync<OperationCanceledException>();
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var search = provider.ExecuteAsync(new(Capabilities.TextSearch, "x"), cancel.Token);
+        await factory.Processes.Single().Read.WaitAsync(Token);
+        await cancel.CancelAsync();
+        await FluentActions.Awaiting(() => search).Should().ThrowAsync<OperationCanceledException>();
         factory.Processes.Single().Killed.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Stopping the tool ends its output as if it had found nothing more, and a read that does not see the cancellation
+    /// itself (a Windows pipe) then gets that end: it is still no answer.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheEndOfOutputThatStoppingCausesIsNotTakenForAnEmptyAnswer(bool timeout)
+    {
+        var factory = new FakeFactory { Hang = true, Deaf = true };
+        await using var provider = new RgFdProvider(
+            "search",
+            Both,
+            Root,
+            factory,
+            timeout ? TimeSpan.FromMilliseconds(50) : default
+        );
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var search = provider.ExecuteAsync(new(Capabilities.TextSearch, "x"), cancel.Token);
+        if (timeout)
+        {
+            (await search).TimedOut.Should().BeTrue();
+            return;
+        }
+
+        await factory.Processes.Single().Read.WaitAsync(Token);
+        await cancel.CancelAsync();
+        await FluentActions.Awaiting(() => search).Should().ThrowAsync<OperationCanceledException>();
     }
 
     [Fact]
@@ -442,10 +472,19 @@ public sealed class BuiltInSearchTests
         public string ErrorText { get; set; } = "";
         public bool Hang { get; init; }
 
+        /// <summary>Whether a hanging tool's output does not notice a cancelled read, only its own end.</summary>
+        public bool Deaf { get; init; }
+
         public IProviderProcess Start(ProviderProcessOptions options)
         {
             Started.Add(options);
-            var process = new FakeProcess(string.Concat(lines.Select(line => line + "\n")), ErrorText, ExitCode, Hang);
+            var process = new FakeProcess(
+                string.Concat(lines.Select(line => line + "\n")),
+                ErrorText,
+                ExitCode,
+                Hang,
+                Deaf
+            );
             Processes.Add(process);
             return process;
         }
@@ -456,11 +495,11 @@ public sealed class BuiltInSearchTests
         private readonly TaskCompletionSource<int> _exit = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly BlockingStream? _hanging;
 
-        public FakeProcess(string output, string error, int exitCode, bool hang)
+        public FakeProcess(string output, string error, int exitCode, bool hang, bool deaf = false)
         {
             if (hang)
             {
-                _hanging = new BlockingStream();
+                _hanging = new BlockingStream(deaf);
                 Output = _hanging;
                 Error = new BlockingStream();
             }
@@ -478,6 +517,9 @@ public sealed class BuiltInSearchTests
         public Stream Error { get; }
         public Task<int> Completion => _exit.Task;
         public bool Killed { get; private set; }
+
+        /// <summary>Ends once a hanging tool's output is being read.</summary>
+        public Task Read => _hanging?.Reading ?? Task.CompletedTask;
 
         public void KillTree()
         {
@@ -497,9 +539,12 @@ public sealed class BuiltInSearchTests
     }
 
     /// <summary>A pipe that never yields data until closed, as a tool that hangs.</summary>
-    internal sealed class BlockingStream : Stream
+    internal sealed class BlockingStream(bool deaf = false) : Stream
     {
         private readonly TaskCompletionSource<int> _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _reading = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Reading => _reading.Task;
 
         public override bool CanRead => true;
         public override bool CanSeek => false;
@@ -520,7 +565,12 @@ public sealed class BuiltInSearchTests
         public override async ValueTask<int> ReadAsync(
             Memory<byte> buffer,
             CancellationToken cancellationToken = default
-        ) => await _closed.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        )
+        {
+            var read = _closed.Task.WaitAsync(deaf ? CancellationToken.None : cancellationToken);
+            _reading.TrySetResult();
+            return await read.ConfigureAwait(false);
+        }
 
         public override Task<int> ReadAsync(
             byte[] buffer,

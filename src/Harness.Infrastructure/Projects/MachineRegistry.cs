@@ -16,7 +16,7 @@ public sealed partial class MachineRegistry(string path)
     {
         try
         {
-            var registry = JsonNode.Parse(File.ReadAllText(path, StrictUtf8))?.AsObject()
+            var registry = JsonNode.Parse(StorageFiles.ReadText(path, StrictUtf8))?.AsObject()
                 ?? throw new InvalidDataException("Registry is null.");
             registry["projects"] ??= new JsonArray();
             if (registry["projects"] is not JsonArray projects || projects.Any(item => item is not JsonObject))

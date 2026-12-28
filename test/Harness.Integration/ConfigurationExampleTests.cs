@@ -27,10 +27,12 @@ public sealed class ConfigurationExampleTests
             { typeof(CapabilityMapping), "providers.<name>.capabilities.\"code.symbol_search\"" },
             { typeof(RefreshMapping), "providers.<name>.refresh" },
             { typeof(ResolveMapping), "providers.<name>.resolve" },
+            { typeof(ResolveCheck), "providers.<name>.resolve.check" },
             { typeof(LoadMapping), "providers.<name>.load" },
             { typeof(ReadinessMapping), "providers.<name>.readiness" },
             { typeof(ComplexityMapping), "providers.<name>.complexity" },
             { typeof(MutationsMapping), "providers.<name>.mutations" },
+            { typeof(SymbolsMapping), "providers.<name>.symbols" },
             { typeof(OverloadMapping), "providers.<name>.capabilities.\"code.symbol_search\".overloads" },
         };
 
@@ -44,10 +46,12 @@ public sealed class ConfigurationExampleTests
             "capabilities",
             "refresh",
             "resolve",
+            "check",
             "load",
             "readiness",
             "complexity",
             "mutations",
+            "symbols",
             "overloads",
             "csharp",
             "go",
@@ -110,7 +114,7 @@ public sealed class ConfigurationExampleTests
             [providers.roslyn-backed-mcp]
             command = "dnx"
             args = [
-              "Darylmcd.RoslynMcp@5.5.0",
+              "Darylmcd.RoslynMcp@5.6.0",
               "--yes",
               "--source",
               "https://api.nuget.org/v3/index.json",
@@ -141,7 +145,7 @@ public sealed class ConfigurationExampleTests
         text.Should().Contain("busy_timeout_ms = 10000   # mine, kept\n# db_path = \".harness/harness.db\"");
         text.Should()
             .Contain(
-                "args = [\n  \"Darylmcd.RoslynMcp@5.5.0\",\n  \"--yes\",\n  \"--source\",\n  \"https://api.nuget.org/v3/index.json\",\n]\n"
+                "args = [\n  \"Darylmcd.RoslynMcp@5.6.0\",\n  \"--yes\",\n  \"--source\",\n  \"https://api.nuget.org/v3/index.json\",\n]\n"
             );
         text.Should().NotContain("retired_option").And.NotContain("old_example").And.NotContain("stale");
         text.Should().NotContain("obsolete").And.NotContain("x = 1").And.NotContain("# y = 2");

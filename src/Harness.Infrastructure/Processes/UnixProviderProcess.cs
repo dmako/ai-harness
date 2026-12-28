@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
+using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Harness.Core.Providers;
@@ -10,12 +11,17 @@ namespace Harness.Infrastructure.Processes;
 [UnsupportedOSPlatform("windows")]
 internal sealed class UnixProviderProcess : IProviderProcess
 {
-    private readonly FileStream _input;
-    private readonly FileStream _output;
-    private readonly FileStream _error;
+    private readonly AnonymousPipeClientStream _input;
+    private readonly AnonymousPipeClientStream _output;
+    private readonly AnonymousPipeClientStream _error;
     private int _disposed;
 
-    private UnixProviderProcess(int id, FileStream input, FileStream output, FileStream error)
+    private UnixProviderProcess(
+        int id,
+        AnonymousPipeClientStream input,
+        AnonymousPipeClientStream output,
+        AnonymousPipeClientStream error
+    )
     {
         Id = id;
         _input = input;
@@ -253,23 +259,27 @@ internal sealed class UnixProviderProcess : IProviderProcess
         }
     }
 
+    /// <summary>
+    /// The end harness keeps becomes a pipe stream, which waits through the runtime's epoll or kqueue thread. A
+    /// FileStream would hold a pool thread for every pending read, even one opened as asynchronous.
+    /// </summary>
     private sealed class PipePair(int read, int write) : IDisposable
     {
-        private SafeFileHandle? _read = new((IntPtr)read, true);
-        private SafeFileHandle? _write = new((IntPtr)write, true);
+        private SafePipeHandle? _read = new((IntPtr)read, true);
+        private SafePipeHandle? _write = new((IntPtr)write, true);
         public int Read => read;
         public int Write => write;
 
-        internal FileStream TakeRead()
+        internal AnonymousPipeClientStream TakeRead()
         {
-            var stream = new FileStream(_read!, FileAccess.Read);
+            var stream = new AnonymousPipeClientStream(PipeDirection.In, _read!);
             _read = null;
             return stream;
         }
 
-        internal FileStream TakeWrite()
+        internal AnonymousPipeClientStream TakeWrite()
         {
-            var stream = new FileStream(_write!, FileAccess.Write);
+            var stream = new AnonymousPipeClientStream(PipeDirection.Out, _write!);
             _write = null;
             return stream;
         }

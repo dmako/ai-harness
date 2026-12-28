@@ -15,7 +15,6 @@ namespace Harness.Integration.Providers;
 /// Darylmcd.RoslynMcp 5.5.0's find_unused_symbols answered on this repository: asked only of a loaded workspace, its
 /// items mapped to symbols, and the known false positives among them left out of the findings.
 /// </summary>
-[Collection("Provider processes")]
 public sealed class DeadCodePackTests
 {
     private const string Name = "roslyn-backed-mcp";
@@ -42,13 +41,12 @@ public sealed class DeadCodePackTests
         {
             Command = "dotnet",
             Args = [ProviderFixture.Worker, "normal", worker],
-            TimeoutMs = 10000,
+            TimeoutMs = ProviderFixture.HangGuardMs,
             Shared = false,
             Env = new(StringComparer.Ordinal) { ["HARNESS_PROVIDER_CALLS"] = Path.Combine(worker, "calls.log") },
         };
 
-    private static string[] Called(string worker) =>
-        File.Exists(Path.Combine(worker, "calls.log")) ? File.ReadAllLines(Path.Combine(worker, "calls.log")) : [];
+    private static string[] Called(string worker) => ProviderFixture.Lines(Path.Combine(worker, "calls.log"));
 
     private static ProviderFixture Worker(string root)
     {
@@ -195,6 +193,7 @@ public sealed class DeadCodePackTests
 
         var answer = await provider.ExecuteAsync(new(Capabilities.ArchDeadCode, Limit: DeadCodeReader.Asked), Token);
 
+        answer.Skipped.Should().BeTrue("harness did not ask, so nothing failed (TASK-0324)");
         answer.Error.Should().NotBeNull();
         answer.Error.Message.Should().Contain("no running server holds the workspace");
         Called(fixture.Root).Should().BeEmpty("a sync never starts a server for dead code");

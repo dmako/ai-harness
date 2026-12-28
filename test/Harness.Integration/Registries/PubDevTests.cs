@@ -479,12 +479,13 @@ public sealed class PubDevTests
     private sealed class LocalPubServer : IAsyncDisposable
     {
         private readonly System.Net.Sockets.TcpListener _listener = new(IPAddress.Loopback, 0);
+        private readonly CancellationTokenSource _stop = new();
         private readonly Task _serving;
 
         public LocalPubServer()
         {
             _listener.Start();
-            _serving = Task.Run(ServeAsync);
+            _serving = Task.Run(ServeAsync, CancellationToken.None);
         }
 
         public string Url => $"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}/";
@@ -497,7 +498,7 @@ public sealed class PubDevTests
             {
                 try
                 {
-                    using var client = await _listener.AcceptTcpClientAsync(CancellationToken.None);
+                    using var client = await _listener.AcceptTcpClientAsync(_stop.Token);
                     await using var stream = client.GetStream();
                     using var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true);
                     var parts = (await reader.ReadLineAsync(CancellationToken.None) ?? "").Split(' ');
@@ -524,7 +525,7 @@ public sealed class PubDevTests
                 {
                     // a client that left; the next one is served
                 }
-                catch (Exception error) when (error is System.Net.Sockets.SocketException or ObjectDisposedException)
+                catch (OperationCanceledException)
                 {
                     return;
                 }
@@ -533,8 +534,12 @@ public sealed class PubDevTests
 
         public async ValueTask DisposeAsync()
         {
-            _listener.Dispose();
+            await _stop.CancelAsync();
+
+            // the loop ends first: accepting on a stopped listener is an InvalidOperationException
             await _serving;
+            _listener.Dispose();
+            _stop.Dispose();
         }
     }
 }

@@ -111,7 +111,7 @@ public static class GitSynchronizer
                 dirty.Count,
                 HarnessDatabase.FormatTime(clock.GetUtcNow()),
                 dirty,
-                outcomes.Any(outcome => outcome.Status is "failed")
+                outcomes.Any(outcome => outcome.Status is "failed" or "pending")
             );
             SyncStore.SaveState(database, state, token);
             run = run with { State = state };
@@ -235,7 +235,13 @@ public static class GitSynchronizer
                     deadline.Token
                 );
                 var result = await task.WaitAsync(deadline.Token).ConfigureAwait(false);
-                outcomes.Add(new(provider.Name, result.Skipped ? "skipped" : "refreshed", result.Detail));
+                var status = result switch
+                {
+                    { Pending: true } => "pending",
+                    { Skipped: true } => "skipped",
+                    _ => "refreshed",
+                };
+                outcomes.Add(new(provider.Name, status, result.Detail));
             }
             catch (Exception error) when (!token.IsCancellationRequested)
             {

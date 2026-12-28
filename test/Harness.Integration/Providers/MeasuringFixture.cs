@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using Harness.Core.Architecture;
+using Harness.Infrastructure.Architecture.DeadCode;
 using Harness.Infrastructure.Architecture.Measuring;
 using Harness.Infrastructure.Architecture.Metrics;
 using Harness.Infrastructure.Architecture.Mutations;
@@ -45,7 +46,13 @@ internal sealed class MeasuringFixture : IDisposable
     /// <param name="files">C# files, each with one type to ask about.</param>
     /// <param name="limit">The limit the server's configuration states, in calls per window.</param>
     /// <param name="windowSeconds">Its window.</param>
-    public static async Task<MeasuringFixture> CreateAsync(int files, int limit = 1_000_000, int windowSeconds = 60)
+    /// <param name="deadCode">Whether the server lists unused symbols too (the file unused.json).</param>
+    public static async Task<MeasuringFixture> CreateAsync(
+        int files,
+        int limit = 1_000_000,
+        int windowSeconds = 60,
+        bool deadCode = false
+    )
     {
         var fixture = new MeasuringFixture(await SyncFixture.CreateAsync());
         try
@@ -61,7 +68,7 @@ internal sealed class MeasuringFixture : IDisposable
             );
             await File.AppendAllTextAsync(
                 Path.Combine(fixture.Global, "config.toml"),
-                fixture.Configuration(limit, windowSeconds),
+                fixture.Configuration(limit, windowSeconds) + (deadCode ? DeadCodeConfiguration : ""),
                 Token
             );
             return fixture;
@@ -159,6 +166,9 @@ internal sealed class MeasuringFixture : IDisposable
 
     public ComplexityMeasurement? Complexity(SyncFixture? project = null) =>
         ComplexityStore.For(Path.Combine(Global, "config.toml"), ProjectId(project)).Load();
+
+    public DeadCodeMeasurement? DeadCode() =>
+        DeadCodeStore.For(Path.Combine(Global, "config.toml"), ProjectId()).Load();
 
     /// <summary>How many side effect findings the project has now.</summary>
     public int SideEffectFindings()
@@ -301,6 +311,17 @@ internal sealed class MeasuringFixture : IDisposable
             // Gone already.
         }
     }
+
+    private const string DeadCodeConfiguration = """
+
+        [providers.fake.capabilities."arch.dead_code"]
+        tool = "unused"
+        args = { ws = "{load}", limit = "{limit_more}" }
+        items = "items"
+        fields = { name = "name", label = "kind", path = "path", start_line = "line", related_name = "type" }
+        evidence = "exact"
+
+        """;
 
     private string Configuration(int limit, int window) =>
         $$"""

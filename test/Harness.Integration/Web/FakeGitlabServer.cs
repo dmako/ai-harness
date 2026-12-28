@@ -32,8 +32,8 @@ internal sealed class FakeGitlabServer : IAsyncDisposable
     internal int Port { get; }
 
     /// <summary>
-    /// Listens on a free port. The port is probed and released before the listener takes it, so a test running in
-    /// parallel can take it first ("Address already in use"): then another free port is tried.
+    /// Listens on a free port. The port is probed and released before the listener takes it, so another program can
+    /// take it first ("Address already in use"): then another free port is tried.
     /// </summary>
     private static (HttpListener Listener, int Port) Listen()
     {
@@ -41,14 +41,7 @@ internal sealed class FakeGitlabServer : IAsyncDisposable
         while (true)
         {
             attempt++;
-            int port;
-            using (var probe = new TcpListener(IPAddress.Loopback, 0))
-            {
-                probe.Start();
-                port = ((IPEndPoint)probe.LocalEndpoint).Port;
-                probe.Stop();
-            }
-
+            var port = FreePort.Next();
             var listener = new HttpListener();
             listener.Prefixes.Add($"http://{Host}:{port}/");
             try
@@ -83,8 +76,9 @@ internal sealed class FakeGitlabServer : IAsyncDisposable
             {
                 context = await _listener.GetContextAsync();
             }
-            catch (Exception exception) when (exception is HttpListenerException or ObjectDisposedException)
+            catch (Exception exception) when (exception is HttpListenerException or InvalidOperationException)
             {
+                // stopped: while it waited, before that (disposed), or since the loop asked whether it listens
                 return;
             }
 

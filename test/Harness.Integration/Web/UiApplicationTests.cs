@@ -13,7 +13,6 @@ namespace Harness.Integration.Web;
 /// Argo CD applications and plain manifests of a repository without a chart, over a real sync and a real harness ui
 /// (TASK-0308): what is asked of the network, what is answered, and that no planted value or login gets anywhere.
 /// </summary>
-[Collection("Provider processes")]
 public sealed class UiApplicationTests
 {
     private const string Planted = "Pl4nted-Value-9";

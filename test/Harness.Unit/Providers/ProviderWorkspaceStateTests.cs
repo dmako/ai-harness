@@ -56,6 +56,23 @@ public sealed class ProviderWorkspaceStateTests : IDisposable
         store.Read("roslyn-backed-mcp", Path.Combine(_directory, "elsewhere")).Should().BeNull();
     }
 
+    /// <summary>
+    /// Windows refuses to replace a file that someone has open: a load's record was lost when harness ui or doctor read
+    /// the one before it at that moment.
+    /// </summary>
+    [Fact]
+    public void WhatIsRecordedWhileSomeoneReadsTheLastRecordIsNotLost()
+    {
+        new ProviderWorkspaces(_directory).Write("roslyn-backed-mcp", _directory, Loaded("loading"));
+        using var reader = File.OpenRead(Directory.EnumerateFiles(_directory).Single());
+        // the reader is done by the time the writer tries again
+        var store = new ProviderWorkspaces(_directory) { Wait = _ => reader.Dispose() };
+
+        store.Write("roslyn-backed-mcp", _directory, Loaded("ready"));
+
+        store.Read("roslyn-backed-mcp", _directory)!.Verdict.Should().Be("ready");
+    }
+
     [Fact]
     public void NothingRecordedOrAServerThatStoppedIsNotLoaded()
     {

@@ -12,7 +12,6 @@ using Xunit;
 
 namespace Harness.Integration.Findings;
 
-[Collection("Provider processes")]
 public sealed class ProjectFindingsKeptTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;

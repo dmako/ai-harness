@@ -1,7 +1,9 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
+using System.Text.Json.Nodes;
 using Harness.Core.Memory;
 using Harness.Core.Providers;
+using ModelContextProtocol;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
@@ -134,6 +136,52 @@ public sealed class McpProcessClient : IAsyncDisposable
             cancellationToken
         );
 
+    /// <summary>
+    /// A call nobody waits for: a shared server's broker holds it back while a question is open (TASK-0322), for at
+    /// most <see cref="ProviderLimits.BackgroundHold"/>, which its deadline allows for.
+    /// </summary>
+    public Task<CallToolResult> CallInBackgroundAsync(
+        string name,
+        IReadOnlyDictionary<string, object?> arguments,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var options = new RequestOptions { Meta = new() { [SharedServerMessages.Background] = true } };
+        return CallAsync(
+            name,
+            token => _client!.CallToolAsync(name, arguments, options: options, cancellationToken: token).AsTask(),
+            cancellationToken,
+            _options.CallTimeout + ProviderLimits.BackgroundHold
+        );
+    }
+
+    /// <summary>
+    /// Tells a shared server's broker that a question of several calls begins or has ended. A broker of an older
+    /// harness drops it; a connection that has failed fails the question's own calls.
+    /// </summary>
+    internal async Task QuestionAsync(string id, bool open, CancellationToken cancellationToken)
+    {
+        using var deadline = new CancellationTokenSource(_options.CallTimeout);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
+        try
+        {
+            await _client!
+                .SendMessageAsync(
+                    new JsonRpcNotification
+                    {
+                        Method = SharedServerMessages.Question,
+                        Params = new JsonObject { ["id"] = id, ["open"] = open },
+                    },
+                    linked.Token
+                )
+                .ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+    }
+
     public Task<IReadOnlyList<Tool>> ListToolsAsync(CancellationToken cancellationToken = default) =>
         CallAsync<IReadOnlyList<Tool>>(
             "tools/list",
@@ -205,7 +253,8 @@ public sealed class McpProcessClient : IAsyncDisposable
     private async Task<T> CallAsync<T>(
         string operation,
         Func<CancellationToken, Task<T>> call,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        TimeSpan? timeout = null
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -214,7 +263,7 @@ public sealed class McpProcessClient : IAsyncDisposable
             throw new IOException(Message("provider process exited"));
         }
         // Always apply the configured deadline, even when the registry has a longer parent deadline.
-        using var deadline = new CancellationTokenSource(_options.CallTimeout);
+        using var deadline = new CancellationTokenSource(timeout ?? _options.CallTimeout);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
         try
         {

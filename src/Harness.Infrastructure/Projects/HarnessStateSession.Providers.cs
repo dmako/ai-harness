@@ -277,8 +277,13 @@ public sealed partial class HarnessStateSession
             var database = await DatabaseAsync(cancellationToken).ConfigureAwait(false);
             using var connection = database.OpenConnection();
             using var command = connection.CreateCommand();
-            command.CommandText =
-                "SELECT COUNT(*), COUNT(error), AVG(duration_ms), AVG(response_bytes), MAX(at) FROM provider_calls WHERE provider=$provider AND at >= $since";
+            // what harness did not ask is counted on its own: it is no call, so it has no error or duration (TASK-0324)
+            command.CommandText = """
+                SELECT COUNT(*) FILTER (WHERE result <> 'skipped'), COUNT(error) FILTER (WHERE result <> 'skipped'),
+                    AVG(duration_ms) FILTER (WHERE result <> 'skipped'), AVG(response_bytes) FILTER (WHERE result <> 'skipped'),
+                    MAX(at) FILTER (WHERE result <> 'skipped'), COUNT(*) FILTER (WHERE result = 'skipped')
+                FROM provider_calls WHERE provider=$provider AND at >= $since AND capability NOT LIKE 'harness:registry.%'
+                """;
             command.Parameters.AddWithValue("$provider", provider);
             command.Parameters.AddWithValue(
                 "$since",
@@ -293,6 +298,7 @@ public sealed partial class HarnessStateSession
                 {
                     ["calls"] = reader.GetInt32(0),
                     ["errors"] = reader.GetInt32(1),
+                    ["skipped"] = reader.GetInt32(5),
                     ["avg_ms"] = reader.IsDBNull(2) ? 0 : reader.GetDouble(2),
                     ["avg_bytes"] = reader.IsDBNull(3) ? 0 : reader.GetDouble(3),
                 };

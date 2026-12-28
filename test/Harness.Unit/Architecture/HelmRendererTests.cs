@@ -216,8 +216,10 @@ public sealed class HelmRendererTests
     public async Task ARenderThatNeverEndsOrGrowsWithoutEndStops(string template, string reason)
     {
         var watch = Stopwatch.StartNew();
+        // depth stops it, not time, so a busy machine may take longer than the limit to get there
+        var clock = reason is "deep" ? new LateClock(new TaskCompletionSource().Task) : TimeProvider.System;
 
-        var failure = await Fail(template, new() { Time = TimeSpan.FromSeconds(3) });
+        var failure = await Fail(template, new() { Time = TimeSpan.FromSeconds(3), Clock = clock });
 
         failure.Kind.Should().Be(HelmFailureKinds.Limit);
         failure.Reason.Should().Contain(reason);

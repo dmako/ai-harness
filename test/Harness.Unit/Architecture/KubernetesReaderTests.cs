@@ -198,6 +198,14 @@ public sealed class KubernetesReaderTests
                 "routes Middleware.traefik.io/a"
             },
             { "traefik.io/v1alpha1", "IngressRouteTCP", "{tls: {secretName: a}}", "uses Secret/a" },
+            {
+                "traefik.io/v1alpha1",
+                "IngressRouteTCP",
+                "{routes: [{middlewares: [{name: a}]}]}",
+                "routes MiddlewareTCP.traefik.io/a"
+            },
+            { "traefik.io/v1alpha1", "IngressRouteUDP", "{routes: [{services: [{name: a}]}]}", "routes Service/a" },
+            { "traefik.io/v1alpha1", "TraefikService", "{mirroring: {mirrors: [{name: a}]}}", "routes Service/a" },
             { "traefik.io/v1alpha1", "TraefikService", "{weighted: {services: [{name: a}]}}", "routes Service/a" },
             { "traefik.io/v1alpha1", "TraefikService", "{mirroring: {name: a}}", "routes Service/a" },
             {
@@ -218,6 +226,9 @@ public sealed class KubernetesReaderTests
                 "{parentRefs: [{name: a}]}",
                 "routes Gateway.gateway.networking.k8s.io/a"
             },
+            { "gateway.networking.k8s.io/v1", "TLSRoute", "{rules: [{backendRefs: [{name: a}]}]}", "routes Service/a" },
+            { "gateway.networking.k8s.io/v1", "TCPRoute", "{rules: [{backendRefs: [{name: a}]}]}", "routes Service/a" },
+            { "gateway.networking.k8s.io/v1", "UDPRoute", "{rules: [{backendRefs: [{name: a}]}]}", "routes Service/a" },
             {
                 "gateway.networking.k8s.io/v1",
                 "Gateway",
@@ -345,6 +356,43 @@ public sealed class KubernetesReaderTests
         target.File.Should().BeEmpty();
         set.Yaml.Should().NotContainKey(target.Id);
     }
+
+    [Fact]
+    public void AServiceAccountUsesItsSecretsInTheOrderItNamesThem() =>
+        Links(
+                Read(
+                    "apiVersion: v1\nkind: ServiceAccount\nmetadata: {name: it}\n"
+                        + "secrets: [{name: b}]\nimagePullSecrets: [{name: a}]\n"
+                )
+            )
+            .Should()
+            .Equal("ServiceAccount/it uses Secret/a", "ServiceAccount/it uses Secret/b");
+
+    [Fact]
+    public void ATraefikServiceRoutesToItsWeightedThenItsMirrorsThenTheMirrored() =>
+        Links(
+                Read(
+                    "apiVersion: traefik.io/v1alpha1\nkind: TraefikService\nmetadata: {name: it}\n"
+                        + "spec: {mirroring: {name: c, mirrors: [{name: b}]}, weighted: {services: [{name: a}]}}\n"
+                )
+            )
+            .Should()
+            .Equal(
+                "TraefikService.traefik.io/it routes Service/a",
+                "TraefikService.traefik.io/it routes Service/b",
+                "TraefikService.traefik.io/it routes Service/c"
+            );
+
+    [Theory]
+    [InlineData("example.test/v1", "Ingress", "{defaultBackend: {service: {name: a}}}")]
+    [InlineData("example.test/v1", "Service", "{selector: {app: web}}")]
+    [InlineData("v1", "Endpoints", "{volumeName: a}")]
+    [InlineData("example.test/v1", "Certificate", "{secretName: a, issuerRef: {name: b}}")]
+    [InlineData("autoscaling/v2", "HorizontalPodAutoscaler", "{}")]
+    public void AKindOfAnotherApiOrWithoutATargetRefersToNothing(string version, string kind, string spec) =>
+        Links(Read(Web, $"apiVersion: {version}\nkind: {kind}\nmetadata: {{name: it}}\nspec: {spec}\n"))
+            .Should()
+            .BeEmpty();
 
     [Fact]
     public void ReferencesFindWhatIsThereAndWhatIsMade()

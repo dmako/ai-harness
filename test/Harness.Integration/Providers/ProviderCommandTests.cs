@@ -10,7 +10,6 @@ namespace Harness.Integration.Providers;
 /// A provider's command is found as the shell finds it: on Windows dnx and npx are batch shims (dnx.cmd, npx.cmd),
 /// and npx.cmd has an extensionless POSIX script beside it.
 /// </summary>
-[Collection("Provider processes")]
 public sealed class ProviderCommandTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;

@@ -13,7 +13,6 @@ namespace Harness.Integration.Tasks;
 /// An agent proposes a blueprint and tasks naming it by title; whichever the author approves first, the tasks end
 /// up in one blueprint.
 /// </summary>
-[Collection("Provider processes")]
 public sealed class BlueprintMatchingTests
 {
     private const string Title = "Performance Optimizations";

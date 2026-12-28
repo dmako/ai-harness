@@ -1,5 +1,4 @@
 using Harness.Core.Architecture;
-using Harness.Core.Serialization;
 using Harness.Infrastructure.Storage;
 
 namespace Harness.Infrastructure.Architecture.Mutations;
@@ -10,38 +9,18 @@ namespace Harness.Infrastructure.Architecture.Mutations;
 /// </summary>
 public sealed class MutationStore(string directory)
 {
-    private string FilePath => Path.Combine(directory, "mutations.json");
+    private readonly MeasurementFile<MutationMeasurement> _file = new(directory, "mutations.json");
 
     /// <summary>Whether a sync has stored a measurement (a provider answered, or waits to, here).</summary>
-    public bool Exists => File.Exists(FilePath);
+    public bool Exists => _file.Exists;
 
     /// <summary>The file that changes with every answer stored.</summary>
-    public string Watched => FilePath;
+    public string Watched => _file.FilePath;
 
     public static MutationStore For(string globalConfigurationPath, string projectId) =>
         new(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(globalConfigurationPath))!, "metrics", projectId));
 
-    public MutationMeasurement? Load()
-    {
-        try
-        {
-            return StorageFiles.ReadText(FilePath) is { } text
-                ? HarnessJson.Deserialize<MutationMeasurement>(text)
-                : null;
-        }
-        catch (Exception error)
-            when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
-        {
-            return null;
-        }
-    }
+    public MutationMeasurement? Load() => _file.Load();
 
-    public void Save(MutationMeasurement measurement)
-    {
-        StorageFiles.CreateDirectory(directory);
-        var temporary = FilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        File.WriteAllText(temporary, HarnessJson.Serialize(measurement));
-        StorageFiles.Replace(temporary, FilePath);
-        StorageFiles.OwnerOnly(FilePath);
-    }
+    public void Save(MutationMeasurement measurement) => _file.Save(measurement);
 }

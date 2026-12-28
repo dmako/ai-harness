@@ -6,6 +6,7 @@ using Avalonia.Styling;
 using Avalonia.VisualTree;
 using AwesomeAssertions;
 using Harness.Ui.Controls;
+using Harness.Ui.ViewModels;
 using Harness.Ui.Views;
 using Xunit;
 
@@ -102,6 +103,29 @@ public sealed class DesignSystemTests
                 }
             }
             problems.Should().BeEmpty();
+            return Task.CompletedTask;
+        });
+
+    /// <summary>The statistics' result colours are no text, so 3:1 (WCAG 1.4.11); skipped is unlike any other's.</summary>
+    [Theory]
+    [InlineData("Light")]
+    [InlineData("Dark")]
+    public Task TheSkippedResultHasItsOwnColourThatStandsOutOnTheCard(string theme) =>
+        Ui.RunAsync(() =>
+        {
+            var variant = theme is "Dark" ? ThemeVariant.Dark : ThemeVariant.Light;
+            var skipped = ResultKey.Of("skipped");
+            skipped.Label.Should().Be("skipped");
+            foreach (var surface in new[] { "Surface", "Surface2", "Page" })
+            {
+                UiChecks.Contrast(Token(skipped.Brush, variant), Token(surface, variant)).Should().BeGreaterThan(3);
+            }
+
+            string[] others = ["items", "truncated", "ok", "empty", "not_found", "error", "timeout", "some_new_result"];
+            others
+                .Select(result => Token(ResultKey.Of(result).Brush, variant))
+                .Should()
+                .NotContain(Token(skipped.Brush, variant));
             return Task.CompletedTask;
         });
 

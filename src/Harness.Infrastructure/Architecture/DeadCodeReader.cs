@@ -54,6 +54,10 @@ public static class DeadCodeReader
 
     private static readonly string[] CodeBehind = [".axaml.cs", ".xaml.cs", ".razor.cs", ".cshtml.cs"];
 
+    /// <summary>
+    /// Asks the providers now: a program without a background measurer, whose sync asks by itself (else
+    /// <see cref="DeadCode.DeadCodeReadings"/>).
+    /// </summary>
     public static async Task<ProviderArchitectureRead> ProviderDeadCodeAsync(
         IProviderRegistry? registry,
         string root,
@@ -66,10 +70,7 @@ public static class DeadCodeReader
             return new([], false, []);
         }
 
-        var marked = stored
-            .Where(f => f.Kind is Kind && f.Mark is not null)
-            .Select(f => f.Key)
-            .ToHashSet(StringComparer.Ordinal);
+        var marked = Marked(stored);
         List<ArchitectureFinding> found = [];
         List<string> notes = [];
         var answered = false;
@@ -90,6 +91,10 @@ public static class DeadCodeReader
         }
         return new(found, answered, notes);
     }
+
+    /// <summary>The marked findings' keys: they are always kept.</summary>
+    internal static HashSet<string> Marked(IReadOnlyList<Finding> stored) =>
+        stored.Where(f => f.Kind is Kind && f.Mark is not null).Select(f => f.Key).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>
     /// The findings for one provider's answer: the symbols kept, at most <see cref="PerProject"/> unmarked ones per

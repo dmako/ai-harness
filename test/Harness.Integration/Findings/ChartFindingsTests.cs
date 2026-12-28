@@ -17,7 +17,6 @@ namespace Harness.Integration.Findings;
 /// Problems of charts from a sync to every reader (TASK-0307), over the real processes: a repository with nothing but a
 /// chart, whose value file has a planted credential.
 /// </summary>
-[Collection("Provider processes")]
 public sealed class ChartFindingsTests
 {
     private const string Planted = "Pl4nted-9f3aB17cD2-value";

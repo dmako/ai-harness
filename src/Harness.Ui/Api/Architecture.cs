@@ -476,6 +476,15 @@ public sealed class PackageMarks
     /// </summary>
     public IReadOnlyList<PackageSourceFailure> Problems { get; init; } = [];
     public IReadOnlyList<string> Notes { get; init; } = [];
+
+    /// <summary>When the oldest answer behind the marks was given; null when no source has answered.</summary>
+    public DateTimeOffset? CheckedAt { get; init; }
+
+    /// <summary>Whether Check now can be offered: lookups are on, and the server (not an older one) knows it.</summary>
+    public bool CanCheck { get; init; }
+
+    /// <summary>Why Check now did not get every answer; null when it did, and for the sources in the problems.</summary>
+    public string? CheckError { get; init; }
 }
 
 /// <summary>

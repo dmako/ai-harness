@@ -160,7 +160,7 @@ command = "/path/to/ripwire"
 
 [providers.roslyn-backed-mcp]      # compiler-exact C# callers, references, impact, dead code
 command = "dnx"
-args = ["Darylmcd.RoslynMcp@5.5.0", "--yes"]
+args = ["Darylmcd.RoslynMcp@5.6.0", "--yes"]
 
 [providers.nuget]                  # built-in package_api for C# packages
 enabled = true
@@ -208,10 +208,17 @@ and generated Dart files (`*.g.dart`, `*.freezed.dart`, `*.config.dart`,
   says the same while it is off. A sync that
   hears it does not know the repository remembers that and does not start
   it again for this repository (the sync still says why it is skipped)
-  until a repository is indexed in its index directory (`CBM_CACHE_DIR`, or
+  until this repository is indexed in its index directory (`CBM_CACHE_DIR`, or
   `~/.cache/codebase-memory-mcp`), its configuration changes, or a day has
-  passed.
-- **roslyn-backed-mcp** starts `dnx Darylmcd.RoslynMcp@5.5.0 --yes`
+  passed; an index made under a name of its own (`index_repository`'s `name`)
+  is noticed by the next agent session's search or after that day. The name
+  of an indexed repository is remembered and checked in each new session, so
+  its first search does not wait for the list of all projects. Its own
+  watcher (`auto_watch`) often indexes a commit at the same moment as the
+  sync: the sync then takes part in that run or waits for it, asks again when
+  files changed during the run, and after 30 s leaves the refresh *pending*
+  for the next sync.
+- **roslyn-backed-mcp** starts `dnx Darylmcd.RoslynMcp@5.6.0 --yes`
   (the .NET 10 SDK is the only prerequisite; the first start downloads the
   package, from the feeds of the project's NuGet configuration). To use a globally installed tool instead
   (`dotnet tool install -g Darylmcd.RoslynMcp`), set `command = "roslynmcp"`:
@@ -221,9 +228,13 @@ and generated Dart files (`*.g.dart`, `*.freezed.dart`, `*.config.dart`,
   with `[providers.roslyn-backed-mcp.load]` and `args = { path = "src/App.slnx" }`
   plus `tool = "workspace_load"` and `value = "workspaceId"`. That first
   question waits for the load (seconds, or minutes for a hundred projects);
-  the server then follows edits itself. It knows symbols by their qualified
-  name (`Namespace.Type.Member`), not a short one. Callers and references
-  come from the server; an overloaded name is asked once per overload by
+  the server then follows edits itself. A symbol may be named in full
+  (`Namespace.Type.Member`) or short (`Member`, `Type.Member`; case counts):
+  harness looks a short name up in the server first and asks about each
+  symbol of the solution it names, up to 10 (overloads of one name count
+  once), and the answer's `note` says which. A name nothing in the solution
+  has is answered as not found; a library's symbol needs its full name.
+  Callers and references come from the server; an overloaded name is asked once per overload by
   its handle, every page of the server's candidate list read
   (`candidateOffset`, 5.4.0 and later); impact walks the callers four hops. The pack shares
   one server per solution (`shared = true`): every agent session on the
@@ -282,7 +293,7 @@ and generated Dart files (`*.g.dart`, `*.freezed.dart`, `*.config.dart`,
 
 ### Roslyn-Backed-MCP settings
 
-The server (Darylmcd.RoslynMcp 5.5.0) reads these `ROSLYNMCP_*` variables from
+The server (Darylmcd.RoslynMcp 5.6.0) reads these `ROSLYNMCP_*` variables from
 the provider's `env`; an unset one keeps the server's default. The pack sets
 the first, raises the request timeout to `timeout_ms` (a large solution loads
 longer than 120 s) and the rate limit above what one impact search asks.
@@ -449,7 +460,7 @@ exact, and why the others wait), `waiting` (nothing measured yet) or `failed`
 
 ### Background measuring of C#
 
-Exact complexity and side effects need the C# server, minutes of asking on a
+Exact complexity, side effects and dead code need the C# server, minutes of asking on a
 large solution, and a server that answers only so many calls a minute. So a
 sync does not wait for them: `harness sync`, a Git hook, **Sync now** in
 harness ui and `harness migrate` note the project and return, and one process
@@ -469,6 +480,10 @@ in the background asks for every file that waits. Loading the workspace
   `ROSLYNMCP_RATE_LIMIT_WINDOW_SECONDS`), spread evenly. When the server
   refuses a call all the same, it asks nothing for a whole window and then
   goes on. That is never shown as a failure.
+- **Questions first:** while an agent's question to the shared server is
+  open, the background starts no new call, whichever harness process asks. A
+  call the server already has is left to finish, and one that has waited 5
+  minutes goes through, so a busy day does not stop the measuring.
 - **Answers are kept as they come.** Stopped halfway, by you, a restart of the
   computer or a harness update, it goes on with the rest: another harness
   version takes over at its first sync, and after a restart the next sync
@@ -492,11 +507,14 @@ findings). Unused C# symbols (`dead-code` findings, Architecture ›
 Structure) come from roslyn-backed-mcp (`arch.dead_code`, its read-only
 `find_unused_symbols`; harness never calls its removal tools):
 
-- **When:** a sync asks for them only while a running server holds the
-  workspace; it never starts one for this. The background measuring of C# asks
-  too, while it has the server. Until a server answers, the findings of the last answer stay. On this repository
-  (21 projects) the call took 24 to 29 s the first time after a load and
-  2.5 to 3.3 s after that.
+- **When:** after a sync the background measuring of C# asks for them, when a
+  C# file, a solution, project or build file, or the provider's version changed
+  since the last answer; the sync itself never waits for it. Until the new
+  answer is there, the findings of the last one stay, with their marks. The
+  answer is kept in `metrics/<project id>/dead-code.json` next to the global
+  configuration. On this repository the call takes about 3 s, and up to a
+  minute right after a change, when the server first loads and compiles the
+  solution again.
 - **What:** one `info` finding per symbol nothing in the solution references
   (its type, method, property or field, with file and line; overloads are one
   finding), keyed by its file and name so a mark stays on it. Public symbols
@@ -560,12 +578,17 @@ tool).
 A provider can start and report `ready` while most of its calls fail. From the
 recorded calls of the last 24 hours harness reports it as **degraded** when at
 least 5 calls were recorded and more than half of them failed (an error or a
-timeout). The rule is one: `provider_status`, `harness doctor` and harness ui
+timeout). A question harness did not ask (**skipped**: no running server holds
+the workspace, or the provider has no index of this repository) is neither a
+call nor a failure. The rule is one: `provider_status`, `harness doctor` and harness ui
 use it.
 
 - `provider_status`: `state` is `degraded` (instead of `ready`; `failed` and
   `idle` stay as they are) and `degraded` holds `calls`, `failures`, the most
-  frequent `error`, its `error_count` and `last_at`.
+  frequent `error`, its `error_count` and `last_at`. `recent_24h` counts the
+  `calls`, their `errors` and, apart from them, the `skipped` questions. A
+  provider that runs but has no index of this repository has the state
+  `not_indexed`, with the `fix`; it is not degraded.
 - `harness doctor`: a warning named after the provider, with the same
   detail.
 - harness ui: the provider's card on Agents › Tools & providers shows the
@@ -577,13 +600,13 @@ for the failed calls to leave the 24 hour window.
 ### Provider versions
 
 A provider started with `dnx` names its package and version in `args`
-(`Darylmcd.RoslynMcp@5.5.0`). A table without `args` takes the pack's, so it
+(`Darylmcd.RoslynMcp@5.6.0`). A table without `args` takes the pack's, so it
 moves with harness. A table that sets them keeps that version until it is
 changed:
 
 - **harness update and harness migrate** move a version that an earlier
-  harness pinned itself (roslyn-backed-mcp 5.3.0, as `harness init` and this
-  page once suggested) to the current one, in the global and every project's
+  harness pinned itself (roslyn-backed-mcp 5.3.0, 5.4.1 or 5.5.0, as `harness init` and
+  this page once suggested) to the current one, in the global and every project's
   `config.toml`, line by line. A version you chose is kept and reported
   (*kept*: harness's version is newer). `harness migrate --providers` does only
   this; `--dry-run` shows it.
@@ -724,14 +747,38 @@ package source mapping applied; local folder sources are not read):
   version list and a service index are kept 24 h; the vulnerability index
   is read again after 24 h and only the pages whose update time changed are
   downloaded. harness ui asks for the marks after it has drawn the view
-  (`GET /api/projects/{id}/packages?packages=name@version,…`, at most 30 s);
-  a sync builds the findings from the cache alone (up to a week old) and
+  (`GET /api/projects/{id}/packages?packages=name@version,…`, at most 30 s;
+  *When packages were checked* below); a sync builds the findings from the cache alone (up to a week old) and
   never waits for a source. `HARNESS_NUGET_OFFLINE=1` keeps every lookup to
   the cache.
 - **Doctor:** `package-sources` reads each enabled source's service index
   and gives the reason and fix for a source it cannot read. It also warns,
   with the fix, when package source mapping gives a referenced package no
   enabled source (the guide's package marks describe this case).
+
+**When packages were checked** (NuGet, npm and pub alike): the packages
+answer carries `checked_at`, the time of the **oldest** answer behind its
+marks (null when no source has answered), so everything shown is at least
+that fresh. The answers counted are each package's versions, a NuGet
+source's service and vulnerability indexes, and npm and pub advisories. A
+source that could not be read does not count; it is one of the `problems`.
+`can_check` says whether lookups are on.
+
+- An answer younger than 24 h is used as it is when the page is opened or
+  reloaded. `?refresh=1` (*Check now*) asks the sources again whatever the
+  age, downloads only the vulnerability pages that changed, and updates the
+  cache every project and `package_api` share. It needs the
+  `X-Harness-UI: 1` header, as the reads that start a provider do.
+- When a source fails during such a check, its cached answers (up to a week
+  old) stay in use and in the cache, with their time, and the source is
+  listed as a problem; the other sources are still updated. When the 30 s
+  are up, `check_error` says so and what was not answered comes from the
+  cache.
+- An ecosystem whose `HARNESS_…_OFFLINE` variable is set is not asked by a
+  check either, which a note says. With `[architecture.packages] enabled =
+  false` there is neither a time nor *Check now*.
+- A sync reads the cache alone also after a check, so the package findings
+  follow at the next sync.
 
 Only packages a project references directly are looked up; transitive ones
 are out of scope. The built-in nuget provider's `package_api` (see
@@ -910,7 +957,9 @@ folder names, as npm would; npm's own cache is never read.
 - **Cache:** beside the global configuration in `cache/npm/<registry
   hash>/` (`registry.json`, `packuments/` with versions, dist-tags and
   deprecations only, `advisories/` per package with the versions asked, and
-  `manifests/` and `search/`). An answer is kept 24 h; a cache-only lookup
+  `manifests/` and `search/`). An answer is kept 24 h (or until *Check
+  now*); advisories are asked again also for the versions cached ones cover,
+  so folders using different versions of a package share them. A cache-only lookup
   (a sync's findings) uses one up to a week old. `HARNESS_NPM_OFFLINE=1`
   keeps every npm lookup to the cache, as `HARNESS_NUGET_OFFLINE=1` does for
   NuGet; `[architecture.packages] enabled = false` reads no registry.
@@ -989,7 +1038,7 @@ are.
   one above the version in use that this advisory does not affect and that is
   not retracted.
 - **Cache:** `cache/pub/` beside the global configuration (`packages/`,
-  `manifests/`, `search/`), kept as npm's: 24 h, and up to a week for a
+  `manifests/`, `search/`), kept as npm's: 24 h or until *Check now*, and up to a week for a
   sync, which reads nothing else. `HARNESS_PUB_OFFLINE=1` keeps every pub
   lookup to the cache; `[architecture.packages] enabled = false` reads
   nothing.
@@ -1941,7 +1990,11 @@ unchanged, so a change to them applies to your next action.
   `harness doctor` in the repository shows the right ID; `harness projects
   forget <the other id>` removes the extra one (the real one registers
   itself again at the next sync anyway).
-- **Slow or empty C# answers:** see roslyn-backed-mcp under Providers.
+- **Slow or empty C# answers:** an empty answer's `note` says when no symbol
+  has the name. The first question after an edit or a load is slow, because
+  the server loads and compiles the solution again (10 to 20 s on a solution
+  of 21 projects); the next ones are not. See roslyn-backed-mcp under
+  Providers.
 - **codebase-memory does not start on Windows with Codex installed:**
   codebase-memory-mcp (0.10.8 and later) creates its coordination endpoint
   under `%LOCALAPPDATA%` and refuses to start when a folder on that path

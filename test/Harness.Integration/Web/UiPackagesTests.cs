@@ -15,7 +15,6 @@ namespace Harness.Integration.Web;
 /// makes one update task with the versions and advisories in its goal, linked through the packages' finding keys so
 /// the structure names it; a linked package or one with nothing to update is refused with the reason.
 /// </summary>
-[Collection("Provider processes")]
 public sealed class UiPackagesTests
 {
     private const string Feed = "https://feed.test/v3/index.json";
@@ -69,6 +68,11 @@ public sealed class UiPackagesTests
         mark.Vulnerabilities.Should()
             .ContainSingle(v => v.Severity == "high" && v.Advisory == "https://github.com/advisories/GHSA-test-json");
         marks.Notes.Should().ContainSingle(n => n.Contains("HARNESS_NUGET_OFFLINE", StringComparison.Ordinal));
+        (marks.CheckedAt, marks.CanCheck).Should().Be((at, true));
+
+        // Check now while offline: the source is not asked, which the note says, and the answer stays as old as it is
+        var check = await api.PackageMarksAsync(id, ["Newtonsoft.Json@13.0.1"], Token, refresh: true);
+        check.Should().BeEquivalentTo(marks);
 
         // Create task: one task, the versions and advisories in its goal, linked to the package
         var made = await api.PackageTaskAsync(id, ["Newtonsoft.Json"], Token);
@@ -127,9 +131,79 @@ public sealed class UiPackagesTests
         var config = Path.Combine(fixture.Root, ".harness", "config.toml");
         Directory.CreateDirectory(Path.GetDirectoryName(config)!);
         await File.AppendAllTextAsync(config, "\n[architecture.packages]\nenabled = false\n", Token);
-        (await api.PackageMarksAsync(id, ["Newtonsoft.Json@13.0.1"], Token))
-            .Notes.Should()
-            .ContainSingle(n => n.Contains("enabled = false", StringComparison.Ordinal));
+        var off = await api.PackageMarksAsync(id, ["Newtonsoft.Json@13.0.1"], Token);
+        off.Notes.Should().ContainSingle(n => n.Contains("enabled = false", StringComparison.Ordinal));
+        (off.CheckedAt, off.CanCheck).Should().Be((null, false));
+    }
+
+    /// <summary>
+    /// Check now against a real harness ui (TASK-0327): the npm registry is asked again although its answers are
+    /// fresh, while a NuGet source that refuses keeps its cached marks and their time, with the reason.
+    /// </summary>
+    [Fact]
+    public async Task CheckNowAsksTheSourcesAgainAndKeepsWhatAFailingOneSaidBefore()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        UiFixtureShapeTests.Seed(fixture);
+        await UiFixtureShapeTests.CodeAsync(fixture);
+        using var authority = new TestAuthority();
+        await using var feed = new TlsPackageServer();
+        await using var registry = new TlsPackageServer(authority: authority);
+        var source = feed.Url + "index.json";
+        fixture.Write("nuget.config", NuGetConfig(source));
+        fixture.Write("ClientApp/ca.pem", authority.Pem);
+        fixture.Write("ClientApp/.npmrc", $"registry={registry.Url}\n//127.0.0.1:{registry.Port}/:cafile=ca.pem\n");
+        fixture.Write("ClientApp/package.json", """{ "name": "client", "dependencies": { "left-pad": "1.0.0" } }""");
+        fixture.Write(
+            "ClientApp/package-lock.json",
+            """
+            { "name": "client", "lockfileVersion": 3, "requires": true,
+              "packages": {
+                "": { "name": "client", "dependencies": { "left-pad": "1.0.0" } },
+                "node_modules/left-pad": { "version": "1.0.0" }
+              } }
+            """
+        );
+        await fixture.CommitAsync("a client app");
+        var cache = PackageMetadataCache.For(Path.Combine(fixture.Global, "config.toml"));
+        var at = DateTimeOffset.UtcNow.AddHours(-2);
+        cache.SaveService(source, new(at, feed.Url + "flat/", ""));
+        cache.SaveVersions(source, "Newtonsoft.Json", new(at, true, ["13.0.1", "13.0.3"]));
+        var absent = Path.Combine(fixture.DirectoryRoot, "absent.npmrc");
+        await using var server = await UiFixture.StartAsync(
+            fixture,
+            environment: new Dictionary<string, string>
+            {
+                ["HARNESS_NUGET_OFFLINE"] = "0",
+                ["HARNESS_NPM_OFFLINE"] = "0",
+                ["npm_config_userconfig"] = absent,
+                ["npm_config_globalconfig"] = absent,
+                ["NO_PROXY"] = "127.0.0.1",
+            }
+        );
+        var id = (string)
+            JsonNode.Parse(await server.Client.GetStringAsync("/api/projects", Token))!["projects"]![0]!["id"]!;
+        var api = new HarnessApi(server.Client) { Origin = "http://" + server.Client.BaseAddress!.Authority };
+
+        var opened = await api.PackageMarksAsync(id, ["npm:left-pad@1.0.0"], Token);
+        opened.CheckedAt.Should().BeAfter(at).And.BeBefore(DateTimeOffset.UtcNow.AddSeconds(1));
+        var asked = registry.Requests;
+        asked.Should().BeGreaterThan(0);
+        (await api.PackageMarksAsync(id, ["npm:left-pad@1.0.0"], Token)).CheckedAt.Should().Be(opened.CheckedAt);
+        registry.Requests.Should().Be(asked, "a reload uses the answers of the last 24 h");
+
+        var check = await api.PackageMarksAsync(id, ["npm:left-pad@1.0.0"], Token, refresh: true);
+        registry.Requests.Should().Be(asked * 2, "all that the marks rest on is asked again");
+        check.CheckedAt.Should().BeAfter(opened.CheckedAt.Value);
+        check.Packages.Should().BeEquivalentTo(opened.Packages);
+
+        string[] both = ["Newtonsoft.Json@13.0.1", "npm:left-pad@1.0.0"];
+        check = await api.PackageMarksAsync(id, both, Token, refresh: true);
+        registry.Requests.Should().Be(asked * 3);
+        check.Packages["newtonsoft.json@13.0.1"].Latest.Should().Be("13.0.3", "what the source said before stays");
+        check.CheckedAt.Should().Be(at);
+        check.Problems.Should().ContainSingle().Which.Kind.Should().Be("tls");
+        cache.Versions(source, "Newtonsoft.Json")!.Fetched.Should().Be(at);
     }
 
     private const string NpmRegistry = "https://npm.test/";
@@ -485,6 +559,151 @@ public sealed class UiPackagesTests
         doctor!.Level.Should().Be("warn");
         doctor.Detail.Should().StartWith("npm versions and advisories are read from").And.Contain("absent.pem");
         doctor.Fix.Should().Contain("point cafile at a PEM file");
+    }
+
+    /// <summary>
+    /// The statistics of the built-in package providers without any table (TASK-0321): agents' package_api calls and
+    /// the lookups the Packages page makes, a successful npm one and a failed NuGet one, each once and by ecosystem.
+    /// </summary>
+    [Fact]
+    public async Task TheBuiltInPackageProvidersShowAgentsCallsAndHarnesssOwnRegistryLookupsTogether()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        UiFixtureShapeTests.Seed(fixture);
+        await UiFixtureShapeTests.CodeAsync(fixture);
+        using var authority = new TestAuthority();
+        await using var feed = new TlsPackageServer();
+        await using var registry = new TlsPackageServer(authority: authority);
+        fixture.Write("nuget.config", NuGetConfig(feed.Url + "index.json"));
+        fixture.Write("ClientApp/ca.pem", authority.Pem);
+        fixture.Write("ClientApp/tsconfig.json", "{}");
+        fixture.Write("ClientApp/index.ts", "export const one = 1;\n");
+        fixture.Write(
+            "ClientApp/.npmrc",
+            $"registry={registry.Url}\n//127.0.0.1:{registry.Port}/:cafile=ca.pem\n//127.0.0.1:{registry.Port}/:_authToken={Secret}\n"
+        );
+        fixture.Write("ClientApp/package.json", """{ "name": "client", "dependencies": { "left-pad": "1.0.0" } }""");
+        fixture.Write(
+            "ClientApp/package-lock.json",
+            """
+            { "name": "client", "lockfileVersion": 3, "requires": true,
+              "packages": {
+                "": { "name": "client", "dependencies": { "left-pad": "1.0.0" } },
+                "node_modules/left-pad": { "version": "1.0.0" }
+              } }
+            """
+        );
+        await fixture.CommitAsync("a client app");
+        using (var database = fixture.Database())
+        {
+            var store = new Harness.Infrastructure.Telemetry.TelemetryStore(database);
+            var asked = DateTimeOffset.UtcNow.AddHours(-1);
+            store.RecordProvider(new(asked, "nuget", "package.info", "Serilog", 0, 900, 80, false, Text: true), Token);
+            store.RecordProvider(new(asked, "npm", "package.info", "left-pad", 0, 400, 30, false, Text: true), Token);
+        }
+
+        var absent = Path.Combine(fixture.DirectoryRoot, "absent.npmrc");
+        await using var server = await UiFixture.StartAsync(
+            fixture,
+            environment: new Dictionary<string, string>
+            {
+                ["HARNESS_NUGET_OFFLINE"] = "0",
+                ["HARNESS_NPM_OFFLINE"] = "0",
+                ["npm_config_userconfig"] = absent,
+                ["npm_config_globalconfig"] = absent,
+                ["NO_PROXY"] = "127.0.0.1",
+            }
+        );
+        var root =
+            "/api/projects/"
+            + (string)
+                JsonNode.Parse(await server.Client.GetStringAsync("/api/projects", Token))!["projects"]![0]!["id"]!;
+        var api = new HarnessApi(server.Client) { Origin = "http://" + server.Client.BaseAddress!.Authority };
+        var id = root["/api/projects/".Length..];
+
+        // no table names them: they serve by the repository's languages, and are listed as harness's own
+        var listed = (await api.ProvidersAsync(id, 30, Token)).Providers!;
+        listed
+            .Where(p => p.Ecosystem is not null)
+            .Select(p => (p.Name, p.Type, p.Ecosystem, p.Only.Count))
+            .Should()
+            .Equal(("npm", "builtin", "npm", 0), ("nuget", "builtin", "NuGet", 0));
+
+        // npm is answered twice, once from the cache; NuGet's source is refused each time
+        for (var i = 0; i < 2; i++)
+        {
+            var marks = await api.PackageMarksAsync(id, ["Newtonsoft.Json@13.0.1", "npm:left-pad@1.0.0"], Token);
+            marks.Packages.Keys.Should().Equal("npm:left-pad@1.0.0");
+        }
+
+        var stats = await api.ProviderStatsAsync(id, "nuget,npm", 7, Token);
+        stats
+            .Kinds.Select(k => (k.Provider, k.Kind, k.Internal, k.Calls, string.Join(",", k.Results.Keys)))
+            .Should()
+            .BeEquivalentTo([
+                ("nuget", "package.info", false, 1, "ok"),
+                ("npm", "package.info", false, 1, "ok"),
+                ("nuget", "harness:registry.source", true, 2, "error"),
+                ("npm", "harness:registry.versions", true, 1, "items"),
+                ("npm", "harness:registry.vulnerabilities", true, 1, "items"),
+            ]);
+        stats.Kinds.Select(k => k.Internal).Should().BeInAscendingOrder();
+        stats
+            .Kinds.Where(k => !k.Internal)
+            .Select(k => (k.Provider, k.MedianMs, k.P95Ms))
+            .Should()
+            .Equal(("nuget", 80, 80), ("npm", 30, 30));
+        stats.Series.Sum(s => s.Calls).Should().Be(6);
+        stats.Recent.Should().HaveCount(6).And.BeInDescendingOrder(c => c.At);
+        var failed = stats.Recent.First(c => c.Kind == "harness:registry.source");
+        (failed.Provider, failed.Query, failed.Result).Should().Be(("nuget", "feed", "error"));
+        failed.Error.Should().Contain("the certificate's issuer is not trusted");
+        stats
+            .Recent.Single(c => c.Kind == "harness:registry.versions")
+            .Should()
+            .BeEquivalentTo(
+                new
+                {
+                    Provider = "npm",
+                    Query = "left-pad",
+                    Result = "items",
+                    Items = 2,
+                }
+            );
+        stats.Recent.Should().NotContain(c => (c.Query + c.Error).Contains(Secret));
+
+        // one alone answers too; one that does not serve here, is turned off or is unknown does not
+        (await api.ProviderStatsAsync(id, "nuget", 7, Token)).Kinds.Should().HaveCount(2);
+        await NoneAsync("pub");
+        await NoneAsync("nuget,pub");
+        await NoneAsync("nobody");
+        await NoneAsync("");
+        await ConfigureAsync("\n[providers.npm]\nenabled = false\n");
+        await NoneAsync("npm");
+        await NoneAsync("nuget,npm");
+
+        // the user's own provider in nuget's place shows its calls, not harness's lookups
+        await ConfigureAsync("\n[providers.nuget]\ntype = 'harness'\ncommand = 'dotnet'\n");
+        var own = await api.ProviderStatsAsync(id, "nuget", 7, Token);
+        own.Kinds.Should().ContainSingle().Which.Kind.Should().Be("package.info");
+        own.Recent.Should().ContainSingle();
+        (await api.ProvidersAsync(id, 30, Token))
+            .Providers!.Single(p => p.Name == "nuget")
+            .Should()
+            .Match<ProviderInfo>(p => p.Type == "harness" && p.Ecosystem == null);
+
+        async Task ConfigureAsync(string text)
+        {
+            var config = Path.Combine(fixture.Root, ".harness", "config.toml");
+            Directory.CreateDirectory(Path.GetDirectoryName(config)!);
+            await File.AppendAllTextAsync(config, text, Token);
+        }
+
+        async Task NoneAsync(string provider)
+        {
+            using var answer = await server.Client.GetAsync(root + "/provider-stats?provider=" + provider, Token);
+            answer.StatusCode.Should().Be(System.Net.HttpStatusCode.NotFound, "'" + provider + "' serves nothing");
+        }
     }
 
     /// <summary>

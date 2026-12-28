@@ -8,7 +8,6 @@ using Xunit;
 
 namespace Harness.Integration.Packaging;
 
-[Collection("Provider processes")]
 public sealed class AuxiliaryCliTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;

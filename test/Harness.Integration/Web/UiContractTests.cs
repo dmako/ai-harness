@@ -17,7 +17,6 @@ namespace Harness.Integration.Web;
 /// round-trip, a change arrives on /api/events, and a refusal carries the server's message. A view task adds its
 /// endpoints here with its contracts.
 /// </summary>
-[Collection("Provider processes")]
 public sealed class UiContractTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -101,6 +100,7 @@ public sealed class UiContractTests
         var api = new HarnessApi(server.Client) { Origin = "http://" + server.Client.BaseAddress!.Authority };
 
         // projects and workspaces
+        await UiTests.ProjectsAsync(server.Client, one => (string?)one["title"] is "Fixture project");
         var project = (await api.ProjectsAsync(Token)).Should().ContainSingle().Subject;
         project.Id.Should().Be(id);
         project.DisplayName.Should().Be("Fixture project");
@@ -578,7 +578,12 @@ public sealed class UiContractTests
         (paged.Rows.Single().Name, paged.More).Should().Be(("Save", true));
         var fields = await api.SideEffectsAsync(id, 0, 20, "FieldWrite", Token);
         (fields.Rows.Single().Name, fields.Members).Should().Be(("Name", 1));
-        (await api.PackageMarksAsync(id, [], Token)).Packages.Should().BeEmpty();
+        var unasked = await api.PackageMarksAsync(id, [], Token);
+        (unasked.Packages.Count, unasked.CheckedAt, unasked.CanCheck).Should().Be((0, null, false));
+        var unknown = await api.PackageMarksAsync(id, ["Nothing.Here@1.0.0"], Token, refresh: true);
+        (unknown.Packages.Count, unknown.CheckedAt, unknown.CanCheck, unknown.CheckError)
+            .Should()
+            .Be((0, null, true, null));
 
         // the workspace pages: system, build dependencies, stack, findings rollup, issues, shared code, a library, members
         var system = await api.SystemAsync("main", Token);
@@ -664,6 +669,7 @@ public sealed class UiContractTests
         (changes.Current.Registry || changes.Current.Projects.Contains(id)).Should().BeTrue();
         await follow.CancelAsync();
         await changes.DisposeAsync();
+        await UiTests.ProjectsAsync(server.Client, one => (string?)one["name"] is "fixture-short");
         (await api.ProjectsAsync(Token)).Single().Name.Should().Be("fixture-short");
 
         // a refusal carries the server's message

@@ -86,7 +86,7 @@ public partial class GenericMcpProvider : IMutationProvider
                 ReportedAsync(
                     "mutations",
                     type.Path + ":" + type.Line.ToString(CultureInfo.InvariantCulture) + " (" + type.Name + ")",
-                    _supervisor.CallToolAsync(mapping.Tool, arguments, cancellationToken)
+                    BackgroundCallAsync(mapping.Tool, arguments, cancellationToken)
                 )
             )
             .ConfigureAwait(false);

@@ -265,10 +265,17 @@ public sealed class PackageSourceException : Exception
 
     /// <summary>The failure with the source it happened on.</summary>
     internal PackageSourceException(PackageSourceProblem problem, PackageSourceException error)
-        : this(error.Kind, error.Message, error.Fix, error) => Problem = problem;
+        : this(error.Kind, error.Message, error.Fix, error)
+    {
+        Problem = problem;
+        TimedOut = error.TimedOut;
+    }
 
     /// <summary>tls, unreachable, unauthorized or invalid.</summary>
     public string Kind { get; } = "unreachable";
+
+    /// <summary>Whether the source gave no connection or answer in time.</summary>
+    public bool TimedOut { get; init; }
 
     /// <summary>What to do about a failed connection, whichever source it was for; empty when the source decides it.</summary>
     public string Fix { get; } = "";

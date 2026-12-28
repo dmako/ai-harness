@@ -14,7 +14,7 @@ internal static class AtomicMachineFile
     {
         try
         {
-            return JsonNode.Parse(File.ReadAllText(path, Utf8))?.AsObject()
+            return JsonNode.Parse(StorageFiles.ReadText(path, Utf8))?.AsObject()
                 ?? throw new InvalidDataException("Machine file is null.");
         }
         catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
@@ -69,7 +69,7 @@ internal static class AtomicMachineFile
             }
 
             token.ThrowIfCancellationRequested();
-            File.Move(temporary, path, overwrite: true);
+            StorageFiles.Replace(temporary, path);
             StorageFiles.OwnerOnly(path);
             return true;
         }

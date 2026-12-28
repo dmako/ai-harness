@@ -238,17 +238,17 @@ internal static class PackageConnection
     {
         var server = Address(url);
         var peer = Peer(url, proxy);
-        return IsConnectTimeout(chain) || socket is SocketError.TimedOut
-            ? Unreachable(
-                $"no connection to {peer} in time",
-                "check the network, VPN or firewall between this computer and " + peer + Proxied(proxy),
-                error
-            )
-            : Unreachable(
-                $"{server} did not answer within {timeout.TotalSeconds.ToString("0.#", CultureInfo.InvariantCulture)} s",
-                $"try again, and check that {server} is up and the network, VPN or proxy lets its answers through",
-                error
-            );
+        var (detail, fix) =
+            IsConnectTimeout(chain) || socket is SocketError.TimedOut
+                ? (
+                    $"no connection to {peer} in time",
+                    "check the network, VPN or firewall between this computer and " + peer + Proxied(proxy)
+                )
+                : (
+                    $"{server} did not answer within {timeout.TotalSeconds.ToString("0.#", CultureInfo.InvariantCulture)} s",
+                    $"try again, and check that {server} is up and the network, VPN or proxy lets its answers through"
+                );
+        return new("unreachable", detail, fix, error) { TimedOut = true };
     }
 
     /// <summary>A connection that failed for another reason than time: the proxy, the name, TLS or the network.</summary>

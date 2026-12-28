@@ -10,7 +10,6 @@ using Xunit;
 namespace Harness.Integration.Providers;
 
 /// <summary>A slow or stuck provider costs its own answer, never the whole request.</summary>
-[Collection("Provider processes")]
 [System.Diagnostics.CodeAnalysis.SuppressMessage(
     "Reliability",
     "CA2000:Dispose objects before losing scope",
@@ -82,7 +81,6 @@ public sealed class ProviderDeadlineTests
             $"/api/projects/{UiWriteTests.ProjectId(fixture)}/architecture"
         );
         request.Headers.Add("X-Harness-UI", "1");
-        var clock = Stopwatch.StartNew();
 
         using var response = await server.Client.SendAsync(request, Token);
 
@@ -94,10 +92,11 @@ public sealed class ProviderDeadlineTests
             .EnumerateArray()
             .Should()
             .ContainSingle(
-                error => error.GetString()!.StartsWith("stalled (overview): ", StringComparison.Ordinal),
-                body
+                error =>
+                    error.GetString()!.StartsWith("stalled (overview): ", StringComparison.Ordinal)
+                    && error.GetString()!.Contains("timed out", StringComparison.Ordinal),
+                "the provider's own timeout ended the wait: " + body
             );
-        clock.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(30), "the provider's own timeout bounds it");
     }
 
     private static JsonElement Number(int value) => JsonSerializer.SerializeToElement(value);

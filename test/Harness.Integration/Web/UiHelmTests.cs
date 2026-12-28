@@ -16,7 +16,6 @@ namespace Harness.Integration.Web;
 /// A chart's dependencies against a real harness ui and a local chart repository (TASK-0304): neither a sync nor a
 /// read asks the repository, a requested download does, and only with the protection of harness ui's writes.
 /// </summary>
-[Collection("Provider processes")]
 public sealed class UiHelmTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;

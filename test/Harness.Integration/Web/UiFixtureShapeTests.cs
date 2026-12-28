@@ -20,7 +20,6 @@ namespace Harness.Integration.Web;
 /// has must exist in a real harness ui's answer. With HARNESS_CAPTURE_UI_FIXTURES set to a folder, the server's
 /// answers are also written there (the project id replaced by prj_fixture) to start or refresh fixtures from.
 /// </summary>
-[Collection("Provider processes")]
 public sealed class UiFixtureShapeTests
 {
     public const string CaptureVariable = "HARNESS_CAPTURE_UI_FIXTURES";
@@ -38,7 +37,7 @@ public sealed class UiFixtureShapeTests
         await CodeAsync(fixture);
         SharedServer(fixture);
         await using var server = await UiFixture.StartAsync(fixture);
-        var projects = JsonNode.Parse(await server.Client.GetStringAsync("/api/projects", Token))!;
+        var projects = await UiTests.ProjectsAsync(server.Client);
         var id = (string)projects["projects"]![0]!["id"]!;
         await TitleAsync(server, id, "Fixture project");
         SideEffects(fixture, id);

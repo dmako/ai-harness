@@ -40,6 +40,9 @@ internal sealed class McpCommand(
         var observations = new Core.Providers.ProviderObservations(
             Core.Providers.ProviderObservations.DirectoryFor(lifecycle.GlobalConfigurationPath)
         );
+        var projectNames = new Harness.Providers.Mcp.ProjectNameMemo(
+            Harness.Providers.Mcp.ProjectNameMemo.DirectoryFor(lifecycle.GlobalConfigurationPath)
+        );
         await using var providers = ConfiguredProviders.Build(
             location.Configuration.Value.Providers,
             location.Root,
@@ -50,7 +53,8 @@ internal sealed class McpCommand(
             workspaces: new Core.Providers.ProviderWorkspaces(
                 Core.Providers.ProviderWorkspaces.DirectoryFor(lifecycle.GlobalConfigurationPath)
             ),
-            packages: BuiltInPackages.Factory(lifecycle, location.Root, location.Configuration.Value)
+            packages: BuiltInPackages.Factory(lifecycle, location.Root, location.Configuration.Value),
+            projectNames: projectNames
         );
         providers.Warm(cancellationToken);
         await using var calls = new TelemetryRecorder(
@@ -99,7 +103,8 @@ internal sealed class McpCommand(
                     detectedLanguages: deep ? ProviderRouting.DetectLanguages(member.Root) : null,
                     builtInSearch: true,
                     observations: observations,
-                    packages: BuiltInPackages.Factory(lifecycle, member.Root, configuration.Value)
+                    packages: BuiltInPackages.Factory(lifecycle, member.Root, configuration.Value),
+                    projectNames: projectNames
                 );
             }),
             providers,

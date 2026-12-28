@@ -467,13 +467,19 @@ public sealed class OverviewViewTests
     public Task TheRingsFillOnlyOnAProjectsFirstVisit() =>
         Ui.RunAsync(async () =>
         {
+            // every step is kept: on a busy machine one frame can take longer than the whole fill
+            List<double> fills = [];
+            using var steps = Rings.FillProperty.Changed.AddClassHandler<Rings>(
+                (_, change) => fills.Add(change.GetNewValue<double>())
+            );
             var (window, _, model) = await OpenAsync(1280, 800);
             var (_, rings, _) = RingParts(window);
             Overview(model).Summary.AnimateRings.Should().BeTrue("the first visit in this page's life");
             rings.Animate.Should().BeTrue();
             Ui.Settle();
-            rings.Fill.Should().BeLessThan(Rings.FillTime, "the arcs are still filling");
+            fills.Should().Contain(fill => fill < Rings.FillTime, "the arcs fill from nothing");
             await Ui.UntilAsync(() => rings.Fill >= Rings.FillTime - 1e-9);
+            fills.Clear();
 
             model.Navigate($"#/p/{Fixtures.ProjectId}/board");
             await Ui.UntilAsync(() => model.Board is { Loading: false });
@@ -489,6 +495,7 @@ public sealed class OverviewViewTests
             await Task.Delay(100);
             Ui.Settle();
             again.Fill.Should().Be(Rings.FillTime);
+            fills.Should().NotContain(fill => fill < Rings.FillTime, "nothing filled again");
         });
 
     [Fact]

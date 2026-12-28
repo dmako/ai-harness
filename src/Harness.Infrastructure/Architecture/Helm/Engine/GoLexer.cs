@@ -130,64 +130,90 @@ internal sealed class GoLexer(string input, HelmBudget budget)
                 throw Bad(_line, "unclosed action");
             }
 
-            var letter = input[_at];
-            switch (letter)
-            {
-                case ' ' or '\t' or '\r' or '\n':
-                    Spaces();
-                    break;
-                case '(':
-                    depth++;
-                    Take(GoToken.Left, 1);
-                    break;
-                case ')':
-                    if (--depth < 0)
-                    {
-                        throw Bad(_line, "unexpected right paren");
-                    }
-
-                    Take(GoToken.Right, 1);
-                    break;
-                case '|':
-                    Take(GoToken.Pipe, 1);
-                    break;
-                case ',':
-                    Take(GoToken.Comma, 1);
-                    break;
-                case '=':
-                    Take(GoToken.Assign, 1);
-                    break;
-                case ':':
-                    if (Peek(1) is not '=')
-                    {
-                        throw Bad(_line, "expected :=");
-                    }
-
-                    Take(GoToken.Declare, 2);
-                    break;
-                case '"' or '\'':
-                    Quoted(letter);
-                    break;
-                case '`':
-                    Raw();
-                    break;
-                case '$':
-                    Take(GoToken.Variable, 1 + Word(1));
-                    Terminated();
-                    break;
-                case '.' when !char.IsAsciiDigit(Peek(1)):
-                    var length = Word(1);
-                    Take(length is 0 ? GoToken.Dot : GoToken.Field, 1 + length);
-                    Terminated();
-                    break;
-                case '.' or '+' or '-' or (>= '0' and <= '9'):
-                    Number();
-                    break;
-                default:
-                    Identifier();
-                    break;
-            }
+            Next(ref depth);
         }
+    }
+
+    /// <summary>The token that stands here in an action: space or punctuation, else an operand.</summary>
+    private void Next(ref int depth)
+    {
+        switch (input[_at])
+        {
+            case ' ' or '\t' or '\r' or '\n':
+                Spaces();
+                break;
+            case '(':
+                depth++;
+                Take(GoToken.Left, 1);
+                break;
+            case ')':
+                if (--depth < 0)
+                {
+                    throw Bad(_line, "unexpected right paren");
+                }
+
+                Take(GoToken.Right, 1);
+                break;
+            case '|':
+                Take(GoToken.Pipe, 1);
+                break;
+            case ',':
+                Take(GoToken.Comma, 1);
+                break;
+            case '=':
+                Take(GoToken.Assign, 1);
+                break;
+            case ':':
+                Declare();
+                break;
+            default:
+                Operand(input[_at]);
+                break;
+        }
+    }
+
+    private void Declare()
+    {
+        if (Peek(1) is not '=')
+        {
+            throw Bad(_line, "expected :=");
+        }
+
+        Take(GoToken.Declare, 2);
+    }
+
+    private void Operand(char first)
+    {
+        switch (first)
+        {
+            case '"' or '\'':
+                Quoted(first);
+                break;
+            case '`':
+                Raw();
+                break;
+            case '$':
+                Take(GoToken.Variable, 1 + Word(1));
+                Terminated();
+                break;
+            case '.' when !char.IsAsciiDigit(Peek(1)):
+                Field();
+                break;
+            case '.' or '+' or '-' or (>= '0' and <= '9'):
+                Number();
+                break;
+            default:
+                Identifier();
+                break;
+        }
+    }
+
+    /// <summary>A field of a value, or the dot alone.</summary>
+    private void Field()
+    {
+        var length = Word(1);
+        Take(length is 0 ? GoToken.Dot : GoToken.Field, 1 + length);
+        Terminated();
     }
 
     private void Spaces()

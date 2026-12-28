@@ -11,7 +11,6 @@ using Xunit;
 
 namespace Harness.Integration.Hooks;
 
-[Collection("Provider processes")]
 public sealed class HookProcessTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;

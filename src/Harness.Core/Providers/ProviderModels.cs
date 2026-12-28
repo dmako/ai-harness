@@ -149,10 +149,32 @@ public sealed record ProviderResult
     public IReadOnlyDictionary<string, JsonElement>? Summary { get; init; }
     public string Text { get; init; } = "";
     public bool Truncated { get; init; }
+
+    /// <summary>What the asker should know of the answer: the symbols a short name was asked as, or that it names none.</summary>
+    public string Note { get; init; } = "";
     public TimeSpan Latency { get; init; }
+
+    /// <summary>How long a background question was held back for agents' ones: not part of <see cref="Latency"/>.</summary>
+    public TimeSpan Held { get; init; }
     public int Bytes { get; init; }
     public bool TimedOut { get; init; }
     public Exception? Error { get; init; }
+
+    /// <summary>
+    /// The question was not asked, for the reason in <see cref="Error"/> (TASK-0324); always so when the provider has no
+    /// index of the repository. It is recorded as skipped, not as a failure.
+    /// </summary>
+    public bool Skipped
+    {
+        get => field || Error is ProviderNotIndexedException;
+        init;
+    }
+
+    /// <summary>What is recorded of <see cref="Error"/>: its message, with the fix of a missing index.</summary>
+    public string ErrorText =>
+        Error is ProviderNotIndexedException { Fix.Length: > 0 } unindexed
+            ? $"{unindexed.Message} — {unindexed.Fix}"
+            : Error?.Message ?? "";
 }
 
 public sealed record ProviderHealth(
@@ -178,4 +200,8 @@ public sealed record ProviderHealth(
 
 public sealed record RefreshRequest(bool Full = false, IReadOnlyList<string>? Changed = null);
 
-public sealed record RefreshResult(bool Skipped = false, string Detail = "");
+/// <summary>
+/// How a refresh ended: done, <paramref name="Skipped"/> as there is nothing to refresh, or <paramref name="Pending"/>
+/// (TASK-0323): another index operation was in the way for too long, and the next sync refreshes the index.
+/// </summary>
+public sealed record RefreshResult(bool Skipped = false, string Detail = "", bool Pending = false);

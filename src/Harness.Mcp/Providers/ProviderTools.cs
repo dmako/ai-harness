@@ -79,6 +79,7 @@ public sealed class ProviderTools(
         private readonly List<object> _calls = [];
         private readonly List<string> _errors = [];
         private readonly List<string> _notIndexed = [];
+        private readonly List<string> _notes = [];
         private int _asked;
         private bool _truncated;
 
@@ -108,6 +109,11 @@ public sealed class ProviderTools(
                     destination.Add(line);
                 }
             }
+            if (result.Note.Length > 0 && !_notes.Contains(result.Note, StringComparer.Ordinal))
+            {
+                _notes.Add(result.Note);
+            }
+
             _truncated |= result.Truncated;
             if (debug)
             {
@@ -148,9 +154,9 @@ public sealed class ProviderTools(
             var note = _asked is 0
                 ? "no provider offers this kind of search; configure providers (see provider_status)"
                 : "";
-            if (_notIndexed.Count > 0)
+            if (_notIndexed.Count + _notes.Count > 0)
             {
-                note = string.Join("; ", _notIndexed.Append(note)).TrimEnd(';', ' ');
+                note = string.Join("; ", _notIndexed.Concat(_notes).Append(note)).TrimEnd(';', ' ');
             }
 
             if (_items.Count is 0 && _asked > 0)
