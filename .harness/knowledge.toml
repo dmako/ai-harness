@@ -418,6 +418,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T17:15:17.138603300Z"
 
 [[memory]]
+id = "mem_207db4c15ac06922"
+type = "constraint"
+scope = "project"
+content = "Redirected pipes of child processes must not hold thread pool threads: an async own end from CreateAnonymousPipe on Windows, AnonymousPipeClientStream (not FileStream) on Unix."
+source_ref = "TASK-0326, commit 30ec57f"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-28T07:01:21.883872900Z"
+
+[[memory]]
 id = "mem_217ab3633bc1770d"
 type = "fact"
 scope = "path:src/Harness.Ui/ViewModels/OverviewViewModel.cs"
@@ -778,6 +787,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-22T10:04:22.764312100Z"
 
 [[memory]]
+id = "mem_3f830828eb2ed18e"
+type = "constraint"
+scope = "project"
+content = "A forced package check (Check now) that fails never replaces cached answers, their marks or their time."
+source_ref = "TASK-0327"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-28T07:01:31.456100800Z"
+
+[[memory]]
 id = "mem_3fcfdf6586ec0f87"
 type = "warning"
 scope = "project"
@@ -1064,6 +1082,15 @@ content = "Agents move a claimed task to `in_progress` when they start changing 
 source_ref = "TASK-0050"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-13T16:41:23.128297600Z"
+
+[[memory]]
+id = "mem_555e7b0f57341e91"
+type = "decision"
+scope = "project"
+content = "Architecture › Packages shows the age of the oldest answer behind its marks, so everything shown is at least that fresh."
+source_ref = "TASK-0327"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-28T07:01:41.645371100Z"
 
 [[memory]]
 id = "mem_56f05804c9726e13"
@@ -1354,6 +1381,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T17:04:18.051277500Z"
 
 [[memory]]
+id = "mem_73cb87178edc3d49"
+type = "convention"
+scope = "project"
+content = "Tests run in parallel and must hold on a busy machine: prove that something does not wait with a gate or an injected clock, never by timing it; a test collection must name what its classes share."
+source_ref = "TASK-0326"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-28T07:01:50.996629200Z"
+
+[[memory]]
 id = "mem_76ba33292b97332e"
 type = "decision"
 scope = "project"
@@ -1415,6 +1451,15 @@ content = "`harness sync` remembers a provider's 'repository not known' answer (
 source_ref = "TASK-0103; commit 122cebb"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T15:58:02.551871500Z"
+
+[[memory]]
+id = "mem_7af420d44e7b29fc"
+type = "convention"
+scope = "project"
+content = "Files that several harness processes read and replace go through StorageFiles, which retries by count, not by time."
+source_ref = "TASK-0326"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-28T07:01:46.625006900Z"
 
 [[memory]]
 id = "mem_7bb350044a7a4366"
@@ -2108,6 +2153,15 @@ content = "A sync reloads a provider's workspace only when a running server hold
 source_ref = "TASK-0244"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T17:30:35.107947300Z"
+
+[[memory]]
+id = "mem_bada05ecccf91700"
+type = "decision"
+scope = "project"
+content = "Formatting, analyzers and code style run once per push in CI's checks job, as long as no project compiles differently per system; the test jobs build without them."
+source_ref = "TASK-0326"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2026-12-28T07:01:37.729571900Z"
 
 [[memory]]
 id = "mem_bdb89ba02c7d16d4"
