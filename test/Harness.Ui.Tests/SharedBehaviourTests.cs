@@ -76,7 +76,8 @@ public sealed class SharedBehaviourTests
             var api = new FixtureApi();
             api.Answers["/api/fast"] = """{"text":"fast answer"}""";
             api.Answers["/api/slow"] = """{"text":"slow answer"}""";
-            api.Delays["/api/slow"] = TimeSpan.FromSeconds(2);
+            var slow = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            api.Gates["/api/slow"] = slow.Task;
             api.Failures["/api/broken"] = HttpStatusCode.InternalServerError;
             using var http = new HttpClient(api) { BaseAddress = Ui.Server };
             using var services = Ui.Services(http);
@@ -102,6 +103,7 @@ public sealed class SharedBehaviourTests
             await sections[2].RetryCommand.ExecuteAsync(null);
             sections[2].Text.Should().Be("fixed");
             sections[2].HasError.Should().BeFalse();
+            slow.SetResult();
             await Task.WhenAll(loads);
             sections[1].Text.Should().Be("slow answer");
             window.Close();

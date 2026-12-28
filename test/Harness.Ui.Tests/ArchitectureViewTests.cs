@@ -1770,7 +1770,8 @@ public sealed class ArchitectureViewTests
             var api = Api();
             api.Answers[Root + "/structure"] = PackagesStructure();
             api.Answers[Root + "/packages"] = PackagesMarks;
-            api.Delays[Root + "/packages"] = TimeSpan.FromSeconds(2);
+            var sources = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            api.Gates[Root + "/packages"] = sources.Task;
             var (window, _, model) = await OpenAsync("architecture/packages", api);
             var architecture = Architecture(model);
             architecture.ShowsPackages.Should().BeTrue();
@@ -1807,6 +1808,7 @@ public sealed class ArchitectureViewTests
                 .Equal("package", "version", "latest", "vulnerabilities", "action");
 
             // the sources answer: the newest stable version, the advisories (high first), the sources' notes
+            sources.SetResult();
             await Ui.UntilAsync(() => table.Rows[0].IsNewer);
             Ui.Settle();
             var json = table.Rows[0];
