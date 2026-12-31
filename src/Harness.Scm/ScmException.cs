@@ -55,6 +55,9 @@ public sealed class ScmException : Exception
     public ScmErrorKind Kind { get; }
 
     public HttpStatusCode? Status { get; }
+
+    /// <summary>The request was sent and its answer lost: the server may have done what it asked for, or not.</summary>
+    public bool OutcomeUnknown { get; init; }
 }
 
 /// <summary>Names and fix hints for <see cref="ScmErrorKind" />, and classification of HTTP failures.</summary>

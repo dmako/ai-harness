@@ -12,7 +12,7 @@ public sealed class GitlabProvider(HttpMessageHandler? handler = null, ScmLimits
     internal const string WriteScope = "api";
 
     /// <summary>Lets a token renew only itself (GitLab 17.9); part of <see cref="WriteScope" />, never required.</summary>
-    private const string RenewScope = "self_rotate";
+    internal const string RenewScope = "self_rotate";
 
     private const string TokenPage = "-/user_settings/personal_access_tokens";
 
@@ -27,6 +27,13 @@ public sealed class GitlabProvider(HttpMessageHandler? handler = null, ScmLimits
         }
 
         return new GitlabClient(connection, handler ?? ScmHttpClient.SharedHandler, limits ?? ScmLimits.Default);
+    }
+
+    /// <summary>A renewal follows no redirect: a redirected POST becomes another request, or reaches another server.</summary>
+    public IScmTokenRenewer Renewer(ScmConnection connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return new GitlabTokenRenewer(connection, handler ?? ScmHttpClient.DirectHandler, limits ?? ScmLimits.Default);
     }
 
     public ScmNewToken NewToken(ScmEndpoint endpoint, ScmTokenLevel level)
@@ -162,11 +169,14 @@ internal sealed class GitlabClient(ScmConnection connection, HttpMessageHandler 
             : new ScmTokenAccess(ScmVerdict.No, ScmVerdict.No, [ReadScope], [WriteScope]);
     }
 
-    private static ScmTokenExpiry? Expiry(GlToken? token) =>
-        token?.ExpiresAt.ValueKind switch
+    private static ScmTokenExpiry? Expiry(GlToken? token) => token is null ? null : Expiry(token.ExpiresAt);
+
+    /// <summary>An <c>expires_at</c>: a date, null for never; unknown when it is missing.</summary>
+    internal static ScmTokenExpiry? Expiry(JsonElement expiresAt) =>
+        expiresAt.ValueKind switch
         {
             JsonValueKind.Null => ScmTokenExpiry.Never,
-            JsonValueKind.String => ScmTokenExpiry.Parse(token.ExpiresAt.GetString()),
+            JsonValueKind.String => ScmTokenExpiry.Parse(expiresAt.GetString()),
             _ => null,
         };
 

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Text.Json.Nodes;
 using Harness.Cli.Scm;
 using Harness.Core.Serialization;
@@ -69,6 +70,10 @@ internal sealed partial class UiReadService
     {
         var wire = ScmCommandRunner.Wire(entry);
         wire["last_test"] = ScmTests.GetValueOrDefault(entry.Name);
+        // the expiry date Renew starts with; null when Renew is not offered
+        wire["renew_until"] = ScmRenewals.Offered(entry)
+            ? ScmRenewals.DefaultDate(DateTimeOffset.UtcNow).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+            : null;
         return wire;
     }
 
@@ -82,6 +87,7 @@ internal sealed partial class UiReadService
                 "/api/scm/test" => await TestScmAsync(request.Body, token),
                 "/api/scm/{name}/edit" => await EditScmAsync(request.Route.Value("name"), request.Body, token),
                 "/api/scm/{name}/remove" => await RemoveScmAsync(request.Route.Value("name"), token),
+                "/api/scm/{name}/renew" => await RenewScmAsync(request.Route.Value("name"), request.Body, token),
                 _ => throw new UiRequestException(404, "unknown endpoint"),
             };
         }
@@ -142,6 +148,45 @@ internal sealed partial class UiReadService
 
         ScmTests.TryRemove(name, out _);
         return UiJson.Node(new JsonObjectMap { ["removed"] = name });
+    }
+
+    /// <summary>
+    /// POST /api/scm/{name}/renew: replaces a GitLab token. However it ends the answer says it in words: renewed (then
+    /// tested), refused with nothing changed, or token_lost, when the connection needs a new token. A page that closes
+    /// meanwhile stops it only before GitLab was asked for the new token.
+    /// </summary>
+    private async Task<JsonNode?> RenewScmAsync(string name, JsonObject body, CancellationToken token)
+    {
+        var expires = ScmRenewals.Date(new UiWriteBody(body, "expires_at").Text("expires_at"), DateTimeOffset.UtcNow);
+        var renewal = await ScmRenewals.RenewAsync(ScmStore, name, expires, null, token).ConfigureAwait(false);
+        if (renewal.State is not ScmRenewalState.Refused)
+        {
+            ScmTests.TryRemove(name, out _);
+        }
+
+        if (renewal.Entry is { } renewed && !token.IsCancellationRequested)
+        {
+            ScmTests[renewed.Name] = ScmProviders.Wire(
+                await ScmProviders
+                    .TestAsync(ScmStore, ScmStore.Resolve(renewed.Name), CancellationToken.None)
+                    .ConfigureAwait(false),
+                DateTimeOffset.UtcNow
+            );
+        }
+
+        return UiJson.Node(
+            new JsonObjectMap
+            {
+                ["state"] = renewal.State switch
+                {
+                    ScmRenewalState.Renewed => "renewed",
+                    ScmRenewalState.Refused => "refused",
+                    _ => "token_lost",
+                },
+                ["message"] = renewal.Message,
+                ["page"] = renewal.Page?.AbsoluteUri,
+            }
+        );
     }
 
     /// <summary>

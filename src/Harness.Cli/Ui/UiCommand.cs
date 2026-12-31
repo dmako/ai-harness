@@ -39,7 +39,14 @@ internal sealed class UiCommand(
             _ => ServeAsync(settings, null, cancellationToken),
         };
 
-    private UiBackground Background() => new(ServersDirectory(), ServerCommand, output, error.Writer, TryOpenBrowser);
+    private UiBackground Background() =>
+        new(ServersDirectory(), ServerCommand, output, error.Writer, TryOpenBrowser)
+        {
+            BeforeKill = () =>
+                Harness
+                    .Infrastructure.Scm.ScmConfigurationFile.ForGlobal(lifecycle.GlobalConfigurationPath)
+                    .UnlockedAsync(TimeSpan.FromMinutes(3)),
+        };
 
     private string ServersDirectory() =>
         Path.Combine(Path.GetDirectoryName(Path.GetFullPath(lifecycle.GlobalConfigurationPath))!, "ui-servers");
@@ -125,6 +132,8 @@ internal sealed class UiCommand(
         {
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
             await app.StopAsync(deadline.Token);
+            // a new token exists only in this process until it is saved
+            await Harness.Cli.Scm.ScmRenewals.SettledAsync();
         }
         return 0;
     }

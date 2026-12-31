@@ -10,6 +10,9 @@ public interface IScmProvider
 
     /// <summary>How the user creates a token of a level on this server; null when harness has no link for it.</summary>
     ScmNewToken? NewToken(ScmEndpoint endpoint, ScmTokenLevel level) => null;
+
+    /// <summary>Replaces the connection's token by a new one; null when these servers have no call for that.</summary>
+    IScmTokenRenewer? Renewer(ScmConnection connection) => null;
 }
 
 /// <summary>

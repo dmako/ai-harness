@@ -29,6 +29,15 @@ internal sealed class ScmSetSettings : ScmTokenSettings
     public string Rename { get; init; } = "";
 }
 
+internal sealed class ScmRenewSettings : ScmNameSettings
+{
+    /// <summary>The new token's expiry date; empty for the default.</summary>
+    public string Expires { get; init; } = "";
+
+    /// <summary>Renew without asking.</summary>
+    public bool Yes { get; init; }
+}
+
 /// <summary>'harness scm alias add|set|remove': an SCM, the alias to change or remove, and the new alias.</summary>
 internal sealed class ScmAliasSettings : ScmNameSettings
 {
@@ -82,6 +91,12 @@ internal sealed class ScmTestCommand(ScmCommandRunner runner)
 {
     public Task<int> ExecuteAsync(ScmNameSettings settings, CancellationToken cancellationToken) =>
         runner.TestAsync(settings, cancellationToken);
+}
+
+internal sealed class ScmRenewCommand(ScmCommandRunner runner)
+{
+    public Task<int> ExecuteAsync(ScmRenewSettings settings, CancellationToken cancellationToken) =>
+        runner.RenewAsync(settings, cancellationToken);
 }
 
 internal sealed class ScmRemoveCommand(ScmCommandRunner runner)

@@ -60,9 +60,14 @@ public sealed class UiBackgroundTests : IDisposable
     public async Task AServerThatIgnoresTheRequestToStopIsKilled()
     {
         var address = FreeAddress();
-        var background = Background(TimeSpan.FromSeconds(2));
-        var files = background.Files(address);
         var process = Sleeper();
+        bool? aliveBefore = null;
+        var background = Background(TimeSpan.FromSeconds(2), () =>
+        {
+            aliveBefore = !process.HasExited;
+            return Task.CompletedTask;
+        });
+        var files = background.Files(address);
         using var held = await HoldAsync(files, process, BackgroundServerRecord.StartOf(process));
         // a killed server's lock goes with it
         var release = process.WaitForExitAsync(Token).ContinueWith(_ => held.Dispose(), TaskScheduler.Default);
@@ -72,6 +77,7 @@ public sealed class UiBackgroundTests : IDisposable
         code.Should().Be(0, _error.ToString());
         _output.ToString().Should().Contain("stopped harness ui").And.Contain("did not stop within");
         process.HasExited.Should().BeTrue();
+        aliveBefore.Should().BeTrue("the renewal of a token must be over before it is killed");
         await release;
     }
 
@@ -108,8 +114,13 @@ public sealed class UiBackgroundTests : IDisposable
         Directory.Delete(_directory, recursive: true);
     }
 
-    private UiBackground Background(TimeSpan limit) =>
-        new(_directory, (_, _) => Sleep(), _output, _error, _ => { }) { StartTimeout = limit, StopTimeout = limit };
+    private UiBackground Background(TimeSpan limit, Func<Task>? beforeKill = null) =>
+        new(_directory, (_, _) => Sleep(), _output, _error, _ => { })
+        {
+            StartTimeout = limit,
+            StopTimeout = limit,
+            BeforeKill = beforeKill ?? (() => Task.CompletedTask),
+        };
 
     private static ProviderProcessOptions Sleep() =>
         OperatingSystem.IsWindows() ? new("ping", ["-n", "120", "127.0.0.1"]) : new("sleep", ["120"]);

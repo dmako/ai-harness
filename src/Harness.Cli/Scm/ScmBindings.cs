@@ -36,6 +36,32 @@ internal static class ScmBindings
         return result => new ScmNameSettings { Json = result.GetValue(json), Name = result.GetValue(name) ?? "" };
     }
 
+    internal static Func<ParseResult, ScmRenewSettings> BindRenew(Command command)
+    {
+        var json = Json(command);
+        var name = Name(command);
+        var expires = new Option<string>("--expires")
+        {
+            DefaultValueFactory = _ => "",
+            Description =
+                $"The new token's expiry date, YYYY-MM-DD (default: {ScmRenewals.DefaultDays} days from today)",
+        };
+        var yes = new Option<bool>("--yes")
+        {
+            DefaultValueFactory = _ => false,
+            Description = "Do not ask: the old token stops working at once, everywhere it is used",
+        };
+        command.Options.Add(expires);
+        command.Options.Add(yes);
+        return result => new ScmRenewSettings
+        {
+            Json = result.GetValue(json),
+            Name = result.GetValue(name) ?? "",
+            Expires = result.GetValue(expires) ?? "",
+            Yes = result.GetValue(yes),
+        };
+    }
+
     /// <summary>'harness scm alias add|remove &lt;name&gt; &lt;url&gt;'.</summary>
     internal static Func<ParseResult, ScmAliasSettings> BindAlias(Command command)
     {

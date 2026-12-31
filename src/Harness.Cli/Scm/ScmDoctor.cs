@@ -247,10 +247,19 @@ internal static class ScmDoctor
         );
     }
 
-    private static string RenewFix(ScmEntry entry) =>
-        entry.TokenEnv is { } variable
-            ? $"Create a new token and set {variable} to it."
-            : $"Create a new token and store it with 'harness scm set {entry.Name} --token-stdin'.";
+    /// <summary>What the user can do about a token that expires soon or has: doctor names it and renews nothing.</summary>
+    private static string RenewFix(ScmEntry entry)
+    {
+        if (entry.TokenEnv is { } variable)
+        {
+            return $"Create a new token and set {variable} to it.";
+        }
+
+        var store = $"a new token and store it with 'harness scm set {entry.Name} --token-stdin'.";
+        return ScmRenewals.CanRenew(entry, DateTimeOffset.UtcNow)
+            ? $"Renew it with 'harness scm renew {entry.Name}' or Renew in harness ui (Machine › SCM connections), or create {store}"
+            : $"Create {store}";
+    }
 
     /// <summary>The project's SCM and whether its project is reachable with that SCM's token (one call).</summary>
     internal static async Task<HealthCheck> ProjectCheckAsync(

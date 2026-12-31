@@ -61,6 +61,7 @@ public static class UiRoutes
         "/api/scm/test",
         "/api/scm/{name}/edit",
         "/api/scm/{name}/remove",
+        "/api/scm/{name}/renew",
         "/api/projects/{id}/scm/choice",
         "/api/projects/{id}/scm/test",
         "/api/tools/{name}/setup",

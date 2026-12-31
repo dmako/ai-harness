@@ -76,6 +76,7 @@ public sealed partial class ScmRow(ScmEntry entry) : ObservableObject
                 nameof(HasAliases),
                 nameof(Aliases),
                 nameof(TokenLine),
+                nameof(CanRenew),
             }
         )
         {
@@ -84,6 +85,9 @@ public sealed partial class ScmRow(ScmEntry entry) : ObservableObject
     }
 
     public string TypeLabel => ScmTypes.Label(Entry.Type);
+
+    /// <summary>Whether its token can be replaced by a new one here: a GitLab token with an expiry date.</summary>
+    public bool CanRenew => Entry.RenewUntil is not null;
     public bool HasAliases => Entry.Aliases.Count > 0;
     public string Aliases => "Also cloned from " + string.Join(", ", Entry.Aliases);
 
@@ -760,6 +764,27 @@ public sealed partial class ScmSection(UiServices services) : SectionViewModel("
         {
             await SavedAsync(row.Entry.Name);
         }
+    }
+
+    /// <summary>
+    /// Replaces the row's token. However it ends the list is read again; a renewal without a clear end is shown in a
+    /// dialog of its own, since the form must not send it again.
+    /// </summary>
+    [RelayCommand]
+    private async Task RenewAsync(ScmRow row)
+    {
+        if (await services.Dialogs.ShowAsync(ScmRenewDialog.For(services, row.Entry)) is not { } renewal)
+        {
+            return;
+        }
+        if (renewal.State is ScmRenewDialog.Renewed)
+        {
+            services.Toasts.Show($"Token of SCM {row.Entry.Name} renewed");
+            await RefreshAsync(force: true);
+            return;
+        }
+        await services.Dialogs.ShowAsync(ScmRenewalDialog.For(row.Entry.Name, renewal));
+        await SavedAsync(row.Entry.Name);
     }
 
     [RelayCommand]

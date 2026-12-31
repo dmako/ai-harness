@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.Json.Nodes;
 
 namespace Harness.Integration.Web;
 
@@ -18,7 +19,7 @@ internal sealed class FakeGitlabServer : IAsyncDisposable
 {
     private readonly HttpListener _listener;
     private readonly Task _serving;
-    private readonly string _token;
+    private volatile string _token;
     private readonly IReadOnlyDictionary<string, string> _routes;
 
     internal FakeGitlabServer(string token, IReadOnlyDictionary<string, string>? routes = null)
@@ -67,6 +68,34 @@ internal sealed class FakeGitlabServer : IAsyncDisposable
 
     internal ConcurrentQueue<FakeGitlabRequest> Requests { get; } = new();
 
+    /// <summary>
+    /// The token a renewal of the token in use gives, which is the only one that works from then on; without one a
+    /// renewal is refused.
+    /// </summary>
+    internal string? NextToken { get; init; }
+
+    /// <summary>Waits between replacing the token and answering with the new one.</summary>
+    internal Func<Task>? Replaced { get; init; }
+
+    private const string Rotation = "/api/v4/personal_access_tokens/self/rotate";
+
+    private async Task<(int Status, string Answer)> RotateAsync(string body)
+    {
+        if (NextToken is not { } next)
+        {
+            return (400, """{"message":"400 Bad request - Expiration date must be before 2027-12-31"}""");
+        }
+
+        _token = next;
+        if (Replaced is { } replaced)
+        {
+            await replaced();
+        }
+
+        var expires = JsonNode.Parse(body)!["expires_at"]!.ToJsonString();
+        return (200, $$"""{"id":9,"scopes":["api"],"expires_at":{{expires}},"token":"{{next}}"}""");
+    }
+
     private async Task ServeAsync()
     {
         while (_listener.IsListening)
@@ -93,10 +122,12 @@ internal sealed class FakeGitlabServer : IAsyncDisposable
             var token = request.Headers["PRIVATE-TOKEN"];
             Requests.Enqueue(new FakeGitlabRequest(request.HttpMethod, path, body, token));
             var known =
-                path is "/api/v4/version" or "/api/v4/user" || _routes.ContainsKey(request.HttpMethod + " " + path);
+                path is "/api/v4/version" or "/api/v4/user" or Rotation
+                || _routes.ContainsKey(request.HttpMethod + " " + path);
             var (status, answer) = (known, token == _token, path) switch
             {
                 (true, false, _) => (401, """{"message":"401 Unauthorized"}"""),
+                (_, _, Rotation) => await RotateAsync(body),
                 (_, _, "/api/v4/version") => (200, """{"version":"17.5.0-ee","revision":"fake"}"""),
                 (_, _, "/api/v4/user") => (200, """{"id":7,"username":"reviewer","name":"Review Bot"}"""),
                 (true, true, _) => (request.HttpMethod is "POST" ? 201 : 200, _routes[request.HttpMethod + " " + path]),

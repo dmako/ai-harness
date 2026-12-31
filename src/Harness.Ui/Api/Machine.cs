@@ -146,6 +146,9 @@ public sealed class ScmEntry
     public ScmExpiry? Expiry { get; init; }
 
     public ScmTest? LastTest { get; init; }
+
+    /// <summary>The expiry date (2027-12-30) Renew starts with; null when the token cannot be renewed here.</summary>
+    public string? RenewUntil { get; init; }
 }
 
 /// <summary>A connection test: connected (version, user), or the failure's kind, message and what to do.</summary>
@@ -216,6 +219,24 @@ public sealed class ScmForm
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? Aliases { get; init; }
+}
+
+/// <summary>POST /api/scm/{name}/renew: the new token's expiry date (2027-12-30).</summary>
+public sealed class ScmRenew
+{
+    public required string ExpiresAt { get; init; }
+}
+
+/// <summary>How a renewal ended.</summary>
+public sealed class ScmRenewal
+{
+    /// <summary>renewed, refused (nothing changed) or token_lost (the connection needs a new token).</summary>
+    public required string State { get; init; }
+
+    public required string Message { get; init; }
+
+    /// <summary>The server's token page, when the user has to create a new token instead.</summary>
+    public Uri? Page { get; init; }
 }
 
 /// <summary>

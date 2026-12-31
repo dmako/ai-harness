@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 
 namespace Harness.Ui.Api;
@@ -62,6 +63,24 @@ public sealed partial class HarnessApi
             UiJsonContext.Default.DictionaryStringString,
             token
         );
+
+    /// <summary>
+    /// Replaces a connection's GitLab token by a new one that expires on <paramref name="expires"/>, and tests it.
+    /// </summary>
+    public async Task<ScmRenewal> RenewScmAsync(string name, DateOnly expires, CancellationToken token) =>
+        Read(
+            await PostAsync(
+                $"api/scm/{Uri.EscapeDataString(name)}/renew",
+                new ScmRenew { ExpiresAt = expires.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) },
+                UiJsonContext.Default.ScmRenew,
+                token,
+                RenewLimit
+            ),
+            UiJsonContext.Default.ScmRenewal
+        );
+
+    /// <summary>As long as GitLab's answers and the test after them can take: the server goes on without the page.</summary>
+    private static readonly TimeSpan RenewLimit = TimeSpan.FromMinutes(4);
 
     /// <summary>Tests a saved connection by name, or the form's values as typed (aliases are not tested).</summary>
     public async Task<ScmTest> TestScmAsync(ScmForm form, CancellationToken token) =>

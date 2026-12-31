@@ -62,7 +62,7 @@ uninstall` alone lets you pick what to remove.
 | `harness proposals` | Knowledge agents proposed: list, show, approve, reject. |
 | `harness projects` | Every repository on this machine that uses harness (`forget <id>` drops one from the list). |
 | `harness workspace` | Groups related repositories for cross-project search and knowledge. |
-| `harness scm` | This machine's SCM connections (GitLab, Forgejo, GitHub): `list`, `add`, `set`, `remove`, `test`, `alias`, `use`, `which` (see SCM connections). |
+| `harness scm` | This machine's SCM connections (GitLab, Forgejo, GitHub): `list`, `add`, `set`, `remove`, `renew`, `test`, `alias`, `use`, `which` (see SCM connections). |
 | `harness search <query>` | Code search here, or across the workspace (`--workspace`). |
 | `harness providers sessions` | The shared provider servers (roslyn-backed-mcp's): list, restart, stop. |
 | `harness report` | What you can act on so harness serves your agents better (providers, hooks, instructions, knowledge), each with a suggested action. How harness itself gathers and serves is for its developer: it reaches them only in the opt-in telemetry. |
@@ -1643,6 +1643,7 @@ guide-token-permissions`).
 | `harness scm add <name> --type gitlab\|forgejo\|github --url <url> --token-stdin` | Adds an SCM; the token is read from the first line of standard input. `--token-env <VAR>` reads it from that environment variable on every call instead of storing it; `--token <t>` works but can leave the token in your shell history. The saved SCM is tested; it stays saved when the test fails. Without a token nothing is added: for GitLab and Forgejo it prints the link that opens the server's token form filled in, the scopes and the token page, for `--access read-only` or `read-write` (the default), and exits 1. |
 | `harness scm set <name> [--type] [--url] [--token-stdin\|--token\|--token-env] [--access] [--rename <new>]` | Changes an SCM; a new token or variable replaces the old one. Tests it again, except after a rename alone. Without a token it prints the same link and scopes as `add` on standard error, except after a rename alone; with nothing to change it exits 1. |
 | `harness scm remove <name>` | Removes an SCM, with its aliases. |
+| `harness scm renew <name> [--expires <date>] [--yes] [--json]` | Replaces a stored GitLab token with a new one that expires on the date (`YYYY-MM-DD`; 364 days from now by default), saves it and tests the SCM. The old token stops working at once, so it asks first; `--yes` does not ask. Exits 1 when the token was not renewed or is lost. |
 | `harness scm alias list <name> [--json]` | Lists an SCM's aliases. |
 | `harness scm alias add <name> <url>` | Adds an alias: a host name (`git-alias.example.com`, or an SSH host alias from `~/.ssh/config`) or a base URL (`https://git-alias.example.com[/prefix]`, `ssh://git@ssh-alias[:port]`). |
 | `harness scm alias set <name> <old> <new>` | Replaces an alias in place. |
@@ -1693,6 +1694,22 @@ test`) `expiry` has `state` (`expires`, `expired`, `never` or `unknown`),
 has `level` (`none`, `read_only`, `read_write`, or null when not verified),
 `read` and `write` (`yes`, `no`, `not_verified`), `missing_read`,
 `missing_write` and `summary`.
+
+`harness scm renew`, and Renew in harness ui, need a token stored in `scm.toml`
+(not `token_env`) with an expiry date that has not passed and the `self_rotate`
+(GitLab 17.9 and later) or `api` scope. harness checks this, and that it can save
+the new token, before it asks GitLab, and asks only once. It holds the lock of
+`scm.toml` until the new token is saved: another command that changes the file
+meanwhile fails after 10 seconds without changing anything, and of two renewals
+at once only one goes through. Ctrl+C or closing the page stops a renewal only
+until GitLab is asked. It ends in one of three ways:
+
+- **Renewed**: the new token is stored encrypted, with its expiry date.
+- **Refused**: the message says why (GitLab's reason when it refused the date),
+  nothing was changed and the old token stays in use.
+- **Needs a new token**: GitLab's answer was lost or unclear, or the new token
+  could not be saved. Create a token on the token page that the message links to
+  and store it with `harness scm set <name> --token-stdin`. Do not renew again.
 
 Stored tokens are encrypted (ASP.NET Core Data Protection) with keys kept in
 `scm-keys/` beside `scm.toml`. harness creates that folder readable only by

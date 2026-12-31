@@ -26,7 +26,7 @@ namespace Harness.Infrastructure.Scm;
 /// by a hash. Writes hold the machine-file lock, go through an owner-only temporary
 /// file and replace the file atomically, so a wider-permission file is tightened by the next write.
 /// </summary>
-public sealed class ScmConfigurationFile : IScmConfiguration
+public sealed partial class ScmConfigurationFile : IScmConfiguration
 {
     public const string FileName = "scm.toml";
 
@@ -242,14 +242,9 @@ public sealed class ScmConfigurationFile : IScmConfiguration
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(expiry);
-        bool Tested(Record record) =>
-            Same(record.Name, connection.Endpoint.Name)
-            && record.Kind == connection.Endpoint.Kind
-            && record.Url == connection.Endpoint.BaseUrl
-            && Token(record) == connection.Token;
         if (
             Load().Find(entry => Same(entry.Name, connection.Endpoint.Name)) is not { } known
-            || !Tested(known)
+            || !IsFor(known, connection)
             || KnownExpiry(known, connection.Token) == expiry
         )
         {
@@ -261,7 +256,7 @@ public sealed class ScmConfigurationFile : IScmConfiguration
                 {
                     // looked at again under the lock: the token may have been replaced since the test
                     var index = records.FindIndex(entry => Same(entry.Name, connection.Endpoint.Name));
-                    if (index >= 0 && Tested(records[index]))
+                    if (index >= 0 && IsFor(records[index], connection))
                     {
                         records[index] = records[index] with
                         {
@@ -609,12 +604,43 @@ public sealed class ScmConfigurationFile : IScmConfiguration
         CancellationToken cancellationToken
     )
     {
-        StorageFiles.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-        await using var lease = await AtomicMachineFile
-            .LockAsync(FilePath + ".lock", cancellationToken)
-            .ConfigureAwait(false);
+        await using var lease = await LockAsync(cancellationToken).ConfigureAwait(false);
         var (records, choices) = LoadAll();
         edit(records, choices);
+        await WriteAsync(records, choices, cancellationToken).ConfigureAwait(false);
+        return records;
+    }
+
+    /// <summary>
+    /// The lock every write holds. A token's renewal can hold it for longer than others wait for it: they fail, with
+    /// nothing changed.
+    /// </summary>
+    private async Task<FileStream> LockAsync(CancellationToken cancellationToken)
+    {
+        StorageFiles.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+        try
+        {
+            return await AtomicMachineFile.LockAsync(FilePath + ".lock", cancellationToken).ConfigureAwait(false);
+        }
+        catch (IOException exception)
+        {
+            throw new ScmConfigurationException(
+                $"{FilePath} is being changed by another harness process, perhaps renewing a token; nothing was changed. "
+                    + $"Try again in a minute. ({FirstLine(exception.Message)})",
+                exception
+            );
+        }
+    }
+
+    /// <summary>
+    /// Replaces the file, under the lock, and leaves <paramref name="records" /> as saved (tokens encrypted).
+    /// </summary>
+    private async Task WriteAsync(
+        List<Record> records,
+        Dictionary<string, string> choices,
+        CancellationToken cancellationToken
+    )
+    {
         // every stored token leaves this method encrypted, the ones read in plain text included; under the lock, so
         // only one process at a time may create the first key. A write also tightens a key folder others could open.
         if (records.Any(record => record.TokenEnv is null && (record.Token ?? record.Protected) is not null))
@@ -659,8 +685,6 @@ public sealed class ScmConfigurationFile : IScmConfiguration
         {
             File.Delete(temporary);
         }
-
-        return records;
     }
 
     /// <summary>A record as saved: encrypted, with its plain token still in hand, so showing it decrypts nothing.</summary>

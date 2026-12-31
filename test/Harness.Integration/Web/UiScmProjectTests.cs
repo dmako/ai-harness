@@ -14,6 +14,7 @@ namespace Harness.Integration.Web;
 public sealed class UiScmProjectTests
 {
     private const string Good = "glpat-good-token-0123456789";
+    private const string Renewed = "glpat-renewed-token-1357924680";
     private const string Bad = "glpat-wrong-token-9876543210";
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -198,6 +199,110 @@ public sealed class UiScmProjectTests
         card["expiry"]!["date"]!.GetValue<string>().Should().Be(date);
         (stored.ToJsonString() + typed.ToJsonString() + card.ToJsonString()).Should().NotContain(Good);
         gitlab.Requests.Should().OnlyContain(request => request.Method == "GET");
+    }
+
+    /// <summary>harness ui with 'work', a tested GitLab connection whose token expires in five days.</summary>
+    private static async Task<UiFixture> ExpiringAsync(SyncFixture fixture, FakeGitlabServer gitlab)
+    {
+        await StoreOf(fixture).AddAsync(new("work", "gitlab", gitlab.Url, Good, null), Token);
+        var server = await UiFixture.StartAsync(fixture);
+        await UiWriteTests.PostAsync(server.Client, "/api/scm/test", """{"name":"work"}""");
+        return server;
+    }
+
+    private static ScmConfigurationFile StoreOf(SyncFixture fixture) =>
+        ScmConfigurationFile.ForGlobal(Path.Combine(fixture.Global, "config.toml"));
+
+    private static string Day(int days) =>
+        DateTimeOffset.UtcNow.AddDays(days).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    private static Dictionary<string, string> Expiring() =>
+        new() { ["GET /api/v4/personal_access_tokens/self"] = $$"""{"scopes":["api"],"expires_at":"{{Day(5)}}"}""" };
+
+    private static int Rotations(FakeGitlabServer gitlab) => gitlab.Requests.Count(r => r.Method == "POST");
+
+    [Fact]
+    public async Task ARenewalStoresAndTestsTheNewTokenAndNeverAnswersIt()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        await using var gitlab = new FakeGitlabServer(Good, Expiring()) { NextToken = Renewed };
+        await using var server = await ExpiringAsync(fixture, gitlab);
+        var before = await server.Client.GetStringAsync("/api/scm", Token);
+        JsonNode.Parse(before)!["scm"]![0]!["renew_until"]!.GetValue<string>().Should().Be(Day(364));
+
+        var answer = await UiWriteTests.PostAsync(
+            server.Client,
+            "/api/scm/work/renew",
+            $$"""{"expires_at":"{{Day(90)}}"}"""
+        );
+
+        answer["state"]!.GetValue<string>().Should().Be("renewed");
+        gitlab.Requests.Single(r => r.Method == "POST").Body.Should().Be($$"""{"expires_at":"{{Day(90)}}"}""");
+        StoreOf(fixture).Resolve("work").Token.Should().Be(Renewed);
+        var after = await server.Client.GetStringAsync("/api/scm", Token);
+        JsonNode.Parse(after)!["scm"]![0]!["last_test"]!["ok"]!.GetValue<bool>().Should().BeTrue();
+        gitlab.Requests.Last().Token.Should().Be(Renewed, "the new token is what was tested");
+        var printed = await server.StopAsync();
+        var file = await File.ReadAllTextAsync(Path.Combine(fixture.Global, "scm.toml"), Token);
+        (before + answer.ToJsonString() + after + printed).Should().NotContain(Good).And.NotContain(Renewed);
+        file.Should().NotContain(Good).And.NotContain(Renewed);
+    }
+
+    [Fact]
+    public async Task ARefusedDateIsAnsweredWithGitlabsReasonAndTheTokenStays()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        await using var gitlab = new FakeGitlabServer(Good, Expiring());
+        await using var server = await ExpiringAsync(fixture, gitlab);
+
+        var answer = await UiWriteTests.PostAsync(
+            server.Client,
+            "/api/scm/work/renew",
+            $$"""{"expires_at":"{{Day(900)}}"}"""
+        );
+
+        answer["state"]!.GetValue<string>().Should().Be("refused");
+        answer["message"]!.GetValue<string>().Should().Contain("Expiration date must be before 2027-12-31");
+        StoreOf(fixture).Resolve("work").Token.Should().Be(Good);
+        Rotations(gitlab).Should().Be(1);
+    }
+
+    private static async Task RenewAsync(HttpClient client, CancellationToken token)
+    {
+        using var request = UiWriteTests.Request(client, "/api/scm/work/renew", $$"""{"expires_at":"{{Day(90)}}"}""");
+        using var response = await client.SendAsync(request, token);
+    }
+
+    [Fact]
+    public async Task ARenewalWhosePageIsClosedStillSavesTheNewToken()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        var replaced = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var gitlab = new FakeGitlabServer(Good, Expiring())
+        {
+            NextToken = Renewed,
+            Replaced = () =>
+            {
+                replaced.SetResult();
+                return gone.Task;
+            },
+        };
+        await using var server = await ExpiringAsync(fixture, gitlab);
+        using var tab = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var renewing = RenewAsync(server.Client, tab.Token);
+        await Task.WhenAny(replaced.Task, renewing);
+
+        await tab.CancelAsync();
+        await FluentActions.Awaiting(() => renewing).Should().ThrowAsync<OperationCanceledException>();
+        // the server has seen the connection close once it answers another one
+        await server.Client.GetStringAsync("/api/scm", Token);
+        gone.SetResult();
+
+        // the renewal holds the lock until the new token is saved
+        await StoreOf(fixture).UnlockedAsync(TimeSpan.FromSeconds(30));
+        StoreOf(fixture).Resolve("work").Token.Should().Be(Renewed);
+        Rotations(gitlab).Should().Be(1);
     }
 
     [Fact]

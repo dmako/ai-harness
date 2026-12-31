@@ -12,6 +12,12 @@ internal static class ScmProviders
     /// <summary>A connection test waits at most this long per request, so a page or doctor stays responsive.</summary>
     internal static ScmLimits TestLimits { get; } = ScmLimits.Default with { Timeout = TimeSpan.FromSeconds(15) };
 
+    /// <summary>
+    /// A renewal waits longer for each answer: the new token comes only with it, and a request GitLab still works on
+    /// after harness gave up costs the user the token.
+    /// </summary>
+    internal static ScmLimits RenewalLimits { get; } = ScmLimits.Default with { Timeout = TimeSpan.FromSeconds(60) };
+
     internal static ScmProviderRegistry Registry(HttpMessageHandler? handler = null, ScmLimits? limits = null) =>
         new([
             new GitlabProvider(handler, limits),

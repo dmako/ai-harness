@@ -203,6 +203,12 @@ public sealed class ScmDoctorTests : IDisposable
             .Contains("harness scm set work --token-stdin", StringComparison.Ordinal)
             .Should()
             .Be(level is "warn");
+        // named, never done; an expired token can only be replaced by hand
+        (check.Fix ?? "")
+            .Contains("harness scm renew work", StringComparison.Ordinal)
+            .Should()
+            .Be(level is "warn" && days > 0);
+        server.Requests.Should().OnlyContain(request => request.Method == HttpMethod.Get);
     }
 
     [Fact]

@@ -196,6 +196,45 @@ from the normalised base URL (http or https, its path kept, no user name) by
 `harness scm add` without a token fails as before and adds these lines to the
 message; `set` writes them to standard error, so `--json` output stays as it is.
 
+## Renewing a token
+
+`ScmRenewals` (Cli) renews a stored GitLab token for `harness scm renew` and
+harness ui's Renew. `IScmProvider.Renewer(connection)` gives the provider's
+`IScmTokenRenewer`; null (Forgejo, GitHub) means that it cannot. It is not part of
+`IScmClient` or `IScmConfiguration`, which is what the MCP tools work with, so
+nothing an agent calls can reach it. Doctor only names the command.
+
+GitLab's `POST /personal_access_tokens/self/rotate` (`rotate_service.rb`) revokes
+the old token and creates the new one in one transaction: a refusal leaves the
+old one valid. It needs `api`, or `self_rotate` from 17.9, takes `expires_at` (at
+most 365 days ahead, 400 behind a feature flag, less by an administrator's
+setting) and answers the new token once. A rotation asked for with a token that
+was already rotated makes GitLab revoke the whole family, the new token included
+(`auth_finders.rb`), so the order is strict (`ScmConfigurationFile.ReplaceTokenAsync`):
+
+1. Take `scm.toml.lock` and keep it to the end. Another writer gives up after
+   10 s with nothing changed.
+2. Read the file again: the token must still be the one the renewal started with,
+   so the second of two renewals stops here.
+3. `GET /personal_access_tokens/self`: scopes, expiry, not fine-grained. This
+   request has no such effect, whatever the token.
+4. Prove that the new token can be saved: encrypt and decrypt a probe, and write
+   the file as it is through the same steps.
+5. Send the POST once. From here on nothing is cancelled.
+6. Save the new token, twice at most; reading it back decides whether it is saved.
+
+`ScmHttpClient.PostOnceAsync` sends step 5: no retry after 429, no redirect
+(`DirectHandler`), and content that fails when anything below sends it again. Only
+a JSON answer with a client error, or a 429, counts as a refusal. Everything else
+after the first byte was sent (a timeout, a lost connection, a 5xx, a proxy's page,
+an answer without a token) has `ScmException.OutcomeUnknown`, and its message never
+quotes the answer. `ScmRenewal.State` tells the ends apart: `Renewed`, `Refused`
+(nothing changed) and `TokenLost` (the user needs a new token; with the token page).
+
+A renewal goes on when the page or the command that asked for it is gone. harness
+ui waits for it before it exits (`ScmRenewals.SettledAsync`), and `harness ui
+--stop` waits for the lock before it kills a server that does not stop.
+
 ## Machine configuration
 
 SCM connections are machine-wide: `IScmConfiguration` (in Harness.Scm) lists,
@@ -319,6 +358,7 @@ path (`api/v4/projects/group%2Fsub%2Frepo`), a merge request by its iid.
 | Operation | GitLab call |
 | --- | --- |
 | Test connection | `GET /version` (a missing API is `wrong_server`), `GET /user`, `GET /personal_access_tokens/self` |
+| Renew token | `GET /personal_access_tokens/self`, then `POST /personal_access_tokens/self/rotate` with `expires_at` ([once](#renewing-a-token)) |
 | Projects | `GET /projects?membership=true&visibility=&search=`, paged |
 | Merge requests | `GET /projects/:id/merge_requests?state=opened\|merged\|closed`, paged |
 | Details | `GET .../merge_requests/:iid` and `.../approvals` (left unknown when the token cannot read it) |
@@ -488,6 +528,13 @@ and the connection test the UI, `harness scm test` and doctor share, with a
 (state, date, days left, `warn` from 14 days before, and the text) comes from
 the file; a test's `access`, `note` and `expiry` from the server. After a save
 the page tests the connection, which stores its token's expiry.
+
+`renew_until` is the default date of Renew, null where Renew is not offered (only
+a stored GitLab token with an expiry date has it). `POST /api/scm/{name}/renew`
+(`expires_at`) answers `state` (`renewed`, `refused` or `token_lost`), `message`
+and `page`, never a token. The dialog asks for the date, then has the user confirm
+that the old token stops working everywhere. A refusal stays in the dialog for
+another date; any other end closes it, so that it cannot be sent again.
 
 For GitLab and Forgejo the dialog asks what agents may do and offers Create
 token. It reads the links of both levels from `GET /api/scm/new-token?type=&url=`

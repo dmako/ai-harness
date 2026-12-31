@@ -26,7 +26,8 @@
         "warn": false,
         "text": "expires 2027-03-01 (61 days left)"
       },
-      "last_test": null
+      "last_test": null,
+      "renew_until": "2027-12-30"
     }
   ]
 }

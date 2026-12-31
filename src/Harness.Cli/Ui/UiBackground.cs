@@ -48,6 +48,9 @@ internal sealed class UiBackground(
     /// <summary>How long a server asked to stop may take before it is killed.</summary>
     public TimeSpan StopTimeout { get; init; } = TimeSpan.FromSeconds(10);
 
+    /// <summary>Waits for what a server that did not stop in time must not be killed in: the renewal of a token.</summary>
+    public Func<Task> BeforeKill { get; init; } = () => Task.CompletedTask;
+
     /// <summary>What <see cref="StartTimeout"/> is measured with.</summary>
     public TimeProvider Clock { get; init; } = TimeProvider.System;
 
@@ -135,6 +138,7 @@ internal sealed class UiBackground(
             );
         }
 
+        await BeforeKill();
         Kill(process);
         await ExitedAsync(process, token);
         if (!await target.Files.WaitStoppedAsync(StopTimeout, token))

@@ -300,6 +300,31 @@
         </StackPanel>
       </StackPanel>
     </DataTemplate>
+    <DataTemplate DataType="vm:ScmRenewDialog">
+      <StackPanel Spacing="10">
+        <TextBlock Text="GitLab replaces the token with a new one that has the same rights, and harness stores it."
+                   TextWrapping="Wrap" />
+        <StackPanel Classes="field">
+          <TextBlock Classes="label" Text="The new token expires on" />
+          <CalendarDatePicker Name="ScmRenewDate" SelectedDate="{Binding Expires}"
+                              SelectedDateFormat="Custom" CustomDateFormatString="yyyy-MM-dd" PlaceholderText="YYYY-MM-DD"
+                              HorizontalAlignment="Left" MinWidth="180" AutomationProperties.Name="The new token expires on" />
+          <TextBlock Classes="muted small" TextWrapping="Wrap"
+                     Text="GitLab allows at most a year, unless the server has another limit; it says so when the date is too far away." />
+        </StackPanel>
+        <HyperlinkButton Name="ScmRenewPage" Content="Open the token page" AutomationProperties.Name="Open the token page"
+                         HorizontalAlignment="Left" NavigateUri="{Binding Page}"
+                         IsVisible="{Binding Page, Converter={x:Static ObjectConverters.IsNotNull}}" />
+      </StackPanel>
+    </DataTemplate>
+    <DataTemplate DataType="vm:ScmRenewalDialog">
+      <StackPanel Spacing="10">
+        <SelectableTextBlock Name="ScmRenewalMessage" Text="{Binding Message}" TextWrapping="Wrap" />
+        <HyperlinkButton Name="ScmRenewalPage" Content="Open the token page" AutomationProperties.Name="Open the token page"
+                         HorizontalAlignment="Left" NavigateUri="{Binding Page}"
+                         IsVisible="{Binding Page, Converter={x:Static ObjectConverters.IsNotNull}}" />
+      </StackPanel>
+    </DataTemplate>
     <DataTemplate DataType="vm:KnowledgeViewModel">
       <views:KnowledgeView Name="Knowledge" />
     </DataTemplate>

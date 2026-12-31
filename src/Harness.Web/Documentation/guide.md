@@ -469,11 +469,41 @@ project the current repository is on and whether the token reaches it.
 **When a token expires.** harness keeps the expiry date a test found beside the
 token, so `harness scm list`, `harness doctor` and harness ui show it with the
 days left even when the server cannot be reached. Doctor and harness ui warn
-from 14 days before that date, and when the token has expired: create a new
-token (Edit the connection in harness ui, or `harness scm set <name>` for the
-link) and store it with `harness scm set <name> --token-stdin`. "No expiry
+from 14 days before that date, and when the token has expired. Renew a stored
+GitLab token before then; for any other token, and for an expired one, create a
+new token (Edit the connection in harness ui, or `harness scm set <name>` for
+the link) and store it with `harness scm set <name> --token-stdin`. "No expiry
 date" means that the server says the token has none; "expiry date unknown"
 that no test could tell yet.
+
+**Renew a GitLab token.** Choose **Renew** beside the expiry date in harness ui
+(Machine › SCM connections), or run:
+
+```
+harness scm renew work                       # asks first; expires in 364 days
+harness scm renew work --expires 2027-06-30  # a date of your own
+```
+
+GitLab replaces the token with a new one that has the same rights, and harness
+saves it and tests the connection. You never see or copy the new token.
+
+- **The old token stops working at once, everywhere it is used**: on other
+  machines, in scripts and in CI too. Only harness on this machine gets the new
+  one. So renew only a token that harness uses alone; you are asked to confirm
+  this.
+- The token needs the `self_rotate` scope (GitLab 17.9 and later) or `api`, an
+  expiry date, and must not have expired. A token from an environment variable
+  and a fine-grained one cannot be renewed. harness says so before it changes
+  anything, and what to do instead.
+- GitLab allows at most a year, or less when its administrator set a shorter
+  limit. When it refuses the date, you see its reason and the old token stays in
+  use.
+- If GitLab's answer is lost, or the new token cannot be saved, harness says that
+  the connection needs a new token and gives the link of the token page. Do not
+  renew the old token again: GitLab takes that for a stolen token and revokes the
+  new one as well.
+
+Agents cannot renew a token, and `harness doctor` only names the command.
 
 **Which project.** A project needs no setup: harness takes the repository's
 git remotes (`origin` first), finds the connection whose host (and path, for
