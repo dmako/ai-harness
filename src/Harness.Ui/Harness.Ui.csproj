@@ -21,6 +21,7 @@
   </ItemGroup>
   <ItemGroup>
     <AvaloniaResource Include="../Harness.Web/Assets/logo.png" Link="Assets/logo.png" />
+    <AvaloniaResource Include="Fonts/*.ttf" />
     <InternalsVisibleTo Include="Harness.Ui.Tests" />
   </ItemGroup>
 </Project>

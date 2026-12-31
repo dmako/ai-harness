@@ -340,7 +340,12 @@
   <x:Double x:Key="TextXl">24</x:Double>
   <!-- the web page's system-ui, for the start screen's name -->
   <FontFamily x:Key="SystemUi">Segoe UI, .AppleSystemUIFont, Cantarell, Noto Sans, $Default</FontFamily>
-  <FontFamily x:Key="Mono">Cascadia Mono, Consolas, Menlo, monospace</FontFamily>
+  <!-- ids and code: the system's monospace fonts first, as the desktop app has always drawn them, else the embedded
+       one (Fonts/, scripts/subset_font.py), which is all the browser build has. Inter last: what a monospace font lacks
+       (some arrows and symbols) is drawn from it, as the browser has nothing else to fall back to -->
+  <FontFamily x:Key="Mono">Cascadia Mono, Consolas, Menlo, avares://Harness.Ui/Fonts#JetBrains Mono NL, fonts:Inter#Inter</FontFamily>
+  <!-- MarkView's code blocks and inline code ask for their own list: the same one -->
+  <StaticResource x:Key="MarkdownCodeFontFamily" ResourceKey="Mono" />
 
   <!-- shape -->
   <CornerRadius x:Key="RadiusXs">4</CornerRadius>
