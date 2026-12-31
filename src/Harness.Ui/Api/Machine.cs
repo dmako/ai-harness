@@ -218,6 +218,29 @@ public sealed class ScmForm
     public IReadOnlyList<string>? Aliases { get; init; }
 }
 
+/// <summary>
+/// GET /api/scm/new-token: how to create a token on a server, per level; none for a type without a link (GitHub).
+/// </summary>
+public sealed class ScmNewTokens
+{
+    public required IReadOnlyList<ScmNewToken> Levels { get; init; }
+}
+
+public sealed class ScmNewToken
+{
+    /// <summary>read_only or read_write.</summary>
+    public required string Level { get; init; }
+
+    /// <summary>The server's token form, filled in.</summary>
+    public required Uri Link { get; init; }
+
+    /// <summary>The server's token page, for a server that does not fill the form in.</summary>
+    public required Uri Page { get; init; }
+
+    public required IReadOnlyList<string> Scopes { get; init; }
+    public string? Note { get; init; }
+}
+
 /// <summary>GET /api/shared-servers: the shared provider servers (shared = true), the machine's or a project's.</summary>
 public sealed class SharedServers
 {

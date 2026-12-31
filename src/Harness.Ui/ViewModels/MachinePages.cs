@@ -794,18 +794,21 @@ public sealed partial class ScmSection(UiServices services) : SectionViewModel("
 
 /// <summary>
 /// Adding an SCM or editing one (app.js scmForm): name, type, URL, token (empty keeps the stored one on an edit) and
-/// aliases; Test connection checks the values as typed before they are saved.
+/// aliases; Test connection checks the values as typed before they are saved. For GitLab and Forgejo it also guides the
+/// user through creating the token (ScmFormDialog.NewToken.cs).
 /// </summary>
 public sealed partial class ScmFormDialog : FormDialog<bool>
 {
     private readonly UiServices _services;
     private readonly ScmEntry? _entry;
+    private int _testRun;
 
     private ScmFormDialog(UiServices services, ScmEntry? entry)
     {
         _services = services;
         _entry = entry;
         Name = entry?.Name ?? "";
+        ReadOnlyLevel = entry?.LastTest?.Access?.Level is ReadOnlyName;
         Type = entry is null ? null : ScmTypes.All.FirstOrDefault(c => c.Value == entry.Type);
         Address = entry?.Address ?? "";
         Aliases = [.. (entry?.Aliases ?? []).Select(a => new LineItem(a))];
@@ -823,9 +826,14 @@ public sealed partial class ScmFormDialog : FormDialog<bool>
     public static IReadOnlyList<Choice> Types => ScmTypes.All;
     public bool Editing => _entry is not null;
     public string TokenHint =>
-        Editing
-            ? "Leave empty to keep the stored token."
-            : "A personal or project access token with API access (GitLab: api; GitHub: pull requests read and write).";
+        (Editing, Guided) switch
+        {
+            (true, true) => "Leave empty to keep the stored token, or paste a new one: harness tests it at once.",
+            (true, false) => "Leave empty to keep the stored token.",
+            (false, true) => "Paste the token here: harness tests it at once.",
+            _ =>
+                "A personal or project access token with API access (GitLab: api; GitHub: pull requests read and write).",
+        };
     public string TokenPlaceholder => Editing ? "(unchanged)" : "";
     public ObservableCollection<LineItem> Aliases { get; }
 
@@ -833,10 +841,11 @@ public sealed partial class ScmFormDialog : FormDialog<bool>
     public partial string Name { get; set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Guided), nameof(TokenHint))]
     public partial Choice? Type { get; set; }
 
     [ObservableProperty]
-    public partial string Address { get; set; }
+    public partial string Address { get; set; } = "";
 
     [ObservableProperty]
     public partial string Token { get; set; } = "";
@@ -861,16 +870,21 @@ public sealed partial class ScmFormDialog : FormDialog<bool>
     private void RemoveAlias(LineItem alias) => Aliases.Remove(alias);
 
     /// <summary>Tests the values as typed (a saved one's own token when the field is left empty).</summary>
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task TestAsync()
     {
+        ForgetTest();
+        var run = _testRun;
         TestLine = "Testing…";
-        TestExpiry = null;
-        TestExpiryWarns = false;
         Error = null;
         try
         {
             var test = await _services.Api.TestScmAsync(Form(), CancellationToken.None);
+            if (run != _testRun)
+            {
+                return;
+            }
+            TestedAccess = test.Access;
             TestOk = test.Ok;
             TestLine = new ScmRow(
                 new ScmEntry
@@ -886,9 +900,22 @@ public sealed partial class ScmFormDialog : FormDialog<bool>
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
-            TestLine = null;
-            Error = exception.Message;
+            if (run == _testRun)
+            {
+                TestLine = null;
+                Error = exception.Message;
+            }
         }
+    }
+
+    /// <summary>What was tested changed: its result goes, and one still on its way is not shown.</summary>
+    private void ForgetTest()
+    {
+        _testRun++;
+        TestLine = null;
+        TestExpiry = null;
+        TestExpiryWarns = false;
+        TestedAccess = null;
     }
 
     protected override string? Validate()

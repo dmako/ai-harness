@@ -6,6 +6,14 @@ namespace Harness.Scm.Forgejo;
 /// <param name="handler">The HTTP handler; the process-wide shared one when null (tests pass a fake).</param>
 public sealed class ForgejoProvider(HttpMessageHandler? handler = null, ScmLimits? limits = null) : IScmProvider
 {
+    internal const string ReadUser = "read:user";
+    internal const string ReadRepository = "read:repository";
+    internal const string ReadIssue = "read:issue";
+    internal const string WriteRepository = "write:repository";
+    internal const string WriteIssue = "write:issue";
+
+    private const string TokenPage = "user/settings/applications";
+
     public ScmKind Kind => ScmKind.Forgejo;
 
     public IScmClient Connect(ScmConnection connection)
@@ -14,6 +22,29 @@ public sealed class ForgejoProvider(HttpMessageHandler? handler = null, ScmLimit
         return connection.Endpoint.Kind is ScmKind.Forgejo
             ? new ForgejoClient(connection, handler ?? ScmHttpClient.SharedHandler, limits ?? ScmLimits.Default)
             : throw new ArgumentException("The connection is not a Forgejo one.", nameof(connection));
+    }
+
+    /// <summary>
+    /// The filled in form exists from Forgejo 15 (undocumented; <c>NewAccessTokenGetForm</c> of 17.0.2). The version is
+    /// not asked for, as a server may refuse it without a token: older servers and Gitea need <c>Page</c> instead.
+    /// </summary>
+    public ScmNewToken NewToken(ScmEndpoint endpoint, ScmTokenLevel level)
+    {
+        string[] scopes =
+            level is ScmTokenLevel.ReadOnly
+                ? [ReadUser, ReadRepository, ReadIssue]
+                : [ReadUser, WriteRepository, WriteIssue];
+        return new ScmNewToken(
+            ScmNewToken.Address(
+                endpoint,
+                TokenPage + "/tokens/new",
+                [("name", ScmNewToken.TokenName), ("resource", "all"), .. scopes.Select(scope => ("scope", scope))]
+            ),
+            ScmNewToken.Address(endpoint, TokenPage),
+            scopes,
+            "Give it access to all repositories. Forgejo before 15 and Gitea have no form that harness can fill in: "
+                + "use the token page there. Each token needs a name of its own."
+        );
     }
 }
 
@@ -126,14 +157,14 @@ internal sealed class ForgejoClient(ScmConnection connection, HttpMessageHandler
 
         (string Scope, ScmVerdict Verdict)[] reads =
         [
-            ("read:user", user ? ScmVerdict.Yes : ScmVerdict.No),
-            ("read:repository", await ReadsAsync("api/v1/repos/search?limit=1").ConfigureAwait(false)),
-            ("read:issue", await ReadsAsync("api/v1/repos/issues/search?limit=1").ConfigureAwait(false)),
+            (ForgejoProvider.ReadUser, user ? ScmVerdict.Yes : ScmVerdict.No),
+            (ForgejoProvider.ReadRepository, await ReadsAsync("api/v1/repos/search?limit=1").ConfigureAwait(false)),
+            (ForgejoProvider.ReadIssue, await ReadsAsync("api/v1/repos/issues/search?limit=1").ConfigureAwait(false)),
         ];
         (string Scope, ScmVerdict Verdict)[] writes =
         [
-            ("write:repository", await WritesAsync("pulls").ConfigureAwait(false)),
-            ("write:issue", await WritesAsync("issues").ConfigureAwait(false)),
+            (ForgejoProvider.WriteRepository, await WritesAsync("pulls").ConfigureAwait(false)),
+            (ForgejoProvider.WriteIssue, await WritesAsync("issues").ConfigureAwait(false)),
         ];
         return new ScmTokenAccess(
             Overall(reads),

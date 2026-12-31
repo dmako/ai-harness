@@ -172,6 +172,30 @@ saved SCM (harness ui, `harness scm test`, doctor) refreshes it, and `harness sc
 add` and `set` and harness ui's form test what they saved. A test that cannot
 tell the expiry leaves the stored one.
 
+## Creating a token
+
+`IScmProvider.NewToken(endpoint, level)` says how the user creates a token for
+`ScmTokenLevel` `ReadOnly` or `ReadWrite`: `ScmNewToken` holds the link to the
+server's form with everything filled in, the plain token page, the scopes and a
+note; null (GitHub) means there is no such link. It is the only place that
+builds these links, for harness ui and the command line alike. They are built
+from the normalised base URL (http or https, its path kept, no user name) by
+`ScmNewToken.Address`, which percent-encodes the values, and never see a token.
+
+- **GitLab** (documented): `/-/user_settings/personal_access_tokens` with
+  `name`, `description` and `scopes` (`read_api,self_rotate` or `api`).
+  `self_rotate` (17.9) lets a token renew only itself. The token check never
+  asks for it.
+- **Forgejo 15 and later** (not documented; `NewAccessTokenGetForm` and
+  `access_token_edit.tmpl` of 17.0.2): `/user/settings/applications/tokens/new`
+  with `name`, `resource=all` and one `scope` per scope. The version is not asked
+  for, since a server may refuse it without a token. So the scopes and the plain
+  page `/user/settings/applications` are always shown too, for Forgejo before 15
+  and Gitea, which have no such form.
+
+`harness scm add` without a token fails as before and adds these lines to the
+message; `set` writes them to standard error, so `--json` output stays as it is.
+
 ## Machine configuration
 
 SCM connections are machine-wide: `IScmConfiguration` (in Harness.Scm) lists,
@@ -464,6 +488,14 @@ and the connection test the UI, `harness scm test` and doctor share, with a
 (state, date, days left, `warn` from 14 days before, and the text) comes from
 the file; a test's `access`, `note` and `expiry` from the server. After a save
 the page tests the connection, which stores its token's expiry.
+
+For GitLab and Forgejo the dialog asks what agents may do and offers Create
+token. It reads the links of both levels from `GET /api/scm/new-token?type=&url=`
+when the type or URL changes, before the click, because a browser opens a new tab
+only straight from one, and offers them only while the form still has that type
+and URL. `Links.Open` opens them through the same launcher as other links. A
+pasted token is tested at once (one being typed is not), and when its scopes do
+not cover the chosen level, Create token is offered again below the result.
 
 A project's Agents › Tools & providers page has an SCM card under Used here,
 loaded on its own from `GET /api/projects/{id}/scm?days=N`: the resolution

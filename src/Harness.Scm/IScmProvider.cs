@@ -7,6 +7,9 @@ public interface IScmProvider
 
     /// <summary>A client calling the connection's server with its token. Dispose it when done.</summary>
     IScmClient Connect(ScmConnection connection);
+
+    /// <summary>How the user creates a token of a level on this server; null when harness has no link for it.</summary>
+    ScmNewToken? NewToken(ScmEndpoint endpoint, ScmTokenLevel level) => null;
 }
 
 /// <summary>

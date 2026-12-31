@@ -19,6 +19,26 @@ internal static class ScmProviders
             new GithubProvider(handler, limits),
         ]);
 
+    /// <summary>How to create a token on a server for a level; null for a type without a link for it (GitHub).</summary>
+    internal static ScmNewToken? NewToken(ScmEndpoint endpoint, ScmTokenLevel level) =>
+        Registry().For(endpoint.Kind).NewToken(endpoint, level);
+
+    /// <summary>The same for every level, as harness ui gets it.</summary>
+    internal static List<JsonObjectMap> NewTokens(ScmEndpoint endpoint) =>
+        [
+            .. from level in ScmTokenLevels.All
+            let created = NewToken(endpoint, level)
+            where created is not null
+            select new JsonObjectMap
+            {
+                ["level"] = ScmTokenLevels.Name(level),
+                ["link"] = created.Link.AbsoluteUri,
+                ["page"] = created.Page.AbsoluteUri,
+                ["scopes"] = created.Scopes,
+                ["note"] = created.Note,
+            },
+        ];
+
     /// <summary>Tests one connection; never throws for a failed check.</summary>
     internal static async Task<ScmConnectionTest> TestAsync(
         ScmConnection connection,

@@ -1,0 +1,23 @@
+{
+  "levels": [
+    {
+      "level": "read_only",
+      "link": "https://gitlab.example.com/-/user_settings/personal_access_tokens?name=harness&description=harness:%20agents%20read%20merge%20requests&scopes=read_api,self_rotate",
+      "page": "https://gitlab.example.com/-/user_settings/personal_access_tokens",
+      "scopes": [
+        "read_api",
+        "self_rotate"
+      ],
+      "note": "`self_rotate` only lets the token renew itself, so that it can be replaced before it expires. A token without it works too (GitLab before 17.9 does not have it)."
+    },
+    {
+      "level": "read_write",
+      "link": "https://gitlab.example.com/-/user_settings/personal_access_tokens?name=harness&description=harness:%20agents%20read%20and%20write%20merge%20requests&scopes=api",
+      "page": "https://gitlab.example.com/-/user_settings/personal_access_tokens",
+      "scopes": [
+        "api"
+      ],
+      "note": "`api` includes the right to renew the token before it expires."
+    }
+  ]
+}

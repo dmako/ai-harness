@@ -100,6 +100,7 @@ namespace Harness.Ui.Api;
 [JsonSerializable(typeof(SidebarOrderAnswer))]
 [JsonSerializable(typeof(SidebarOrderChange))]
 [JsonSerializable(typeof(ScmList))]
+[JsonSerializable(typeof(ScmNewTokens))]
 [JsonSerializable(typeof(ToolList))]
 [JsonSerializable(typeof(ToolSetupAnswer))]
 [JsonSerializable(typeof(ToolSwitch))]

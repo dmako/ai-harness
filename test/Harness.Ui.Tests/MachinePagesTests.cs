@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
 using AwesomeAssertions;
@@ -126,7 +127,7 @@ public sealed class MachinePagesTests
             var state = button.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "CheckState");
             action.IsVisible.Should().BeFalse();
             state.IsVisible.Should().BeTrue();
-            button.Focus(Avalonia.Input.NavigationMethod.Tab).Should().BeTrue();
+            button.Focus(NavigationMethod.Tab).Should().BeTrue();
             Ui.Settle();
             action.IsVisible.Should().BeTrue("focused, the badge offers Check for updates");
             state.IsVisible.Should().BeFalse();
@@ -489,8 +490,8 @@ public sealed class MachinePagesTests
 
             // picked by keyboard: the arrow keys move the choice, and it is kept as the dropdown kept it
             var theme = Picker("ThemePicker");
-            theme.ContainerFromIndex(theme.SelectedIndex)!.Focus(Avalonia.Input.NavigationMethod.Tab);
-            window.KeyPressQwerty(Avalonia.Input.PhysicalKey.ArrowRight, Avalonia.Input.RawInputModifiers.None);
+            theme.ContainerFromIndex(theme.SelectedIndex)!.Focus(NavigationMethod.Tab);
+            window.KeyPressQwerty(Avalonia.Input.PhysicalKey.ArrowRight, RawInputModifiers.None);
             Ui.Settle();
             page.Theme.Value.Should().Be("light");
             preferences.Get("theme").Should().Be("light");
@@ -505,12 +506,12 @@ public sealed class MachinePagesTests
             window.MouseDown(
                 board.TranslatePoint(new Point(4, 4), window)!.Value,
                 Avalonia.Input.MouseButton.Left,
-                Avalonia.Input.RawInputModifiers.Control
+                RawInputModifiers.Control
             );
             window.MouseUp(
                 board.TranslatePoint(new Point(4, 4), window)!.Value,
                 Avalonia.Input.MouseButton.Left,
-                Avalonia.Input.RawInputModifiers.Control
+                RawInputModifiers.Control
             );
             Ui.Settle();
             views.SelectedItem.Should().NotBeNull();
@@ -633,12 +634,170 @@ public sealed class MachinePagesTests
                     await page.Scm.TestCommand.ExecuteAsync(row);
                     _ = page.Scm.EditCommand.ExecuteAsync(row);
                     var edit = await DialogAsync<ScmFormDialog>(model);
+                    await Ui.UntilAsync(() => edit.CanCreate);
                     await edit.TestCommand.ExecuteAsync(null);
+                    edit.ReadWriteLevel = true;
+                    edit.LacksRights.Should().BeTrue();
                     Ui.Settle();
                     return window;
                 }
             )
         );
+
+    private const string ReadWriteTest = """
+        {"test":{"ok":true,"version":"17.2","user":"dev",
+          "access":{"level":"read_write","read":"yes","write":"yes","missing_read":[],"missing_write":[],
+            "summary":"Read and write: works for reading, commenting and creating merge requests."},
+          "expiry":{"state":"never","warn":false,"text":"no expiry date"}}}
+        """;
+
+    /// <summary>The SCM dialog in its window, with the links it opened recorded instead.</summary>
+    private static async Task WithScmDialogAsync(
+        bool editing,
+        Func<Window, FixtureApi, ScmFormDialog, List<Uri>, Task> test
+    )
+    {
+        var opened = new List<Uri>();
+        var previous = Links.Opener;
+        Links.Opener = (_, uri) =>
+        {
+            opened.Add(uri);
+            return Task.CompletedTask;
+        };
+        try
+        {
+            var (window, api, model) = await Ui.OpenMainAsync(1280, 1000, address: "#/machine");
+            var page = (MachinePage)model.Page!;
+            await Ui.UntilAsync(() => page.Scm.Rows.Count > 0);
+            _ = editing
+                ? page.Scm.EditCommand.ExecuteAsync(page.Scm.Rows.Single())
+                : page.Scm.AddCommand.ExecuteAsync(null);
+            await test(window, api, await DialogAsync<ScmFormDialog>(model), opened);
+        }
+        finally
+        {
+            Links.Opener = previous;
+        }
+    }
+
+    private static T Named<T>(Window window, string name)
+        where T : Control => window.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
+
+    private static void Press(Window window, Control control, Key key, PhysicalKey physical)
+    {
+        control.Focus(NavigationMethod.Tab).Should().BeTrue();
+        window.KeyPress(key, RawInputModifiers.None, physical, null);
+        window.KeyRelease(key, RawInputModifiers.None, physical, null);
+        Ui.Settle();
+    }
+
+    [Fact]
+    public Task CreateTokenOpensTheServersFormForTheChosenLevelByKeyboard() =>
+        Ui.RunAsync(() => WithScmDialogAsync(editing: false, async (window, api, add, opened) =>
+            {
+                Named<StackPanel>(window, "ScmNewToken").IsEffectivelyVisible.Should().BeFalse("no type is chosen");
+                add.Type = ScmFormDialog.Types.Single(t => t.Value == "gitlab");
+                Ui.Settle();
+                var create = Named<Button>(window, "ScmCreateToken");
+                create.IsEffectivelyVisible.Should().BeTrue();
+                create.IsEffectivelyEnabled.Should().BeFalse("the URL is missing");
+                add.LinkProblem.Should().Be("Enter the server's URL first.");
+                add.Address = "https://gitlab.example.com";
+                await Ui.UntilAsync(() => add.CanCreate);
+                Ui.Settle();
+                api.GetsWithQuery.Should()
+                    .Contain("/api/scm/new-token?type=gitlab&url=https%3A%2F%2Fgitlab.example.com");
+
+                add.ReadWriteLevel.Should().BeTrue();
+                add.Scopes.Should().Be("Scopes to select, if the page does not: api");
+                Press(window, create, Key.Enter, PhysicalKey.Enter);
+                Press(window, Named<RadioButton>(window, "ScmReadOnly"), Key.Space, PhysicalKey.Space);
+                add.ReadOnlyLevel.Should().BeTrue();
+                add.Scopes.Should().Be("Scopes to select, if the page does not: read_api, self_rotate");
+                add.ScopesNote.Should().StartWith("self_rotate only lets the token renew itself");
+                Press(window, create, Key.Space, PhysicalKey.Space);
+
+                opened.Select(u => u.Query.Split('&')[^1]).Should().Equal("scopes=api", "scopes=read_api,self_rotate");
+                Named<HyperlinkButton>(window, "ScmTokenPage")
+                    .NavigateUri.Should()
+                    .Be(new Uri("https://gitlab.example.com/-/user_settings/personal_access_tokens"));
+
+                // links are only ever offered for the address in the form
+                api.Failures["/api/scm/new-token"] = System.Net.HttpStatusCode.BadRequest;
+                add.Address = "https://other.example.com";
+                (add.CanCreate, add.TokenPage).Should().Be((false, null));
+                await Ui.UntilAsync(() => add.LinkProblem is not null);
+                add.LinkProblem.Should().Contain("fixture failure");
+                add.Scopes.Should().NotBeNull("the scopes do not depend on the address");
+            }));
+
+    [Fact]
+    public Task APastedTokenIsTestedAtOnceAndAnotherIsOfferedWhenRightsAreMissing() =>
+        Ui.RunAsync(() => WithScmDialogAsync(editing: true, async (window, api, edit, opened) =>
+            {
+                await Ui.UntilAsync(() => edit.CanCreate);
+                api.Reply = (_, _) => ReadOnlyTest;
+
+                edit.Token = "g";
+                edit.Token = "gl";
+                api.Posts.Should().BeEmpty("a token being typed is not sent");
+                edit.Token = "glpat-read-only-0001";
+                await Ui.UntilAsync(() => edit.LacksRights);
+                Ui.Settle();
+
+                api.Posts.Should().ContainSingle().Which.Body.Should().Contain("glpat-read-only-0001");
+                edit.TestLine.Should().Contain("Read only: works for reading.");
+                edit.LacksRightsLine.Should().Contain("cannot do all you chose (Read and write)");
+                var again = Named<Button>(window, "ScmCreateAgain");
+                again.IsEffectivelyVisible.Should().BeTrue();
+                Press(window, again, Key.Enter, PhysicalKey.Enter);
+                opened.Should().ContainSingle().Which.Query.Should().EndWith("scopes=api").And.NotContain("glpat");
+
+                edit.ReadOnlyLevel = true;
+                edit.LacksRights.Should().BeFalse("reading is all that was chosen");
+                edit.ReadOnlyLevel = false;
+                api.Reply = (_, _) => ReadWriteTest;
+                edit.Token = "glpat-full-token-0002"; // over the first one
+                await Ui.UntilAsync(() => edit.TestOk && edit.TestLine is not "Testing…");
+                edit.TestLine.Should().Contain("Read and write: works");
+                edit.LacksRights.Should().BeFalse();
+            }));
+
+    [Fact]
+    public Task TheResultOfAnEarlierTokensTestIsNotShownForTheNextOne() =>
+        Ui.RunAsync(() => WithScmDialogAsync(editing: true, async (_, api, edit, _) =>
+            {
+                await Ui.UntilAsync(() => edit.CanCreate);
+                var gate = new TaskCompletionSource();
+                api.Gates["/api/scm/test"] = gate.Task;
+                api.Reply = (_, body) =>
+                    body.Contains("first", StringComparison.Ordinal) ? ReadOnlyTest : ReadWriteTest;
+
+                edit.Token = "glpat-first";
+                edit.Token = "";
+                edit.TestLine.Should().BeNull();
+                edit.Token = "glpat-second";
+                gate.SetResult();
+                await Ui.UntilAsync(() => api.Posts.Count is 2 && edit.TestLine is not "Testing…");
+
+                edit.TestLine.Should().Contain("Read and write: works");
+            }));
+
+    [Fact]
+    public Task GithubGetsNoCreateToken() =>
+        Ui.RunAsync(() => WithScmDialogAsync(editing: false, (window, api, add, _) =>
+            {
+                add.Type = ScmFormDialog.Types.Single(t => t.Value == "github");
+                add.Address = "https://github.com";
+                add.Token = "ghp_secret";
+                Ui.Settle();
+
+                Named<StackPanel>(window, "ScmNewToken").IsEffectivelyVisible.Should().BeFalse();
+                add.TokenHint.Should().Contain("GitHub: pull requests read and write");
+                api.Gets.Should().NotContain("/api/scm/new-token");
+                api.Posts.Should().BeEmpty();
+                return Task.CompletedTask;
+            }));
 
     [Fact]
     public Task AnScmIsAddedOnceItsFormIsComplete() =>

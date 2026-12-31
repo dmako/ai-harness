@@ -44,6 +44,27 @@ internal sealed partial class UiReadService
         );
     }
 
+    /// <summary>
+    /// GET /api/scm/new-token?type=&amp;url=: how to create a token there for each level, for the SCM dialog. No levels
+    /// for a type without such a link; 400 while the type or URL is not valid.
+    /// </summary>
+    private static JsonNode? NewScmToken(UiReadRequest request)
+    {
+        try
+        {
+            var endpoint = new ScmEndpoint(
+                "new",
+                ScmEntryRules.Kind(request.Parameter("type")),
+                ScmEntryRules.BaseUrl(request.Parameter("url"))
+            );
+            return UiJson.Node(new JsonObjectMap { ["levels"] = ScmProviders.NewTokens(endpoint) });
+        }
+        catch (ScmConfigurationException exception)
+        {
+            throw new UiRequestException(400, exception.Message);
+        }
+    }
+
     private static JsonObjectMap ScmEntryWire(ScmEntry entry)
     {
         var wire = ScmCommandRunner.Wire(entry);

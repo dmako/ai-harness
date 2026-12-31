@@ -135,5 +135,6 @@ public static class UiRoutes
         "/api/workspaces/{name}/tasks",
         "/api/stacks",
         "/api/scm",
+        "/api/scm/new-token",
     ];
 }

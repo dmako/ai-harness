@@ -38,6 +38,14 @@ public sealed partial class HarnessApi
 
     public Task<ScmList> ScmAsync(CancellationToken token) => GetAsync("api/scm", UiJsonContext.Default.ScmList, token);
 
+    /// <summary>How to create a token on the server typed in the SCM dialog.</summary>
+    public Task<ScmNewTokens> NewScmTokenAsync(string type, string address, CancellationToken token) =>
+        GetAsync(
+            $"api/scm/new-token?type={Uri.EscapeDataString(type)}&url={Uri.EscapeDataString(address)}",
+            UiJsonContext.Default.ScmNewTokens,
+            token
+        );
+
     /// <summary>Adds an SCM connection, or edits <paramref name="editing"/> (an empty token keeps the stored one).</summary>
     public Task SaveScmAsync(string? editing, ScmForm form, CancellationToken token) =>
         PostAsync(

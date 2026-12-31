@@ -11,7 +11,8 @@ namespace Harness.Ui.Controls;
 /// <summary>
 /// What a canvas page lacks of a browser's links (TASK-0144): every HyperlinkButton gets a context menu with Open in
 /// new tab and Copy link, and a middle click opens it in a new tab (Links.Menu, set for all by Styles/Buttons.axaml).
-/// Button.copychip with Links.Copy copies its text and shows that it did. Opening goes through
+/// Button.copychip with Links.Copy copies its text and shows that it did; a Button with Links.Open opens an outside
+/// address, with the same context menu. Opening goes through
 /// <see cref="Opener"/>, the host's launcher (a new tab in the browser), and copying through <see cref="Copier"/>,
 /// the window's clipboard; tests replace both.
 /// </summary>
@@ -27,8 +28,24 @@ public static class Links
         typeof(Links)
     );
 
+    public static readonly AttachedProperty<Uri?> OpenProperty = AvaloniaProperty.RegisterAttached<Button, Uri?>(
+        "Open",
+        typeof(Links)
+    );
+
     static Links()
     {
+        OpenProperty.Changed.AddClassHandler<Button>(
+            (button, e) =>
+            {
+                button.Click -= OpenClick;
+                if (e.NewValue is Uri)
+                {
+                    button.Click += OpenClick;
+                    button.ContextMenu ??= MenuFor(button, () => GetOpen(button));
+                }
+            }
+        );
         MenuProperty.Changed.AddClassHandler<HyperlinkButton>(
             (link, e) =>
             {
@@ -76,6 +93,10 @@ public static class Links
     public static bool GetMenu(HyperlinkButton link) => link.GetValue(MenuProperty);
 
     public static void SetMenu(HyperlinkButton link, bool value) => link.SetValue(MenuProperty, value);
+
+    public static Uri? GetOpen(Button button) => button.GetValue(OpenProperty);
+
+    public static void SetOpen(Button button, Uri? value) => button.SetValue(OpenProperty, value);
 
     public static string? GetCopy(Button button) => button.GetValue(CopyProperty);
 
@@ -189,6 +210,14 @@ public static class Links
         {
             e.Handled = true;
             await Opener(TopLevel.GetTopLevel(link), uri);
+        }
+    }
+
+    private static async void OpenClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button button && GetOpen(button) is { } uri)
+        {
+            await Opener(TopLevel.GetTopLevel(button), uri);
         }
     }
 

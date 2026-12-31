@@ -1,3 +1,5 @@
+using Harness.Scm;
+
 namespace Harness.Cli.Scm;
 
 internal class ScmSettings
@@ -17,6 +19,9 @@ internal class ScmTokenSettings : ScmNameSettings
     public string Token { get; init; } = "";
     public bool TokenStdin { get; init; }
     public string TokenEnv { get; init; } = "";
+
+    /// <summary>What a token still to be created may do; null when not given (then read and write).</summary>
+    public ScmTokenLevel? Access { get; init; }
 }
 
 internal sealed class ScmSetSettings : ScmTokenSettings

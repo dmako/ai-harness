@@ -159,6 +159,63 @@ public sealed class ScmCliTests : IDisposable
         result.Output.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("gitlab", null, "scopes=api", "select, if the page does not fill them in: api")]
+    [InlineData("gitlab", "read-only", "scopes=read_api,self_rotate", "read_api, self_rotate")]
+    [InlineData("forgejo", "read-write", "scope=write:repository&scope=write:issue", "write:repository, write:issue")]
+    [InlineData("forgejo", "read-only", "scope=read:repository&scope=read:issue", "read:repository, read:issue")]
+    public async Task WithoutATokenAddSaysHowToCreateOneAndAddsNothing(
+        string type,
+        string? access,
+        string query,
+        string scopes
+    )
+    {
+        string[] args = ["scm", "add", "x", "--type", type, "--url", "https://git.example.com/sub/", "--json"];
+
+        var add = await RunAsync("", access is null ? args : [.. args, "--access", access]);
+
+        add.Code.Should().Be(1);
+        add.Output.Should().BeEmpty();
+        add.Error.Should().Contain("A token is required").And.Contain(query).And.Contain(scopes);
+        add.Error.Should().Contain("Token page: https://git.example.com/sub/");
+        (await RunAsync("", "scm", "list")).Output.Should().Contain("No SCM configured");
+    }
+
+    [Fact]
+    public async Task WithoutATokenSetSaysHowToCreateOneForTheStoredServer()
+    {
+        await AddWorkAsync();
+        const string Page = "https://gitlab.example.com/-/user_settings/personal_access_tokens";
+
+        var nothing = await RunAsync("", "scm", "set", "work", "--access", "read-only");
+        nothing.Code.Should().Be(1);
+        nothing.Error.Should().Contain("Nothing to change").And.Contain(Page + "?name=harness");
+        nothing.Error.Should().Contain("scopes=read_api,self_rotate").And.NotContain(Secret);
+
+        var moved = await RunAsync("", "scm", "set", "work", "--url", "https://new.example.com", "--json");
+        moved.Code.Should().Be(0, moved.Error);
+        JsonNode.Parse(moved.Output)!["url"]!.GetValue<string>().Should().Be("https://new.example.com");
+        moved.Error.Should().Contain("https://new.example.com/-/user_settings/").And.Contain("scopes=api");
+
+        // a rename has nothing to do with the token, and a token given needs no link
+        (await RunAsync("", "scm", "set", "work", "--rename", "corp")).Error.Should().BeEmpty();
+        (await RunAsync(Secret, "scm", "set", "corp", "--token-stdin")).Error.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GithubWithoutATokenIsRefusedAsBefore()
+    {
+        var add = await RunAsync("", "scm", "add", "hub", "--type", "github", "--url", "https://github.com");
+
+        add.Code.Should().Be(1);
+        add.Error.Trim()
+            .Should()
+            .Be(
+                "harness scm add: A token is required: pipe it with --token-stdin, or name an environment variable with --token-env."
+            );
+    }
+
     [Fact]
     public async Task UnknownTypesAndMissingOptionsAreParseErrors()
     {

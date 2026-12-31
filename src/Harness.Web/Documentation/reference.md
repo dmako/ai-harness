@@ -1640,8 +1640,8 @@ guide-token-permissions`).
 | Command | What it does |
 |---|---|
 | `harness scm list [--json]` | Name, type, URL, aliases, token source and stored expiry date of each SCM; tokens only masked (`****abcd`). |
-| `harness scm add <name> --type gitlab\|forgejo\|github --url <url> --token-stdin` | Adds an SCM; the token is read from the first line of standard input. `--token-env <VAR>` reads it from that environment variable on every call instead of storing it; `--token <t>` works but can leave the token in your shell history. The saved SCM is tested; it stays saved when the test fails. |
-| `harness scm set <name> [--type] [--url] [--token-stdin\|--token\|--token-env] [--rename <new>]` | Changes an SCM; a new token or variable replaces the old one. Tests it again, except after a rename alone. |
+| `harness scm add <name> --type gitlab\|forgejo\|github --url <url> --token-stdin` | Adds an SCM; the token is read from the first line of standard input. `--token-env <VAR>` reads it from that environment variable on every call instead of storing it; `--token <t>` works but can leave the token in your shell history. The saved SCM is tested; it stays saved when the test fails. Without a token nothing is added: for GitLab and Forgejo it prints the link that opens the server's token form filled in, the scopes and the token page, for `--access read-only` or `read-write` (the default), and exits 1. |
+| `harness scm set <name> [--type] [--url] [--token-stdin\|--token\|--token-env] [--access] [--rename <new>]` | Changes an SCM; a new token or variable replaces the old one. Tests it again, except after a rename alone. Without a token it prints the same link and scopes as `add` on standard error, except after a rename alone; with nothing to change it exits 1. |
 | `harness scm remove <name>` | Removes an SCM, with its aliases. |
 | `harness scm alias list <name> [--json]` | Lists an SCM's aliases. |
 | `harness scm alias add <name> <url>` | Adds an alias: a host name (`git-alias.example.com`, or an SSH host alias from `~/.ssh/config`) or a base URL (`https://git-alias.example.com[/prefix]`, `ssh://git@ssh-alias[:port]`). |

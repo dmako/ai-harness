@@ -1,11 +1,15 @@
 using System.CommandLine;
 using System.CommandLine.Parsing;
+using Harness.Scm;
 
 namespace Harness.Cli.Scm;
 
 /// <summary>Typed options and arguments of 'harness scm', bound without reflection like <see cref="CommandBindings" />.</summary>
 internal static class ScmBindings
 {
+    private const string ReadOnly = "read-only";
+    private const string ReadWrite = "read-write";
+
     internal static Func<ParseResult, ScmSettings> BindList(Command command)
     {
         var json = Json(command);
@@ -70,7 +74,7 @@ internal static class ScmBindings
     {
         var json = Json(command);
         var name = Name(command);
-        var (type, url, token, tokenStdin, tokenEnv) = TokenOptions(command, required: true);
+        var (type, url, token, tokenStdin, tokenEnv, access) = TokenOptions(command, required: true);
         return result => new ScmTokenSettings
         {
             Json = result.GetValue(json),
@@ -80,6 +84,7 @@ internal static class ScmBindings
             Token = result.GetValue(token) ?? "",
             TokenStdin = result.GetValue(tokenStdin),
             TokenEnv = result.GetValue(tokenEnv) ?? "",
+            Access = Level(result.GetValue(access)),
         };
     }
 
@@ -87,7 +92,7 @@ internal static class ScmBindings
     {
         var json = Json(command);
         var name = Name(command);
-        var (type, url, token, tokenStdin, tokenEnv) = TokenOptions(command, required: false);
+        var (type, url, token, tokenStdin, tokenEnv, access) = TokenOptions(command, required: false);
         var rename = new Option<string>("--rename") { DefaultValueFactory = _ => "", Description = "A new name" };
         command.Options.Add(rename);
         return result => new ScmSetSettings
@@ -99,6 +104,7 @@ internal static class ScmBindings
             Token = result.GetValue(token) ?? "",
             TokenStdin = result.GetValue(tokenStdin),
             TokenEnv = result.GetValue(tokenEnv) ?? "",
+            Access = Level(result.GetValue(access)),
             Rename = result.GetValue(rename) ?? "",
         };
     }
@@ -193,7 +199,8 @@ internal static class ScmBindings
         Option<string> Url,
         Option<string> Token,
         Option<bool> TokenStdin,
-        Option<string> TokenEnv
+        Option<string> TokenEnv,
+        Option<string> Access
     ) TokenOptions(Command command, bool required)
     {
         var type = new Option<string>("--type")
@@ -223,11 +230,26 @@ internal static class ScmBindings
             DefaultValueFactory = _ => "",
             Description = "Read the token from this environment variable on each call instead of storing it",
         };
-        foreach (var option in new Option[] { type, url, token, tokenStdin, tokenEnv })
+        var access = new Option<string>("--access")
+        {
+            Description =
+                "What agents may do with a token you still have to create: read-only or read-write (default). "
+                + "Without a token, harness prints the link to create one and its scopes",
+        };
+        access.AcceptOnlyFromAmong(ReadOnly, ReadWrite);
+        foreach (var option in new Option[] { type, url, token, tokenStdin, tokenEnv, access })
         {
             command.Options.Add(option);
         }
 
-        return (type, url, token, tokenStdin, tokenEnv);
+        return (type, url, token, tokenStdin, tokenEnv, access);
     }
+
+    private static ScmTokenLevel? Level(string? access) =>
+        access switch
+        {
+            ReadOnly => ScmTokenLevel.ReadOnly,
+            ReadWrite => ScmTokenLevel.ReadWrite,
+            _ => null,
+        };
 }

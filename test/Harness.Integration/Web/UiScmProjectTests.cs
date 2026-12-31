@@ -201,6 +201,38 @@ public sealed class UiScmProjectTests
     }
 
     [Fact]
+    public async Task ANewTokensLinksComeForEachLevelOnTheTypedServer()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        await using var server = await UiFixture.StartAsync(fixture);
+
+        async Task<(HttpStatusCode Status, JsonNode Body)> AskAsync(string type, string url)
+        {
+            using var response = await server.Client.GetAsync(
+                $"/api/scm/new-token?type={type}&url={Uri.EscapeDataString(url)}",
+                Token
+            );
+            return (response.StatusCode, JsonNode.Parse(await response.Content.ReadAsStringAsync(Token))!);
+        }
+
+        var levels = (await AskAsync("forgejo", "https://git.example.com/sub/")).Body["levels"]!.AsArray();
+        levels.Select(l => (string)l!["level"]!).Should().Equal("read_only", "read_write");
+        ((string)levels[1]!["link"]!)
+            .Should()
+            .Be(
+                "https://git.example.com/sub/user/settings/applications/tokens/new?name=harness&resource=all"
+                    + "&scope=read:user&scope=write:repository&scope=write:issue"
+            );
+        ((string)levels[1]!["page"]!).Should().Be("https://git.example.com/sub/user/settings/applications");
+
+        (await AskAsync("github", "https://github.com")).Body["levels"]!.AsArray().Should().BeEmpty();
+        foreach (var url in new[] { "", "nope", "ftp://h", "javascript:alert(1)", "https://me:glpat-x@h" })
+        {
+            (await AskAsync("gitlab", url)).Status.Should().Be(HttpStatusCode.BadRequest, url);
+        }
+    }
+
+    [Fact]
     public async Task WithoutAnyScmTheCardSaysSo()
     {
         using var fixture = await SyncFixture.CreateAsync();

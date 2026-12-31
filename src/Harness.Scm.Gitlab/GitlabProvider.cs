@@ -8,6 +8,14 @@ namespace Harness.Scm.Gitlab;
 /// <param name="handler">The HTTP handler; the process-wide shared one when null (tests pass a fake).</param>
 public sealed class GitlabProvider(HttpMessageHandler? handler = null, ScmLimits? limits = null) : IScmProvider
 {
+    internal const string ReadScope = "read_api";
+    internal const string WriteScope = "api";
+
+    /// <summary>Lets a token renew only itself (GitLab 17.9); part of <see cref="WriteScope" />, never required.</summary>
+    private const string RenewScope = "self_rotate";
+
+    private const string TokenPage = "-/user_settings/personal_access_tokens";
+
     public ScmKind Kind => ScmKind.Gitlab;
 
     public IScmClient Connect(ScmConnection connection)
@@ -19,6 +27,30 @@ public sealed class GitlabProvider(HttpMessageHandler? handler = null, ScmLimits
         }
 
         return new GitlabClient(connection, handler ?? ScmHttpClient.SharedHandler, limits ?? ScmLimits.Default);
+    }
+
+    public ScmNewToken NewToken(ScmEndpoint endpoint, ScmTokenLevel level)
+    {
+        var read = level is ScmTokenLevel.ReadOnly;
+        string[] scopes = read ? [ReadScope, RenewScope] : [WriteScope];
+        return new ScmNewToken(
+            ScmNewToken.Address(
+                endpoint,
+                TokenPage,
+                ("name", ScmNewToken.TokenName),
+                (
+                    "description",
+                    read ? "harness: agents read merge requests" : "harness: agents read and write merge requests"
+                ),
+                ("scopes", string.Join(',', scopes))
+            ),
+            ScmNewToken.Address(endpoint, TokenPage),
+            scopes,
+            read
+                ? $"`{RenewScope}` only lets the token renew itself, so that it can be replaced before it expires. A token "
+                    + "without it works too (GitLab before 17.9 does not have it)."
+                : $"`{WriteScope}` includes the right to renew the token before it expires."
+        );
     }
 }
 
@@ -108,8 +140,8 @@ internal sealed class GitlabClient(ScmConnection connection, HttpMessageHandler 
 
     private static ScmTokenAccess Access(GlToken? token)
     {
-        const string ReadScope = "read_api";
-        const string WriteScope = "api";
+        const string ReadScope = GitlabProvider.ReadScope;
+        const string WriteScope = GitlabProvider.WriteScope;
         if (token is not { Scopes: { } scopes })
         {
             return ScmTokenAccess.NotVerified("GitLab does not show this token's scopes");

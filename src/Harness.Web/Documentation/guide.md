@@ -418,6 +418,43 @@ only you can read it, with each stored token encrypted by keys in `scm-keys/`
 next to it: keep the two together in backups and on other machines (see the
 reference's SCM connections for what the encryption does and does not protect).
 
+**Create the token.** harness knows which scopes a GitLab or Forgejo token
+needs, so you do not have to:
+
+1. In harness ui, Machine › SCM connections › Add, enter the type and URL and
+   choose what agents may do: **Read only** (read merge requests, their changes
+   and comments) or **Read and write** (also comment, edit, approve and create
+   them).
+2. Press **Create token**. The server's token page opens in a new tab with the
+   form filled in; sign in if it asks you to. Set an expiry date if the server
+   has one, and create the token.
+3. Copy the token and paste it into the dialog. harness tests it at once and
+   says what it can do. If it lacks rights for what you chose, **Create token**
+   is offered again.
+
+Editing a connection offers the same for replacing its token. On the command
+line, `harness scm add` (or `set`) without a token prints the link and the
+scopes; then run it again with the token:
+
+```
+harness scm add work --type gitlab --url https://gitlab.example.com --access read-only
+harness scm add work --type gitlab --url https://gitlab.example.com --token-stdin
+```
+
+- **GitLab**: the form gets the name, a description and the scopes: `read_api`
+  and `self_rotate` for Read only, `api` for Read and write. `self_rotate` only
+  lets the token renew itself, so that it can be replaced before it expires. It
+  is optional: a token without it is accepted, and GitLab before 17.9 does not
+  have it.
+- **Forgejo** 15 and later: the form gets the name, access to all repositories
+  and the scopes `read:user`, `read:repository` and `read:issue`, or
+  `read:user`, `write:repository` and `write:issue`. An older Forgejo and Gitea
+  have no such form: choose **Open the token page** and select the scopes that
+  the dialog lists. A token's name can be used only once, so change it when you
+  already have a token named `harness`.
+- **GitHub**: create the token yourself, with the permissions in
+  [Token permissions](#guide-token-permissions).
+
 **Check it.** `harness scm test` (or Test connection in harness ui) shows the
 server's version and the token's user, or what failed: unreachable, TLS,
 token rejected, not permitted, wrong server type, each with its fix. It also
@@ -433,7 +470,8 @@ project the current repository is on and whether the token reaches it.
 token, so `harness scm list`, `harness doctor` and harness ui show it with the
 days left even when the server cannot be reached. Doctor and harness ui warn
 from 14 days before that date, and when the token has expired: create a new
-token and store it with `harness scm set <name> --token-stdin`. "No expiry
+token (Edit the connection in harness ui, or `harness scm set <name>` for the
+link) and store it with `harness scm set <name> --token-stdin`. "No expiry
 date" means that the server says the token has none; "expiry date unknown"
 that no test could tell yet.
 

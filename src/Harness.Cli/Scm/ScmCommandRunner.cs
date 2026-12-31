@@ -166,7 +166,20 @@ internal sealed partial class ScmCommandRunner(
 
     private async Task<int> AddEntryAsync(ScmTokenSettings settings, CancellationToken token)
     {
-        var (secret, variable) = await TokenAsync(settings, required: true).ConfigureAwait(false);
+        var (secret, variable) = await TokenAsync(settings).ConfigureAwait(false);
+        if (secret is null && variable is null)
+        {
+            var endpoint = new ScmEndpoint(
+                settings.Name,
+                ScmEntryRules.Kind(settings.Type),
+                ScmEntryRules.BaseUrl(settings.Url)
+            );
+            throw new ScmConfigurationException(
+                "A token is required: pipe it with --token-stdin, or name an environment variable with --token-env."
+                    + NewTokenText(endpoint, settings.Access)
+            );
+        }
+
         var entry = await Store
             .AddAsync(new ScmEntryInput(settings.Name, settings.Type, settings.Url, secret, variable), token)
             .ConfigureAwait(false);
@@ -175,7 +188,7 @@ internal sealed partial class ScmCommandRunner(
 
     private async Task<int> SetEntryAsync(ScmSetSettings settings, CancellationToken token)
     {
-        var (secret, variable) = await TokenAsync(settings, required: false).ConfigureAwait(false);
+        var (secret, variable) = await TokenAsync(settings).ConfigureAwait(false);
         var change = new ScmEntryChange(
             Empty(settings.Type),
             Empty(settings.Url),
@@ -187,13 +200,52 @@ internal sealed partial class ScmCommandRunner(
         {
             throw new ScmConfigurationException(
                 "Nothing to change: give --type, --url, --token-stdin, --token, --token-env or --rename."
+                    + (Store.Find(settings.Name) is { } stored ? NewTokenText(stored.Endpoint, settings.Access) : "")
             );
         }
 
         var entry = await Store.UpdateAsync(settings.Name, change, token).ConfigureAwait(false);
         // a rename alone changes nothing the test looks at
-        return await DoneAsync(settings, "Updated", entry, change with { Rename = null } != new ScmEntryChange(), token)
-            .ConfigureAwait(false);
+        var tested = change with { Rename = null } != new ScmEntryChange();
+        var code = await DoneAsync(settings, "Updated", entry, tested, token).ConfigureAwait(false);
+        // another server or type usually needs another token; standard error keeps --json output as it is
+        if (
+            secret is null
+            && variable is null
+            && (tested || settings.Access is not null)
+            && NewTokenText(entry.Endpoint, settings.Access) is { Length: > 0 } text
+        )
+        {
+            await error.Writer.WriteLineAsync(
+                "harness scm set: the token was not changed." + text,
+                CancellationToken.None
+            );
+        }
+
+        return code;
+    }
+
+    /// <summary>
+    /// The lines that say how to create a token for the chosen level (read and write unless given): the link, the scopes
+    /// and the plain token page. Empty for a type without such a link.
+    /// </summary>
+    private static string NewTokenText(ScmEndpoint endpoint, ScmTokenLevel? access)
+    {
+        var level = access ?? ScmTokenLevel.ReadWrite;
+        if (ScmProviders.NewToken(endpoint, level) is not { } created)
+        {
+            return "";
+        }
+
+        var other = access is null ? "; --access read-only for less" : "";
+        return string.Join(
+            Environment.NewLine,
+            "",
+            $"Create a token ({ScmTokenLevels.Display(level)}{other}): {created.Link.AbsoluteUri}",
+            $"Scopes to select, if the page does not fill them in: {string.Join(", ", created.Scopes)}",
+            $"Token page: {created.Page.AbsoluteUri}",
+            created.Note
+        );
     }
 
     private async Task<int> RemoveEntryAsync(ScmNameSettings settings, CancellationToken token)
@@ -249,8 +301,8 @@ internal sealed partial class ScmCommandRunner(
         return 0;
     }
 
-    /// <summary>The token or variable the options give: at most one of --token, --token-stdin and --token-env.</summary>
-    private async Task<(string? Token, string? Variable)> TokenAsync(ScmTokenSettings settings, bool required)
+    /// <summary>The token or variable the options give: one of --token, --token-stdin and --token-env, or neither.</summary>
+    private async Task<(string? Token, string? Variable)> TokenAsync(ScmTokenSettings settings)
     {
         var given =
             (settings.Token.Length > 0 ? 1 : 0)
@@ -263,11 +315,7 @@ internal sealed partial class ScmCommandRunner(
 
         if (given is 0)
         {
-            return required
-                ? throw new ScmConfigurationException(
-                    "A token is required: pipe it with --token-stdin, or name an environment variable with --token-env."
-                )
-                : (null, null);
+            return (null, null);
         }
 
         if (settings.TokenEnv.Length > 0)

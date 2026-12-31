@@ -80,6 +80,7 @@ public sealed class GitlabProviderTests
     [Theory]
     [InlineData("\"api\",\"read_user\"", true, "read_write", "Read and write: ")]
     [InlineData("\"read_api\"", true, "read_only", "`api` is missing")]
+    [InlineData("\"read_api\",\"self_rotate\"", true, "read_only", "`api` is missing")]
     [InlineData("\"read_user\"", false, "none", "`read_api` is missing")]
     public async Task ATokensScopesNameItsLevelAndWhatIsMissing(string scopes, bool ok, string level, string said)
     {

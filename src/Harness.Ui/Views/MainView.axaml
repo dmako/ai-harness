@@ -230,11 +230,47 @@
           <TextBlock Classes="muted small" TextWrapping="Wrap"
                      Text="The server's base address; an instance under a path keeps it (https://host/gitlab). GitHub: https://github.com or the Enterprise Server's address." />
         </StackPanel>
+        <StackPanel Name="ScmNewToken" Classes="field" IsVisible="{Binding Guided}">
+          <TextBlock Classes="label" Text="What agents may do" />
+          <RadioButton Name="ScmReadOnly" GroupName="scm-level" Content="Read only" IsChecked="{Binding ReadOnlyLevel}"
+                       AutomationProperties.Name="Read only: read merge requests, their changes and comments" />
+          <TextBlock Classes="muted small" TextWrapping="Wrap" Text="Read merge requests, their changes and comments." />
+          <RadioButton Name="ScmReadWrite" GroupName="scm-level" Content="Read and write" IsChecked="{Binding ReadWriteLevel}"
+                       AutomationProperties.Name="Read and write: also comment, edit, approve and create merge requests" />
+          <TextBlock Classes="muted small" TextWrapping="Wrap" Text="Also comment, edit, approve and create merge requests." />
+          <WrapPanel ItemSpacing="8" LineSpacing="4">
+            <Button Name="ScmCreateToken" Classes="ghost" Content="Create token" AutomationProperties.Name="Create token"
+                    c:Links.Open="{Binding CreateLink}" IsEnabled="{Binding CanCreate}" />
+            <HyperlinkButton Name="ScmTokenPage" Content="Open the token page" AutomationProperties.Name="Open the token page"
+                             VerticalAlignment="Center" NavigateUri="{Binding TokenPage}" IsVisible="{Binding CanCreate}" />
+          </WrapPanel>
+          <TextBlock Classes="muted small" Text="{Binding LinkProblem}" TextWrapping="Wrap"
+                     IsVisible="{Binding LinkProblem, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <TextBlock Name="ScmScopes" Classes="small" Text="{Binding Scopes}" TextWrapping="Wrap"
+                     IsVisible="{Binding Scopes, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <TextBlock Name="ScmScopesNote" Classes="muted small" Text="{Binding ScopesNote}" TextWrapping="Wrap"
+                     IsVisible="{Binding ScopesNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </StackPanel>
         <StackPanel Classes="field">
           <TextBlock Classes="label" Text="Token" />
           <TextBox Name="ScmToken" Text="{Binding Token}" PasswordChar="•" PlaceholderText="{Binding TokenPlaceholder}"
                    AutomationProperties.Name="Token" />
           <TextBlock Classes="muted small" Text="{Binding TokenHint}" TextWrapping="Wrap" />
+        </StackPanel>
+        <StackPanel Spacing="4">
+          <Button Name="ScmTest" Classes="ghost" Content="Test connection" AutomationProperties.Name="Test connection"
+                  Command="{Binding TestCommand}" HorizontalAlignment="Left" />
+          <TextBlock Classes="small" Text="{Binding TestLine}" TextWrapping="Wrap"
+                     IsVisible="{Binding TestLine, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <DockPanel IsVisible="{Binding TestExpiry, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+            <c:Icon DockPanel.Dock="Left" Classes="lv warn" Kind="st-warn" IsVisible="{Binding TestExpiryWarns}" />
+            <TextBlock Classes="small" Text="{Binding TestExpiry}" TextWrapping="Wrap" />
+          </DockPanel>
+          <StackPanel Spacing="4" IsVisible="{Binding LacksRights}">
+            <TextBlock Classes="small" Text="{Binding LacksRightsLine}" TextWrapping="Wrap" />
+            <Button Name="ScmCreateAgain" Classes="ghost" Content="Create token" AutomationProperties.Name="Create another token"
+                    c:Links.Open="{Binding CreateLink}" IsEnabled="{Binding CanCreate}" HorizontalAlignment="Left" />
+          </StackPanel>
         </StackPanel>
         <StackPanel Classes="field">
           <TextBlock Classes="label" Text="Aliases" />
@@ -261,16 +297,6 @@
           </Button>
           <TextBlock Classes="muted small" TextWrapping="Wrap"
                      Text="Other host names or base URLs this server's repositories are cloned from. They only match remotes; API calls use the URL above." />
-        </StackPanel>
-        <StackPanel Spacing="4">
-          <Button Name="ScmTest" Classes="ghost" Content="Test connection" AutomationProperties.Name="Test connection"
-                  Command="{Binding TestCommand}" HorizontalAlignment="Left" />
-          <TextBlock Classes="small" Text="{Binding TestLine}" TextWrapping="Wrap"
-                     IsVisible="{Binding TestLine, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-          <DockPanel IsVisible="{Binding TestExpiry, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-            <c:Icon DockPanel.Dock="Left" Classes="lv warn" Kind="st-warn" IsVisible="{Binding TestExpiryWarns}" />
-            <TextBlock Classes="small" Text="{Binding TestExpiry}" TextWrapping="Wrap" />
-          </DockPanel>
         </StackPanel>
       </StackPanel>
     </DataTemplate>
