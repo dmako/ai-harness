@@ -682,10 +682,25 @@ public sealed class TaskExecutionTests
     public async Task TaskGetReturnsTheAgentSessionsThatWorkedOnTheTask()
     {
         using var state = new State();
-        state.Store.Import([Definition("T-1"), Definition("T-2")], "fixture", cancellationToken: Token);
+        state.Store.Import(
+            [Definition("T-1"), Definition("T-2"), Definition("T-3")],
+            "fixture",
+            cancellationToken: Token
+        );
         var at = new DateTimeOffset(2026, 11, 8, 10, 0, 0, TimeSpan.Zero);
         state.Store.RecordSession("claude-code", "s-1", "T-1", HookTaskActions.Claim, at, Token);
         state.Store.RecordSession("claude-code", "s-1", "T-1", HookTaskActions.Complete, at.AddMinutes(12), Token);
+        state.Store.RecordSession("claude-code", "s-3", "T-3", HookTaskActions.Claim, at, Token);
+        using (var connection = state.Database.OpenConnection())
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = """
+                UPDATE agent_sessions SET cache_write_tokens=5,cache_write_1h_tokens=4,cost_usd=0.5,
+                    cost_estimates='[{"model":"claude-opus-5-9","priced_as":"claude-opus-5"}]'
+                WHERE session_id='s-3'
+                """;
+            (await command.ExecuteNonQueryAsync(Token)).Should().Be(1);
+        }
         await using var client = await StartAsync(state.Directory, "codex");
         async Task<JsonElement> GetAsync(string id)
         {
@@ -707,6 +722,11 @@ public sealed class TaskExecutionTests
         session.GetProperty("ended_at").GetString().Should().Be("2026-11-08T10:12:00Z");
         session.TryGetProperty("cost_usd", out _).Should().BeFalse("no usage is known yet");
         (await GetAsync("T-2")).TryGetProperty("sessions", out _).Should().BeFalse("no session worked on it");
+        var estimated = (await GetAsync("T-3")).GetProperty("sessions")[0];
+        estimated.GetProperty("cache_write_1h_tokens").GetInt64().Should().Be(4);
+        var estimate = estimated.GetProperty("cost_estimates").EnumerateArray().Should().ContainSingle().Subject;
+        estimate.GetProperty("model").GetString().Should().Be("claude-opus-5-9");
+        estimate.GetProperty("priced_as").GetString().Should().Be("claude-opus-5");
     }
 
     [Fact]

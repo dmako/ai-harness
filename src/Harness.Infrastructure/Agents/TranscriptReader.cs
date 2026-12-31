@@ -173,12 +173,18 @@ public static class TranscriptReader
         {
             return TokenCounts.Zero;
         }
+        var written = Number(usage, "cache_creation_input_tokens");
+        // The total holds both kinds of cache write; what the split does not name stays a 5-minute write.
+        var hour = usage.TryGetProperty("cache_creation", out var split)
+            ? Number(split, "ephemeral_1h_input_tokens")
+            : 0;
         return new(
             Number(usage, "input_tokens"),
             Number(usage, "cache_read_input_tokens"),
-            Number(usage, "cache_creation_input_tokens"),
+            written,
             Number(usage, "output_tokens"),
-            usage.TryGetProperty("output_tokens_details", out var details) ? Number(details, "thinking_tokens") : 0
+            usage.TryGetProperty("output_tokens_details", out var details) ? Number(details, "thinking_tokens") : 0,
+            Math.Max(0, Math.Min(written, hour))
         );
     }
 

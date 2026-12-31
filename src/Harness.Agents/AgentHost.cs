@@ -249,6 +249,7 @@ public static class AgentHost
             ["input_tokens"] = tokens.Input,
             ["cache_read_tokens"] = tokens.CachedInput,
             ["cache_write_tokens"] = tokens.CacheWrite,
+            ["cache_write_1h_tokens"] = tokens.CacheWriteHour,
             ["output_tokens"] = tokens.Output,
             ["reasoning_tokens"] = tokens.Reasoning,
         };

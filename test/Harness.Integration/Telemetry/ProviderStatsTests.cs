@@ -422,7 +422,7 @@ public sealed class ProviderStatsTests
         for (var open = 0; open < 2; open++)
         {
             using var database = HarnessDatabase.Open(directory.DatabasePath, cancellationToken: Token);
-            database.SchemaVersion().Should().Be(31);
+            database.SchemaVersion().Should().Be(32);
             if (open > 0)
             {
                 // the ledger runs it once; were it run again, it would change nothing

@@ -563,6 +563,50 @@ public sealed class WorkViewTests
         });
 
     [Fact]
+    public Task APriceTakenFromAnotherModelSaysSoInTheSessionAndTheTotal() =>
+        Ui.RunAsync(() =>
+            UiChecks.AssertAsync(
+                async (width, height) =>
+                {
+                    var api = new FixtureApi();
+                    api.Answers[Root + "/tasks/{task}/sessions"] = """
+                        {"sessions":[
+                          {"client":"claude-code","session_id":"0123456789abcdef","origin":"hooks","status":"working","started_at":"2026-11-13T09:00:00Z","ended_at":"2026-11-13T09:30:00Z","model":"claude-opus-5-9","input_tokens":12000,"output_tokens":3000,"cache_read_tokens":500000,"cache_write_tokens":90000,"cache_write_1h_tokens":80000,"active_ms":600000,"cost_usd":1.5,"cost_estimates":[{"model":"claude-opus-5-9","priced_as":"claude-opus-5"}]},
+                          {"client":"codex","session_id":"fedcba9876543210","origin":"hooks","status":"working","started_at":"2026-11-13T09:00:00Z","ended_at":"2026-11-13T09:30:00Z","model":"gpt-6.1-terra","input_tokens":12000,"output_tokens":3000,"cost_usd":0.03}],
+                         "totals":{"input_tokens":24000,"output_tokens":6000,"cache_read_tokens":500000,"cache_write_tokens":90000,"cache_write_1h_tokens":80000,"active_ms":600000,"cost_usd":1.53,"cost_estimates":[{"model":"claude-opus-5-9","priced_as":"claude-opus-5"}]}}
+                        """;
+                    var (window, _, model) = await OpenAsync("tasks", api, width, height);
+                    _ = Work(model).Plan.OpenTaskCommand.ExecuteAsync("TASK-0003");
+                    var dialog = await DialogAsync<TaskDialog>(model);
+                    await dialog.Loaded;
+                    Ui.Settle();
+
+                    const string Mark = " API-equivalent (estimate: claude-opus-5-9 priced as claude-opus-5)";
+                    dialog
+                        .SessionsUsage.Should()
+                        .Contain("$1.53" + Mark)
+                        .And.Contain("cache write 90.0k (80.0k for 1 h)");
+                    dialog.Sessions[0].Usage.Should().Contain("$1.50" + Mark);
+                    dialog.Sessions[1].Usage.Should().Contain("$0.03 API-equivalent").And.NotContain("estimate");
+                    // the mark is part of the text shown, so a screen reader reads it with the price
+                    var shown = window
+                        .GetVisualDescendants()
+                        .OfType<TextBlock>()
+                        .Where(t => t.IsEffectivelyVisible && t.Text?.Contains(Mark, StringComparison.Ordinal) is true)
+                        .ToList();
+                    shown.Should().HaveCount(2);
+                    shown
+                        .Select(t => Avalonia.Automation.Peers.ControlAutomationPeer.CreatePeerForElement(t).GetName())
+                        .Should()
+                        .OnlyContain(name => name.Contains(Mark, StringComparison.Ordinal));
+                    shown[0].BringIntoView();
+                    Ui.Settle();
+                    return window;
+                }
+            )
+        );
+
+    [Fact]
     public Task TheTranscriptTogglesAndEveryShowReadsItAgain() =>
         Ui.RunAsync(async () =>
         {

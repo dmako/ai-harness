@@ -60,10 +60,24 @@ public class SessionUsage
     public long InputTokens { get; init; }
     public long CacheReadTokens { get; init; }
     public long CacheWriteTokens { get; init; }
+
+    /// <summary>The part of the cache writes written for one hour, at its own price.</summary>
+    [JsonPropertyName("cache_write_1h_tokens")]
+    public long CacheWriteHourTokens { get; init; }
     public long OutputTokens { get; init; }
     public long ReasoningTokens { get; init; }
     public long ActiveMs { get; init; }
     public double? CostUsd { get; init; }
+
+    /// <summary>The models that took another model's price, which makes the price an estimate; else empty.</summary>
+    public IReadOnlyList<PriceEstimate> CostEstimates { get; init; } = [];
+}
+
+/// <summary>A model without a price of its own, and the entry of harness's price table whose price it took.</summary>
+public sealed class PriceEstimate
+{
+    public required string Model { get; init; }
+    public required string PricedAs { get; init; }
 }
 
 /// <summary>A Claude Code or Codex session seen working on a task.</summary>

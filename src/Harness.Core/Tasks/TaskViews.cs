@@ -198,6 +198,7 @@ public static class TaskViews
             view["output_tokens"] = s.OutputTokens;
             view["cache_read_tokens"] = s.CacheReadTokens;
             view["cache_write_tokens"] = s.CacheWriteTokens;
+            view["cache_write_1h_tokens"] = s.CacheWriteHourTokens;
             view["reasoning_tokens"] = s.ReasoningTokens;
         }
         if (s.ActiveMs > 0)
@@ -209,8 +210,20 @@ public static class TaskViews
         if (s.CostUsd is { } cost)
         {
             view["cost_usd"] = cost;
+            AddEstimates(view, s.CostEstimates);
         }
         return view;
+    }
+
+    /// <summary>Marks a view's cost_usd as an estimate, naming each model and the entry whose price it took.</summary>
+    public static void AddEstimates(Dictionary<string, object?> view, IReadOnlyList<PriceEstimate> estimates)
+    {
+        if (estimates.Count > 0)
+        {
+            view["cost_estimates"] = estimates
+                .Select(e => new Dictionary<string, object?> { ["model"] = e.Model, ["priced_as"] = e.PricedAs })
+                .ToArray();
+        }
     }
 
     private static void Add(Dictionary<string, object?> view, string key, string value)

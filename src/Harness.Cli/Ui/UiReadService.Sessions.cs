@@ -58,6 +58,7 @@ internal sealed partial class UiReadService
             ["input_tokens"] = worked.Sum(s => s.InputTokens),
             ["cache_read_tokens"] = worked.Sum(s => s.CacheReadTokens),
             ["cache_write_tokens"] = worked.Sum(s => s.CacheWriteTokens),
+            ["cache_write_1h_tokens"] = worked.Sum(s => s.CacheWriteHourTokens),
             ["output_tokens"] = worked.Sum(s => s.OutputTokens),
             ["reasoning_tokens"] = worked.Sum(s => s.ReasoningTokens),
             ["active_ms"] = worked.Sum(s => s.ActiveMs),
@@ -66,6 +67,8 @@ internal sealed partial class UiReadService
         if (worked.Any(s => s.CostUsd is not null) && worked.All(s => s.CostUsd is not null || Tokens(s) is 0))
         {
             totals["cost_usd"] = worked.Sum(s => s.CostUsd ?? 0);
+            // one estimate in it makes the sum an estimate
+            TaskViews.AddEstimates(totals, [.. worked.SelectMany(s => s.CostEstimates).Distinct()]);
         }
         // the agent hosts started for the task from harness ui, live or ended (TASK-0116)
         var hosts = agents?.Hosts(project, id) ?? [];

@@ -140,16 +140,25 @@ public static class ConfigurationLoader
         }
         foreach (var (model, price) in configuration.Pricing)
         {
-            var shipped = prices.GetValueOrDefault(model);
-            var input = price.Input ?? shipped?.Input ?? 0;
-            prices[model] = new(
-                input,
-                price.CachedInput ?? shipped?.CachedInput ?? input,
-                price.CacheWrite ?? shipped?.CacheWrite ?? input,
-                price.Output ?? shipped?.Output ?? 0
-            );
+            prices[model] = Price(price, prices.GetValueOrDefault(model));
         }
         return new(prices);
+    }
+
+    /// <summary>A configured price; what it leaves out comes from the shipped entry, else from its input price.</summary>
+    private static ModelPrice Price(PriceConfiguration price, ModelPrice? shipped)
+    {
+        var input = price.Input ?? shipped?.Input ?? 0;
+        return new(
+            input,
+            price.CachedInput ?? shipped?.CachedInput ?? input,
+            price.CacheWrite ?? shipped?.CacheWrite ?? input,
+            // An entry with its own input price is another price list: the shipped 1-hour rate is no part of it.
+            price.CacheWriteHour
+                ?? (price.Input is null ? shipped?.CacheWriteHour : null)
+                ?? 2 * input,
+            price.Output ?? shipped?.Output ?? 0
+        );
     }
 
     private static readonly Lazy<IReadOnlyDictionary<string, ModelPrice>> ShippedPricing = new(() =>
@@ -159,12 +168,7 @@ public static class ConfigurationLoader
         var shipped = HarnessJson.Deserialize<HarnessConfiguration>(Parse(reader.ReadToEnd()), JsonOptions)!;
         return shipped.Pricing.ToDictionary(
             pair => pair.Key,
-            pair => new ModelPrice(
-                pair.Value.Input ?? 0,
-                pair.Value.CachedInput ?? 0,
-                pair.Value.CacheWrite ?? 0,
-                pair.Value.Output ?? 0
-            ),
+            pair => Price(pair.Value, null),
             StringComparer.OrdinalIgnoreCase
         );
     });

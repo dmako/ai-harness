@@ -354,11 +354,16 @@ public static partial class ConfigurationExample
         ),
         new(
             "pricing.<model>",
-            "a model's API price, US$ per million tokens (Claude models are built in)",
+            "a model's API price, US$ per million tokens (Claude and current Codex models are built in)",
             [
                 new("input", "1.25"),
                 new("cached_input", "0.125", "left out: the built-in price, else the input price"),
-                new("cache_write", "1.25"),
+                new("cache_write", "1.25", "the 5-minute cache"),
+                new(
+                    "cache_write_1h",
+                    "2.5",
+                    "the 1-hour cache; left out: the built-in price, or twice the input set here"
+                ),
                 new("output", "10.0"),
             ]
         ),
@@ -373,7 +378,7 @@ public static partial class ConfigurationExample
         ("", ["storage", "log", "sync", "update", "mcp", "architecture", "providers", "pricing", "scm"]),
         ("scm", ["name", "project", "remote"]),
         ("pricing", null),
-        ("pricing.*", ["input", "cached_input", "cache_write", "output"]),
+        ("pricing.*", ["input", "cached_input", "cache_write", "cache_write_1h", "output"]),
         ("storage", ["db_path", "busy_timeout_ms"]),
         ("log", ["level"]),
         ("sync", ["ignore"]),

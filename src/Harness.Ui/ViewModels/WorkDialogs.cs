@@ -761,7 +761,8 @@ public static class Agents
             $"{Tokens(tokens)} tokens",
             $"in {Tokens(u.InputTokens)}",
             $"cache read {Tokens(u.CacheReadTokens)}",
-            $"cache write {Tokens(u.CacheWriteTokens)}",
+            $"cache write {Tokens(u.CacheWriteTokens)}"
+                + (u.CacheWriteHourTokens > 0 ? $" ({Tokens(u.CacheWriteHourTokens)} for 1 h)" : ""),
             $"out {Tokens(u.OutputTokens)}",
         };
         if (u.ReasoningTokens > 0)
@@ -770,11 +771,20 @@ public static class Agents
         }
         parts.Add(
             u.CostUsd is { } cost
-                ? $"${cost.ToString("F2", CultureInfo.InvariantCulture)} API-equivalent"
+                ? $"${cost.ToString("F2", CultureInfo.InvariantCulture)} API-equivalent{Estimate(u.CostEstimates)}"
                 : "no price for this model"
         );
         return string.Join(" · ", parts);
     }
+
+    /// <summary>
+    /// The mark of a price that took another model's entry. It is words in the price's own text, so it is read out,
+    /// wraps and has the text's contrast like the price itself.
+    /// </summary>
+    private static string Estimate(IReadOnlyList<PriceEstimate> estimates) =>
+        estimates.Count is 0
+            ? ""
+            : $" (estimate: {string.Join(", ", estimates.Select(e => $"{e.Model} priced as {e.PricedAs}"))})";
 }
 
 /// <summary>

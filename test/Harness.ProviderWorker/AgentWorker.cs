@@ -132,6 +132,11 @@ internal static class AgentWorker
                 ["input_tokens"] = 10,
                 ["cache_read_input_tokens"] = 200,
                 ["cache_creation_input_tokens"] = 30,
+                ["cache_creation"] = new JsonObject
+                {
+                    ["ephemeral_5m_input_tokens"] = 10,
+                    ["ephemeral_1h_input_tokens"] = 20,
+                },
                 ["output_tokens"] = 40,
             },
         };

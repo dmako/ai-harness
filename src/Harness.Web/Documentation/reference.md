@@ -1468,11 +1468,12 @@ name = "work"                     # when its git remotes do not match one
 project = "group/sub/repo"
 remote = "origin"
 
-[pricing."gpt-6.1-terra"]         # a model's API price, US$ per million tokens
-input = 1.25                      # (harness ships Claude prices; this adds or
+[pricing."my-model"]              # a model's API price, US$ per million tokens
+input = 1.25                      # (harness ships Claude and Codex prices; this adds or
 cached_input = 0.125              # overrides one; a price left out keeps the
 cache_write = 1.25                # shipped one, or the input price)
-output = 10.0
+cache_write_1h = 2.5              # the 1-hour cache; left out: twice this entry's input,
+output = 10.0                     # or the shipped one when it sets no input
 ```
 
 Providers belong in the global file (executable paths are machine
@@ -1875,9 +1876,25 @@ task's page opens. A session that worked on several tasks is shared out by
 time: a task gets what the session used after its previous task's last
 event, up to its own last event (or up to now while it still works on it).
 The price is what the same tokens would cost through the API at harness's
-price table (Claude models; others under `[pricing."<model>"]`, see
-Configuration), not what a subscription pays; a model without a price shows
-its tokens only.
+price table (current Claude models and the models Codex offers; others under
+`[pricing."<model>"]`, see Configuration), not what a subscription pays; a
+model without a price shows its tokens only. The table holds the providers'
+standard prices, without long-context, fast mode, batch or regional rates.
+
+Claude writes its prompt cache for 5 minutes or for 1 hour, and the 1-hour
+write costs more (2 times the input price instead of 1.25 times). harness
+prices each at its own rate and shows how much was written for 1 hour. Usage
+that does not say, such as all usage read by harness 0.24 or older, is priced
+at the 5-minute rate.
+
+A model without its own price takes the longest entry its name starts with.
+That is another model's price, so it is marked as an estimate and names the
+entry: `$1.50 API-equivalent (estimate: claude-opus-5-9 priced as
+claude-opus-5)`. A total with such a price in it is marked too. In JSON
+(`task_get`), `cost_estimates` lists each `model` and the entry it was
+`priced_as`. The same model under a dated or alias id
+(`claude-haiku-4-5-20251001`, `-latest`) is no estimate. To replace an
+estimate, add the model under `[pricing."<model>"]`.
 
 **Agents started from harness ui.** A task's Agent sessions › Start an agent
 runs Claude Code or Codex on the task in an agent host, `harness-agents serve`,
