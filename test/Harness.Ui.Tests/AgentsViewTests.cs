@@ -62,6 +62,8 @@ public sealed class AgentsViewTests
             Ui.Settle();
             var usage = window.GetVisualDescendants().OfType<StackPanel>().Single(p => p.Name == "ScmUsage");
             var chart = usage.GetVisualDescendants().OfType<DayBars>().Single();
+            chart.BringIntoView();
+            Ui.Settle();
             chart.Days.Should().HaveCount(2);
             chart.Bounds.Width.Should().BeGreaterThan(0).And.BeLessThanOrEqualTo(360);
             usage.HorizontalAlignment.Should().Be(HorizontalAlignment.Left);
@@ -121,6 +123,7 @@ public sealed class AgentsViewTests
          "scm":{"status":"matched","source":"choice","name":"work","type":"gitlab","url":"https://gitlab.example.com","project":"team/fixture","remote":"origin"},
          "chosen":"chosen on this machine","choice":"work","config_name":null,
          "candidates":[{"name":"work","type":"gitlab","url":"https://gitlab.example.com","token":"****oken"},{"name":"mirror","type":"gitlab","url":"https://mirror.example.com","token":"****abcd"}],
+         "expiry":{"state":"expired","date":"2026-12-01","days_left":0,"warn":true,"text":"expired 2026-12-01"},
          "last_test":null,
          "stats":{"days":30,"tools":[{"tool":"scm_get_merge_request_diff","calls":4,"errors":1,"error_rate":0.25}],"trend":{"days":[{"day":"2026-11-13","calls":4,"errors":1,"slow":0}]}}}
         """;
@@ -354,6 +357,7 @@ public sealed class AgentsViewTests
                     )
                 );
             card.Use.Should().Be("4 scm_ calls · 25% failed");
+            (card.ExpiryLine, card.ExpiryWarns).Should().Be(("Token: expired 2026-12-01", true));
             card.Picks.Select(p => p.Name).Should().Equal("", "work", "mirror");
             card.Pick!.Name.Should().Be("work");
             card.CanPick.Should().BeTrue();

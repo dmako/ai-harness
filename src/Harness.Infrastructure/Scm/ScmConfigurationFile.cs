@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
+using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
 using Harness.Core.Projects;
@@ -20,7 +21,9 @@ namespace Harness.Infrastructure.Scm;
 /// table per SCM with <c>type</c>, <c>url</c>, optional <c>aliases</c> (host names or base URLs that only match
 /// remotes, see <see cref="ScmAlias" />) and <c>token_protected</c> (the token encrypted by
 /// <see cref="ScmTokenProtector" />) or <c>token_env</c>. A plain <c>token</c> written before tokens were encrypted is
-/// still read, and encrypted by the next write. Writes hold the machine-file lock, go through an owner-only temporary
+/// still read, and encrypted by the next write. <c>token_expires</c> is when the token expires, as the last test found
+/// (a date or "never"); beside <c>token_env</c>, <c>token_expires_for</c> says which value of the variable it is about,
+/// by a hash. Writes hold the machine-file lock, go through an owner-only temporary
 /// file and replace the file atomically, so a wider-permission file is tightened by the next write.
 /// </summary>
 public sealed class ScmConfigurationFile : IScmConfiguration
@@ -148,6 +151,17 @@ public sealed class ScmConfigurationFile : IScmConfiguration
                         ),
                     };
 
+                    if (
+                        change.Token is { Length: > 0 }
+                        || change.TokenEnv is { Length: > 0 }
+                        || record.Kind != records[index].Kind
+                        || record.Url != records[index].Url
+                    )
+                    {
+                        // the date was another token's, or another server's answer
+                        record = record with { Expiry = null, ExpiryFor = null };
+                    }
+
                     if (change.Token is { Length: > 0 } token)
                     {
                         record = record with { Token = ScmEntryRules.Token(token), Protected = null, TokenEnv = null };
@@ -219,6 +233,60 @@ public sealed class ScmConfigurationFile : IScmConfiguration
             .ConfigureAwait(false);
         return removed;
     }
+
+    public async Task RecordExpiryAsync(
+        ScmConnection connection,
+        ScmTokenExpiry expiry,
+        CancellationToken cancellationToken
+    )
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(expiry);
+        bool Tested(Record record) =>
+            Same(record.Name, connection.Endpoint.Name)
+            && record.Kind == connection.Endpoint.Kind
+            && record.Url == connection.Endpoint.BaseUrl
+            && Token(record) == connection.Token;
+        if (
+            Load().Find(entry => Same(entry.Name, connection.Endpoint.Name)) is not { } known
+            || !Tested(known)
+            || KnownExpiry(known, connection.Token) == expiry
+        )
+        {
+            return;
+        }
+
+        await UpdateFileAsync(
+                (records, _) =>
+                {
+                    // looked at again under the lock: the token may have been replaced since the test
+                    var index = records.FindIndex(entry => Same(entry.Name, connection.Endpoint.Name));
+                    if (index >= 0 && Tested(records[index]))
+                    {
+                        records[index] = records[index] with
+                        {
+                            Expiry = expiry,
+                            ExpiryFor = records[index].TokenEnv is null ? null : Fingerprint(connection.Token),
+                        };
+                    }
+                },
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>The stored expiry, unless it was read for another value of the record's environment variable.</summary>
+    private static ScmTokenExpiry? KnownExpiry(Record record, string? token) =>
+        record.TokenEnv is null || (token is { Length: > 0 } && record.ExpiryFor == Fingerprint(token))
+            ? record.Expiry
+            : null;
+
+    /// <summary>
+    /// Tells two values of an environment variable apart without storing either: half of a SHA-256, from which a random
+    /// token cannot be found.
+    /// </summary>
+    private static string Fingerprint(string token) =>
+        Convert.ToHexStringLower(SHA256.HashData(Utf8.GetBytes("harness scm token " + token)).AsSpan(0, 16));
 
     public string? ChoiceFor(string repository)
     {
@@ -358,7 +426,8 @@ public sealed class ScmConfigurationFile : IScmConfiguration
             ScmTokens.Mask(token),
             token is { Length: > 0 },
             record is { TokenEnv: null, Protected: null, Token: not null },
-            error
+            error,
+            KnownExpiry(record, token)
         );
     }
 
@@ -383,7 +452,7 @@ public sealed class ScmConfigurationFile : IScmConfiguration
         string text;
         try
         {
-            text = File.ReadAllText(FilePath, Utf8);
+            text = StorageFiles.ReadText(FilePath, Utf8);
         }
         catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
         {
@@ -484,6 +553,7 @@ public sealed class ScmConfigurationFile : IScmConfiguration
             table.TryGetValue(key, out var value)
                 ? value as string ?? throw new ScmConfigurationException(Where($"'{key}' must be a string."))
                 : null;
+        string? Stored(string key) => table.TryGetValue(key, out var value) ? value as string : null;
         IReadOnlyList<string>? Texts(string key) =>
             table.TryGetValue(key, out var value) switch
             {
@@ -512,6 +582,13 @@ public sealed class ScmConfigurationFile : IScmConfiguration
             )
             {
                 Aliases = ScmEntryRules.Aliases(Texts("aliases"), url),
+                // harness stores it only beside these two: next to a plain token it is a replaced token's. A value it
+                // cannot read is an unknown date, not a broken file.
+                Expiry =
+                    payload is not null || !string.IsNullOrWhiteSpace(variable)
+                        ? ScmTokenExpiry.Parse(Stored("token_expires"))
+                        : null,
+                ExpiryFor = Stored("token_expires_for"),
             };
         }
         catch (ScmConfigurationException exception)
@@ -575,7 +652,7 @@ public sealed class ScmConfigurationFile : IScmConfiguration
             await File.WriteAllBytesAsync(temporary, Utf8.GetBytes(Render(records, choices)), cancellationToken)
                 .ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            File.Move(temporary, FilePath, overwrite: true);
+            StorageFiles.Replace(temporary, FilePath);
             PrivateExportFiles.OwnerOnly(FilePath);
         }
         finally
@@ -623,6 +700,15 @@ public sealed class ScmConfigurationFile : IScmConfiguration
                 throw new InvalidOperationException(
                     $"SCM '{record.Name}': a token must be encrypted before it is written."
                 );
+            }
+
+            if (record.Expiry is { } expiry)
+            {
+                builder.Append(CultureInfo.InvariantCulture, $"token_expires = {Quote(expiry.ToString())}\n");
+                if (record.ExpiryFor is { } value)
+                {
+                    builder.Append(CultureInfo.InvariantCulture, $"token_expires_for = {Quote(value)}\n");
+                }
             }
         }
 
@@ -753,5 +839,11 @@ public sealed class ScmConfigurationFile : IScmConfiguration
     {
         /// <summary>The aliases, validated and normalised.</summary>
         public IReadOnlyList<ScmAlias> Aliases { get; init; } = [];
+
+        /// <summary>When the token expires; null when unknown.</summary>
+        public ScmTokenExpiry? Expiry { get; init; }
+
+        /// <summary>The environment variable's value <see cref="Expiry" /> is about, as a fingerprint.</summary>
+        public string? ExpiryFor { get; init; }
     }
 }

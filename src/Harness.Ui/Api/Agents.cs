@@ -197,6 +197,10 @@ public sealed class ProjectScm
     public string? ConfigName { get; init; }
 
     public IReadOnlyList<ScmCandidate> Candidates { get; init; } = [];
+
+    /// <summary>When the token of the connection the project uses expires, as stored.</summary>
+    public ScmExpiry? Expiry { get; init; }
+
     public ProjectScmTest? LastTest { get; init; }
     public ScmStats? Stats { get; init; }
 }

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Harness.Scm.Gitlab;
@@ -7,6 +8,10 @@ namespace Harness.Scm.Gitlab;
 internal sealed record GlVersion(string? Version, string? Revision);
 
 internal sealed record GlUser(long Id, string? Username, string? Name);
+
+/// <summary>The token's own details; <c>granular</c> marks a fine-grained token, whose scopes say nothing.</summary>
+/// <param name="ExpiresAt">A date, JSON null for a token without one; undefined when the answer has no such field.</param>
+internal sealed record GlToken(List<string>? Scopes, bool? Granular, JsonElement ExpiresAt);
 
 internal sealed record GlProject(
     long Id,
@@ -115,6 +120,7 @@ internal sealed record GlApproveBody(string? Sha);
 [JsonSerializable(typeof(GlVersion))]
 [JsonSerializable(typeof(GlUser))]
 [JsonSerializable(typeof(List<GlUser>))]
+[JsonSerializable(typeof(GlToken))]
 [JsonSerializable(typeof(GlBranch))]
 [JsonSerializable(typeof(GlCreateBody))]
 [JsonSerializable(typeof(GlProject))]

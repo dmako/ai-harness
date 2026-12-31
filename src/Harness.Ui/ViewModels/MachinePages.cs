@@ -67,6 +67,7 @@ public sealed partial class ScmRow(ScmEntry entry) : ObservableObject
         }
         Entry = entry;
         Test = entry.LastTest;
+        Expiry = entry.Expiry;
         foreach (
             var name in new[]
             {
@@ -113,6 +114,28 @@ public sealed partial class ScmRow(ScmEntry entry) : ObservableObject
     )]
     public partial ScmTest? Test { get; set; } = entry.LastTest;
 
+    /// <summary>When its token expires: as stored, or as a test just found.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ExpiryLine), nameof(ExpiryWarns))]
+    public partial ScmExpiry? Expiry { get; private set; } = entry.Expiry;
+
+    public string? ExpiryLine => Line(Expiry);
+    public bool ExpiryWarns => Expiry?.Warn is true;
+
+    /// <summary>"Token: expires 2027-03-01 (61 days left)"; null when the server says nothing about it.</summary>
+    public static string? Line(ScmExpiry? expiry) => expiry?.Text is { Length: > 0 } text ? "Token: " + text : null;
+
+    /// <summary>Shows a test's result, with the expiry date when it found one.</summary>
+    public void Tested(ScmTest test)
+    {
+        ArgumentNullException.ThrowIfNull(test);
+        Test = test;
+        if (test.Expiry is { Known: true } found)
+        {
+            Expiry = found;
+        }
+    }
+
     [ObservableProperty]
     public partial bool Testing { get; set; }
 
@@ -136,7 +159,9 @@ public sealed partial class ScmRow(ScmEntry entry) : ObservableObject
                 return "Connected"
                     + (t.Version is { Length: > 0 } v ? $" to version {v}" : "")
                     + (t.User is { Length: > 0 } u ? $" as {u}" : "")
-                    + ".";
+                    + "."
+                    + (t.Access?.Summary is { Length: > 0 } access ? " " + access : "")
+                    + (t.Note is { Length: > 0 } note ? " " + note : "");
             }
             var failure = t.Failure is { } f ? Failures.GetValueOrDefault(f, "Failed") : "Failed";
             return t.Message is { Length: > 0 } m ? $"{failure}: {m}" : failure;
@@ -684,14 +709,16 @@ public sealed partial class ScmSection(UiServices services) : SectionViewModel("
         row.Testing = true;
         try
         {
-            row.Test = await services.Api.TestScmAsync(
-                new ScmForm
-                {
-                    Name = row.Entry.Name,
-                    Type = "",
-                    Address = "",
-                },
-                CancellationToken.None
+            row.Tested(
+                await services.Api.TestScmAsync(
+                    new ScmForm
+                    {
+                        Name = row.Entry.Name,
+                        Type = "",
+                        Address = "",
+                    },
+                    CancellationToken.None
+                )
             );
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
@@ -707,9 +734,22 @@ public sealed partial class ScmSection(UiServices services) : SectionViewModel("
     [RelayCommand]
     private async Task AddAsync()
     {
-        if (await services.Dialogs.ShowAsync(ScmFormDialog.For(services, null)))
+        var form = ScmFormDialog.For(services, null);
+        if (await services.Dialogs.ShowAsync(form))
         {
-            await RefreshAsync(force: true);
+            await SavedAsync(form.Name.Trim());
+        }
+    }
+
+    /// <summary>
+    /// A saved connection is tested at once: the list says what its token can do, and the token's expiry date is stored.
+    /// </summary>
+    private async Task SavedAsync(string name)
+    {
+        await RefreshAsync(force: true);
+        if (Rows.FirstOrDefault(r => string.Equals(r.Entry.Name, name, StringComparison.OrdinalIgnoreCase)) is { } row)
+        {
+            await TestAsync(row);
         }
     }
 
@@ -718,7 +758,7 @@ public sealed partial class ScmSection(UiServices services) : SectionViewModel("
     {
         if (await services.Dialogs.ShowAsync(ScmFormDialog.For(services, row.Entry)))
         {
-            await RefreshAsync(force: true);
+            await SavedAsync(row.Entry.Name);
         }
     }
 
@@ -807,6 +847,13 @@ public sealed partial class ScmFormDialog : FormDialog<bool>
     [ObservableProperty]
     public partial bool TestOk { get; private set; }
 
+    /// <summary>When the tested token expires, warning when that is close or past.</summary>
+    [ObservableProperty]
+    public partial string? TestExpiry { get; private set; }
+
+    [ObservableProperty]
+    public partial bool TestExpiryWarns { get; private set; }
+
     [RelayCommand]
     private void AddAlias() => Aliases.Add(new LineItem(""));
 
@@ -818,6 +865,8 @@ public sealed partial class ScmFormDialog : FormDialog<bool>
     private async Task TestAsync()
     {
         TestLine = "Testing…";
+        TestExpiry = null;
+        TestExpiryWarns = false;
         Error = null;
         try
         {
@@ -832,6 +881,8 @@ public sealed partial class ScmFormDialog : FormDialog<bool>
                     LastTest = test,
                 }
             ).TestLine;
+            TestExpiry = ScmRow.Line(test.Expiry);
+            TestExpiryWarns = test.Expiry?.Warn is true;
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {

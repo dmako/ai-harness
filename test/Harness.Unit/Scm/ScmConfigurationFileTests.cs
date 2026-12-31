@@ -355,6 +355,90 @@ public sealed class ScmConfigurationFileTests : IDisposable
         Store().Inspect().Error.Should().Contain("[scm.a]").And.Contain("not an alias URL");
     }
 
+    private static readonly ScmTokenExpiry March = ScmTokenExpiry.Parse("2027-03-01")!;
+
+    [Fact]
+    public async Task AnExpiryIsKeptWithItsTokenAndGoesWithIt()
+    {
+        var store = Store();
+        await store.AddAsync(new ScmEntryInput("a", "gitlab", "https://a.example.com", Secret, null), Token);
+        store.Find("a")!.Expiry.Should().BeNull("nobody asked the server yet");
+
+        var tested = store.Resolve("a");
+        await store.RecordExpiryAsync(tested, March, Token);
+        Store().Find("a")!.Expiry.Should().Be(March);
+        (await File.ReadAllTextAsync(FilePath, Token))
+            .Should()
+            .Contain("token_expires = \"2027-03-01\"")
+            .And.NotContain("token_expires_for");
+
+        await store.UpdateAsync("a", new ScmEntryChange(Rename: "b", Aliases: ["ssh-a"]), Token);
+        store.Find("b")!.Expiry.Should().Be(March, "it is still the same token");
+        await store.RecordExpiryAsync(store.Resolve("b"), ScmTokenExpiry.Never, Token);
+        Store().Find("b")!.Expiry.Should().Be(ScmTokenExpiry.Never, "no expiry is told apart from unknown");
+
+        (await store.UpdateAsync("b", new ScmEntryChange(Address: "https://b.example.com"), Token))
+            .Expiry.Should()
+            .BeNull();
+        await store.RecordExpiryAsync(store.Resolve("b"), March, Token);
+        (await store.UpdateAsync("b", new ScmEntryChange(Token: "another-token-0123"), Token)).Expiry.Should().BeNull();
+        (await File.ReadAllTextAsync(FilePath, Token)).Should().NotContain("token_expires");
+
+        // a test that ends after its token was replaced says nothing about the new one
+        await store.RecordExpiryAsync(tested with { Endpoint = store.Find("b")!.Endpoint }, March, Token);
+        store.Find("b")!.Expiry.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AVariablesExpiryIsShownOnlyForTheValueItWasReadFor()
+    {
+        var store = Store();
+        await store.AddAsync(new ScmEntryInput("a", "gitlab", "https://a.example.com", null, "GL_TOKEN"), Token);
+        _environment["GL_TOKEN"] = Secret;
+        await store.RecordExpiryAsync(store.Resolve("a"), March, Token);
+        store.Find("a")!.Expiry.Should().Be(March);
+
+        _environment["GL_TOKEN"] = "another-token-0123456789";
+        Store().Find("a")!.Expiry.Should().BeNull();
+        _environment.Remove("GL_TOKEN");
+        Store().Find("a")!.Expiry.Should().BeNull();
+        _environment["GL_TOKEN"] = Secret;
+        Store().Find("a")!.Expiry.Should().Be(March);
+        (await File.ReadAllTextAsync(FilePath, Token)).Should().NotContain(Secret);
+
+        (await store.UpdateAsync("a", new ScmEntryChange(TokenEnv: "OTHER"), Token)).Expiry.Should().BeNull();
+        (await File.ReadAllTextAsync(FilePath, Token)).Should().NotContain("token_expires");
+    }
+
+    [Fact]
+    public async Task AFileWithoutOrWithAnUnreadableExpiryReadsAsBeforeWithTheDateUnknown()
+    {
+        foreach (var line in new[] { "token_expires = \"some day\"", "token_expires = 2027-03-01", "" })
+        {
+            await WriteEntryAsync("token_protected = \"x\"\n" + line);
+            Store().Inspect().Error.Should().BeEmpty();
+            Store().Find("a")!.Expiry.Should().BeNull();
+        }
+
+        // a plain token typed over an encrypted one is another token than the date's
+        await WriteEntryAsync($"token = \"{Secret}\"\ntoken_expires = \"2027-03-01\"");
+        var entry = Store().Find("a")!;
+        (entry.TokenAvailable, entry.Expiry).Should().Be((true, null));
+    }
+
+    [Fact]
+    public async Task AnUnchangedExpiryDoesNotWriteTheFile()
+    {
+        var store = Store();
+        await store.AddAsync(new ScmEntryInput("a", "gitlab", "https://a.example.com", Secret, null), Token);
+        await store.RecordExpiryAsync(store.Resolve("a"), March, Token);
+        await File.AppendAllTextAsync(FilePath, "# still here\n", Token);
+
+        await store.RecordExpiryAsync(store.Resolve("a"), March, Token);
+
+        (await File.ReadAllTextAsync(FilePath, Token)).Should().Contain("# still here");
+    }
+
     private Task WriteEntryAsync(string line) =>
         File.WriteAllTextAsync(
             FilePath,

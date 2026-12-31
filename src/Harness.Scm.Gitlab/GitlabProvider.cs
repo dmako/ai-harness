@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 
 namespace Harness.Scm.Gitlab;
@@ -34,12 +35,14 @@ internal sealed class GitlabClient(ScmConnection connection, HttpMessageHandler 
 
     public async Task<ScmConnectionTest> TestConnectionAsync(CancellationToken cancellationToken)
     {
+        string? version = null;
+        ScmUser? user = null;
         try
         {
-            var version = (
-                await _http.GetAsync("api/v4/version", Json.GlVersion, cancellationToken).ConfigureAwait(false)
-            ).Value;
-            if (string.IsNullOrWhiteSpace(version.Version))
+            version = (await _http.GetAsync("api/v4/version", Json.GlVersion, cancellationToken).ConfigureAwait(false))
+                .Value
+                .Version;
+            if (string.IsNullOrWhiteSpace(version))
             {
                 throw new ScmException(
                     ScmErrorKind.WrongServer,
@@ -47,13 +50,29 @@ internal sealed class GitlabClient(ScmConnection connection, HttpMessageHandler 
                 );
             }
 
-            var user = (
-                await _http.GetAsync("api/v4/user", Json.GlUser, cancellationToken).ConfigureAwait(false)
-            ).Value;
-            return ScmConnectionTest.Success(version.Version, User(user));
+            user = User(
+                (await _http.GetAsync("api/v4/user", Json.GlUser, cancellationToken).ConfigureAwait(false)).Value
+            );
+            var token = await TokenAsync(cancellationToken).ConfigureAwait(false);
+            return ScmConnectionTest.Checked(version, user, Access(token), Expiry(token));
         }
         catch (ScmException exception)
         {
+            // a token without a scope for these calls can still read its own details, which name what it lacks
+            if (
+                exception.Kind is ScmErrorKind.Forbidden
+                && await TokenAsync(cancellationToken).ConfigureAwait(false) is { } token
+            )
+            {
+                var access = Access(token);
+                return access.Read is ScmVerdict.Yes
+                    ? ScmConnectionTest.Failed(exception) with
+                    {
+                        Expiry = Expiry(token),
+                    }
+                    : ScmConnectionTest.Checked(version, user, access, Expiry(token));
+            }
+
             return ScmConnectionTest.Failed(
                 exception.Kind is ScmErrorKind.NotFound
                     ? new ScmException(
@@ -66,6 +85,58 @@ internal sealed class GitlabClient(ScmConnection connection, HttpMessageHandler 
             );
         }
     }
+
+    /// <summary>
+    /// The token's own details, which GitLab shows a personal, group or project access token whatever its scopes; null
+    /// when it refuses or is too old to have them.
+    /// </summary>
+    private async Task<GlToken?> TokenAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return (
+                await _http
+                    .GetAsync("api/v4/personal_access_tokens/self", Json.GlToken, cancellationToken)
+                    .ConfigureAwait(false)
+            ).Value;
+        }
+        catch (ScmException)
+        {
+            return null;
+        }
+    }
+
+    private static ScmTokenAccess Access(GlToken? token)
+    {
+        const string ReadScope = "read_api";
+        const string WriteScope = "api";
+        if (token is not { Scopes: { } scopes })
+        {
+            return ScmTokenAccess.NotVerified("GitLab does not show this token's scopes");
+        }
+
+        if (token.Granular is true || scopes.Contains("granular"))
+        {
+            return ScmTokenAccess.NotVerified("a fine-grained token's permissions are not checked");
+        }
+
+        if (scopes.Contains(WriteScope))
+        {
+            return new ScmTokenAccess(ScmVerdict.Yes, ScmVerdict.Yes, [], []);
+        }
+
+        return scopes.Contains(ReadScope)
+            ? new ScmTokenAccess(ScmVerdict.Yes, ScmVerdict.No, [], [WriteScope])
+            : new ScmTokenAccess(ScmVerdict.No, ScmVerdict.No, [ReadScope], [WriteScope]);
+    }
+
+    private static ScmTokenExpiry? Expiry(GlToken? token) =>
+        token?.ExpiresAt.ValueKind switch
+        {
+            JsonValueKind.Null => ScmTokenExpiry.Never,
+            JsonValueKind.String => ScmTokenExpiry.Parse(token.ExpiresAt.GetString()),
+            _ => null,
+        };
 
     public async Task<IReadOnlyList<ScmProject>> ListProjectsAsync(
         string? search,

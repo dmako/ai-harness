@@ -420,10 +420,22 @@ reference's SCM connections for what the encryption does and does not protect).
 
 **Check it.** `harness scm test` (or Test connection in harness ui) shows the
 server's version and the token's user, or what failed: unreachable, TLS,
-token rejected, not permitted, wrong server type, each with its fix.
-`harness doctor` does the same for every connection, warns if `scm.toml` can
-be read by others, and says which SCM and project the current repository is
-on and whether the token reaches it.
+token rejected, not permitted, wrong server type, each with its fix. It also
+says what the token is good for, for example "Read only: works for reading.
+Cannot comment or create merge requests: `api` is missing", and when it
+expires ([What a test finds out](#guide-token-permissions) has the details).
+It changes nothing on the server. `harness scm add` and `set` and harness ui
+test a connection when they save it. `harness doctor` does the same for every
+connection, warns if `scm.toml` can be read by others, and says which SCM and
+project the current repository is on and whether the token reaches it.
+
+**When a token expires.** harness keeps the expiry date a test found beside the
+token, so `harness scm list`, `harness doctor` and harness ui show it with the
+days left even when the server cannot be reached. Doctor and harness ui warn
+from 14 days before that date, and when the token has expired: create a new
+token and store it with `harness scm set <name> --token-stdin`. "No expiry
+date" means that the server says the token has none; "expiry date unknown"
+that no test could tell yet.
 
 **Which project.** A project needs no setup: harness takes the repository's
 git remotes (`origin` first), finds the connection whose host (and path, for
@@ -500,11 +512,24 @@ project's SCM project); **comment** is `scm_add_merge_request_comment` and
 **approve** is `scm_approve_merge_request`; **create** is
 `scm_create_merge_request` with its assignees and reviewers.
 
+What a connection test finds out about the token, without creating or changing
+anything on the server:
+
+| SCM | What the token allows | Expiry date |
+|---|---|---|
+| GitLab | Read from the token's own scopes: **Read and write** with `api`, **Read only** with `read_api`; without either the test fails. Not verified for fine-grained tokens, and when GitLab does not show the token's details (an older version, or a group or project token it refuses) | shown |
+| Forgejo | Tried out: each missing scope is named. Not verified for writing on Gitea and on Forgejo before 7 | its tokens have none |
+| GitHub | Not looked at | shown when GitHub's answers name it; otherwise unknown |
+
+A token that cannot read all that agents need fails the test; one that can only
+read passes it. The test looks at the token only: the user's role in a project
+(the last column of the GitLab table, for example) can still limit what works.
+
 **GitLab** (personal, group and project access tokens):
 
 | Operation | Calls | Scope | Role in the project |
 |---|---|---|---|
-| test | `GET /version`, `GET /user` | `read_api` | none |
+| test | `GET /version`, `GET /user`, `GET /personal_access_tokens/self` (the token's scopes and expiry date; any scope) | `read_api` | none |
 | projects | `GET /projects?membership=true` | `read_api` | member |
 | read | `GET /projects/:id/merge_requests`, `…/:iid`, `…/approvals`, `…/diffs` (or `…/changes`), `…/discussions` | `read_api` | Reporter (Guest cannot see the code of a private project) |
 | comment | `POST …/notes`, `POST …/discussions` | `api` | Reporter (Planner and up can comment) |
@@ -538,7 +563,7 @@ Sources: [token scopes](https://docs.gitlab.com/security/tokens/access_token_sco
 
 | Operation | Calls | Scopes |
 |---|---|---|
-| test | `GET /version`, `GET /user` | `read:user` |
+| test | `GET /version`, `GET /user`, `GET /repos/search`, `GET /repos/issues/search`; `POST /repos/-/-/pulls` and `…/issues`, to see whether the write scopes are refused: no such repository can exist, so nothing is written | `read:user`, `read:repository`, `read:issue` |
 | projects | `GET /repos/search`, `GET /user/repos` | `read:repository`, `read:user` |
 | read | `GET /repos/{owner}/{repo}/pulls…` (pulls, reviews, review comments, `.diff`), `GET /repos/{owner}/{repo}/issues/{index}/comments` | `read:repository`, `read:issue` |
 | comment | `POST /repos/…/issues/{index}/comments` (general), `POST /repos/…/pulls/{index}/reviews` (diff line) | `write:issue`, `write:repository` |

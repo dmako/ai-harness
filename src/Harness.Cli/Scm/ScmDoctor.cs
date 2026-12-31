@@ -19,14 +19,18 @@ internal sealed record ScmTestOutcome(ScmEntry Entry, ScmConnection? Connection,
 /// </summary>
 internal static class ScmDoctor
 {
-    /// <summary>Tests every configured SCM (or the one named) side by side.</summary>
+    /// <summary>
+    /// Tests every configured SCM (or the one named) side by side, and keeps the expiry dates found; the outcomes'
+    /// entries carry them.
+    /// </summary>
     internal static async Task<IReadOnlyList<ScmTestOutcome>> TestAllAsync(
         IScmConfiguration store,
         IEnumerable<ScmEntry> entries,
         HttpMessageHandler? handler,
         CancellationToken cancellationToken
-    ) =>
-        await Task.WhenAll(
+    )
+    {
+        var outcomes = await Task.WhenAll(
                 entries.Select(async entry =>
                 {
                     ScmConnection connection;
@@ -55,10 +59,22 @@ internal static class ScmDoctor
                     var test = await ScmProviders
                         .TestAsync(connection, cancellationToken, handler)
                         .ConfigureAwait(false);
-                    return new ScmTestOutcome(entry, connection, test);
+                    return new ScmTestOutcome(entry with { Expiry = test.Expiry ?? entry.Expiry }, connection, test);
                 })
             )
             .ConfigureAwait(false);
+        foreach (var outcome in outcomes)
+        {
+            if (outcome.Connection is { } connection)
+            {
+                await ScmProviders
+                    .RecordAsync(store, connection, outcome.Test, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
+
+        return outcomes;
+    }
 
     /// <summary>The checks for this machine's SCMs and, when given, the project's resolution.</summary>
     internal static async Task<IReadOnlyList<HealthCheck>> ChecksAsync(
@@ -196,14 +212,45 @@ internal static class ScmDoctor
         var where =
             $"{ScmKinds.Display(outcome.Entry.Endpoint.Kind)} {outcome.Entry.Endpoint.BaseUrl.AbsoluteUri.TrimEnd('/')}";
         var test = outcome.Test;
+        var now = DateTimeOffset.UtcNow;
+        var expiry = outcome.Entry.Expiry;
+        var warns = expiry?.Warns(now) is true;
+        var renew = warns ? RenewFix(outcome.Entry) : null;
+        var token = $"Token: {ScmTokenExpiry.Describe(expiry, now)}.";
         if (test.Ok)
         {
-            return new HealthCheck(name, "ok", $"{where}: version {test.Version}, signed in as {test.User?.Username}");
+            return new HealthCheck(
+                name,
+                warns ? "warn" : "ok",
+                $"{where}: version {test.Version ?? "unknown"}, "
+                    // a fine-grained token may be refused its own user
+                    + (test.User is { } user ? $"signed in as {user.Username}. " : "its user not shown. ")
+                    + (test.Access is { } access ? access.Summary + " " : "")
+                    + $"{ScmTokenAccess.RoleNote} {token}",
+                renew
+            );
         }
 
+        // the stored date shows without the server; without a token there is none to speak of
         var kind = test.Failure is { } failure ? ScmErrors.Name(failure) + ": " : "";
-        return new HealthCheck(name, "fail", $"{where}: {kind}{test.Message}", test.Hint);
+        return new HealthCheck(
+            name,
+            "fail",
+            $"{where}: {kind}{test.Message}" + (outcome.Entry.TokenAvailable ? $" {token}" : ""),
+            // a rejected token's hint already says to create a new one
+            test.Failure
+                is ScmErrorKind.Unauthorized
+                    or ScmErrorKind.Forbidden
+            || renew is null
+                ? test.Hint
+                : $"{test.Hint} {renew}"
+        );
     }
+
+    private static string RenewFix(ScmEntry entry) =>
+        entry.TokenEnv is { } variable
+            ? $"Create a new token and set {variable} to it."
+            : $"Create a new token and store it with 'harness scm set {entry.Name} --token-stdin'.";
 
     /// <summary>The project's SCM and whether its project is reachable with that SCM's token (one call).</summary>
     internal static async Task<HealthCheck> ProjectCheckAsync(

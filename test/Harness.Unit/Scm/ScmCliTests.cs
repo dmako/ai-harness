@@ -22,6 +22,7 @@ public sealed class ScmCliTests : IDisposable
     {
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
+        using var server = new FakeScmServer(); // a saved connection is tested: nothing here may leave the machine
         var code = await CliApplication.RunConfiguredAsync(
             args,
             output,
@@ -30,6 +31,7 @@ public sealed class ScmCliTests : IDisposable
             {
                 builder.Services.AddSingleton(new ProjectLifecycle(Path.Combine(_directory, "config.toml")));
                 builder.Services.AddSingleton(new CliInput(() => new StringReader(stdin)));
+                builder.Services.AddSingleton(new ScmHttpOptions(server));
             },
             null,
             Token

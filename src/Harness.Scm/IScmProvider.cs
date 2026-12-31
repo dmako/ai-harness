@@ -18,7 +18,10 @@ public interface IScmClient : IDisposable
 {
     ScmConnection Connection { get; }
 
-    /// <summary>Checks the server is the configured kind and accepts the token; never throws for a failed check.</summary>
+    /// <summary>
+    /// Checks the server is the configured kind and accepts the token, what the token's scopes allow and when it
+    /// expires; never throws for a failed check and never creates or changes anything on the server.
+    /// </summary>
     Task<ScmConnectionTest> TestConnectionAsync(CancellationToken cancellationToken);
 
     /// <summary>Projects the token's user can access, optionally filtered by name.</summary>

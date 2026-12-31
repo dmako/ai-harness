@@ -1,3 +1,4 @@
+using Harness.Core.Serialization;
 using Harness.Scm;
 using Harness.Scm.Forgejo;
 using Harness.Scm.Github;
@@ -29,6 +30,44 @@ internal static class ScmProviders
         return await client.TestConnectionAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Tests a connection and keeps the expiry date it found with the saved SCM it is (if it is one). A file that cannot
+    /// be written only loses the date: the test stands.
+    /// </summary>
+    internal static async Task<ScmConnectionTest> TestAsync(
+        IScmConfiguration store,
+        ScmConnection connection,
+        CancellationToken cancellationToken,
+        HttpMessageHandler? handler = null
+    )
+    {
+        var test = await TestAsync(connection, cancellationToken, handler).ConfigureAwait(false);
+        await RecordAsync(store, connection, test, cancellationToken).ConfigureAwait(false);
+        return test;
+    }
+
+    internal static async Task RecordAsync(
+        IScmConfiguration store,
+        ScmConnection connection,
+        ScmConnectionTest test,
+        CancellationToken cancellationToken
+    )
+    {
+        if (test.Expiry is not { } expiry)
+        {
+            return;
+        }
+
+        try
+        {
+            await store.RecordExpiryAsync(connection, expiry, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+            when (exception is ScmConfigurationException or IOException or UnauthorizedAccessException)
+        { /* The date is read again by the next test. */
+        }
+    }
+
     /// <summary>A test result as the UI and --json show it: never the token.</summary>
     internal static Dictionary<string, object?> Wire(ScmConnectionTest test, DateTimeOffset at) =>
         new(StringComparer.Ordinal)
@@ -40,5 +79,45 @@ internal static class ScmProviders
             ["message"] = test.Message,
             ["hint"] = test.Hint,
             ["at"] = at.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+            ["access"] = test.Access is { } access
+                ? new JsonObjectMap
+                {
+                    ["level"] = access.Level,
+                    ["read"] = Verdict(access.Read),
+                    ["write"] = Verdict(access.Write),
+                    ["missing_read"] = access.MissingToRead,
+                    ["missing_write"] = access.MissingToWrite,
+                    ["summary"] = access.Summary,
+                }
+                : null,
+            ["note"] = test.Ok ? ScmTokenAccess.RoleNote : null,
+            ["expiry"] = Wire(test.Expiry, at),
+        };
+
+    /// <summary>
+    /// A token's expiry: <c>state</c> tells a date (expires, expired) from none (never) and from one nobody could read
+    /// (unknown); <c>warn</c> is on from <see cref="ScmTokenExpiry.WarnDays" /> days before.
+    /// </summary>
+    internal static JsonObjectMap Wire(ScmTokenExpiry? expiry, DateTimeOffset now) =>
+        new()
+        {
+            ["state"] = expiry switch
+            {
+                null => "unknown",
+                { At: null } => "never",
+                _ => expiry.Expired(now) ? "expired" : "expires",
+            },
+            ["date"] = expiry?.Date,
+            ["days_left"] = expiry?.DaysLeft(now),
+            ["warn"] = expiry?.Warns(now) is true,
+            ["text"] = ScmTokenExpiry.Describe(expiry, now),
+        };
+
+    private static string Verdict(ScmVerdict verdict) =>
+        verdict switch
+        {
+            ScmVerdict.Yes => "yes",
+            ScmVerdict.No => "no",
+            _ => "not_verified",
         };
 }

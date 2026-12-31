@@ -1629,23 +1629,25 @@ harness can talk to GitLab (REST API v4), Forgejo (REST API v1) and GitHub
 authenticated with an access token only. Connections are set up once per
 machine and serve every project on it, with `harness scm` or in harness ui
 under Machine › SCM connections, where Test connection checks the server's
-version and the token's user and names the failure (unreachable, TLS,
-token rejected, not permitted, wrong server type) with its fix. Which token
+version, the token's user, what the token's scopes allow (**Read only** or
+**Read and write**, with the missing scopes) and when it expires, and names the
+failure (unreachable, TLS, token rejected, not permitted, wrong server type)
+with its fix. Which token
 scopes and permissions each operation needs, per SCM, is in the guide's
 [Token permissions](#guide-token-permissions) (`harness docs
 guide-token-permissions`).
 
 | Command | What it does |
 |---|---|
-| `harness scm list [--json]` | Name, type, URL, aliases and token source of each SCM; tokens only masked (`****abcd`). |
-| `harness scm add <name> --type gitlab\|forgejo\|github --url <url> --token-stdin` | Adds an SCM; the token is read from the first line of standard input. `--token-env <VAR>` reads it from that environment variable on every call instead of storing it; `--token <t>` works but can leave the token in your shell history. |
-| `harness scm set <name> [--type] [--url] [--token-stdin\|--token\|--token-env] [--rename <new>]` | Changes an SCM; a new token or variable replaces the old one. |
+| `harness scm list [--json]` | Name, type, URL, aliases, token source and stored expiry date of each SCM; tokens only masked (`****abcd`). |
+| `harness scm add <name> --type gitlab\|forgejo\|github --url <url> --token-stdin` | Adds an SCM; the token is read from the first line of standard input. `--token-env <VAR>` reads it from that environment variable on every call instead of storing it; `--token <t>` works but can leave the token in your shell history. The saved SCM is tested; it stays saved when the test fails. |
+| `harness scm set <name> [--type] [--url] [--token-stdin\|--token\|--token-env] [--rename <new>]` | Changes an SCM; a new token or variable replaces the old one. Tests it again, except after a rename alone. |
 | `harness scm remove <name>` | Removes an SCM, with its aliases. |
 | `harness scm alias list <name> [--json]` | Lists an SCM's aliases. |
 | `harness scm alias add <name> <url>` | Adds an alias: a host name (`git-alias.example.com`, or an SSH host alias from `~/.ssh/config`) or a base URL (`https://git-alias.example.com[/prefix]`, `ssh://git@ssh-alias[:port]`). |
 | `harness scm alias set <name> <old> <new>` | Replaces an alias in place. |
 | `harness scm alias remove <name> <url>` | Removes an alias. |
-| `harness scm test [<name>] [--json]` | Tests one SCM, or all of them side by side: the server's version and the token's user, or what failed and how to fix it. Exits 1 when a test fails. |
+| `harness scm test [<name>] [--json]` | Tests one SCM, or all of them side by side: the server's version, the token's user, what the token's scopes allow and when it expires, or what failed and how to fix it. It creates and changes nothing on the server. A token that cannot read what agents need fails, a read-only one passes. Exits 1 when a test fails. |
 | `harness scm use <name>\|--auto [--project <dir>] [--json]` | Chooses the SCM this repository uses on this machine (one that serves its remotes), or with `--auto` forgets the choice and detects it from the remotes again. |
 | `harness scm which [--project <dir>] [--json]` | Shows the repository's SCM, project and remote, how it was chosen, and the connections that serve it equally. Exits 1 when no SCM serves it. |
 
@@ -1678,7 +1680,19 @@ type = "gitlab"
 url = "https://gitlab.example.com"
 aliases = ["https://git-alias.example.com", "ssh-alias"] # optional: only match remotes
 token_protected = "CfDJ8..." # the token, encrypted; or: token_env = "WORK_GITLAB_TOKEN"
+token_expires = "2027-03-01" # written by a test: a date, a UTC time or "never"
 ```
+
+`token_expires` is what the last test that could tell found; without it the
+date is unknown. It goes when the token, its variable, the type or the URL
+changes, and `harness scm test` reads it again. Beside `token_env` harness also
+writes `token_expires_for`, a hash of the token the date is about, so another
+value of the variable never shows that date. In `--json` (`scm list`, `scm
+test`) `expiry` has `state` (`expires`, `expired`, `never` or `unknown`),
+`date`, `days_left` and `warn` (within 14 days, or expired); a test's `access`
+has `level` (`none`, `read_only`, `read_write`, or null when not verified),
+`read` and `write` (`yes`, `no`, `not_verified`), `missing_read`,
+`missing_write` and `summary`.
 
 Stored tokens are encrypted (ASP.NET Core Data Protection) with keys kept in
 `scm-keys/` beside `scm.toml`. harness creates that folder readable only by
@@ -1748,7 +1762,8 @@ was chosen (`detected from the remotes`, `chosen on this machine` or `set in
 
 `harness doctor` checks them too: that `scm.toml` reads and is readable only by
 you, that each SCM has its token and answers its connection test (all tested
-at once, 15 s at most each), and which SCM and project this repository is on
+at once, 15 s at most each request) and what its token allows, with a warning
+from 14 days before the token expires, and which SCM and project this repository is on
 and whether the token reaches that project. No SCM configured is only noted.
 
 Agents work with the project's merge requests, which GitHub and Forgejo call

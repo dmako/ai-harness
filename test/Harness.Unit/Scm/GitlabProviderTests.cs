@@ -60,7 +60,103 @@ public sealed class GitlabProviderTests
         test.Version.Should().Be("17.5.1-ee");
         test.User.Should().Be(new ScmUser("alice", "Alice"));
         server.Requests.Should().AllSatisfy(request => request.Headers["PRIVATE-TOKEN"].Should().Be(Secret));
-        server.Requests.Select(request => request.Path).Should().Equal(Api + "/version", Api + "/user");
+        server
+            .Requests.Select(request => (request.Method.Method, request.Path))
+            .Should()
+            .Equal(("GET", Api + "/version"), ("GET", Api + "/user"), ("GET", Self));
+        // this GitLab does not show the token's own details
+        (test.Access!.Read, test.Access.Write, test.Expiry)
+            .Should()
+            .Be((ScmVerdict.NotVerified, ScmVerdict.NotVerified, null));
+    }
+
+    private const string Self = Api + "/personal_access_tokens/self";
+
+    private static FakeScmServer SignedIn() =>
+        new FakeScmServer()
+            .Json("GET", Api + "/version", """{"version":"17.5.1-ee"}""")
+            .Json("GET", Api + "/user", """{"id":1,"username":"alice"}""");
+
+    [Theory]
+    [InlineData("\"api\",\"read_user\"", true, "read_write", "Read and write: ")]
+    [InlineData("\"read_api\"", true, "read_only", "`api` is missing")]
+    [InlineData("\"read_user\"", false, "none", "`read_api` is missing")]
+    public async Task ATokensScopesNameItsLevelAndWhatIsMissing(string scopes, bool ok, string level, string said)
+    {
+        using var server = SignedIn()
+            .Json("GET", Self, $$"""{"id":4,"scopes":[{{scopes}}],"active":true,"expires_at":"2027-03-01"}""");
+        using var client = Connect(server);
+
+        var test = await client.TestConnectionAsync(Token);
+
+        (test.Ok, test.Access!.Level).Should().Be((ok, level));
+        test.Access.Summary.Should().Contain(said);
+        test.Expiry!.Date.Should().Be("2027-03-01");
+        if (!ok)
+        {
+            (test.Failure, test.Message).Should().Be((ScmErrorKind.Forbidden, test.Access.Summary));
+            test.User.Should().Be(new ScmUser("alice"));
+        }
+
+        server.Requests.Should().OnlyContain(request => request.Method == HttpMethod.Get);
+    }
+
+    [Fact]
+    public async Task ATokenRefusedByTheFirstCallsStillLearnsWhichScopeIsMissing()
+    {
+        using var server = new FakeScmServer();
+        server
+            .On(
+                "GET",
+                Api + "/version",
+                new FakeResponse(HttpStatusCode.Forbidden, """{"error":"insufficient_scope"}""")
+            )
+            .Json("GET", Self, """{"scopes":["read_repository"],"expires_at":null}""");
+        using var client = Connect(server);
+
+        var test = await client.TestConnectionAsync(Token);
+
+        test.Failure.Should().Be(ScmErrorKind.Forbidden);
+        test.Message.Should().Contain("`read_api` is missing");
+        test.Expiry.Should().Be(ScmTokenExpiry.Never);
+    }
+
+    [Theory]
+    [InlineData("""{"scopes":["granular"],"granular":true,"expires_at":"2027-03-01"}""", 200, "2027-03-01")]
+    [InlineData("""{"scopes":["api"],"granular":true,"expires_at":"2027-03-01"}""", 200, "2027-03-01")]
+    [InlineData("""{"message":"400 Bad request"}""", 400, null)]
+    [InlineData("""{"message":"403 Forbidden"}""", 403, null)]
+    [InlineData("""{"message":"404 Not found"}""", 404, null)]
+    public async Task FineGrainedAndUnreadableTokensAreNotVerifiedInsteadOfFailing(
+        string body,
+        int status,
+        string? date
+    )
+    {
+        using var server = SignedIn().On("GET", Self, new FakeResponse((HttpStatusCode)status, body));
+        using var client = Connect(server);
+
+        var test = await client.TestConnectionAsync(Token);
+
+        test.Ok.Should().BeTrue();
+        test.Access!.Summary.Should().StartWith("Reading and writing are not verified: ");
+        test.Expiry?.Date.Should().Be(date);
+    }
+
+    [Fact]
+    public async Task AFineGrainedTokenThatMayNotReadTheUserIsNotVerifiedEither()
+    {
+        using var server = new FakeScmServer();
+        server
+            .Json("GET", Api + "/version", """{"version":"19.5.0"}""")
+            .On("GET", Api + "/user", new FakeResponse(HttpStatusCode.Forbidden, """{"message":"403 Forbidden"}"""))
+            .Json("GET", Self, """{"scopes":["granular"],"granular":true,"expires_at":null}""");
+        using var client = Connect(server);
+
+        var test = await client.TestConnectionAsync(Token);
+
+        (test.Ok, test.Version, test.User).Should().Be((true, "19.5.0", null));
+        test.Access!.Read.Should().Be(ScmVerdict.NotVerified);
     }
 
     [Fact]

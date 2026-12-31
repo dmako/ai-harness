@@ -18,6 +18,7 @@ public enum ScmTokenSource
 /// <param name="TokenAvailable">Whether a call could authenticate now (a stored token, or the variable is set).</param>
 /// <param name="PlainText">A stored token kept unencrypted (written before tokens were encrypted); the next write encrypts it.</param>
 /// <param name="TokenError">Why the stored token cannot be used (it cannot be decrypted), with the fix; null when it can.</param>
+/// <param name="Expiry">When the token expires, as the last test that could tell found; null when unknown.</param>
 public sealed record ScmEntry(
     ScmEndpoint Endpoint,
     ScmTokenSource TokenSource,
@@ -25,7 +26,8 @@ public sealed record ScmEntry(
     string MaskedToken,
     bool TokenAvailable,
     bool PlainText = false,
-    string? TokenError = null
+    string? TokenError = null,
+    ScmTokenExpiry? Expiry = null
 )
 {
     public string Name => Endpoint.Name;
@@ -124,6 +126,12 @@ public interface IScmConfiguration
 
     /// <summary>The SCM's endpoint and token, for a provider call; throws when it is unknown or has no token.</summary>
     ScmConnection Resolve(string name);
+
+    /// <summary>
+    /// Keeps when the token of a tested connection expires. Nothing is stored when the SCM of that name no longer has
+    /// that type, URL and token; a changed token, type or URL forgets the date.
+    /// </summary>
+    Task RecordExpiryAsync(ScmConnection connection, ScmTokenExpiry expiry, CancellationToken cancellationToken);
 
     /// <summary>The file's existence, readability and permissions, for doctor.</summary>
     ScmFileState Inspect();

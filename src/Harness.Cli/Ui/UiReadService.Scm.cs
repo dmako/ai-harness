@@ -125,7 +125,8 @@ internal sealed partial class UiReadService
 
     /// <summary>
     /// Tests a saved SCM by name, or the form's unsaved type, URL and token; an empty token with a saved name uses that
-    /// entry's token, so an edit can be tested without typing it again.
+    /// entry's token, so an edit can be tested without typing it again. The token's expiry date is kept when what was
+    /// tested is a saved SCM; harness ui tests an SCM it just saved, so its date is known from then on.
     /// </summary>
     private async Task<JsonNode?> TestScmAsync(JsonObject body, CancellationToken token)
     {
@@ -162,7 +163,7 @@ internal sealed partial class UiReadService
         }
 
         var result = ScmProviders.Wire(
-            await ScmProviders.TestAsync(connection, token).ConfigureAwait(false),
+            await ScmProviders.TestAsync(ScmStore, connection, token).ConfigureAwait(false),
             DateTimeOffset.UtcNow
         );
         if (!typed)

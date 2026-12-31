@@ -262,12 +262,16 @@
           <TextBlock Classes="muted small" TextWrapping="Wrap"
                      Text="Other host names or base URLs this server's repositories are cloned from. They only match remotes; API calls use the URL above." />
         </StackPanel>
-        <WrapPanel ItemSpacing="8">
+        <StackPanel Spacing="4">
           <Button Name="ScmTest" Classes="ghost" Content="Test connection" AutomationProperties.Name="Test connection"
-                  Command="{Binding TestCommand}" />
-          <TextBlock Classes="small" Text="{Binding TestLine}" TextWrapping="Wrap" VerticalAlignment="Center"
+                  Command="{Binding TestCommand}" HorizontalAlignment="Left" />
+          <TextBlock Classes="small" Text="{Binding TestLine}" TextWrapping="Wrap"
                      IsVisible="{Binding TestLine, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-        </WrapPanel>
+          <DockPanel IsVisible="{Binding TestExpiry, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+            <c:Icon DockPanel.Dock="Left" Classes="lv warn" Kind="st-warn" IsVisible="{Binding TestExpiryWarns}" />
+            <TextBlock Classes="small" Text="{Binding TestExpiry}" TextWrapping="Wrap" />
+          </DockPanel>
+        </StackPanel>
       </StackPanel>
     </DataTemplate>
     <DataTemplate DataType="vm:KnowledgeViewModel">

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
@@ -158,6 +159,45 @@ public sealed class UiScmProjectTests
         configured["config_name"]!.GetValue<string>().Should().Be("bot");
         configured["scm"]!["source"]!.GetValue<string>().Should().Be("config");
         configured["scm"]!["name"]!.GetValue<string>().Should().Be("bot");
+    }
+
+    [Fact]
+    public async Task ATestStoresTheTokensExpiryForTheListAndTheCard()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        var date = DateTimeOffset.UtcNow.AddDays(5).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        await using var gitlab = new FakeGitlabServer(
+            Good,
+            new Dictionary<string, string>
+            {
+                ["GET /api/v4/personal_access_tokens/self"] = $$"""{"scopes":["read_api"],"expires_at":"{{date}}"}""",
+            }
+        );
+        await fixture.GitAsync("remote", "add", "origin", gitlab.Url + "/group/repo.git");
+        await using var server = await UiFixture.StartAsync(fixture);
+        var form = $$"""{"name":"expiring","type":"gitlab","url":"{{gitlab.Url}}","token":"{{Good}}"}""";
+        async Task<JsonNode> StoredAsync() =>
+            JsonNode.Parse(await server.Client.GetStringAsync("/api/scm", Token))!["scm"]![0]!["expiry"]!;
+
+        // tested before it is saved: there is nothing to keep the date with
+        var typed = (await UiWriteTests.PostAsync(server.Client, "/api/scm/test", form))["test"]!;
+        typed["access"]!["level"]!.GetValue<string>().Should().Be("read_only");
+        typed["access"]!["summary"]!.GetValue<string>().Should().Contain("`api` is missing");
+        typed["note"]!.GetValue<string>().Should().Contain("role");
+        await UiWriteTests.PostAsync(server.Client, "/api/scm", form);
+        (await StoredAsync())["state"]!.GetValue<string>().Should().Be("unknown");
+
+        await UiWriteTests.PostAsync(server.Client, "/api/scm/test", """{"name":"expiring"}""");
+        var stored = await StoredAsync();
+        (stored["state"]!.GetValue<string>(), stored["date"]!.GetValue<string>(), stored["warn"]!.GetValue<bool>())
+            .Should()
+            .Be(("expires", date, true));
+        var card = JsonNode.Parse(
+            await server.Client.GetStringAsync($"/api/projects/{UiWriteTests.ProjectId(fixture)}/scm", Token)
+        )!;
+        card["expiry"]!["date"]!.GetValue<string>().Should().Be(date);
+        (stored.ToJsonString() + typed.ToJsonString() + card.ToJsonString()).Should().NotContain(Good);
+        gitlab.Requests.Should().OnlyContain(request => request.Method == "GET");
     }
 
     [Fact]

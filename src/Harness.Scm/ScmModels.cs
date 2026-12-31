@@ -172,7 +172,9 @@ public sealed record ScmMergeRequestDiff(IReadOnlyList<ScmFileDiff> Files, bool 
 /// <summary>A merge request's approval state after an approval.</summary>
 public sealed record ScmApproval(bool? Approved, IReadOnlyList<ScmUser> ApprovedBy);
 
-/// <summary>What a connection test found: the server's version and the token's user, or why it failed.</summary>
+/// <summary>
+/// What a connection test found: the server's version, the token's user and what the token allows, or why it failed.
+/// </summary>
 public sealed record ScmConnectionTest(
     bool Ok,
     string? Version,
@@ -182,11 +184,40 @@ public sealed record ScmConnectionTest(
     string? Hint
 )
 {
+    /// <summary>What the token's scopes allow; null when the test does not look at them (GitHub) or failed before.</summary>
+    public ScmTokenAccess? Access { get; init; }
+
+    /// <summary>When the token expires, as the server says; null when the test could not find out.</summary>
+    public ScmTokenExpiry? Expiry { get; init; }
+
     public static ScmConnectionTest Success(string? version, ScmUser? user) =>
         new(true, version, user, null, null, null);
 
     public static ScmConnectionTest Failed(ScmException exception) =>
         new(false, null, null, exception.Kind, exception.Message, ScmErrors.Hint(exception.Kind));
+
+    /// <summary>An answering server's test: it fails, naming the scopes, when the token cannot read what agents need.</summary>
+    public static ScmConnectionTest Checked(
+        string? version,
+        ScmUser? user,
+        ScmTokenAccess access,
+        ScmTokenExpiry? expiry
+    )
+    {
+        ArgumentNullException.ThrowIfNull(access);
+        var test =
+            access.Read is ScmVerdict.No
+                ? new ScmConnectionTest(
+                    false,
+                    version,
+                    user,
+                    ScmErrorKind.Forbidden,
+                    access.Summary,
+                    "Create a token with the missing scopes (the guide's Token permissions lists them) and store it with 'harness scm set <name> --token-stdin'."
+                )
+                : Success(version, user);
+        return test with { Access = access, Expiry = expiry };
+    }
 }
 
 /// <summary>A merge request to open: from <see cref="SourceBranch" /> into <see cref="TargetBranch" />.</summary>

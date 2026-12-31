@@ -558,6 +558,7 @@ public sealed class MachinePagesTests
                 .Be(("/api/scm/test", """{"name":"work","type":"","url":"","token":""}""", api.Posts[^1].Origin, "1"));
             row.TestLine.Should().Be("Token rejected: 401");
             row.TestHint.Should().Be("Create a new token");
+            (row.ExpiryLine, row.ExpiryWarns).Should().Be(("Token: expires 2027-03-01 (61 days left)", false));
 
             _ = page.Scm.EditCommand.ExecuteAsync(row);
             var edit = await DialogAsync<ScmFormDialog>(model);
@@ -565,12 +566,14 @@ public sealed class MachinePagesTests
             edit.Aliases.Single().Text.Should().Be("ssh-gitlab");
             edit.Address = "https://gitlab.example.org";
             await edit.AcceptCommand.ExecuteAsync(null);
-            api.Posts[^1].Path.Should().Be("/api/scm/work/edit");
-            api.Posts[^1]
+            var saved = api.Posts.Single(post => post.Path == "/api/scm/work/edit");
+            saved
                 .Body.Should()
                 .Be(
                     """{"name":"work","type":"gitlab","url":"https://gitlab.example.org","token":"","aliases":["ssh-gitlab"]}"""
                 );
+            // what was saved is tested at once, which stores its token's expiry date
+            await Ui.UntilAsync(() => api.Posts[^1].Path == "/api/scm/test" && !page.Scm.Rows.Single().Testing);
 
             var removing = page.Scm.RemoveCommand.ExecuteAsync(page.Scm.Rows.Single());
             var confirm = await DialogAsync<ConfirmDialog>(model);
@@ -579,6 +582,63 @@ public sealed class MachinePagesTests
             await removing;
             api.Posts[^1].Should().Be(("/api/scm/work/remove", "{}", api.Posts[^1].Origin, "1"));
         });
+
+    private const string ReadOnlyTest = """
+        {"test":{"ok":true,"version":"17.2","user":"dev","note":"The user's role in a project can still limit what works.",
+          "access":{"level":"read_only","read":"yes","write":"no","missing_read":[],"missing_write":["api"],
+            "summary":"Read only: works for reading. Cannot comment or create merge requests: `api` is missing."},
+          "expiry":{"state":"expires","date":"2027-01-05","days_left":5,"warn":true,"text":"expires 2027-01-05 (5 days left)"}}}
+        """;
+
+    [Fact]
+    public Task ATestSaysWhatTheTokenCanDoAndWarnsBeforeItExpires() =>
+        Ui.RunAsync(async () =>
+        {
+            const string Line =
+                "Connected to version 17.2 as dev. Read only: works for reading. Cannot comment or create merge "
+                + "requests: `api` is missing. The user's role in a project can still limit what works.";
+            var (api, model, page) = await MachineAsync();
+            api.Reply = (_, _) => ReadOnlyTest;
+            var row = page.Scm.Rows.Single();
+
+            await page.Scm.TestCommand.ExecuteAsync(row);
+
+            row.TestLine.Should().Be(Line);
+            (row.ExpiryLine, row.ExpiryWarns).Should().Be(("Token: expires 2027-01-05 (5 days left)", true));
+
+            _ = page.Scm.EditCommand.ExecuteAsync(row);
+            var edit = await DialogAsync<ScmFormDialog>(model);
+            await edit.TestCommand.ExecuteAsync(null);
+            edit.TestLine.Should().Be(Line);
+            (edit.TestExpiry, edit.TestExpiryWarns).Should().Be(("Token: expires 2027-01-05 (5 days left)", true));
+
+            // a test that cannot tell the date keeps the stored one
+            api.Reply = (_, _) =>
+                """{"test":{"ok":false,"failure":"unreachable","message":"down","expiry":{"state":"unknown","warn":false,"text":"expiry date unknown"}}}""";
+            await page.Scm.TestCommand.ExecuteAsync(row);
+            row.ExpiryLine.Should().Be("Token: expires 2027-01-05 (5 days left)");
+        });
+
+    [Fact]
+    public Task AnScmsTestAndExpiryPassTheUiChecksInTheListAndTheDialog() =>
+        Ui.RunAsync(() =>
+            UiChecks.AssertAsync(
+                async (width, height) =>
+                {
+                    var api = new FixtureApi { Reply = (_, _) => ReadOnlyTest };
+                    var (window, _, model) = await Ui.OpenMainAsync(width, height, api: api, address: "#/machine");
+                    var page = (MachinePage)model.Page!;
+                    await Ui.UntilAsync(() => page.Scm.Rows.Count > 0);
+                    var row = page.Scm.Rows.Single();
+                    await page.Scm.TestCommand.ExecuteAsync(row);
+                    _ = page.Scm.EditCommand.ExecuteAsync(row);
+                    var edit = await DialogAsync<ScmFormDialog>(model);
+                    await edit.TestCommand.ExecuteAsync(null);
+                    Ui.Settle();
+                    return window;
+                }
+            )
+        );
 
     [Fact]
     public Task AnScmIsAddedOnceItsFormIsComplete() =>

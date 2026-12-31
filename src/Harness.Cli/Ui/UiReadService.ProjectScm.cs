@@ -116,6 +116,10 @@ internal sealed partial class UiReadService
                         : new JsonObjectMap { ["name"] = name, ["missing"] = true }
                 )
                 .ToList(),
+            ["expiry"] =
+                resolution?.Match is { } match && byName.TryGetValue(match.Endpoint.Name, out var used)
+                    ? ScmProviders.Wire(used.Expiry, DateTimeOffset.UtcNow)
+                    : null,
             ["last_test"] = ProjectScmTests.GetValueOrDefault(id),
         };
     }

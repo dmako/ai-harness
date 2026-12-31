@@ -96,6 +96,34 @@ public sealed class GithubProviderTests
         server.Requests[0].Headers["X-GitHub-Api-Version"].Should().Be("2022-11-28");
     }
 
+    [Theory]
+    [InlineData("2027-03-01 09:30:00 UTC", "2027-03-01T09:30:00Z")]
+    [InlineData("2027-03-01 09:30:00 +0000", "2027-03-01T09:30:00Z")]
+    [InlineData("2027-03-01 01:30:00 -0800", "2027-03-01T09:30:00Z")]
+    [InlineData("next year", null)]
+    [InlineData(null, null)]
+    public async Task TheExpiryComesFromGithubsHeaderAndIsUnknownWithoutIt(string? header, string? expected)
+    {
+        using var server = new FakeScmServer();
+        server
+            .Json("GET", "/meta", """{"verifiable_password_authentication":true}""")
+            .Json(
+                "GET",
+                "/user",
+                """{"id":1,"login":"alice"}""",
+                header is null ? null : new() { ["github-authentication-token-expiration"] = header }
+            );
+        using var client = Connect(server);
+
+        var test = await client.TestConnectionAsync(Token);
+
+        (test.Ok, test.Access, test.Expiry?.ToString()).Should().Be((true, null, expected));
+        server
+            .Requests.Select(request => (request.Method.Method, request.Path))
+            .Should()
+            .Equal(("GET", "/meta"), ("GET", "/user"));
+    }
+
     [Fact]
     public async Task EnterpriseServerReportsItsInstalledVersion()
     {

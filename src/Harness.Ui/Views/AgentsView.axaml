@@ -125,6 +125,10 @@
                       </StackPanel>
                       <Button Name="ScmTest" Classes="ghost" Content="Test connection" AutomationProperties.Name="Test connection" Command="{Binding TestCommand}" IsVisible="{Binding Matched}"
                               HorizontalAlignment="Left" />
+                      <DockPanel IsVisible="{Binding ExpiryLine, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                        <c:Icon DockPanel.Dock="Left" Classes="lv warn" Kind="st-warn" IsVisible="{Binding ExpiryWarns}" />
+                        <TextBlock Classes="small" Text="{Binding ExpiryLine}" TextWrapping="Wrap" />
+                      </DockPanel>
                       <TextBlock Classes="small" Text="{Binding TestLine}" TextWrapping="Wrap" />
                       <TextBlock Classes="small" Text="{Binding ProjectCheck}" TextWrapping="Wrap" IsVisible="{Binding HasProjectCheck}" />
                       <TextBlock Classes="muted small" Text="{Binding ProjectFix}" TextWrapping="Wrap" IsVisible="{Binding HasProjectFix}" />
