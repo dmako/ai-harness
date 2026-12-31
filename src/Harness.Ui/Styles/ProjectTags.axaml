@@ -1,6 +1,7 @@
 <!-- A project's tag on a workspace's Board and Tasks list: a quiet pill naming the project, its dot in the project's
      colour (the view sets the class bp-<colour>, the blueprint palette, by the member's place in the workspace). -->
-<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:c="using:Harness.Ui.Controls">
   <Style Selector="Border.projtag">
     <Setter Property="Background" Value="{DynamicResource Surface2}" />
     <Setter Property="BorderBrush" Value="{DynamicResource Border}" />
@@ -68,5 +69,131 @@
   </Style>
   <Style Selector="Border.projtag.bp-purple Ellipse.projdot">
     <Setter Property="Fill" Value="{DynamicResource Bp.purple}" />
+  </Style>
+  <!-- the projects filter (Views/ProjectFilter.axaml): its button, its popup and a check box per project in the
+       project's colour; the tick is the surface's colour, which every project colour contrasts with -->
+  <Style Selector="Button.projfilter">
+    <Setter Property="MinWidth" Value="160" />
+    <Setter Property="MaxWidth" Value="260" />
+    <Setter Property="FontSize" Value="{StaticResource TextSm}" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+  </Style>
+  <Style Selector="Button.projfilter c|Icon">
+    <Setter Property="Size" Value="14" />
+    <Setter Property="Margin" Value="8,0,0,0" />
+    <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+  </Style>
+  <Style Selector="FlyoutPresenter.projfilter">
+    <Setter Property="Background" Value="{DynamicResource Surface}" />
+    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Axis}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{StaticResource RadiusMd}" />
+    <Setter Property="Padding" Value="12,8" />
+    <Setter Property="MinWidth" Value="220" />
+    <Setter Property="MaxWidth" Value="320" />
+  </Style>
+  <Style Selector="CheckBox.projcheck, CheckBox.projall">
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+  </Style>
+  <Style Selector="CheckBox.projcheck.bp-teal /template/ Border#NormalRectangle">
+    <Setter Property="BorderBrush" Value="{DynamicResource Bp.teal}" />
+  </Style>
+  <Style Selector="CheckBox.projcheck.bp-teal:checked /template/ Border#NormalRectangle">
+    <Setter Property="Background" Value="{DynamicResource Bp.teal}" />
+  </Style>
+  <Style Selector="CheckBox.projcheck.bp-orange /template/ Border#NormalRectangle">
+    <Setter Property="BorderBrush" Value="{DynamicResource Bp.orange}" />
+  </Style>
+  <Style Selector="CheckBox.projcheck.bp-orange:checked /template/ Border#NormalRectangle">
+    <Setter Property="Background" Value="{DynamicResource Bp.orange}" />
+  </Style>
+  <Style Selector="CheckBox.projcheck.bp-blue /template/ Border#NormalRectangle">
+    <Setter Property="BorderBrush" Value="{DynamicResource Bp.blue}" />
+  </Style>
+  <Style Selector="CheckBox.projcheck.bp-blue:checked /template/ Border#NormalRectangle">
+    <Setter Property="Background" Value="{DynamicResource Bp.blue}" />
+  </Style>
+  <Style Selector="CheckBox.projcheck.bp-rose /template/ Border#NormalRectangle">
+    <Setter Property="BorderBrush" Value="{DynamicResource Bp.rose}" />
+  </Style>
+  <Style Selector="CheckBox.projcheck.bp-rose:checked /template/ Border#NormalRectangle">
+    <Setter Property="Background" Value="{DynamicResource Bp.rose}" />
+  </Style>
+  <Style Selector="CheckBox.projcheck.bp-green /template/ Border#NormalRectangle">
+    <Setter Property="BorderBrush" Value="{DynamicResource Bp.green}" />
+  </Style>
+  <Style Selector="CheckBox.projcheck.bp-green:checked /template/ Border#NormalRectangle">
+    <Setter Property="Background" Value="{DynamicResource Bp.green}" />
+  </Style>
+  <Style Selector="CheckBox.projcheck.bp-violet /template/ Border#NormalRectangle">
+    <Setter Property="BorderBrush" Value="{DynamicResource Bp.violet}" />
+  </Style>
+  <Style Selector="CheckBox.projcheck.bp-violet:checked /template/ Border#NormalRectangle">
+    <Setter Property="Background" Value="{DynamicResource Bp.violet}" />
+  </Style>
+  <Style Selector="CheckBox.projcheck.bp-amber /template/ Border#NormalRectangle">
+    <Setter Property="BorderBrush" Value="{DynamicResource Bp.amber}" />
+  </Style>
+  <Style Selector="CheckBox.projcheck.bp-amber:checked /template/ Border#NormalRectangle">
+    <Setter Property="Background" Value="{DynamicResource Bp.amber}" />
+  </Style>
+  <Style Selector="CheckBox.projcheck.bp-cyan /template/ Border#NormalRectangle">
+    <Setter Property="BorderBrush" Value="{DynamicResource Bp.cyan}" />
+  </Style>
+  <Style Selector="CheckBox.projcheck.bp-cyan:checked /template/ Border#NormalRectangle">
+    <Setter Property="Background" Value="{DynamicResource Bp.cyan}" />
+  </Style>
+  <Style Selector="CheckBox.projcheck.bp-pink /template/ Border#NormalRectangle">
+    <Setter Property="BorderBrush" Value="{DynamicResource Bp.pink}" />
+  </Style>
+  <Style Selector="CheckBox.projcheck.bp-pink:checked /template/ Border#NormalRectangle">
+    <Setter Property="Background" Value="{DynamicResource Bp.pink}" />
+  </Style>
+  <Style Selector="CheckBox.projcheck.bp-lime /template/ Border#NormalRectangle">
+    <Setter Property="BorderBrush" Value="{DynamicResource Bp.lime}" />
+  </Style>
+  <Style Selector="CheckBox.projcheck.bp-lime:checked /template/ Border#NormalRectangle">
+    <Setter Property="Background" Value="{DynamicResource Bp.lime}" />
+  </Style>
+  <Style Selector="CheckBox.projcheck.bp-indigo /template/ Border#NormalRectangle">
+    <Setter Property="BorderBrush" Value="{DynamicResource Bp.indigo}" />
+  </Style>
+  <Style Selector="CheckBox.projcheck.bp-indigo:checked /template/ Border#NormalRectangle">
+    <Setter Property="Background" Value="{DynamicResource Bp.indigo}" />
+  </Style>
+  <Style Selector="CheckBox.projcheck.bp-red /template/ Border#NormalRectangle">
+    <Setter Property="BorderBrush" Value="{DynamicResource Bp.red}" />
+  </Style>
+  <Style Selector="CheckBox.projcheck.bp-red:checked /template/ Border#NormalRectangle">
+    <Setter Property="Background" Value="{DynamicResource Bp.red}" />
+  </Style>
+  <Style Selector="CheckBox.projcheck.bp-fuchsia /template/ Border#NormalRectangle">
+    <Setter Property="BorderBrush" Value="{DynamicResource Bp.fuchsia}" />
+  </Style>
+  <Style Selector="CheckBox.projcheck.bp-fuchsia:checked /template/ Border#NormalRectangle">
+    <Setter Property="Background" Value="{DynamicResource Bp.fuchsia}" />
+  </Style>
+  <Style Selector="CheckBox.projcheck.bp-yellow /template/ Border#NormalRectangle">
+    <Setter Property="BorderBrush" Value="{DynamicResource Bp.yellow}" />
+  </Style>
+  <Style Selector="CheckBox.projcheck.bp-yellow:checked /template/ Border#NormalRectangle">
+    <Setter Property="Background" Value="{DynamicResource Bp.yellow}" />
+  </Style>
+  <Style Selector="CheckBox.projcheck.bp-slate /template/ Border#NormalRectangle">
+    <Setter Property="BorderBrush" Value="{DynamicResource Bp.slate}" />
+  </Style>
+  <Style Selector="CheckBox.projcheck.bp-slate:checked /template/ Border#NormalRectangle">
+    <Setter Property="Background" Value="{DynamicResource Bp.slate}" />
+  </Style>
+  <Style Selector="CheckBox.projcheck.bp-purple /template/ Border#NormalRectangle">
+    <Setter Property="BorderBrush" Value="{DynamicResource Bp.purple}" />
+  </Style>
+  <Style Selector="CheckBox.projcheck.bp-purple:checked /template/ Border#NormalRectangle">
+    <Setter Property="Background" Value="{DynamicResource Bp.purple}" />
+  </Style>
+  <Style Selector="CheckBox.projcheck:checked /template/ Path#CheckGlyph">
+    <Setter Property="Fill" Value="{DynamicResource Surface}" />
   </Style>
 </Styles>

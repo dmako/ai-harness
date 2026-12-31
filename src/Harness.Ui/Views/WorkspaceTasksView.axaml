@@ -5,7 +5,7 @@
              xmlns:c="using:Harness.Ui.Controls"
              x:Class="Harness.Ui.Views.WorkspaceTasksView"
              x:DataType="vm:WorkspaceTasksViewModel">
-  <!-- a workspace's Tasks: the status chips and the project picker, then every member's tasks in one list, each row
+  <!-- a workspace's Tasks: the status chips and the picker of projects, then every member's tasks in one list, each row
        with its project's tag (in the project's colour, as on the workspace's Board). A row opens the task's dialog in
        its own project; the tag opens that project's Work › Tasks. A section like the others: loading, its error with
        Retry. -->
@@ -34,9 +34,8 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
           <StackPanel Orientation="Horizontal" Spacing="6">
-            <TextBlock Classes="label" Text="Project:" VerticalAlignment="Center" />
-            <ComboBox Name="ProjectPicker" ItemsSource="{Binding Projects}" SelectedItem="{Binding Project}"
-                      AutomationProperties.Name="Project" MinWidth="160" MaxWidth="320" />
+            <TextBlock Classes="label" Text="Projects:" VerticalAlignment="Center" />
+            <views:ProjectFilter Name="ProjectFilter" DataContext="{Binding ProjectFilter}" />
           </StackPanel>
         </WrapPanel>
         <TextBlock Name="Count" Classes="muted small" Text="{Binding CountText}" />
@@ -50,7 +49,7 @@
               <DataTemplate x:DataType="vm:WorkspaceTaskRow">
                 <Border Classes="trow" Padding="4,10">
                   <DockPanel>
-                    <Button DockPanel.Dock="Left" Classes="link" Width="150" Margin="0,0,8,0" VerticalAlignment="Top" Padding="0"
+                    <Button Classes="link rowproject" VerticalAlignment="Top" Padding="0"
                             ToolTip.Tip="{Binding ProjectTip}" AutomationProperties.Name="{Binding ProjectName, StringFormat='Open {0}'}"
                             Command="{Binding $parent[views:WorkspaceTasksView].((vm:WorkspaceTasksViewModel)DataContext).OpenProjectCommand}"
                             CommandParameter="{Binding}">
@@ -66,7 +65,7 @@
                             CommandParameter="{Binding}"
                             c:HoverIntent.Target="{Binding $parent[views:WorkspaceTasksView].((vm:WorkspaceTasksViewModel)DataContext)}"
                             c:HoverIntent.Parameter="{Binding}">
-                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                      <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="6">
                         <Grid Classes="task-heading" ColumnDefinitions="90,Auto,*" ColumnSpacing="6">
                           <TextBlock Classes="mono small muted" Text="{Binding Task.Id}" TextWrapping="Wrap" VerticalAlignment="Top" />
                           <c:Icon Grid.Column="1" Classes="type" c:StyleClass.Name="{Binding Task.TypeIcon, StringFormat='ty-{0}'}"
@@ -79,7 +78,8 @@
                             </Border>
                           </StackPanel>
                         </Grid>
-                        <Grid Grid.Column="1" Classes="task-metadata" ColumnDefinitions="60,95,120" VerticalAlignment="Top">
+                        <Grid Classes="task-metadata" ColumnDefinitions="60,95,120" VerticalAlignment="Top"
+                              HorizontalAlignment="Right">
                           <TextBlock Classes="muted small" Text="{Binding Task.Acceptance}" VerticalAlignment="Center"
                                      ToolTip.Tip="acceptance criteria met" />
                           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">

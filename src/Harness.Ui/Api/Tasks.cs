@@ -144,12 +144,12 @@ public sealed class WorkspaceBoardResponse
     public required IReadOnlyList<BlueprintInfo> Blueprints { get; init; }
 }
 
-/// <summary>A workspace Board's choices: sort, done-age and the member shown ("" every member).</summary>
+/// <summary>A workspace Board's choices: sort, done-age and the members shown (none: every member).</summary>
 public sealed class WorkspaceBoardSettings
 {
     public required string Sort { get; init; }
     public required int HideDoneDays { get; init; }
-    public required string Project { get; init; }
+    public required IReadOnlyList<string> Projects { get; init; }
 }
 
 /// <summary>POST /api/workspaces/{name}/board: what changes; null fields stay.</summary>
@@ -161,8 +161,9 @@ public sealed class WorkspaceBoardChange
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? HideDoneDays { get; init; }
 
+    /// <summary>The members to show; an empty list is all of them.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? Project { get; init; }
+    public IReadOnlyList<string>? Projects { get; init; }
 }
 
 /// <summary>GET /api/workspaces/{name}/tasks: every member's tasks, member by member, each naming its project.</summary>

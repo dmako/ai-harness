@@ -608,15 +608,15 @@ public sealed class UiContractTests
             .Tasks.Should()
             .ContainSingle(t => t.Id == "TASK-0001" && t.Project == id);
         workspaceBoard.Blueprints.Should().Contain(b => b.Id == "BP-009" && b.Project == id);
-        workspaceBoard.Settings.Project.Should().BeEmpty();
-        await api.SetWorkspaceBoardAsync("main", new WorkspaceBoardChange { Sort = "name", Project = id }, Token);
+        workspaceBoard.Settings.Projects.Should().BeEmpty();
+        await api.SetWorkspaceBoardAsync("main", new WorkspaceBoardChange { Sort = "name", Projects = [id] }, Token);
         var workspaceSaved = await api.WorkspaceBoardAsync("main", Token);
         workspaceSaved.Settings.Sort.Should().Be("name");
-        workspaceSaved.Settings.Project.Should().Be(id);
+        workspaceSaved.Settings.Projects.Should().Equal(id);
         (
             await FluentActions
                 .Awaiting(() =>
-                    api.SetWorkspaceBoardAsync("main", new WorkspaceBoardChange { Project = "prj_nobody" }, Token)
+                    api.SetWorkspaceBoardAsync("main", new WorkspaceBoardChange { Projects = ["prj_nobody"] }, Token)
                 )
                 .Should()
                 .ThrowAsync<HarnessApiException>()

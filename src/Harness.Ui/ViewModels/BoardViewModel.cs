@@ -22,7 +22,6 @@ public sealed record BoardPick
     public string? Sort { get; init; }
     public int? HideDoneDays { get; init; }
     public string? Blueprint { get; init; }
-    public string? Project { get; init; }
 }
 
 /// <summary>
@@ -57,7 +56,7 @@ public sealed record BoardItem(
 /// their controls, scroll position and text selection. Changing a picker saves this machine's choice for the project
 /// (or workspace) and reloads. It is a section like any other (loading, its error with Retry, live updates of its
 /// tasks); a card's id opens the task's dialog. A workspace's Board shows every member's tasks, each card naming its
-/// project in the project's colour, and picks a member instead of a blueprint.
+/// project in the project's colour, and picks any set of members instead of a blueprint.
 /// </summary>
 public sealed partial class BoardViewModel : SectionViewModel, Controls.IHoverIntent
 {
@@ -77,6 +76,9 @@ public sealed partial class BoardViewModel : SectionViewModel, Controls.IHoverIn
     private readonly Func<string, string, string> _taskLink;
     private readonly SourceCache<BoardItem, string> _items = new(item => item.Key);
     private bool _applying;
+    private IReadOnlyList<string>? _wantedProjects;
+    private bool _savingProjects;
+    private int _projectPicks;
 
     /// <summary>A project's Board; <paramref name="taskLink"/> gives a task's address by its id.</summary>
     public BoardViewModel(UiServices services, string projectId, Func<string, string> taskLink)
@@ -85,6 +87,7 @@ public sealed partial class BoardViewModel : SectionViewModel, Controls.IHoverIn
         ArgumentNullException.ThrowIfNull(taskLink);
         _services = services;
         _taskLink = (_, id) => taskLink(id);
+        ProjectFilter = new(PickProjects);
     }
 
     private BoardViewModel(UiServices services, string workspace, Func<string, string, string> taskLink)
@@ -93,6 +96,7 @@ public sealed partial class BoardViewModel : SectionViewModel, Controls.IHoverIn
         _services = services;
         Workspace = workspace;
         _taskLink = taskLink;
+        ProjectFilter = new(PickProjects);
     }
 
     /// <summary>
@@ -119,8 +123,11 @@ public sealed partial class BoardViewModel : SectionViewModel, Controls.IHoverIn
     public ObservableCollection<Choice> HideDoneOptions { get; } = [];
     public ObservableCollection<Choice> Blueprints { get; } = [];
 
-    /// <summary>A workspace Board's member picker: every member, then each by name.</summary>
-    public ObservableCollection<Choice> Projects { get; } = [];
+    /// <summary>A workspace Board's member picker.</summary>
+    public ProjectFilterViewModel ProjectFilter { get; }
+
+    /// <summary>The saving of the members picked, and the reload after it.</summary>
+    public Task SavingProjects { get; private set; } = Task.CompletedTask;
 
     /// <summary>A workspace Board's members that could not be read, and why (empty when all could).</summary>
     [ObservableProperty]
@@ -137,9 +144,6 @@ public sealed partial class BoardViewModel : SectionViewModel, Controls.IHoverIn
 
     [ObservableProperty]
     public partial Choice? Blueprint { get; set; }
-
-    [ObservableProperty]
-    public partial Choice? Project { get; set; }
 
     /// <summary>A card pointed at (TASK-0019): its project's tasks and its sessions are read ahead of a click.</summary>
     public IDisposable? Intend(object? parameter)
@@ -190,7 +194,13 @@ public sealed partial class BoardViewModel : SectionViewModel, Controls.IHoverIn
     {
         if (Workspace is { } workspace)
         {
-            Apply(await _services.Api.WorkspaceBoardAsync(workspace, token));
+            var picks = _projectPicks;
+            var board = await _services.Api.WorkspaceBoardAsync(workspace, token);
+            // read before the latest pick was saved, it would undo the pick: the reload after the save shows it
+            if (picks == _projectPicks && !_savingProjects)
+            {
+                Apply(board);
+            }
         }
         else
         {
@@ -253,13 +263,9 @@ public sealed partial class BoardViewModel : SectionViewModel, Controls.IHoverIn
                 HideDoneOptions,
                 board.HideDoneDaysOptions.Select(d => new Choice(Text(d), d is 1 ? "1 day" : Text(d) + " days"))
             );
-            Same(
-                Projects,
-                [new Choice("", "all projects"), .. board.Projects.Select(p => new Choice(p.Id, p.DisplayName))]
-            );
             Sort = Sorts.FirstOrDefault(c => c.Value == board.Settings.Sort);
             HideDone = HideDoneOptions.FirstOrDefault(c => c.Value == Text(board.Settings.HideDoneDays));
-            Project = Projects.FirstOrDefault(c => c.Value == board.Settings.Project);
+            ProjectFilter.Show(board.Projects, board.Settings.Projects);
             Unreadable = string.Join(
                 "; ",
                 board.Projects.Where(p => p.Note is { Length: > 0 }).Select(p => $"{p.DisplayName}: {p.Note}")
@@ -384,8 +390,6 @@ public sealed partial class BoardViewModel : SectionViewModel, Controls.IHoverIn
 
     partial void OnBlueprintChanged(Choice? value) => Save(value, v => new BoardPick { Blueprint = v });
 
-    partial void OnProjectChanged(Choice? value) => Save(value, v => new BoardPick { Project = v });
-
     /// <summary>Saves a picker's choice for the project (or workspace) and reloads the Board with it.</summary>
     [RelayCommand]
     private async Task SaveAsync(BoardPick change)
@@ -396,12 +400,7 @@ public sealed partial class BoardViewModel : SectionViewModel, Controls.IHoverIn
             {
                 await _services.Api.SetWorkspaceBoardAsync(
                     workspace,
-                    new WorkspaceBoardChange
-                    {
-                        Sort = change.Sort,
-                        HideDoneDays = change.HideDoneDays,
-                        Project = change.Project,
-                    },
+                    new WorkspaceBoardChange { Sort = change.Sort, HideDoneDays = change.HideDoneDays },
                     CancellationToken.None
                 );
             }
@@ -424,6 +423,48 @@ public sealed partial class BoardViewModel : SectionViewModel, Controls.IHoverIn
         {
             _services.Toasts.Fail("The Board's choice was not saved", exception.Message);
         }
+    }
+
+    private void PickProjects(IReadOnlyList<string> projects)
+    {
+        _projectPicks++;
+        _wantedProjects = projects;
+        if (!_savingProjects)
+        {
+            SavingProjects = SaveProjectsAsync();
+        }
+    }
+
+    /// <summary>
+    /// Saves the members picked and reloads. Several picks in a row are saved one after the other, the latest last,
+    /// so an earlier one never overtakes it.
+    /// </summary>
+    private async Task SaveProjectsAsync()
+    {
+        _savingProjects = true;
+        try
+        {
+            while (_wantedProjects is { } projects)
+            {
+                _wantedProjects = null;
+                await _services.Api.SetWorkspaceBoardAsync(
+                    Workspace!,
+                    new WorkspaceBoardChange { Projects = projects },
+                    CancellationToken.None
+                );
+            }
+        }
+        catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
+        {
+            _wantedProjects = null;
+            _services.Toasts.Fail("The Board's choice was not saved", exception.Message);
+        }
+        finally
+        {
+            _savingProjects = false;
+        }
+        // after a failure too: the picker goes back to what is shown
+        await RefreshAsync(force: true);
     }
 
     private void Save(Choice? value, Func<string, BoardPick> change)
@@ -514,7 +555,16 @@ public sealed partial class BoardColumnViewModel : ObservableObject, IDisposable
                 item => new TaskCardViewModel(item, taskLink(item.Project, item.Id)),
                 (card, item) => card.Update(item)
             )
-            .SortAndBind(out _cards, SortExpressionComparer<TaskCardViewModel>.Ascending(card => card.Order))
+            // never a reset, however many cards go or come at once (picking projects does that): a reset would build
+            // every card's control anew and lose the column's scroll position
+            .SortAndBind(
+                out _cards,
+                SortExpressionComparer<TaskCardViewModel>.Ascending(card => card.Order),
+                DynamicDataOptions.SortAndBind with
+                {
+                    ResetThreshold = int.MaxValue,
+                }
+            )
             .Subscribe();
     }
 

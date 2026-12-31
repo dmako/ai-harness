@@ -1614,13 +1614,23 @@ workspace's architecture, shared code and version differences.
 
 harness ui's workspace **Tasks** and **Board** show every member's tasks
 together, each tagged with the project it belongs to (a colour per member,
-by its place in the workspace). Tasks lists them with status chips and a
-project picker; a row opens the task in its own project, and its project
-tag opens that project's Work › Tasks. The Board has a project's columns
-and sorting, with a project picker instead of the blueprint picker; its
-choices are kept per workspace on this machine (`ui.json`), as a project's
-Board choices are. A member whose tasks cannot be read is named with the
+by its place in the workspace). Tasks lists them with status chips; a row
+opens the task in its own project, and its project tag opens that project's
+Work › Tasks. The Board has a project's columns and sorting, without the
+blueprint picker. A member whose tasks cannot be read is named with the
 reason, and the rest are still shown.
+
+Both views have a **Projects** filter with a check box per project, in the
+project's colour. Pick **all projects**, one, or any set of them; the list
+stays open while you pick.
+
+- **All projects** includes projects added to the workspace later. It is
+  also what you get when nothing is picked.
+- A set you picked stays as picked: a project added later is not in it.
+  Projects that left the workspace are ignored, and if none of the picked
+  ones is left, all projects are shown.
+- The Board keeps its choice per workspace on this machine (`ui.json`), with
+  its sorting and done-age. Tasks has its own choice, which is not saved.
 
 ## SCM connections
 
