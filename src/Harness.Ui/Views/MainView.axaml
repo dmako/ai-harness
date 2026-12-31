@@ -173,7 +173,7 @@
                 <StackPanel Spacing="6">
                   <TextBlock Text="{Binding Location}" FontWeight="SemiBold" TextWrapping="Wrap" />
                   <ScrollViewer Classes="evidence-source" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-                    <SelectableTextBlock Classes="mono small" Text="{Binding Text}" />
+                    <c:CodeView Classes="mono small" Code="{Binding Code}" />
                   </ScrollViewer>
                 </StackPanel>
               </Border>
@@ -565,7 +565,7 @@
         <TextBlock Text="{Binding Head}" TextWrapping="Wrap" />
         <Border Classes="inset">
           <ScrollViewer MaxHeight="360" HorizontalScrollBarVisibility="Auto">
-            <SelectableTextBlock Name="FixDiff" Classes="mono" Text="{Binding Diff}" />
+            <c:CodeView Name="FixDiff" Classes="mono" Code="{Binding Code}" />
           </ScrollViewer>
         </Border>
         <TextBlock Classes="hint" Text="{x:Static vm:FixPreviewDialog.Note}" />

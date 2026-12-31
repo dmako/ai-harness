@@ -110,6 +110,8 @@ internal sealed class CodePalette
             TokenKind.Key => "CodeKey",
             TokenKind.Added => "CodeAdded",
             TokenKind.Removed => "CodeRemoved",
+            TokenKind.LineNumber => "Muted",
+            TokenKind.FocusedLine => "Ink",
             _ => null,
         };
 

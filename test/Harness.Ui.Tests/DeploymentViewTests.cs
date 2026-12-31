@@ -302,7 +302,7 @@ public sealed class DeploymentViewTests
                 );
             panel.UsedBy.Rows.Single().AccessibleName.Should().Be("selected by Service web");
             panel.Place.Should().Be("deploy/shop/templates/web.yaml:1");
-            panel.Yaml.Single().Should().Contain("replicas: 2");
+            panel.Yaml.Single().Text.Should().Contain("replicas: 2");
             api.GetsWithQuery.Should()
                 .Contain(Root + "/helm/resource?chart=deploy%2Fshop&environment=default&id=Deployment.apps%2Fweb");
 
@@ -366,15 +366,25 @@ public sealed class DeploymentViewTests
             await Ui.UntilAsync(() => section.Panel.HasYaml);
             var panel = section.Panel;
 
-            panel.Yaml.Should().ContainSingle().Which.Should().EndWith("line200: 1");
+            panel.Yaml.Should().ContainSingle().Which.Text.Should().EndWith("line200: 1");
             panel.MoreYamlLabel.Should().Be("Show 200 of 251 more lines");
             panel.YamlNote.Should().Contain("the end is missing");
             panel.MoreYamlCommand.Execute(null);
             panel.MoreYamlLabel.Should().Be("Show 51 more lines");
             panel.MoreYamlCommand.Execute(null);
             panel.HasMoreYaml.Should().BeFalse();
-            panel.Yaml[^1].Length.Should().BeLessThan(1500, "a very long line is cut where it is shown");
+            panel.Yaml[^1].Text.Length.Should().BeLessThan(1500, "a very long line is cut where it is shown");
             panel.YamlText.Should().Be(yaml);
+
+            // the parts are what they were without colours, the long line cut
+            string.Join('\n', panel.Yaml.Select(part => part.Text)).Should().Be(yaml[..^4606] + "…");
+            Ui.Settle();
+            window
+                .GetVisualDescendants()
+                .OfType<CodeView>()
+                .Select(view => view.Text)
+                .Should()
+                .Equal(panel.Yaml.Select(part => part.Text));
             window.Close();
         });
 

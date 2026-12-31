@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Text.Json;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Harness.Ui.Highlighting;
 using Harness.Ui.Services;
 
 namespace Harness.Ui.ViewModels;
@@ -12,7 +13,10 @@ public sealed partial class EvidencePane(string location) : ObservableObject
     public string Location { get; } = location;
 
     [ObservableProperty]
-    public partial string Text { get; set; } = "Loading…";
+    [NotifyPropertyChangedFor(nameof(Text))]
+    public partial CodeText Code { get; set; } = CodeText.Plain("Loading…");
+
+    public string Text => Code.Text;
 }
 
 /// <summary>Source snippets for one location or a comparison of related locations.</summary>
@@ -53,19 +57,20 @@ public sealed class EvidenceDialog : DialogViewModel<bool>
                         .Select(x => x.GetInt32())
                         .ToArray()
                     : [];
-            var lines =
+            string[] lines =
                 snippet.TryGetProperty("lines", out var ls) && ls.ValueKind is JsonValueKind.Array
-                    ? ls.EnumerateArray().Select((line, i) => FormatLine(line, start + i, folder, focus))
+                    ? [.. ls.EnumerateArray().Select(line => line.GetString() ?? "")]
                     : [];
-            pane.Text = string.Join("\n", lines);
-            if (pane.Text.Length is 0)
+            var file = snippet.TryGetProperty("path", out var name) ? name.GetString() ?? "" : "";
+            var code = folder ? CodeText.Plain(string.Join("\n", lines)) : Source(file, lines, start, focus);
+            if (code.Text.Length is 0)
             {
-                pane.Text = "(No source lines available.)";
+                code = CodeText.Plain("(No source lines available.)");
             }
-            if (snippet.TryGetProperty("truncated", out var cut) && cut.ValueKind is JsonValueKind.True)
-            {
-                pane.Text += "\n… truncated";
-            }
+            pane.Code =
+                snippet.TryGetProperty("truncated", out var cut) && cut.ValueKind is JsonValueKind.True
+                    ? code.Then("… truncated")
+                    : code;
         }
         catch (Exception e)
             when (e
@@ -76,17 +81,25 @@ public sealed class EvidenceDialog : DialogViewModel<bool>
                         or KeyNotFoundException
             )
         {
-            pane.Text = "Source unavailable: " + e.Message;
+            pane.Code = CodeText.Plain("Source unavailable: " + e.Message);
         }
     }
 
-    private static string? FormatLine(JsonElement line, int number, bool folder, int[] focus)
+    /// <summary>The lines of a file, each after its number and, when it is one of the focus, a mark.</summary>
+    private static CodeText Source(string file, string[] lines, int start, int[] focus)
     {
-        if (folder)
+        var reader = new CodeTextReader(CodeLanguages.OfFile(file));
+        if (start > 1)
         {
-            return line.GetString();
+            reader.StartInside(lines);
         }
-        var marker = focus.Length >= 2 && number >= focus[0] && number <= focus[1] ? '>' : ' ';
-        return $"{marker}{number, 5}  {line.GetString()}";
+        return reader.Read(lines, margin: Margin);
+
+        CodeMargin Margin(int index)
+        {
+            var number = start + index;
+            var focused = focus.Length >= 2 && number >= focus[0] && number <= focus[1];
+            return new($"{(focused ? '>' : ' ')}{number, 5}  ", focused);
+        }
     }
 }

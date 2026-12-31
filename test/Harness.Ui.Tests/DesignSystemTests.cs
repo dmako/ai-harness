@@ -39,6 +39,12 @@ public sealed class DesignSystemTests
         "purple",
     ];
 
+    /// <summary>The colours of code, in Markdown (MarkdownCodeBlockBackground) and in a CodeView (the others).</summary>
+    private static readonly string[] CodeInks =
+    [
+        .. Enum.GetValues<TokenKind>().Select(CodePalette.Key).OfType<string>().Distinct(),
+    ];
+
     /// <summary>
     /// The text colours each fill carries in Styles/*.axaml. Critical text is drawn only on Surface and Page: the
     /// dark Critical on Surface2 is 4.38:1 (brand.css has the same value), so Surface2 carries only the inks.
@@ -56,11 +62,12 @@ public sealed class DesignSystemTests
             "Critical",
             "DangerInk",
             .. BlueprintColors.Select(b => "Bp." + b),
+            .. CodeInks,
         ],
-        ["Page"] = ["Ink", "Ink2", "Muted", "Accent", "Critical"],
+        ["Page"] = ["Ink", "Ink2", "Muted", "Accent", "Critical", .. CodeInks],
         ["Surface2"] = ["Ink", "Ink2", "Muted", "DangerInk", .. BlueprintColors.Select(b => "Bp." + b)],
         ["Chip"] = ["Ink", "Ink2"],
-        ["Inset"] = ["Ink", "Ink2", "Muted"],
+        ["Inset"] = ["Ink", "Ink2", "Muted", .. CodeInks],
         ["Selected"] = ["Ink", "Ink2", "Muted"],
         ["Well"] = ["Ink", "Ink2", "DangerInk"],
         ["AccentWash"] = ["Ink", "Ink2"],
@@ -76,11 +83,7 @@ public sealed class DesignSystemTests
         ["Gold"] = ["OnGold"],
         ["GoldHover"] = ["OnGold"],
         ["Critical"] = ["OnCritical"],
-        ["MarkdownCodeBlockBackground"] =
-        [
-            "MarkdownCodeBlockForeground",
-            .. Enum.GetValues<TokenKind>().Select(CodePalette.Key).OfType<string>(),
-        ],
+        ["MarkdownCodeBlockBackground"] = ["MarkdownCodeBlockForeground", .. CodeInks],
     };
 
     [Fact]

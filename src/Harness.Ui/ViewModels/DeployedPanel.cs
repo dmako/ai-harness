@@ -3,6 +3,7 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Harness.Ui.Api;
+using Harness.Ui.Highlighting;
 
 namespace Harness.Ui.ViewModels;
 
@@ -32,6 +33,9 @@ public sealed partial class DeployedPanel : ObservableObject
 
     private string[] _lines = [];
 
+    /// <summary>Goes on from one part to the next, so a block of text across the border keeps its colour.</summary>
+    private CodeTextReader _reader = new(null);
+
     public ObservableCollection<FactRow> Facts { get; } = [];
     public Capped<LinkedRow> Uses { get; } = new(8);
     public Capped<LinkedRow> UsedBy { get; } = new(8);
@@ -45,7 +49,7 @@ public sealed partial class DeployedPanel : ObservableObject
     public string FileHead => Plain ? "File" : "Template";
 
     /// <summary>The YAML in parts of <see cref="YamlLines"/> lines, as many as were asked for.</summary>
-    public ObservableCollection<string> Yaml { get; } = [];
+    public ObservableCollection<CodeText> Yaml { get; } = [];
 
     [ObservableProperty]
     public partial string Name { get; private set; } = "";
@@ -172,6 +176,7 @@ public sealed partial class DeployedPanel : ObservableObject
         YamlText = text?.Yaml;
         _lines = text is null ? [] : text.Yaml.ReplaceLineEndings("\n").TrimEnd('\n').Split('\n');
         YamlNote = text is { Cut: true } ? "It is longer than harness answers: the end is missing." : null;
+        _reader = new(CodeLanguages.Find("yaml"));
         Yaml.Clear();
         MoreYaml();
     }
@@ -179,18 +184,15 @@ public sealed partial class DeployedPanel : ObservableObject
     [RelayCommand]
     private void MoreYaml()
     {
-        var part = _lines.Skip(Yaml.Count * YamlLines).Take(YamlLines).Select(Clip).ToArray();
-        if (part.Length > 0)
+        if (HasMoreYaml)
         {
-            Yaml.Add(string.Join('\n', part));
+            Yaml.Add(_reader.Read(_lines.Skip(Yaml.Count * YamlLines).Take(YamlLines), YamlWidth));
         }
         foreach (var name in new[] { nameof(HasYaml), nameof(HasMoreYaml), nameof(MoreYamlLabel) })
         {
             OnPropertyChanged(name);
         }
     }
-
-    private static string Clip(string line) => line.Length > YamlWidth ? line[..YamlWidth] + "…" : line;
 
     private static IEnumerable<FactRow> FactsOf(DeployedResource one)
     {

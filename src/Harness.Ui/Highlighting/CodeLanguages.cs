@@ -5,8 +5,58 @@ internal static class CodeLanguages
 {
     private static readonly Dictionary<string, CodeLanguage> ByName = Create();
 
+    /// <summary>
+    /// The files whose names or extensions are not a language's name already: whole names, and extensions with their dot.
+    /// </summary>
+    private static readonly Dictionary<string, string> Files = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Dockerfile"] = "docker",
+        ["Containerfile"] = "docker",
+        ["Makefile"] = "make",
+        ["GNUmakefile"] = "make",
+        [".bash_profile"] = "sh",
+        [".bashrc"] = "sh",
+        [".profile"] = "sh",
+        [".zshrc"] = "sh",
+        ["Cargo.lock"] = "toml",
+        ["poetry.lock"] = "toml",
+        ["uv.lock"] = "toml",
+        [".clang-format"] = "yaml",
+        ["COMMIT_EDITMSG"] = "gitcommit",
+        [".arb"] = "json",
+        [".code-workspace"] = "json",
+        [".ipynb"] = "json",
+        [".slnf"] = "json",
+        [".webmanifest"] = "json",
+        [".config"] = "xml",
+        [".fsproj"] = "xml",
+        [".manifest"] = "xml",
+        [".nuspec"] = "xml",
+        [".plist"] = "xml",
+        [".sqlproj"] = "xml",
+        [".vbproj"] = "xml",
+        [".wxs"] = "xml",
+        [".xsl"] = "xml",
+        [".pyi"] = "python",
+        [".pyw"] = "python",
+    };
+
     /// <summary>The language called <paramref name="name"/> in any case; null when it is not highlighted.</summary>
     public static CodeLanguage? Find(string? name) => name is null ? null : ByName.GetValueOrDefault(name);
+
+    /// <summary>
+    /// The language of a file, by its name (Dockerfile) or its extension; null when it is not highlighted. A folder's
+    /// name has no meaning here: ask only for files.
+    /// </summary>
+    public static CodeLanguage? OfFile(string path)
+    {
+        var name = path[(path.LastIndexOfAny(['/', '\\']) + 1)..];
+        var extension = Path.GetExtension(name);
+        return Find(Files.GetValueOrDefault(name))
+            ?? Find(Files.GetValueOrDefault(extension) ?? extension.TrimStart('.'))
+            // Dockerfile.dev, Makefile.win
+            ?? Find(Files.GetValueOrDefault(name.Split('.')[0]));
+    }
 
     private static Dictionary<string, CodeLanguage> Create()
     {

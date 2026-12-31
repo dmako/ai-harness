@@ -20,6 +20,12 @@ internal enum TokenKind
 
     /// <summary>A line a diff takes away.</summary>
     Removed,
+
+    /// <summary>No code: the number before a line.</summary>
+    LineNumber,
+
+    /// <summary>No code: the number and the mark before a line that is meant.</summary>
+    FocusedLine,
 }
 
 /// <summary>A piece of a line of one kind.</summary>

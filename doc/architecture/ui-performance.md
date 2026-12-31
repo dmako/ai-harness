@@ -235,6 +235,25 @@ development machine, warm server:
 | A resource selected | – | 41–45 ms |
 | End, the last resource | – | 25–35 ms |
 
+### Coloured code outside Markdown (TASK-0333)
+
+Evidence, the YAML of a deployment and fix previews are drawn by `Controls/CodeView`, a `SelectableTextBlock` that keeps
+one plain string and gives its layout a text source with the colours. There is no inline, so no control, for each piece;
+pieces of one colour with only blanks between them are one run.
+
+Longest gap between two frames, AOT bundle, Chrome headless, 1280 × 1500, five runs each (dragging: two) on the
+development machine; "before" is the same text without colours (aadfa81):
+
+| Step | Before | After |
+| --- | ---: | ---: |
+| The first resource selected: its panel and 200 lines of YAML | 79–116 ms | 117–165 ms |
+| Another resource, 200 lines of YAML | 28–34 ms | 50–54 ms |
+| 200 more lines | 25–172 ms | 44–54 ms |
+| Evidence of 400 lines (the server answers at most 120 a place) | 105–135 ms | 138–172 ms |
+| Selecting by dragging over YAML | 45–51 ms | 59–68 ms |
+
+Scrolling is usually smooth in both, with now and then a single gap of 0.2 to 0.5 s in both; its cause was not looked for.
+
 ## The start, step by step (TASK-0297)
 
 The rule for both hosts: start fast, and load each item once it is available. The shell needs no list; the sidebar
