@@ -49,6 +49,7 @@ namespace Harness.Ui.Api;
 [JsonSerializable(typeof(BlueprintRemoval))]
 [JsonSerializable(typeof(BlueprintOrder))]
 [JsonSerializable(typeof(TaskMove))]
+[JsonSerializable(typeof(TaskDeferral))]
 [JsonSerializable(typeof(TaskApproval))]
 [JsonSerializable(typeof(BlueprintApproval))]
 [JsonSerializable(typeof(ArchApproval))]

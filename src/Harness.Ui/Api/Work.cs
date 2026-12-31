@@ -242,6 +242,12 @@ public sealed class TaskMove
     public required string Blueprint { get; init; }
 }
 
+/// <summary>POST tasks/{task}/defer: why it is set aside.</summary>
+public sealed class TaskDeferral
+{
+    public required string Reason { get; init; }
+}
+
 /// <summary>POST task-proposals/{id}/approve: the task as approved (restated or as proposed).</summary>
 public sealed class TaskApproval
 {

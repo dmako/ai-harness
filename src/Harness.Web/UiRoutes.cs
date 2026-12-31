@@ -29,6 +29,8 @@ public static class UiRoutes
         "/api/projects/{id}/tasks/{tid}/edit",
         "/api/projects/{id}/tasks/{tid}/blueprint",
         "/api/projects/{id}/tasks/{tid}/delete",
+        "/api/projects/{id}/tasks/{tid}/defer",
+        "/api/projects/{id}/tasks/{tid}/resume",
         "/api/projects/{id}/tasks/{tid}/agents",
         "/api/projects/{id}/agents/{key}/{action}",
         "/api/projects/{id}/memories",

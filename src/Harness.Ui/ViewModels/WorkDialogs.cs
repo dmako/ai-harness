@@ -231,7 +231,8 @@ public sealed record TaskPreview(string Status, string Priority, string Type)
 /// <summary>
 /// A task (app.js taskDetail, auditBlock, sessionsBlock): why it is blocked or deferred, its goal, criteria,
 /// completion and notes, the agent sessions that worked on it, its audit trail on request, and the facts beside;
-/// Edit (ready or backlog only), Move to another blueprint and Delete. Opened from Work › Tasks and the Board.
+/// Edit (ready or backlog only), Defer (ready, backlog or blocked) or Bring back (deferred), Move to another
+/// blueprint and Delete. Opened from Work › Tasks and the Board.
 /// </summary>
 public sealed partial class TaskDialog : DialogViewModel<bool>
 {
@@ -240,6 +241,7 @@ public sealed partial class TaskDialog : DialogViewModel<bool>
     private readonly string _taskId;
     private IReadOnlyList<BlueprintInfo> _blueprints = [];
     private IReadOnlyList<TaskSummary> _tasks = [];
+    private DialogAction? _aside;
 
     public TaskDialog(UiServices services, string projectId, string taskId, WorkPlan? plan = null)
     {
@@ -516,11 +518,10 @@ public sealed partial class TaskDialog : DialogViewModel<bool>
     private void Show(TaskSummary t)
     {
         Task = t;
-        if (t.BlockedReason is { Length: > 0 } reason)
-        {
-            CalloutBad = t.Status is not "deferred";
-            Callout = (CalloutBad ? "Blocked: " : "Deferred: ") + reason;
-        }
+        CalloutBad = t.Status is not "deferred";
+        var why = CalloutBad ? "Blocked: " : "Deferred: ";
+        Callout = t.BlockedReason is { Length: > 0 } reason ? why + reason : null;
+        OfferSettingAside(t);
         var passed = t.Acceptance.Count(c => c.Result is "pass" or "n/a");
         CriteriaHead = $"Acceptance criteria · {passed} of {t.Acceptance.Count} met";
         CriteriaCount = $"{passed} of {t.Acceptance.Count} met";
@@ -581,6 +582,71 @@ public sealed partial class TaskDialog : DialogViewModel<bool>
         EditCommand.NotifyCanExecuteChanged();
     }
 
+    /// <summary>The footer's Defer… or Bring back, only where the task's status allows it.</summary>
+    private void OfferSettingAside(TaskSummary t)
+    {
+        if (_aside is not null)
+        {
+            Actions.Remove(_aside);
+        }
+        _aside = null;
+        if (TaskStates.Deferrable(t))
+        {
+            _aside = new DialogAction("Defer…", "status-deferred", DeferCommand);
+        }
+        else if (t.Status is "deferred")
+        {
+            _aside = new DialogAction("Bring back", "refresh", BringBackCommand);
+        }
+        if (_aside is not null)
+        {
+            Actions.Add(_aside);
+        }
+    }
+
+    [RelayCommand]
+    private async Task DeferAsync()
+    {
+        if (Task is not { } task)
+        {
+            return;
+        }
+        Close(false);
+        await _services.Dialogs.ShowAsync(
+            new DeferTaskDialog(_services, _projectId, _taskId)
+            {
+                Title = $"Defer {_taskId}?",
+                Sub = task.Title,
+                AcceptLabel = "Defer task",
+            }
+        );
+    }
+
+    [RelayCommand]
+    private async Task BringBackAsync()
+    {
+        Error = null;
+        try
+        {
+            var status = await _services.Api.ResumeTaskAsync(_projectId, _taskId, CancellationToken.None);
+            _services.Toasts.Show(
+                status is "backlog"
+                    ? $"{_taskId} is back, in the backlog until its dependencies are done"
+                    : $"{_taskId} is back and ready"
+            );
+            Close(true);
+            _services.Live.Refresh(_projectId, LiveKinds.Tasks);
+        }
+        catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
+        {
+            Error = exception.Message;
+            // what it is now, so that only what its status allows stays offered
+            _services.Live.Refresh(_projectId, LiveKinds.Tasks);
+            _tasks = [];
+            await LoadAsync();
+        }
+    }
+
     private void ShowSessions(TaskSessions answer)
     {
         AgentSessions.SetSessions(answer);
@@ -631,6 +697,26 @@ public sealed partial class TaskDialog : DialogViewModel<bool>
 
     private async Task RefreshSessionsAsync() =>
         ShowSessions(await _services.Api.TaskSessionsAsync(_projectId, _taskId, CancellationToken.None));
+}
+
+/// <summary>
+/// Why a task is set aside; the server refuses one that is claimed or done by then, and the dialog stays open with its
+/// words.
+/// </summary>
+public sealed partial class DeferTaskDialog(UiServices services, string projectId, string taskId) : FormDialog<bool>
+{
+    [ObservableProperty]
+    public partial string Reason { get; set; } = "";
+
+    protected override string? Validate() => Reason.Trim().Length is 0 ? "A reason is required." : null;
+
+    protected override async Task<bool> SendAsync(CancellationToken token)
+    {
+        await services.Api.DeferTaskAsync(projectId, taskId, Reason.Trim(), token);
+        services.Toasts.Show($"{taskId} deferred");
+        services.Live.Refresh(projectId, LiveKinds.Tasks);
+        return true;
+    }
 }
 
 /// <summary>How the page names agents and what their sessions used (app.js usageLine, tokenCount, durationText).</summary>

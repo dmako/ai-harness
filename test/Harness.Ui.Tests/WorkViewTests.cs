@@ -498,7 +498,7 @@ public sealed class WorkViewTests
             dialog.HasScope.Should().BeTrue();
             dialog.HasValidation.Should().BeTrue();
             dialog.HasDone.Should().BeFalse();
-            dialog.Actions.Select(a => a.Label).Should().Equal("Delete…", "Edit…");
+            dialog.Actions.Select(a => a.Label).Should().Equal("Delete…", "Edit…", "Defer…");
             dialog.EditCommand.CanExecute(null).Should().BeTrue();
             dialog.Editable.Should().BeTrue();
             dialog.SessionsNote.Should().StartWith("None recorded.");

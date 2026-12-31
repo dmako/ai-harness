@@ -186,6 +186,15 @@ an approved proposal, or a task naming one no blueprint has yet), goes
 first, and the ordered ones move down by one; one you have not placed
 comes after the ordered ones.
 
+To set a task aside, open it and choose Defer…, then say why. You can defer
+a ready, backlog or blocked task, not one an agent has claimed: if an agent
+claimed it in the meantime, the dialog says so and nothing changes. Agents
+are not given a deferred task, and the Board leaves it out. To get it back,
+open it (Work › Tasks, the Deferred filter) and choose Bring back: it is
+ready, or in the backlog while its dependencies are not done. Both are in the
+task's audit trail under your name, as with `harness tasks defer` and
+`harness tasks ready`.
+
 To delete a task, use the bin at the end of its row: a dialog says what
 goes (the task, its criteria, its dependencies and its audit trail) before
 anything does. Deleting is refused while an agent holds the task or while
@@ -282,8 +291,7 @@ flight or next; and what needs a person, most urgent first. Then:
   and architecture work.
 - **Board:** the tasks as a read-only board, a card per task in a column
   per status: backlog, ready, claimed, in progress, review, done and blocked.
-  Deferred tasks are not on the Board: only `harness tasks defer` sets a task
-  aside, and Work › Tasks lists them. A card shows the task's type, id and
+  Deferred tasks are not on the Board; Work › Tasks lists them. A card shows the task's type, id and
   priority, its title, and its blueprint's title in the blueprint's colour.
   The task's id opens it as Work › Tasks does (with Edit and Delete where
   Work allows them).

@@ -22,6 +22,14 @@ public sealed partial class DialogLayer : UserControl
     {
         InitializeComponent();
         AddHandler(KeyDownEvent, Keys, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        // a refusal under a long body would be out of sight
+        Error.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == IsVisibleProperty && Error.IsVisible)
+            {
+                Dispatcher.UIThread.Post(Error.BringIntoView, DispatcherPriority.Loaded);
+            }
+        };
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)

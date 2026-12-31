@@ -240,6 +240,8 @@ internal sealed partial class UiReadService : IUiWriteApi
         return endpoint switch
         {
             "tasks/{tid}/delete" => DeleteTask(database, request, token),
+            "tasks/{tid}/defer" => DeferTask(database, request, human, token),
+            "tasks/{tid}/resume" => ResumeTask(database, request, human, token),
             "tasks/{tid}/blueprint" => UiJson.Node(
                 new JsonObjectMap
                 {
@@ -349,6 +351,39 @@ internal sealed partial class UiReadService : IUiWriteApi
         new TaskStore(database).DeleteTask(request.Route.Value("tid"), token);
         return UiJson.Node(new JsonObjectMap { ["deleted"] = request.Route.Value("tid") });
     }
+
+    // Deferring and bringing back are the store's own steps behind 'harness tasks defer' and 'ready', made by the same
+    // actor, so the status is checked in their transaction and the audit trail reads the same.
+    private static JsonNode? DeferTask(
+        HarnessDatabase database,
+        UiWriteRequest request,
+        string human,
+        CancellationToken token
+    ) =>
+        ChangedTask(
+            new TaskStore(database).Defer(
+                request.Route.Value("tid"),
+                new TaskActor(human, Privileged: true),
+                new UiWriteBody(request.Body, "reason").Text("reason"),
+                token
+            )
+        );
+
+    private static JsonNode? ResumeTask(
+        HarnessDatabase database,
+        UiWriteRequest request,
+        string human,
+        CancellationToken token
+    )
+    {
+        _ = new UiWriteBody(request.Body);
+        return ChangedTask(
+            new TaskStore(database).Resume(request.Route.Value("tid"), new TaskActor(human, Privileged: true), token)
+        );
+    }
+
+    private static JsonNode? ChangedTask(TaskRecord task) =>
+        UiJson.Node(new JsonObjectMap { ["task"] = TaskViews.Task(task) });
 
     private static JsonNode? CorrectMemory(
         MemoryStore store,

@@ -19,8 +19,8 @@ public sealed record BoardColumn<T>(string Status, IReadOnlyList<T> Items);
 
 /// <summary>
 /// The Board's columns and its choices: a column per status in the order work moves through them, blocked last.
-/// Deferred tasks are not on the Board for now: only 'harness tasks defer' sets a task aside, nothing in harness ui
-/// or MCP does.
+/// Deferred tasks are not on the Board for now: a person sets a task aside ('harness tasks defer' or the task's
+/// dialog in harness ui), and Work › Tasks lists them.
 /// </summary>
 public static class TaskBoard
 {

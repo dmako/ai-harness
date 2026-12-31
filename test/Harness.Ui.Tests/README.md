@@ -32,6 +32,7 @@ drawing: no window and no browser. Each test opens a view against `FixtureApi`, 
 | Slow an endpoint | `Delays[...]` |
 | Keep an endpoint waiting while the test looks at the page | `Gates[...]`, a task the test ends |
 | Fail an endpoint | `Failures[...]` |
+| Refuse an endpoint with a message | `Refusals[...]` |
 | Time an endpoint out | `Timeouts.Add(...)` |
 | Keep answers back until the test says so | `Hold` |
 | Send live events | `Change(json)` / `Agent(json)` on `/api/events` |

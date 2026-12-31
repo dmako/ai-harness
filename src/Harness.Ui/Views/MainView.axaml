@@ -424,6 +424,15 @@
     <DataTemplate DataType="vm:TaskDialog">
       <views:TaskDialogView />
     </DataTemplate>
+    <DataTemplate DataType="vm:DeferTaskDialog">
+      <StackPanel Classes="field">
+        <TextBlock Classes="label" Text="Why it is set aside" />
+        <TextBox Name="ReasonField" Text="{Binding Reason}" TextWrapping="Wrap"
+                 AutomationProperties.Name="Why it is set aside" />
+        <TextBlock Classes="hint" Text="Agents are not given a deferred task. Bring it back from its dialog."
+                   TextWrapping="Wrap" />
+      </StackPanel>
+    </DataTemplate>
     <DataTemplate DataType="vm:TaskFormDialog">
       <views:TaskFormView />
     </DataTemplate>

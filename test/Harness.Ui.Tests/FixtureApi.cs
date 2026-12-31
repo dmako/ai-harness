@@ -30,6 +30,9 @@ internal sealed class FixtureApi : HttpMessageHandler
     /// <summary>Endpoints answered with this status and {"error": …} instead, by concrete path or template.</summary>
     public Dictionary<string, HttpStatusCode> Failures { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>Endpoints refused with 400 {"error": the message}, by concrete path or template.</summary>
+    public Dictionary<string, string> Refusals { get; } = new(StringComparer.Ordinal);
+
     /// <summary>Endpoints that never answer: they fail at once as HttpClient fails at its Timeout.</summary>
     public HashSet<string> Timeouts { get; } = new(StringComparer.Ordinal);
 
@@ -103,6 +106,16 @@ internal sealed class FixtureApi : HttpMessageHandler
             return new HttpResponseMessage(status)
             {
                 Content = new StringContent($"{{\"error\":\"fixture failure {(int)status}\"}}", Encoding.UTF8),
+            };
+        }
+        if (Entry(Refusals, path) is { } refusal)
+        {
+            return new HttpResponseMessage(HttpStatusCode.BadRequest)
+            {
+                Content = new StringContent(
+                    $"{{\"error\":\"{System.Text.Json.JsonEncodedText.Encode(refusal)}\"}}",
+                    Encoding.UTF8
+                ),
             };
         }
         if (request.Method == HttpMethod.Post)

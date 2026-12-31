@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.VisualTree;
 using AwesomeAssertions;
+using CommunityToolkit.Mvvm.Input;
 using Harness.Ui.ViewModels;
 using Harness.Ui.Views;
 using Xunit;
@@ -195,6 +196,46 @@ public sealed class WorkspaceTasksViewTests
             tasks.StatusChips.Single(c => c.Key == "done").On = false;
             tasks.Rows.Should().BeEmpty();
             tasks.Empty.Should().Be("No task matches these filters.");
+        });
+
+    [Theory]
+    [InlineData("tasks")]
+    [InlineData("board")]
+    public Task ATaskIsDeferredFromTheWorkspaceInItsOwnProjectAndThePageFollows(string view) =>
+        Ui.RunAsync(async () =>
+        {
+            const string Own = "/api/projects/prj_api/tasks";
+            var fixture = Api();
+            fixture.Answers[Own] = """
+                {"tasks":[{"id":"TASK-0001","title":"Shared id in the api","status":"ready","priority":"high","type":"feature"}]}
+                """;
+            fixture.Answers["/api/projects/prj_api/blueprints"] = """{"blueprints":[]}""";
+            fixture.Reply = (_, _) => "{}";
+            var (_, _, model) = await OpenAsync(view, fixture);
+            var page = ((WorkspacePage)model.Page!).Body!;
+            await Ui.UntilAsync(() => ((SectionViewModel)page).HasContent);
+            if (page is BoardViewModel board)
+            {
+                _ = board.OpenTaskCommand.ExecuteAsync("prj_api\u0001TASK-0001");
+            }
+            else
+            {
+                var tasks = (WorkspaceTasksViewModel)page;
+                _ = tasks.OpenTaskCommand.ExecuteAsync(tasks.Rows[0]);
+            }
+            await Ui.UntilAsync(() => model.Services.Dialogs.Current is TaskDialog);
+            var dialog = (TaskDialog)model.Services.Dialogs.Current!;
+            await dialog.Loaded;
+            _ = ((IAsyncRelayCommand)dialog.Actions.Single(a => a.Label == "Defer…").Command).ExecuteAsync(null);
+            await Ui.UntilAsync(() => model.Services.Dialogs.Current is DeferTaskDialog);
+            var form = (DeferTaskDialog)model.Services.Dialogs.Current!;
+            var gets = fixture.Gets.Count(g => g == $"{Root}/{view}");
+            form.Reason = "later";
+
+            await form.AcceptCommand.ExecuteAsync(null);
+
+            fixture.Posts.Should().ContainSingle().Which.Path.Should().Be(Own + "/TASK-0001/defer");
+            await Ui.UntilAsync(() => fixture.Gets.Count(g => g == $"{Root}/{view}") == gets + 1);
         });
 
     [Fact]
