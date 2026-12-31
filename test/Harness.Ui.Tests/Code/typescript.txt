@@ -1,0 +1,16 @@
+«w import» «w type» { Item } «w from» «s "./item"»;
+«c /** Docs»
+«c  * of it */»
+«w export» «w interface» Store<T «w extends» «w object» = {}> {
+  «w readonly» name?: «w string»;
+  items: Array<T>;
+}
+«w type» Id = «s `id-»${«w number»}«s `» | «w null»;
+«w declare» «w const» «w enum» Kind { A = «n 1», B }
+«w export» «w abstract» «w class» Base<T> «w implements» Store<T> {
+  «w private» «w readonly» map = «w new» Map<«w string», «w number»>();
+  «w protected» «w get» size(): «w number» { «w return» «w this».map.size / «n 2»; }
+  constructor(«w public» name: «w string») { «w super»(); }
+}
+«w const» x = value «w as» «w unknown» «w satisfies» Item; «c // done»
+«w const» Title = ({ text }: Props) => <h1 title={«s `t »${text}«s `»}>{text}</h1>;

@@ -113,6 +113,8 @@
       <StaticResource x:Key="CodeNumber" ResourceKey="GoodInk" />
       <StaticResource x:Key="CodeKeyword" ResourceKey="CConvention" />
       <StaticResource x:Key="CodeKey" ResourceKey="Accent" />
+      <StaticResource x:Key="CodeAdded" ResourceKey="GoodInk" />
+      <StaticResource x:Key="CodeRemoved" ResourceKey="CWarning" />
       <!-- a picker option's own colour (style.css .segpick, its oc variable): Wash = 20 % of it over Surface (the chosen fill),
            Hover = 60 % of it over Border (the hovered outline) -->
       <SolidColorBrush x:Key="Opt.Accent.Wash" Color="#cce1e2" />
@@ -285,6 +287,8 @@
       <StaticResource x:Key="CodeNumber" ResourceKey="GoodInk" />
       <StaticResource x:Key="CodeKeyword" ResourceKey="CConvention" />
       <StaticResource x:Key="CodeKey" ResourceKey="Accent" />
+      <StaticResource x:Key="CodeAdded" ResourceKey="GoodInk" />
+      <StaticResource x:Key="CodeRemoved" ResourceKey="CWarning" />
       <SolidColorBrush x:Key="Opt.Accent.Wash" Color="#263a39" />
       <SolidColorBrush x:Key="Opt.Accent.Hover" Color="#43807d" />
       <SolidColorBrush x:Key="Opt.Critical.Wash" Color="#432a28" />

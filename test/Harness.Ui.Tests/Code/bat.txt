@@ -1,0 +1,20 @@
+@«w echo» «w off»
+«c REM build it»
+«c :: a second comment»
+«w setlocal» EnableDelayedExpansion
+«w set» «s "OUT=»«k %~dp0out»«s "»
+«w set» «k /a» «k COUNT»=«n 1»
+«w if» «w not» «w exist» «s "»«k %OUT%»«s "» «w mkdir» «s "»«k %OUT%»«s "»
+«w for» «k %%f» «w in» (*.txt) «w do» (
+  «w set» «k /a» COUNT+=«n 1»
+  «w echo» found «k %%~nxf» as number «k !COUNT!» for you & «w echo» done
+)
+«w if» «k %errorlevel%» «w neq» «n 0» «w goto» :fail
+«w echo» 100%% sure ^& done
+«w call» build.cmd «k /q» «k %1» «k %*» ^
+  «s "--name=»«k !NAME!»«s "»
+«w exit» «k /b» «n 0»
+«w echo» one two ^
+  three for you
+«k :fail»
+«w exit» «k /b» «n 1»

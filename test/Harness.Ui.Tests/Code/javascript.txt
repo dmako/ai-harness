@@ -1,0 +1,21 @@
+«c #!/usr/bin/env node»
+«w import» fs «w from» «s "node:fs"»; «c // comment»
+«c /* a block»
+«c    comment */»
+«w export» «w default» «w class» Store «w extends» Base {
+  «w async» load(path = «s './a.json'») {
+    «w const» text = «w await» fs.promises.readFile(path, «s `utf8`»);
+    «w const» html = «s `<p>»
+«s   »${«w this».items.map(i => «s `<b>»${i.name}«s </b>`»).join(«s ""»)}«s  \` costs $5 {no hole}»
+«s </p>»${ { a: «n 1» }.a }«s `»;
+    «w const» re = «s /ab+c\/[/"']d/gi», half = «w this».total / «n 2» / count;
+    «w if» («s /^\d+$/».test(text)) «w return» text.replace(«s />/g», «s "&gt;"»);
+    «w return» { «w default»: «n 0x1F», delete: [...«w new» Set([«n 1_000n», «n 1.5e-3»])] };
+  }
+}
+«w switch» (kind) { «w default»: «w break»; }
+«w const» view = (
+  <div className=«s "box"» {...props} />
+  <p>Don't stop {name} at http://x</p>
+);
+«w let» done = «w true»;

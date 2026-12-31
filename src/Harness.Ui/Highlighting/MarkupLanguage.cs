@@ -6,12 +6,14 @@ internal sealed class MarkupLanguage : CodeLanguage
     private static readonly Delimited Comment = new("<!--", "-->", TokenKind.Comment);
     private static readonly Delimited Characters = new("<![CDATA[", "]]>", TokenKind.String);
     private static readonly Delimited Declaration = new("<!", ">", TokenKind.Keyword);
-    private static readonly Tag Tags = new();
-    private static readonly RawText Raw = new();
-    private readonly string[] _rawElements;
+    private static readonly Tag Tags = new(null);
+    private readonly (string End, Tag Tag)[] _rawElements;
 
-    /// <param name="rawElements">The elements whose text goes on to their closing tag, whatever is in it.</param>
-    public MarkupLanguage(params string[] rawElements) => _rawElements = rawElements;
+    /// <param name="rawElements">
+    /// The elements whose text goes on to their closing tag, whatever is in it, and the language it is in.
+    /// </param>
+    public MarkupLanguage(params (string Name, CodeLanguage Code)[] rawElements) =>
+        _rawElements = [.. rawElements.Select(element => ("</" + element.Name, new Tag(new RawText(element.Code))))];
 
     public override CodeState? Read(ref CodeLine line, CodeState? state)
     {
@@ -40,29 +42,29 @@ internal sealed class MarkupLanguage : CodeLanguage
         }
         line.Take(name);
         var length = line.Count(IsName);
-        var end = name == 1 ? RawEnd(line.Rest[..length]) : "";
+        var (end, context) = name == 1 ? Element(line.Rest[..length]) : ("", Tags);
         line.Take(length, TokenKind.Key);
-        CodeState.TryPush(ref state, Tags, end);
+        CodeState.TryPush(ref state, context, end);
         return state;
     }
 
     private static bool IsName(char c) =>
         !char.IsWhiteSpace(c) && c is not ('=' or '/' or '>' or '<' or '"' or '\'' or '?');
 
-    private string RawEnd(ReadOnlySpan<char> name)
+    private (string End, Tag Tag) Element(ReadOnlySpan<char> name)
     {
         foreach (var element in _rawElements)
         {
-            if (name.Equals(element, StringComparison.OrdinalIgnoreCase))
+            if (name.Equals(element.End.AsSpan(2), StringComparison.OrdinalIgnoreCase))
             {
-                return "</" + element;
+                return element;
             }
         }
-        return "";
+        return ("", Tags);
     }
 
     /// <summary>A tag after its name; the state's end is what ends the element's text when it is raw.</summary>
-    private sealed class Tag : CodeContext
+    private sealed class Tag(RawText? raw) : CodeContext
     {
         private static readonly Delimited Double = new("\"", "\"", TokenKind.String);
         private static readonly Delimited Single = new("'", "'", TokenKind.String);
@@ -75,9 +77,9 @@ internal sealed class MarkupLanguage : CodeLanguage
                     line.Take(1);
                     var end = state!.End;
                     state = state.Outer;
-                    if (end.Length > 0)
+                    if (raw is not null)
                     {
-                        CodeState.TryPush(ref state, Raw, end);
+                        CodeState.TryPush(ref state, raw, end);
                     }
                     return state;
                 // the tag was never closed
@@ -97,14 +99,14 @@ internal sealed class MarkupLanguage : CodeLanguage
         }
     }
 
-    /// <summary>The text of a script or a style, up to its closing tag.</summary>
-    private sealed class RawText : CodeContext
+    /// <summary>The text of a script or a style, up to its closing tag, which ends it wherever it stands.</summary>
+    private sealed class RawText(CodeLanguage code) : CodeContext
     {
         public override CodeState? Read(ref CodeLine line, CodeState? state)
         {
             var end = line.Rest.IndexOf(state!.End, StringComparison.OrdinalIgnoreCase);
-            line.Take(end < 0 ? line.Rest.Length : end);
-            return end < 0 ? state : state.Outer;
+            var inner = code.ReadPart(ref line, end < 0 ? line.Rest.Length : end, state.Inner);
+            return end < 0 ? state.With(inner) : state.Outer;
         }
     }
 }

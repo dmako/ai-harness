@@ -28,7 +28,12 @@ internal sealed record CodeState
 
     public CodeState? Outer { get; }
 
+    /// <summary>The state of another language's code inside the construct: a script of HTML, the shell of RUN.</summary>
+    public CodeState? Inner { get; private init; }
+
     private int Depth { get; }
+
+    public CodeState With(CodeState? inner) => this with { Inner = inner };
 
     /// <summary>Enters a construct; false, leaving the state alone, when it would be too deep.</summary>
     public static bool TryPush(ref CodeState? state, CodeContext context, string end = "", int size = 0)

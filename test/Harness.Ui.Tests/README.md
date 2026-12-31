@@ -50,7 +50,7 @@ and copy what a test needs into `Fixtures/`.
 ## Code samples
 
 `Code/` holds one sample per highlighted language, named as a code block names it, with marks around its coloured
-pieces: `«c comment»`, `«s string»`, `«n number»`, `«w keyword»`, `«k key»`. `CodeLanguageTests` compares the marks and
+pieces: `«c comment»`, `«s string»`, `«n number»`, `«w keyword»`, `«k key»`, `«a added»`, `«r removed»`. `CodeLanguageTests` compares the marks and
 also reads every beginning and end of the sample and damaged copies of it. For a new language write the plain code, run
 the class with `HARNESS_WRITE_CODE_SAMPLES` set to the folder, and review the marks it wrote.
 

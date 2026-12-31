@@ -1,0 +1,26 @@
+«c #!/usr/bin/env python3»
+«s """Docs»
+«s of the module."""»
+«w import» re
+«w from» dataclasses «w import» dataclass
+
+«k @dataclass»(frozen=«w True»)
+«w class» Store:
+    name: str = «s 'it''s'»  «c # comment»
+
+    «w async» «w def» load(self, path=«s r"C:\temp\"x"»):
+        data = «s b"bytes"» + «s rb'\d+'» + «s '''»
+«s many "lines" # no comment»
+«s '''»
+        print(«s f"»{self.name!r:«s >10»}«s  {{plain}} »{len(data):«s .2f»}«s  »{d[«s 'k'»]}«s "»)
+        sql = «s f"""»
+«s select »{«s ', '».join(«s f'»{c}«s '» «w for» c «w in» cols)}
+«s from »{table[«n 1»:«n 2»]}
+«s """»
+        «w match» command:
+            «w case» «s "go"» «w if» x >= «n 0x1F»:
+                «w return» «w None»
+            «w case» _:
+                «w pass»
+        match = re.match(x, «n 1_000.5e-3»)
+        «w return» «w lambda»: («w yield» «w not» «w True»)

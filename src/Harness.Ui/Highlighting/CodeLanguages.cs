@@ -19,9 +19,12 @@ internal static class CodeLanguages
             }
         }
 
+        var javascript = new JavaScriptLanguage();
+        var css = new CssLanguage();
+        var shell = new ShellLanguage();
         Add(new CSharpLanguage(), "csharp", "cs", "c#", "csx");
         Add(new JsonLanguage(), "json", "jsonc", "json5", "jsonl");
-        Add(new MarkupLanguage("script", "style"), "html", "htm", "xhtml");
+        Add(new MarkupLanguage(("script", javascript), ("style", css)), "html", "htm", "xhtml");
         Add(
             new MarkupLanguage(),
             "xml",
@@ -37,9 +40,25 @@ internal static class CodeLanguages
             "xslt"
         );
         Add(new PowerShellLanguage(), "powershell", "ps1", "psd1", "psm1", "pwsh");
-        Add(new ShellLanguage(), "shellscript", "bash", "ksh", "sh", "shell", "zsh");
+        Add(shell, "shellscript", "bash", "ksh", "sh", "shell", "zsh");
         Add(new TomlLanguage(), "toml");
         Add(new YamlLanguage(), "yaml", "yml");
+        Add(new BatLanguage(), "bat", "batch", "cmd", "dosbatch");
+        Add(css, "css");
+        Add(new CssLanguage(scss: true), "scss");
+        Add(new DartLanguage(), "dart");
+        Add(new DiffLanguage(), "diff", "patch");
+        Add(new DockerLanguage(shell), "docker", "containerfile", "dockerfile");
+        Add(new GitLanguage(), "git");
+        Add(new GitLanguage(rebase: false), "gitcommit", "commit", "git-commit");
+        Add(new GitLanguage(rebase: true), "git-rebase", "git-rebase-todo", "gitrebase");
+        Add(new GoLanguage(), "go", "golang");
+        Add(javascript, "javascript", "cjs", "js", "jsx", "mjs");
+        Add(new JavaScriptLanguage(typed: true), "typescript", "cts", "mts", "ts", "tsx");
+        Add(new MakeLanguage(), "make", "makefile", "mk");
+        Add(new PythonLanguage(), "python", "py", "python3");
+        Add(new RustLanguage(), "rust", "rs");
+        Add(new SqlLanguage(), "sql", "mysql", "plsql", "postgres", "postgresql", "tsql");
         return languages;
     }
 }

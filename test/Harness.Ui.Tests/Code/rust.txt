@@ -1,0 +1,24 @@
+«c //! A crate.»
+«w use» std::collections::HashMap;
+«c /* outer /* nested»
+«c    */ still a comment */»
+#[derive(Debug)]
+«w pub» «w struct» Store<«k 'a»> {
+    name: &«k 'a» «w str»,
+}
+«w impl»<«k 'a»> Store<«k 'a»> {
+    «w pub» «w fn» load(&«w mut» «w self») -> Option<«w u32»> {
+        «w let» c = «s 'x'»;
+        «w let» e = [«s '\''», «s '\u{1F600}'», «s b'a'»];
+        «w let» s = «s "a \"string\"»
+«s over lines"»;
+        «w let» r = «s r"C:\temp\"»;
+        «w let» h = «s r##"quoted "# inside»
+«s and "more" // no comment»
+«s "##» ;
+        «w let» b = («s br#"raw"#», «s b"bytes"», r#type);
+        «k 'outer»: «w loop» { «w break» «k 'outer»; }
+        «w for» i «w in» «n 0»..«n 10» { println!(«s "{i:?} {}"», «n 1_000u32»); }
+        «w self».name.len().checked_add(«n 0xFF»)
+    }
+}

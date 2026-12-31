@@ -57,6 +57,8 @@ highlighter.
   line ended inside of (at most 32), so a text can be continued from it later.
 - A language is mostly data: keywords, line comments, and `Delimited` strings and block comments. What data cannot say
   (heredocs, raw strings, block scalars) is read in `ReadOwn` or by a `CodeContext` of its own.
+- Code of another language (HTML's `script` and `style`, a Dockerfile's `RUN`) is read with `ReadPart`, and its state
+  is kept in `CodeState.Inner`.
 - To add a language, define it, name it in `CodeLanguages` and add its marked sample to `test/Harness.Ui.Tests/Code`.
 - The colours are the `Code…` resources in `Styles/Tokens.axaml`.
 

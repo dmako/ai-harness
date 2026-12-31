@@ -10,11 +10,15 @@ internal ref struct CodeLine
 
     private readonly ReadOnlySpan<char> _text;
     private readonly List<CodeSpan> _spans;
+
+    /// <summary>Where the text starts in the whole line, when it is a part of one.</summary>
+    private readonly int _offset;
     private List<(CodeContext Context, string End, int Size)>? _deferred;
     private CodeSpan _keyword;
 
-    public CodeLine(ReadOnlySpan<char> text, List<CodeSpan> spans)
+    public CodeLine(ReadOnlySpan<char> text, List<CodeSpan> spans, int offset = 0)
     {
+        _offset = offset;
         _text = text;
         _spans = spans;
         Indent = text.Length - text.TrimStart().Length;
@@ -96,7 +100,7 @@ internal ref struct CodeLine
         }
         else
         {
-            _spans.Add(new CodeSpan(Position, length, kind));
+            _spans.Add(new CodeSpan(_offset + Position, length, kind));
         }
         if (kind is TokenKind.Keyword)
         {
@@ -104,6 +108,12 @@ internal ref struct CodeLine
         }
         Position += length;
     }
+
+    /// <summary>The next <paramref name="length"/> characters as a line of their own, for another language.</summary>
+    public readonly CodeLine Part(int length) => new(Rest[..length], _spans, _offset + Position);
+
+    /// <summary>Goes past a part that was read on its own.</summary>
+    public void Skip(int length) => Position += length;
 
     public void TakeRest(TokenKind kind) => Take(_text.Length - Position, kind);
 

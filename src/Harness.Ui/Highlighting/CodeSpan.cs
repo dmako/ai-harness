@@ -14,6 +14,12 @@ internal enum TokenKind
 
     /// <summary>Keys, tags, variables and command options.</summary>
     Key,
+
+    /// <summary>A line a diff adds.</summary>
+    Added,
+
+    /// <summary>A line a diff takes away.</summary>
+    Removed,
 }
 
 /// <summary>A piece of a line of one kind.</summary>

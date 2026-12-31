@@ -199,6 +199,24 @@ harness ui renders them in the task's dialog, on the blueprint's card and
 in the Inbox, and shows a one-line plain excerpt above a blueprint's tasks.
 Agents are told they may use it.
 
+A fenced code block is coloured, there as in the documentation and in
+knowledge entries, when its fence names one of these languages (in any case;
+some other names in brackets):
+
+- Bat (`cmd`, `batch`), Make (`makefile`), PowerShell (`ps1`, `pwsh`) and
+  Shell (`sh`, `bash`, `zsh`)
+- C# (`cs`), Dart, Go (`golang`), Python (`py`) and Rust (`rs`)
+- Javascript (`js`, `jsx`) and Typescript (`ts`, `tsx`)
+- HTML, with its `script` and `style`, CSS, SCSS and XML (`axaml`, `csproj`
+  and the like)
+- JSON, TOML, YAML (`yml`) and SQL (`tsql`, `postgresql`, `mysql`)
+- Docker (`dockerfile`), Diff (`patch`) and Git: a commit message
+  (`gitcommit`) or the list of an interactive rebase (`git-rebase`); a `git`
+  block is read as a rebase list when its first line that is no comment picks
+  a commit, such as `pick 1a2b3c4`, and as a commit message otherwise
+
+Any other block stays plain, as does a line of more than 2000 characters.
+
 Blueprints are kept in harness ui too: Work › Blueprints › New blueprint
 starts with the next free id (M17 after M16, or BP-001); the pencil on a
 blueprint's card changes its name, goal, exit criteria, notes and colour,

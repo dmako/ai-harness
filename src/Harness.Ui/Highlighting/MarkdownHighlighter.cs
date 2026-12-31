@@ -108,6 +108,8 @@ internal sealed class CodePalette
             TokenKind.Number => "CodeNumber",
             TokenKind.Keyword => "CodeKeyword",
             TokenKind.Key => "CodeKey",
+            TokenKind.Added => "CodeAdded",
+            TokenKind.Removed => "CodeRemoved",
             _ => null,
         };
 

@@ -1,0 +1,19 @@
+«c // comment»
+«w import» «s 'dart:async'»;
+«c /// Docs»
+«c /* outer /* nested */»
+«c    still a comment */»
+«w class» Store<T> «w extends» Base {
+  «w final» String name = «s "a »«k $b»«s  and »${c[«s 'd'»] + «s '»${e}«s '»}«s  \$no"»;
+  «w var» raw = «s r'C:\dir\$x'», n = «n 0x1F»;
+  «w var» text = «s '''»
+«s many "lines" of »«k $name»
+«s   »${items.map((i) { «w return» i; })}
+«s '''»;
+  «w var» more = «s """»
+«s it's»
+«s """»;
+  Future<«w void»> load() «w async» {
+    «w await» «w for» («w final» x «w in» stream) { «w if» (x == «w null») «w return»; }
+  }
+}

@@ -263,3 +263,56 @@ internal sealed class YamlLanguage : CodeLanguage
         }
     }
 }
+
+/// <summary>The keywords of the common dialects; a backslash in a string is an ordinary character, as in the standard.</summary>
+internal sealed class SqlLanguage : CodeLanguage
+{
+    private static readonly Delimited Bracketed = new("[", "]", TokenKind.Key) { Doubled = true, EndsWithLine = true };
+
+    public SqlLanguage()
+        : base(
+            """
+            add after all alter analyze and any apply array as asc autoincrement auto_increment before begin between
+            bigint binary bit blob boolean break by cascade case cast char check clob close collate column commit
+            conflict constraint continue create cross cube current current_date current_time current_timestamp cursor
+            database date datetime decimal declare default deferrable delete desc describe distinct do double drop each
+            else elsif end escape except exec execute exists explain false fetch filter first float for foreign from
+            full function go grant group grouping having identity if ignore ilike immutable in index inner inout insert
+            instead int integer intersect interval into is isnull join json jsonb key language last lateral leading left
+            like limit lock loop materialized merge natural nchar next no not notnull null nulls numeric nvarchar of
+            offset on only open or order out outer over partition pivot plpgsql pragma precision primary print
+            procedure raise range real recursive references rename replace restrict return returning returns revoke
+            right rollback rollup row rows savepoint schema select sequence serial set show smallint table temp
+            temporary text then time timestamp tinyint to top trailing transaction trigger true truncate type union
+            unique unpivot update upsert use using uuid vacuum values varbinary varchar view virtual when where while
+            window with without xml
+            """,
+            ignoreCase: true
+        )
+    {
+        LineComments = ["--"];
+        Blocks =
+        [
+            new("/*", "*/", TokenKind.Comment),
+            new("'", "'", TokenKind.String) { Doubled = true },
+            new("\"", "\"", TokenKind.Key) { Doubled = true, EndsWithLine = true },
+            new("`", "`", TokenKind.Key) { Doubled = true, EndsWithLine = true },
+        ];
+    }
+
+    protected override bool ReadOwn(ref CodeLine line, ref CodeState? state)
+    {
+        switch (line.Current)
+        {
+            // a[1] and ARRAY[…] are no quoted names
+            case '[' when char.IsLetter(line.Peek(1)) && !IsWord(line.Peek(-1)) && line.Peek(-1) is not (']' or ')'):
+                state = Bracketed.Open(ref line, state);
+                return true;
+            case '@':
+                line.Take(1 + line.Count(c => IsWord(c) || c is '@', 1), TokenKind.Key);
+                return true;
+            default:
+                return false;
+        }
+    }
+}

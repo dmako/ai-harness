@@ -34,6 +34,8 @@ internal sealed class Delimited(string open, string close, TokenKind kind) : Cod
 
     private CodeState? Read(ref CodeLine line, CodeState state, int from)
     {
+        // a string whose closing mark differs from one to the next is entered with it
+        var closing = state.End.Length > 0 ? state.End : close;
         var rest = line.Rest;
         var i = from;
         while (i < rest.Length)
@@ -43,15 +45,15 @@ internal sealed class Delimited(string open, string close, TokenKind kind) : Cod
             {
                 i += 2;
             }
-            else if (c == close[0] && rest[i..].StartsWith(close, StringComparison.Ordinal))
+            else if (c == closing[0] && rest[i..].StartsWith(closing, StringComparison.Ordinal))
             {
-                i += close.Length;
-                if (!Doubled || !rest[i..].StartsWith(close, StringComparison.Ordinal))
+                i += closing.Length;
+                if (!Doubled || !rest[i..].StartsWith(closing, StringComparison.Ordinal))
                 {
                     line.Take(i, kind);
                     return state.Outer;
                 }
-                i += close.Length;
+                i += closing.Length;
             }
             else if (HoleMark != 0 && c == HoleMark)
             {
@@ -110,5 +112,39 @@ internal sealed class Nested(CodeLanguage language, string brackets) : CodeConte
         );
         line.Take(1);
         return true;
+    }
+}
+
+/// <summary>A block comment that may hold further ones, as Rust's and Dart's do.</summary>
+internal sealed class NestingComment : CodeContext
+{
+    public static readonly NestingComment Instance = new();
+
+    /// <summary>Enters the comment that starts at the position.</summary>
+    public CodeState? Open(ref CodeLine line, CodeState? state)
+    {
+        CodeState.TryPush(ref state, this);
+        line.Take(2, TokenKind.Comment);
+        return state;
+    }
+
+    public override CodeState? Read(ref CodeLine line, CodeState? state)
+    {
+        var rest = line.Rest;
+        for (var i = 0; i + 1 < rest.Length; i++)
+        {
+            if (rest[i] is '*' && rest[i + 1] is '/')
+            {
+                line.Take(i + 2, TokenKind.Comment);
+                return state!.Outer;
+            }
+            if (rest[i] is '/' && rest[i + 1] is '*')
+            {
+                line.Take(i, TokenKind.Comment);
+                return Open(ref line, state);
+            }
+        }
+        line.TakeRest(TokenKind.Comment);
+        return state;
     }
 }

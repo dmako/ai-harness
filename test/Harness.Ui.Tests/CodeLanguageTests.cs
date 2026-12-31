@@ -7,12 +7,12 @@ namespace Harness.Ui.Tests;
 
 /// <summary>
 /// The highlighter's languages (TASK-0329). Each has a sample in Code/, written with marks around its coloured pieces:
-/// <c>«c comment»</c>, <c>«s string»</c>, <c>«n number»</c>, <c>«w keyword»</c> and <c>«k key»</c>. A new language is
-/// tested by adding its sample.
+/// <c>«c comment»</c>, <c>«s string»</c>, <c>«n number»</c>, <c>«w keyword»</c>, <c>«k key»</c>, <c>«a added»</c> and <c>«r removed»</c>. A new
+/// language is tested by adding its sample.
 /// </summary>
 public sealed class CodeLanguageTests
 {
-    private const string Marks = " csnwk";
+    private const string Marks = " csnwkar";
 
     private static string SampleFolder => Path.Combine(AppContext.BaseDirectory, "Code");
 
@@ -114,6 +114,28 @@ public sealed class CodeLanguageTests
             "/*",
             "in\"\" ",
             "for a in ",
+            "/",
+            "=/",
+            "(/[",
+            "`",
+            "`${",
+            "r#\"",
+            "f\"{",
+            "{a:",
+            ";a:",
+            "#{",
+            "a/*",
+            "%",
+            "!",
+            "%%",
+            "set a=",
+            "echo ",
+            "$(a",
+            "@@ -1 ",
+            "pick ",
+            "</script>",
+            "<script>/",
+            "RUN <<a ",
         ];
         foreach (var piece in pieces)
         {
@@ -162,6 +184,18 @@ public sealed class CodeLanguageTests
     [InlineData("toml", "TOML")]
     [InlineData("xml", "XML", "csproj")]
     [InlineData("html", "HTML", "htm")]
+    [InlineData("bat", "cmd", "CMD", "batch")]
+    [InlineData("docker", "dockerfile", "Dockerfile")]
+    [InlineData("go", "golang")]
+    [InlineData("javascript", "js", "jsx", "JS")]
+    [InlineData("typescript", "ts", "tsx")]
+    [InlineData("make", "makefile", "Makefile")]
+    [InlineData("python", "py")]
+    [InlineData("rust", "rs")]
+    [InlineData("diff", "patch")]
+    [InlineData("git-rebase", "gitrebase", "git-rebase-todo")]
+    [InlineData("gitcommit", "git-commit", "commit")]
+    [InlineData("sql", "SQL", "postgresql", "tsql")]
     public void ALanguageIsFoundByItsOtherNamesInAnyCase(string name, params string[] others)
     {
         CodeLanguages.Find(name).Should().NotBeNull();
@@ -198,6 +232,46 @@ public sealed class CodeLanguageTests
     [InlineData("xml", "<a b=\"1\n2\"\nc='3'/>", "<«k a» «w b»=«s \"1»\n«s 2\"»\n«w c»=«s '3'»/>")]
     [InlineData("xml", "<a <b>x", "<«k a» <«k b»>x")]
     [InlineData("toml", "a = [\n[1],\n]\n[b]", "«k a» = [\n[«n 1»],\n]\n«k [b]»")]
+    // a slash divides what ends a value and starts a regular expression elsewhere
+    [InlineData("js", "a = b / c / d(e) / [1] / f", "a = b / c / d(e) / [«n 1»] / f")]
+    [InlineData("js", "return /a\\/[/]+/g.test(s) // x", "«w return» «s /a\\/[/]+/g».test(s) «c // x»")]
+    [InlineData("js", "`a${`b${1}`}c`", "«s `a»${«s `b»${«n 1»}«s `»}«s c`»")]
+    [InlineData("js", "x = `a${\n{b: '}'}\n}c`", "x = «s `a»${\n{b: «s '}'»}\n}«s c`»")]
+    // a script's end tag closes it wherever it stands
+    [InlineData("html", "<script>x = \"</script><b>", "<«k script»>x = «s \"»</«k script»><«k b»>")]
+    [InlineData("html", "<script>/* a\nif </SCRIPT> if", "<«k script»>«c /* a»\n«c if »</«k SCRIPT»> if")]
+    [InlineData("html", "<style>a { b: \"c</style>d", "<«k style»>«w a» { «k b»: «s \"c»</«k style»>d")]
+    [InlineData("css", "a:hover{color:red}", "«w a»:«w hover»{«k color»:red}")]
+    [InlineData("scss", "a { b: #{$c}; // d\n}", "«w a» { «k b»: #{«k $c»}; «c // d»\n}")]
+    [InlineData("python", "r'\\'' f'{{a}}{b}' x", "«s r'\\''» «s f'{{a}}»{b}«s '» x")]
+    [InlineData("rust", "r##\"a\"# b\"## c 'a: '\\n'", "«s r##\"a\"# b\"##» c «k 'a»: «s '\\n'»")]
+    [InlineData("go", "`a\n// b` 'c' d", "«s `a»\n«s // b`» «s 'c'» d")]
+    [InlineData("dart", "'${'a ${b}'}' $c", "«s '»${«s 'a »${b}«s '»}«s '» $c")]
+    [InlineData("sql", "Select a[1], [from] -- x", "«w Select» a[«n 1»], «k [from]» «c -- x»")]
+    [InlineData(
+        "bat",
+        "if 1==1 echo off\n  rem if\nfor %%~nxa in (1) do echo %%a!",
+        "«w if» «n 1»==«n 1» «w echo» «w off»\n  «c rem if»\n«w for» «k %%~nxa» «w in» («n 1») «w do» «w echo» «k %%a»!"
+    )]
+    // without a hunk header's counts the first character decides
+    [InlineData("diff", "- a\n+ b\n--- c\n+++ d\n@@\n-e", "«r - a»\n«a + b»\n«w --- c»\n«w +++ d»\n«k @@»\n«r -e»")]
+    [InlineData("diff", "@@ -1 +1 @@\n--- a\n+++ b\n--- c", "«k @@ -1 +1 @@»\n«r --- a»\n«a +++ b»\n«w --- c»")]
+    // a block named for neither is a rebase list when its first line picks a commit
+    [InlineData(
+        "git",
+        "# c\npick 1a2b3c4 fix: a # b\nexec make # c",
+        "«c # c»\n«w pick» «n 1a2b3c4» fix: a # b\n«w exec» «s make # c»"
+    )]
+    [InlineData("git", "drop the old table\n\np 1a2b", "«k drop the old table»\n\np 1a2b")]
+    [InlineData(
+        "git-rebase",
+        "f -C 1a2b x\nmerge -C 1a2b topic # Merge it\nlabel onto",
+        "«w f» «k -C» «n 1a2b» x\n«w merge» «k -C» «n 1a2b» topic «c # Merge it»\n«w label» onto"
+    )]
+    [InlineData("gitcommit", "pick 1a2b3c4 is the subject", "«k pick 1a2b3c4 is the subject»")]
+    [InlineData("make", "a: b\n\tif [ \"$x\" ]; then \\\n\tfi", "«k a»: b\n\tif [ «s \"»«k $x»«s \"» ]; then \\\n\tfi")]
+    [InlineData("docker", "RUN cat <<A\nFROM\nA\nFROM a", "«w RUN» cat <<«s A»\n«s FROM»\n«s A»\n«w FROM» a")]
+    [InlineData("rust", "'😀' 'b", "«s '😀'» «k 'b»")]
     public void SmallCases(string name, string code, string marked) => Mark(name, Plain(code)).Should().Be(marked);
 
     /// <summary>The code with its pieces marked; pieces of one kind side by side are drawn as one.</summary>

@@ -69,19 +69,6 @@ internal sealed class CSharpLanguage : CodeLanguage
         }
     }
 
-    /// <summary>The length of a character literal; 0 when the quote is only an apostrophe.</summary>
-    private static int CharLength(ReadOnlySpan<char> rest)
-    {
-        // the longest escape is '\U0010FFFF'
-        const int Longest = 12;
-        if (rest.Length < 3 || rest[1] is not '\\')
-        {
-            return rest.Length >= 3 && rest[2] is '\'' ? 3 : 0;
-        }
-        var close = rest[3..Math.Min(rest.Length, Longest)].IndexOf('\'');
-        return close < 0 ? 0 : close + 4;
-    }
-
     private void ReadQuoted(ref CodeLine line, ref CodeState? state)
     {
         var prefix = line.Count(c => c is '$' or '@');

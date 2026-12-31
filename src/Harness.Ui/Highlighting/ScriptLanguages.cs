@@ -147,7 +147,7 @@ internal sealed class ShellLanguage : ScriptLanguage
     private static bool IsPlain(char c) =>
         !char.IsWhiteSpace(c) && !";|&()<>{}\"'$\\`=!".Contains(c, StringComparison.Ordinal);
 
-    private static void ReadHeredoc(ref CodeLine line)
+    internal static void ReadHeredoc(ref CodeLine line)
     {
         var tabs = line.Peek(2) is '-';
         line.Take(tabs ? 3 : 2);

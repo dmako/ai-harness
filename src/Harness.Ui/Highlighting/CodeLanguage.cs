@@ -37,6 +37,20 @@ internal class CodeLanguage : CodeContext
     {
         spans.Clear();
         var reader = new CodeLine(line, spans);
+        return ReadAll(ref reader, state);
+    }
+
+    /// <summary>Reads this language's code in a part of another's line.</summary>
+    public CodeState? ReadPart(ref CodeLine line, int length, CodeState? state)
+    {
+        var part = line.Part(length);
+        state = ReadAll(ref part, state);
+        line.Skip(length);
+        return state;
+    }
+
+    private CodeState? ReadAll(ref CodeLine reader, CodeState? state)
+    {
         var idle = 0;
         while (!reader.AtEnd)
         {
@@ -133,6 +147,23 @@ internal class CodeLanguage : CodeContext
         }
         line.Take(end, TokenKind.Number);
     }
+
+    /// <summary>The length of a character literal; 0 when the quote is only an apostrophe.</summary>
+    protected static int CharLength(ReadOnlySpan<char> rest)
+    {
+        // the longest escape is '\U0010FFFF'
+        const int Longest = 12;
+        if (rest.Length < 3 || rest[1] is not '\\')
+        {
+            return rest.Length >= 3 && rest[2] is '\'' ? 3 : 0;
+        }
+        var close = rest[3..Math.Min(rest.Length, Longest)].IndexOf('\'');
+        return close < 0 ? 0 : close + 4;
+    }
+
+    /// <summary>The same where a character is a whole code point, which may be a surrogate pair.</summary>
+    protected static int RuneLength(ReadOnlySpan<char> rest) =>
+        rest.Length >= 4 && char.IsSurrogatePair(rest[1], rest[2]) && rest[3] is '\'' ? 4 : CharLength(rest);
 
     /// <summary>A keyword or a name; after a dot it is a member's name.</summary>
     protected virtual void ReadWord(ref CodeLine line)
