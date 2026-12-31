@@ -457,6 +457,98 @@ public sealed class UiPackagesTests
             .Contain("nothing to update");
     }
 
+    /// <summary>
+    /// The same ClientApp locked by Yarn 4 (TASK-0332): the marks and the update task are for the versions yarn.lock
+    /// names, also through a resolution and a catalog, and a package it takes from git is never looked up.
+    /// </summary>
+    [Fact]
+    public async Task YarnLockedPackagesAreMarkedAtTheVersionInUse()
+    {
+        using var fixture = await SyncFixture.CreateAsync();
+        UiFixtureShapeTests.Seed(fixture);
+        await UiFixtureShapeTests.CodeAsync(fixture);
+        WriteClientApp(fixture);
+        File.Delete(Path.Combine(fixture.Root, "ClientApp", "package-lock.json"));
+        fixture.Write(
+            "ClientApp/package.json",
+            """
+            { "name": "client", "private": true,
+              "resolutions": { "left-pad": "1.0.0" },
+              "dependencies": { "left-pad": "^1.0.0", "lodash": "catalog:", "forked": "acme/forked" } }
+            """
+        );
+        fixture.Write("ClientApp/.yarnrc.yml", "catalog:\n  lodash: ^4.17.0\n");
+        fixture.Write(
+            "ClientApp/yarn.lock",
+            """
+            __metadata:
+              version: 8
+              cacheKey: 10c0
+
+            "client@workspace:.":
+              version: 0.0.0-use.local
+              resolution: "client@workspace:."
+              languageName: unknown
+              linkType: soft
+
+            "forked@acme/forked":
+              version: 9.9.9
+              resolution: "forked@https://github.com/acme/forked.git#commit=1d7e288222b53a0cab90a331f1865220ec29560c"
+              languageName: node
+              linkType: hard
+
+            "left-pad@npm:1.0.0":
+              version: 1.0.0
+              resolution: "left-pad@npm:1.0.0"
+              languageName: node
+              linkType: hard
+
+            "lodash@npm:^4.17.0":
+              version: 4.17.21
+              resolution: "lodash@npm:4.17.21"
+              languageName: node
+              linkType: hard
+            """
+        );
+        await fixture.CommitAsync("a client app");
+        await using var server = await UiFixture.StartAsync(fixture);
+        var id = (string)
+            JsonNode.Parse(await server.Client.GetStringAsync("/api/projects", Token))!["projects"]![0]!["id"]!;
+        var api = new HarnessApi(server.Client) { Origin = "http://" + server.Client.BaseAddress!.Authority };
+
+        var structure = await api.StructureAsync(id, Token);
+        var client = structure.Inventory!.Manifests.Single(m => m.Path == "ClientApp/package.json");
+        client.Lock.Should().Be("ClientApp/yarn.lock");
+        client.Notes.Should().BeNull();
+        client
+            .Packages.Select(p => (p.Name, p.Declared, p.Version, p.Source))
+            .Should()
+            .Equal(
+                ("left-pad", "^1.0.0", "1.0.0", "registry"),
+                ("lodash", "catalog:", "4.17.21", "registry"),
+                ("forked", "acme/forked", null, "git")
+            );
+
+        var marks = await api.PackageMarksAsync(id, ["npm:left-pad@1.0.0", "npm:lodash@4.17.21"], Token);
+        var pad = marks.Packages["npm:left-pad@1.0.0"];
+        (pad.Version, pad.Latest).Should().Be(("1.0.0", "1.3.0"));
+        pad.Vulnerabilities.Should().ContainSingle(v => v.Severity == "high" && v.Fixed == "1.1.0");
+
+        var made = await api.PackageTaskAsync(id, ["npm:left-pad"], Token);
+        var task = (await api.TasksAsync(id, Token)).Tasks.Single(t => t.Id == made.Task);
+        task.Title.Should().Be("Update left-pad to 1.3.0");
+        task.Goal.Should().Contain("**left-pad** 1.0.0 → 1.3.0").And.Contain("affects <1.1.0, fixed in 1.1.0");
+
+        (
+            await FluentActions
+                .Awaiting(() => api.PackageTaskAsync(id, ["npm:forked"], Token))
+                .Should()
+                .ThrowAsync<HarnessApiException>()
+        )
+            .Which.Message.Should()
+            .Contain("nothing to update");
+    }
+
     [Fact]
     public async Task PubPackagesShowTheirMarksFromTheCacheAndMakeTheirOwnLinkedUpdateTask()
     {

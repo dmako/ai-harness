@@ -17,7 +17,8 @@ internal sealed record NpmLocked(
 
 /// <summary>
 /// An npm lock file read once: <c>package-lock.json</c> (or <c>npm-shrinkwrap.json</c>) v1, v2, v3,
-/// <c>yarn.lock</c> v1, or <c>pnpm-lock.yaml</c> (<see cref="PnpmLock"/>). A damaged or unsupported file has a <see cref="Problem"/> and finds nothing.
+/// <c>yarn.lock</c> v1 or of Yarn 2+ (<see cref="YarnBerryLock"/>), or <c>pnpm-lock.yaml</c> (<see cref="PnpmLock"/>). A
+/// damaged or unsupported file has a <see cref="Problem"/> and finds nothing.
 /// </summary>
 internal abstract class NpmLockFile
 {
@@ -51,7 +52,7 @@ internal abstract class NpmLockFile
             using var stream = Open(repository, path);
             return name switch
             {
-                "yarn.lock" => YarnLock.Parse(path, stream),
+                "yarn.lock" => YarnLock.Parse(path, stream, repository),
                 "pnpm-lock.yaml" => PnpmLock.Parse(path, stream),
                 _ => PackageLock.Parse(path, stream),
             };
@@ -91,6 +92,16 @@ internal abstract class NpmLockFile
         var rest = spec[4..];
         var at = rest.IndexOf('@', 1, StringComparison.Ordinal);
         return at < 0 ? (rest, "") : (rest[..at], rest[(at + 1)..]);
+    }
+
+    /// <summary>Whether a lock file's text is a package name a registry could be asked about.</summary>
+    protected static bool IsName(string name)
+    {
+        var slash = name.IndexOf('/', StringComparison.Ordinal);
+        var scoped = name.StartsWith('@', StringComparison.Ordinal);
+        return name.Length <= 214
+            && !name.Any(character => char.IsWhiteSpace(character) || character is ':' or '\\' or '?' or '#' or '%')
+            && (scoped ? slash > 1 && !name[(slash + 1)..].Contains('/', StringComparison.Ordinal) : slash < 0);
     }
 
     private sealed class Unsupported : NpmLockFile
@@ -264,7 +275,8 @@ internal abstract class NpmLockFile
 
     /// <summary>
     /// yarn.lock v1: blocks keyed by the specifiers they satisfy (<c>"@scope/a@^1.0.0", "@scope/a@^1.1.0":</c>), each
-    /// with an indented <c>version "1.2.3"</c>. Yarn 2+ files (<c>__metadata:</c>) are not read.
+    /// with an indented <c>version "1.2.3"</c>. A Yarn 2+ file (<c>__metadata:</c>) is read by
+    /// <see cref="YarnBerryLock"/>.
     /// </summary>
     private sealed class YarnLock : NpmLockFile
     {
@@ -273,7 +285,7 @@ internal abstract class NpmLockFile
         private YarnLock(string path)
             : base(path) { }
 
-        public static YarnLock Parse(string path, Stream stream)
+        public static NpmLockFile Parse(string path, Stream stream, AnalysisRepository repository)
         {
             var lockFile = new YarnLock(path);
             using var reader = new StreamReader(stream);
@@ -298,7 +310,8 @@ internal abstract class NpmLockFile
                 {
                     if (line.StartsWith("__metadata:", StringComparison.Ordinal))
                     {
-                        return lockFile.Fail("is a Yarn 2+ lock file, which is not read (yarn.lock v1 is)");
+                        stream.Position = 0;
+                        return YarnBerryLock.Parse(path, stream, repository);
                     }
 
                     if (!line.EndsWith(':', StringComparison.Ordinal))

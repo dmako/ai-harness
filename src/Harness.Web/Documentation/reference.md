@@ -963,6 +963,10 @@ folder names, as npm would; npm's own cache is never read.
   (a sync's findings) uses one up to a week old. `HARNESS_NPM_OFFLINE=1`
   keeps every npm lookup to the cache, as `HARNESS_NUGET_OFFLINE=1` does for
   NuGet; `[architecture.packages] enabled = false` reads no registry.
+- **Yarn 2+ lock files:** `yarn.lock` with `__metadata` version 4 to 10
+  (Yarn 2, 3 and 4) is read; another version is named in a note. The root
+  `package.json`'s `resolutions` apply, and a `catalog:` range is taken from
+  the `.yarnrc.yml` beside the lock file.
 - **Packages view and findings:** Architecture › Packages lists the npm
   packages of every `package.json` beside the NuGet ones, at the version the
   nearest lock file installs, and asks for their marks as

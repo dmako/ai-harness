@@ -388,7 +388,6 @@ public sealed class PackageInventoryTests
         "{ \"lockfileVersion\": 1, \"dependencies\": [] }",
         "dependencies is not an object"
     )]
-    [InlineData("yarn.lock", "__metadata:\n  version: 8\n\n\"react@npm:^18\":\n  version: 18.2.0\n", "Yarn 2+")]
     [InlineData("yarn.lock", "# yarn lockfile v1\n\nreact@^18.2.0\n  version \"18.2.0\"\n", "damaged at line 3")]
     public void DamagedOrUnsupportedLockFileKeepsDeclaredRangesWithANote(string name, string text, string note)
     {

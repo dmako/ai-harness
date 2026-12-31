@@ -1,6 +1,4 @@
-using System.Globalization;
 using Harness.Core.Architecture;
-using YamlDotNet.Core;
 using YamlDotNet.Core.Events;
 
 namespace Harness.Infrastructure.Architecture;
@@ -19,12 +17,6 @@ namespace Harness.Infrastructure.Architecture;
 /// </summary>
 internal sealed class PnpmLock : NpmLockFile
 {
-    /// <summary>pnpm's lock files are a few levels deep; the parser's cost grows with nesting.</summary>
-    private const int MostDepth = 64;
-
-    /// <summary>The longest scalar pnpm writes is a package's deprecation text or a long reference.</summary>
-    private const int LongestScalar = 64 * 1024;
-
     private const string Supported = "5.0 to 5.4, 6.0, 6.1 and 9.0";
 
     private readonly Dictionary<string, Dictionary<string, string>> _importers = new(StringComparer.Ordinal);
@@ -36,28 +28,10 @@ internal sealed class PnpmLock : NpmLockFile
     public static PnpmLock Parse(string path, Stream stream)
     {
         var lockFile = new PnpmLock(path);
-        try
-        {
-            using var reader = new StreamReader(stream);
-            lockFile.Problem = new Walk(lockFile, new Parser(reader)).Documents();
-        }
-        catch (YamlException error)
-        {
-            lockFile.Problem = string.Create(
-                CultureInfo.InvariantCulture,
-                $"cannot be read: damaged YAML at line {error.Start.Line}"
-            );
-        }
-        catch (InvalidDataException error)
-        {
-            lockFile.Problem = "cannot be read: " + error.Message;
-        }
-        catch (Exception error) when (error is InvalidOperationException or ArgumentException)
-        {
-            // the parser's own state errors on a damaged file, whose messages say nothing about it
-            lockFile.Problem = "cannot be read: damaged YAML";
-        }
-
+        using var reader = new StreamReader(stream);
+        lockFile.Problem = BoundedYaml.Read(reader, "pnpm does not write", yaml =>
+            new Walk(lockFile, yaml).Documents()
+        );
         if (lockFile.Problem is not null)
         {
             lockFile._importers.Clear();
@@ -193,15 +167,6 @@ internal sealed class PnpmLock : NpmLockFile
     private static NpmLocked? Registry(string name, string version) =>
         NpmVersion.Parse(version) is { } parsed && (name.Length is 0 || IsName(name)) ? new(name, parsed.Text) : null;
 
-    private static bool IsName(string name)
-    {
-        var slash = name.IndexOf('/', StringComparison.Ordinal);
-        var scoped = name.StartsWith('@', StringComparison.Ordinal);
-        return name.Length <= 214
-            && !name.Any(character => char.IsWhiteSpace(character) || character is ':' or '\\' or '?' or '#' or '%')
-            && (scoped ? slash > 1 && !name[(slash + 1)..].Contains('/', StringComparison.Ordinal) : slash < 0);
-    }
-
     private static bool IsGit(string url) =>
         url.StartsWith("git", StringComparison.Ordinal)
         || url.Contains("://codeload.github.com/", StringComparison.Ordinal)
@@ -219,13 +184,9 @@ internal sealed class PnpmLock : NpmLockFile
         return at < 0 ? text : text[..at];
     }
 
-    /// <summary>
-    /// One pass over the parser's events. Every event goes through <see cref="Next"/>, which bounds nesting and
-    /// scalars and refuses aliases, so nothing in a hostile file is followed or expanded.
-    /// </summary>
-    private sealed class Walk(PnpmLock lockFile, Parser parser)
+    /// <summary>One pass over the file's events (<see cref="BoundedYaml"/>).</summary>
+    private sealed class Walk(PnpmLock lockFile, BoundedYaml yaml)
     {
-        private int _depth;
         private bool _packages;
         private bool _snapshots;
         private bool _own;
@@ -234,12 +195,12 @@ internal sealed class PnpmLock : NpmLockFile
         /// <summary>Reads the first document that locks a project; answers why nothing is read, or null.</summary>
         public string? Documents()
         {
-            _ = Next(); // the stream's start
+            _ = yaml.Next(); // the stream's start
             var passedOver = false;
-            while (Next() is DocumentStart)
+            while (yaml.Next() is DocumentStart)
             {
                 (_packages, _snapshots, _own, _version) = (false, false, false, null);
-                var root = Next();
+                var root = yaml.Next();
                 if (root is MappingStart)
                 {
                     if (Root() is { } problem)
@@ -263,7 +224,7 @@ internal sealed class PnpmLock : NpmLockFile
                     return "is not a pnpm lock file";
                 }
 
-                _ = Next(); // the document's end
+                _ = yaml.Next(); // the document's end
             }
 
             return passedOver ? "locks no project dependencies, only pnpm's own" : "has no lockfileVersion";
@@ -288,14 +249,14 @@ internal sealed class PnpmLock : NpmLockFile
 
         private string? Root()
         {
-            while (Next() is var key and not MappingEnd)
+            while (yaml.Next() is var key and not MappingEnd)
             {
-                var name = Text(key);
-                var value = Next();
+                var name = yaml.Text(key);
+                var value = yaml.Next();
                 switch (name)
                 {
                     case "lockfileVersion":
-                        _version = Text(value);
+                        _version = yaml.Text(value);
                         if (
                             _version
                             is not ("5" or "5.0" or "5.1" or "5.2" or "5.3" or "5.4" or "6.0" or "6.1" or "9.0")
@@ -308,29 +269,29 @@ internal sealed class PnpmLock : NpmLockFile
                         lockFile._major = _version[0] - '0';
                         break;
                     case "importers" when value is MappingStart:
-                        while (Next() is var importer and not MappingEnd)
+                        while (yaml.Next() is var importer and not MappingEnd)
                         {
-                            var folder = Text(importer).Replace('\\', '/');
-                            var body = Next();
+                            var folder = yaml.Text(importer).Replace('\\', '/');
+                            var body = yaml.Next();
                             if (body is not MappingStart)
                             {
-                                Skip(body);
+                                yaml.Skip(body);
                                 continue;
                             }
 
-                            while (Next() is var section and not MappingEnd)
+                            while (yaml.Next() is var section and not MappingEnd)
                             {
-                                Section(folder, Text(section), Next());
+                                Section(folder, yaml.Text(section), yaml.Next());
                             }
                         }
                         break;
                     case "packages":
                         _packages = value is MappingStart;
-                        Skip(value);
+                        yaml.Skip(value);
                         break;
                     case "snapshots":
                         _snapshots = value is MappingStart;
-                        Skip(value);
+                        yaml.Skip(value);
                         break;
                     default:
                         // a single project before 9.0 has its sections at the top
@@ -349,7 +310,7 @@ internal sealed class PnpmLock : NpmLockFile
                 || value is not MappingStart
             )
             {
-                Skip(value);
+                yaml.Skip(value);
                 return;
             }
 
@@ -358,30 +319,30 @@ internal sealed class PnpmLock : NpmLockFile
                 lockFile._importers[folder] = dependencies = new(StringComparer.Ordinal);
             }
 
-            while (Next() is var key and not MappingEnd)
+            while (yaml.Next() is var key and not MappingEnd)
             {
-                var name = Text(key);
-                var entry = Next();
+                var name = yaml.Text(key);
+                var entry = yaml.Next();
                 var reference = "";
                 if (entry is MappingStart)
                 {
-                    while (Next() is var field and not MappingEnd)
+                    while (yaml.Next() is var field and not MappingEnd)
                     {
-                        var label = Text(field);
-                        var content = Next();
+                        var label = yaml.Text(field);
+                        var content = yaml.Next();
                         if (label is "version")
                         {
-                            reference = Text(content);
+                            reference = yaml.Text(content);
                         }
                         else
                         {
-                            Skip(content);
+                            yaml.Skip(content);
                         }
                     }
                 }
                 else
                 {
-                    reference = Text(entry);
+                    reference = yaml.Text(entry);
                 }
 
                 if (name.Length > 0 && reference.Length > 0)
@@ -389,61 +350,6 @@ internal sealed class PnpmLock : NpmLockFile
                     _ = dependencies.TryAdd(name, reference);
                 }
             }
-        }
-
-        /// <summary>A scalar's text; "" for anything else (a key or value of another shape), which is skipped.</summary>
-        private string Text(ParsingEvent value)
-        {
-            if (value is Scalar scalar)
-            {
-                return scalar.Value;
-            }
-
-            Skip(value);
-            return "";
-        }
-
-        private void Skip(ParsingEvent start)
-        {
-            if (start is not (MappingStart or SequenceStart))
-            {
-                return;
-            }
-
-            var outer = _depth - 1;
-            while (_depth > outer)
-            {
-                _ = Next();
-            }
-        }
-
-        private ParsingEvent Next()
-        {
-            if (!parser.MoveNext() || parser.Current is not { } current)
-            {
-                throw new InvalidDataException("the file ends too soon");
-            }
-
-            switch (current)
-            {
-                case AnchorAlias:
-                    throw new InvalidDataException("it uses a YAML alias, which pnpm does not write");
-                case Scalar scalar when scalar.Value.Length > LongestScalar:
-                    throw new InvalidDataException("it has a value longer than 64 KiB");
-                case MappingStart or SequenceStart:
-                    if (++_depth > MostDepth)
-                    {
-                        throw new InvalidDataException("it is nested deeper than 64 levels");
-                    }
-
-                    break;
-                case MappingEnd or SequenceEnd:
-                    _depth--;
-                    break;
-                default:
-                    break;
-            }
-            return current;
         }
     }
 }

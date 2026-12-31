@@ -10,8 +10,8 @@ namespace Harness.Infrastructure.Architecture;
 /// Every direct package of a repository, per manifest (TASK-0286), whichever language <see cref="BuildReader"/>
 /// picks for Structure and Layers: NuGet packages of each .csproj/.fsproj/.vbproj as <see cref="StaticMsBuild"/>
 /// evaluates them, and npm packages of each package.json outside node_modules and generated folders, at the version
-/// the nearest lock file covering the manifest installs (package-lock.json v1-v3, yarn.lock v1, pnpm-lock.yaml 5.x,
-/// 6.x and 9.0), and pub packages of each pubspec.yaml at the version its pubspec.lock records (TASK-0313). A manifest without such a lock file keeps
+/// the nearest lock file covering the manifest installs (package-lock.json v1-v3, yarn.lock v1 and Yarn 2+,
+/// pnpm-lock.yaml 5.x, 6.x and 9.0), and pub packages of each pubspec.yaml at the version its pubspec.lock records (TASK-0313). A manifest without such a lock file keeps
 /// its declared ranges, with no version in use.
 /// </summary>
 public sealed partial class PackageInventoryReader(AnalysisRepository repository, EcosystemReader ecosystem)
@@ -114,6 +114,12 @@ public sealed partial class PackageInventoryReader(AnalysisRepository repository
             var packages = manifest
                 .Dependencies.Select(dependency => Package(dependency, usable, folder, members, manifests.Keys, places))
                 .ToArray();
+            var declared = manifest.Dependencies.Select(dependency => (dependency.Key, dependency.Spec));
+            if (usable is YarnBerryLock yarn && yarn.CatalogNote(folder, declared) is { } note)
+            {
+                notes.Add(note);
+            }
+
             result.Add(
                 new(manifest.Path, ManifestName(manifest), PackageEcosystem.Npm.Name, packages)
                 {
@@ -147,10 +153,12 @@ public sealed partial class PackageInventoryReader(AnalysisRepository repository
         var (section, key, spec) = dependency;
         var (source, name) = Classify(key, spec);
         string? version = null;
-        // pnpm also records where a link: dependency points, which may be a workspace package
+        // pnpm also records where a link: dependency points, which may be a workspace package, and Yarn's resolutions
+        // may put a registry package in place of any declared one
         if (
             source is PackageSources.Registry
             || (lockFile is PnpmLock && spec.StartsWith("link:", StringComparison.Ordinal))
+            || (lockFile is YarnBerryLock yarn && yarn.Redirects(folder, key, spec))
         )
         {
             var locked = lockFile?.Find(folder, key, spec);
@@ -167,6 +175,7 @@ public sealed partial class PackageInventoryReader(AnalysisRepository repository
             }
             else if (locked is not null)
             {
+                source = PackageSources.Registry;
                 name = locked.Name.Length > 0 ? locked.Name : name;
                 version = NpmVersion.Parse(locked.Version)?.Text;
             }
@@ -203,7 +212,7 @@ public sealed partial class PackageInventoryReader(AnalysisRepository repository
 
         if (
             text is "." or ".."
-            || new[] { "file:", "link:", "portal:", "./", "../", "/", "~/" }.Any(prefix =>
+            || new[] { "file:", "link:", "portal:", "exec:", "./", "../", "/", "~/" }.Any(prefix =>
                 text.StartsWith(prefix, StringComparison.Ordinal)
             )
         )
@@ -212,7 +221,7 @@ public sealed partial class PackageInventoryReader(AnalysisRepository repository
         }
 
         if (
-            new[] { "git+", "git:", "github:", "gitlab:", "bitbucket:", "gist:" }.Any(prefix =>
+            new[] { "git+", "git:", "git@", "ssh:", "github:", "gitlab:", "bitbucket:", "gist:" }.Any(prefix =>
                 text.StartsWith(prefix, StringComparison.Ordinal)
             )
         )
