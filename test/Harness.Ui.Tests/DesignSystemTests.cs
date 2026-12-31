@@ -6,6 +6,7 @@ using Avalonia.Styling;
 using Avalonia.VisualTree;
 using AwesomeAssertions;
 using Harness.Ui.Controls;
+using Harness.Ui.Highlighting;
 using Harness.Ui.ViewModels;
 using Harness.Ui.Views;
 using Xunit;
@@ -75,6 +76,11 @@ public sealed class DesignSystemTests
         ["Gold"] = ["OnGold"],
         ["GoldHover"] = ["OnGold"],
         ["Critical"] = ["OnCritical"],
+        ["MarkdownCodeBlockBackground"] =
+        [
+            "MarkdownCodeBlockForeground",
+            .. Enum.GetValues<TokenKind>().Select(CodePalette.Key).OfType<string>(),
+        ],
     };
 
     [Fact]

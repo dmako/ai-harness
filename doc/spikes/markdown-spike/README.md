@@ -4,7 +4,8 @@
 spike ran; it changed no production renderer.
 
 **What came of it:** harness adopted MarkView with its Mermaid extension for documentation and knowledge (TASK-0206,
-commit `8d18442`); syntax highlighting is deferred. See [Integration follow-up](#integration-follow-up-task-0206).
+commit `8d18442`); syntax highlighting was deferred and is harness's own since TASK-0329. See
+[Integration follow-up](#integration-follow-up-task-0206) and [Code blocks](#code-blocks-task-0329).
 
 The question: which Avalonia Markdown viewer should replace `MarkdownBlock`, with GitHub-flavoured Markdown, streaming
 updates, Unicode and emoji, Mermaid, and a working WebAssembly (browser) publish on .NET 11? The candidates were
@@ -43,3 +44,20 @@ The browser builds were not run in an actual browser, and native visual renderin
 ## Integration follow-up (TASK-0206)
 
 Harness uses MarkView and its Mermaid extension in documentation and knowledge. The user deferred syntax highlighting: MarkView's TextMate extension depends on Onigwrap 1.0.11, whose package does not include the WebAssembly archive required by the current .NET 11 workload. Code fences render without syntax colors. The browser Release publish and Windows x64 Native AOT publish succeed with the viewer and Mermaid; the latter reports the pre-existing Avalonia DirectComposition warnings described above. A headless test renders a Mermaid diagram and checks light and dark theme resources. Browser emoji glyphs still depend on available fonts; color emoji and other native platforms have not been visually qualified.
+
+## Code blocks (TASK-0329)
+
+Code fences are coloured by harness's own highlighter in `src/Harness.Ui/Highlighting`, plugged into MarkView through
+its public `IDualThemeCodeHighlighter` (`MarkdownHighlighter`); the TextMate extension stays out. MarkView calls it from
+the Mermaid extension's renderer, which draws every fenced block; without that extension its plain renderer ignores the
+highlighter.
+
+- `CodeLanguage.ReadLine(line, state, spans)` splits one line into pieces of a `TokenKind` and returns the state for the
+  next line. It knows nothing of Markdown or brushes. A `CodeState` is an immutable value, a stack of the constructs the
+  line ended inside of (at most 32), so a text can be continued from it later.
+- A language is mostly data: keywords, line comments, and `Delimited` strings and block comments. What data cannot say
+  (heredocs, raw strings, block scalars) is read in `ReadOwn` or by a `CodeContext` of its own.
+- To add a language, define it, name it in `CodeLanguages` and add its marked sample to `test/Harness.Ui.Tests/Code`.
+- The colours are the `Code…` resources in `Styles/Tokens.axaml`.
+
+It reads code sensibly rather than parsing it, and a line of more than 2000 characters stays plain.

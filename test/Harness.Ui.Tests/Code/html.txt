@@ -1,0 +1,6 @@
+«w <!DOCTYPE html>»
+<«k p» «w class»=«s big» «w id»=«s "one"» «w hidden»>It's <«k b»>bold</«k b»><«k br»/></«k p»>
+<«k script» «w type»=«s "module"»>
+  if (a <b) { x = "</p>"; }
+</«k script»>
+<«k STYLE»>p > a { }</«k STYLE»><«k i»>end</«k i»>

@@ -1,0 +1,7 @@
+{
+  «c // settings»
+  «k "name"»: «s "harness \"ui\""», «k "on"»: «w true»,
+  «k "sizes"» : [«n 1», -«n 2.5», «n 3e+10», «w null»], «c /* more»
+«c   "off": false */»
+  «k "nested"»: { «k "a"»: {} }
+}

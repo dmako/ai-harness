@@ -107,6 +107,12 @@
       <SolidColorBrush x:Key="CFact" Color="#3f7d2a" />
       <SolidColorBrush x:Key="CConvention" Color="#5b4bb3" />
       <SolidColorBrush x:Key="CWarning" Color="#c7413b" />
+      <!-- code (Highlighting/, on MarkdownCodeBlockBackground) -->
+      <StaticResource x:Key="CodeComment" ResourceKey="Muted" />
+      <StaticResource x:Key="CodeString" ResourceKey="GoldInk" />
+      <StaticResource x:Key="CodeNumber" ResourceKey="GoodInk" />
+      <StaticResource x:Key="CodeKeyword" ResourceKey="CConvention" />
+      <StaticResource x:Key="CodeKey" ResourceKey="Accent" />
       <!-- a picker option's own colour (style.css .segpick, its oc variable): Wash = 20 % of it over Surface (the chosen fill),
            Hover = 60 % of it over Border (the hovered outline) -->
       <SolidColorBrush x:Key="Opt.Accent.Wash" Color="#cce1e2" />
@@ -273,6 +279,12 @@
       <SolidColorBrush x:Key="CFact" Color="#7fb860" />
       <SolidColorBrush x:Key="CConvention" Color="#9d90f0" />
       <SolidColorBrush x:Key="CWarning" Color="#e66767" />
+      <!-- code (Highlighting/, on MarkdownCodeBlockBackground) -->
+      <StaticResource x:Key="CodeComment" ResourceKey="Muted" />
+      <StaticResource x:Key="CodeString" ResourceKey="GoldInk" />
+      <StaticResource x:Key="CodeNumber" ResourceKey="GoodInk" />
+      <StaticResource x:Key="CodeKeyword" ResourceKey="CConvention" />
+      <StaticResource x:Key="CodeKey" ResourceKey="Accent" />
       <SolidColorBrush x:Key="Opt.Accent.Wash" Color="#263a39" />
       <SolidColorBrush x:Key="Opt.Accent.Hover" Color="#43807d" />
       <SolidColorBrush x:Key="Opt.Critical.Wash" Color="#432a28" />

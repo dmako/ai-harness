@@ -1,0 +1,22 @@
+«c #!/usr/bin/env dotnet»
+«w #region» It's here
+«w using» System; «c // usings»
+«c /* a block»
+«c    comment */» «w namespace» A.B;
+«c /// <summary>Docs</summary>»
+«w public» «w sealed» «w record» @class(«w int» Size = «n 0x1F», «w double» Rate = «n 1.5e-3»)
+{
+    «w private» «w const» «w char» Quote = «s '\''», Letter = «s 'x'»;
+    «c // var is a keyword, but the member x.var is not»
+    «w public» «w string» Name => «s $"»{Size:«s N0»}«s  of »{(Size > «n 1» ? «s "many"» : «s "one"»)}«s  {{plain}}"» + x.var;
+    «w private» «w string» path = «s @"C:\temp\"», quoted = «s @"say ""hi"" and»
+«s go on"», both = «s $@"»{Size}«s \"»;
+    «w private» «w string» raw = «s """»
+«s         "quoted" text, // no comment»
+«s         and ""two""»
+«s         """» + «s """"one """line""" here""""»;
+    «w private» «w string» holes = «s $$"""»
+«s         { "size": »{{Size + «n 1»}}«s , "name": "»{{Name[«s "a"»]}}«s " }»
+«s         """»;
+    «w public» «w int» Next(«w int» i) => «n 0»..«n 5» «w is» «w null» ? -«n 1» : i «w switch» { > «n 1_000» => «n 1», _ => «n 2» };
+}

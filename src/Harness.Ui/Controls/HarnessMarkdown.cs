@@ -1,3 +1,4 @@
+using Harness.Ui.Highlighting;
 using Markdig;
 using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
@@ -6,12 +7,14 @@ using MarkView.Avalonia.Rendering;
 
 namespace Harness.Ui.Controls;
 
-/// <summary>Markdown rendered with the application's theme and Mermaid support.</summary>
+/// <summary>Markdown rendered with the application's theme, coloured code and Mermaid support.</summary>
 public class HarnessMarkdown : MarkdownViewer
 {
     public HarnessMarkdown()
     {
         this.UseMermaid();
+        // Mermaid's renderer draws every fenced block, with the highlighter it finds
+        Extensions.Add(new MarkdownHighlighter());
         LinkClicked += OnLinkClicked;
     }
 

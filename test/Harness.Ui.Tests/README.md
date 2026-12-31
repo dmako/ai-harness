@@ -47,6 +47,13 @@ To capture fresh answers, run that test class with `HARNESS_CAPTURE_UI_FIXTURES`
 server's answers there as `api/...{id}....json` files, with the fixture project's id replaced by `{id}`. Review them
 and copy what a test needs into `Fixtures/`.
 
+## Code samples
+
+`Code/` holds one sample per highlighted language, named as a code block names it, with marks around its coloured
+pieces: `«c comment»`, `«s string»`, `«n number»`, `«w keyword»`, `«k key»`. `CodeLanguageTests` compares the marks and
+also reads every beginning and end of the sample and damaged copies of it. For a new language write the plain code, run
+the class with `HARNESS_WRITE_CODE_SAMPLES` set to the folder, and review the marks it wrote.
+
 ## Running
 
 `python scripts/verify.py --project ui` runs each class in a process of its own, several at a time: Avalonia keeps the
