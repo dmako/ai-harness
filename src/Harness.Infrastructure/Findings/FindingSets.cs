@@ -369,7 +369,8 @@ public sealed partial class FindingSets(
 
     /// <summary>
     /// Potential side effects, if enabled: kept for unchanged C# files, asked of the mutation provider for the others
-    /// (TASK-0283); their findings by the configured levels. None when off or nothing was ever asked.
+    /// (TASK-0283) and for the types whose callers changed (TASK-0338); their findings by the configured levels. None
+    /// when off or nothing was ever asked.
     /// </summary>
     private async Task<IReadOnlyList<ArchitectureFinding>> SideEffectsAsync(
         IProviderRegistry? providers,
@@ -387,16 +388,15 @@ public sealed partial class FindingSets(
         {
             var commit = await CommitAsync(token).ConfigureAwait(false);
             var store = MutationStore.For(globalConfigurationPath, projectId);
-            var files = Asked(repository);
             var outcome = InBackground
-                ? SideEffects.Stored(store, providers, root, commit, files)
+                ? SideEffects.Stored(store, providers, root, commit, repository)
                 : await SideEffects
                     .MeasureAsync(
                         store,
                         providers,
                         root,
                         commit,
-                        files,
+                        repository,
                         TimeSpan.FromMilliseconds(mutations.TimeoutMs),
                         token
                     )

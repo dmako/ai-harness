@@ -557,6 +557,10 @@ result (`side-effect` findings), from roslyn-backed-mcp's read-only
   changed since they were last asked (by the position of the type's name; static
   classes, interfaces and enums are not asked). Tests, generated and vendored
   files are left out. On this repository one type took 9 ms to 13 s.
+- **Callers elsewhere:** when a changed, new, deleted or renamed file may call a
+  member, its type is asked again as well. Until then the row keeps its last
+  count and says *updating*, or *may be outdated* while nothing is measuring.
+  Calls through an interface or with `?.` are not counted.
 - **What:** each mutating member with its scopes: `FieldWrite` (its type's
   fields), `CollectionWrite` (a collection its type holds), `IO` (files),
   `Network`, `Process` and `Database`, and how many places outside its type call

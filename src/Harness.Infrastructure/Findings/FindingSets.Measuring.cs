@@ -61,7 +61,7 @@ public sealed partial class FindingSets
                     providers,
                     root,
                     commit,
-                    Asked(repository)
+                    repository
                 )
                 : null,
         ];
@@ -177,8 +177,4 @@ public sealed partial class FindingSets
         repository
             .Files.Where(file => file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) && CloneExtractor.Reads(file))
             .ToArray();
-
-    /// <summary>The C# files whose types are asked about.</summary>
-    private static string[] Asked(AnalysisRepository repository) =>
-        repository.Files.Where(MutationTargets.Reads).ToArray();
 }

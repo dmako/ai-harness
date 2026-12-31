@@ -1,7 +1,5 @@
 using System.Globalization;
-using System.Security.Cryptography;
 using Harness.Core.Architecture;
-using Harness.Core.Projects;
 using Harness.Core.Providers;
 using Harness.Infrastructure.Architecture.Measuring;
 
@@ -35,41 +33,21 @@ public static class SideEffects
         IProviderRegistry? providers,
         string root,
         string commit,
-        IReadOnlyList<string> files
+        AnalysisRepository repository
     )
     {
         ArgumentNullException.ThrowIfNull(store);
-        ArgumentNullException.ThrowIfNull(files);
+        ArgumentNullException.ThrowIfNull(repository);
         var provider = Provider(providers);
-        if (Plan.Of(store, provider, root, commit, files) is not { } plan)
+        if (SideEffectsPlan.Of(store, provider, root, commit, repository) is not { } plan)
         {
             return new(null, "");
         }
 
-        if (plan.Todo.Length is 0)
-        {
-            return new(plan.Save(store, null, false), Summary(plan, ""));
-        }
-
-        // A changed file's last answer stands until it is asked again, so its findings do not come and go.
-        var kept = plan.Measurement(null, false);
-        var shown = new Dictionary<string, MutationFile>(plan.Measured, PathIdentity.Comparer);
-        foreach (var path in plan.Todo)
-        {
-            if (plan.Previous?.Source == plan.Source && plan.Previous.Files.TryGetValue(path, out var last))
-            {
-                shown[path] = last;
-            }
-        }
-
-        return new(
-            kept with
-            {
-                Files = shown,
-            },
-            Summary(plan, provider is null ? "the rest wait: " + NoProvider : "the rest are asked in the background"),
-            Waits: provider is not null
-        );
+        // What waits is stored by now, with the last answers: findings and counts stay until the new ones are there.
+        var waits = plan.Questions.Count > 0;
+        var rest = provider is null ? "the rest wait: " + NoProvider : "the rest are asked in the background";
+        return new(plan.Measurement, Summary(plan, waits ? rest : ""), Waits: provider is not null && waits);
     }
 
     /// <summary>What the background measurer has to ask; null when no provider answers or nothing waits.</summary>
@@ -78,14 +56,14 @@ public static class SideEffects
         IProviderRegistry providers,
         string root,
         string commit,
-        IReadOnlyList<string> files
+        AnalysisRepository repository
     )
     {
         ArgumentNullException.ThrowIfNull(store);
-        ArgumentNullException.ThrowIfNull(files);
+        ArgumentNullException.ThrowIfNull(repository);
         if (
             Provider(providers) is not { } provider
-            || Plan.Of(store, provider, root, commit, files) is not { Todo.Length: > 0 } plan
+            || SideEffectsPlan.Of(store, provider, root, commit, repository) is not { Questions.Count: > 0 } plan
         )
         {
             return null;
@@ -98,21 +76,21 @@ public static class SideEffects
             Width = provider.MutationsBatch,
             Questions =
             [
-                .. plan
-                    .Todo.SelectMany(path => plan.Targets[path])
-                    .Select(target => (Func<CancellationToken, Task<bool>>)(token => AskOneAsync(target, token))),
+                .. plan.Questions.Select(question =>
+                    (Func<CancellationToken, Task<bool>>)(token => AskOneAsync(question, token))
+                ),
             ],
             Save = (waiting, failed) => plan.Save(store, waiting, failed),
         };
 
-        async Task<bool> AskOneAsync(MutationTarget target, CancellationToken token)
+        async Task<bool> AskOneAsync(MutationQuestion question, CancellationToken token)
         {
-            if (await provider.MutationsAsync([target], token).ConfigureAwait(false) is not { } answers)
+            if (await provider.MutationsAsync([question.Target], token).ConfigureAwait(false) is not { } answers)
             {
                 return false;
             }
 
-            plan.Answered([target], answers);
+            plan.Answered([question], answers);
             return true;
         }
     }
@@ -122,21 +100,21 @@ public static class SideEffects
         IProviderRegistry? providers,
         string root,
         string commit,
-        IReadOnlyList<string> files,
+        AnalysisRepository repository,
         TimeSpan budget,
         CancellationToken token
     )
     {
         ArgumentNullException.ThrowIfNull(store);
-        ArgumentNullException.ThrowIfNull(files);
+        ArgumentNullException.ThrowIfNull(repository);
         var provider = Provider(providers);
-        if (Plan.Of(store, provider, root, commit, files) is not { } plan)
+        if (SideEffectsPlan.Of(store, provider, root, commit, repository) is not { } plan)
         {
             // No provider answers here: nothing to say on every sync.
             return new(null, "");
         }
 
-        var (waiting, failed) = plan.Todo.Length is 0
+        var (waiting, failed) = plan.Questions.Count is 0
             ? (null, false)
             : await AskAsync(provider, plan, budget, token).ConfigureAwait(false);
         return new(
@@ -147,13 +125,19 @@ public static class SideEffects
 
     private const string NoProvider = "roslyn-backed-mcp is not enabled here";
 
-    private static string Summary(Plan plan, string rest)
+    private static string Summary(SideEffectsPlan plan, string rest)
     {
         var kept = plan.Kept;
-        var measured = plan.Measured.Count;
+        var measured = plan.Measurement.Files.Count;
+        var types = plan.Recounts is 1 ? "type" : "types";
         return $"asked for {measured.ToString(CultureInfo.InvariantCulture)} of"
-            + $" {plan.Hashes.Count.ToString(CultureInfo.InvariantCulture)} C# files"
+            + $" {plan.Measurement.Total.ToString(CultureInfo.InvariantCulture)} C# files"
             + $" (asked {(measured - kept).ToString(CultureInfo.InvariantCulture)}, kept {kept.ToString(CultureInfo.InvariantCulture)})"
+            + (
+                plan.Recounts > 0
+                    ? $"; the callers of {plan.Recounts.ToString(CultureInfo.InvariantCulture)} {types} are counted again"
+                    : ""
+            )
             + (rest.Length is 0 ? "" : "; " + rest);
     }
 
@@ -163,7 +147,7 @@ public static class SideEffects
     /// </summary>
     private static async Task<(string? Waiting, bool Failed)> AskAsync(
         IMutationProvider? provider,
-        Plan plan,
+        SideEffectsPlan plan,
         TimeSpan budget,
         CancellationToken token
     )
@@ -178,9 +162,11 @@ public static class SideEffects
         try
         {
             // The types of every file in order, a batch at a time across files; a file is done with its last type.
-            foreach (var batch in plan.Todo.SelectMany(path => plan.Targets[path]).Chunk(provider.MutationsBatch))
+            foreach (var batch in plan.Questions.Chunk(provider.MutationsBatch))
             {
-                var answers = await provider.MutationsAsync(batch, timeout.Token).ConfigureAwait(false);
+                var answers = await provider
+                    .MutationsAsync([.. batch.Select(question => question.Target)], timeout.Token)
+                    .ConfigureAwait(false);
                 if (answers is null)
                 {
                     return ("no running roslyn-backed-mcp server holds the workspace", false);
@@ -199,174 +185,5 @@ public static class SideEffects
         {
             return (error.Message.Split('\n')[0], !error.RateLimited);
         }
-    }
-
-    /// <summary>The files to answer for: their hashes and types, the answers kept and those still to ask.</summary>
-    private sealed class Plan
-    {
-        private readonly Lock _gate = new();
-        private readonly Dictionary<string, List<TypeMutations>> _answers = new(PathIdentity.Comparer);
-        private readonly Dictionary<string, int> _left;
-        private readonly string _commit;
-
-        private Plan(
-            string source,
-            string commit,
-            MutationMeasurement? previous,
-            Dictionary<string, string> hashes,
-            Dictionary<string, IReadOnlyList<MutationTarget>> targets
-        )
-        {
-            (Source, _commit, Previous, Hashes, Targets) = (source, commit, previous, hashes, targets);
-            if (previous?.Source == source)
-            {
-                foreach (var (path, hash) in hashes)
-                {
-                    if (previous.Files.TryGetValue(path, out var known) && known.Hash == hash)
-                    {
-                        Measured[path] = known;
-                    }
-                }
-            }
-
-            Kept = Measured.Count;
-            Todo = hashes.Keys.Where(path => !Measured.ContainsKey(path)).ToArray();
-            _left = Todo.ToDictionary(path => path, path => targets[path].Count, PathIdentity.Comparer);
-        }
-
-        public string Source { get; }
-        public MutationMeasurement? Previous { get; }
-        public Dictionary<string, string> Hashes { get; }
-        public Dictionary<string, IReadOnlyList<MutationTarget>> Targets { get; }
-        public Dictionary<string, MutationFile> Measured { get; } = new(PathIdentity.Comparer);
-        public int Kept { get; }
-        public string[] Todo { get; }
-
-        /// <summary>Null when no provider answers here and none ever did.</summary>
-        public static Plan? Of(
-            MutationStore store,
-            IMutationProvider? provider,
-            string root,
-            string commit,
-            IReadOnlyList<string> files
-        )
-        {
-            var previous = store.Load();
-            var source = provider?.MutationsSource ?? previous?.Source ?? "";
-            if (source.Length is 0)
-            {
-                return null;
-            }
-
-            var (hashes, targets) = ReadFiles(root, files);
-            return new(source, commit, previous, hashes, targets);
-        }
-
-        /// <summary>Takes the answers about some types; a file is measured once all its types are answered.</summary>
-        public void Answered(IReadOnlyList<MutationTarget> asked, IReadOnlyList<TypeMutations> answers)
-        {
-            lock (_gate)
-            {
-                foreach (var answer in answers)
-                {
-                    if (!_answers.TryGetValue(answer.Path, out var list))
-                    {
-                        list = [];
-                        _answers[answer.Path] = list;
-                    }
-
-                    list.Add(answer);
-                }
-
-                foreach (var path in asked.Select(type => type.Path).Where(path => --_left[path] is 0))
-                {
-                    var own = _answers.GetValueOrDefault(path) ?? [];
-                    Measured[path] = new()
-                    {
-                        Hash = Hashes[path],
-                        Types = Targets[path].Count,
-                        Cut = own.Count(answer => answer.Cut),
-                        Members = own.SelectMany(answer => answer.Members)
-                            .DistinctBy(member => (member.Path, member.Line, member.Type, member.Name))
-                            .ToArray(),
-                    };
-                }
-            }
-        }
-
-        public MutationMeasurement Measurement(string? waiting, bool failed)
-        {
-            lock (_gate)
-            {
-                return new()
-                {
-                    Source = Source,
-                    Commit = _commit,
-                    MeasuredAt = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture),
-                    Total = Hashes.Count,
-                    Waiting = waiting,
-                    Failed = failed,
-                    Files = new Dictionary<string, MutationFile>(Measured, PathIdentity.Comparer),
-                };
-            }
-        }
-
-        /// <summary>Stores the answers so far, unless nothing but their time and commit would change.</summary>
-        public MutationMeasurement Save(MutationStore store, string? waiting, bool failed)
-        {
-            var measurement = Measurement(waiting, failed);
-            if (!Same(store.Load(), measurement))
-            {
-                store.Save(measurement);
-            }
-
-            return measurement;
-        }
-
-        /// <summary>
-        /// Each readable file's SHA-256 and the types it declares, keyed by its repository-relative path; a file
-        /// declaring no type to ask about is left out.
-        /// </summary>
-        private static (
-            Dictionary<string, string> Hashes,
-            Dictionary<string, IReadOnlyList<MutationTarget>> Targets
-        ) ReadFiles(string root, IReadOnlyList<string> files)
-        {
-            Dictionary<string, string> hashes = new(PathIdentity.Comparer);
-            Dictionary<string, IReadOnlyList<MutationTarget>> targets = new(PathIdentity.Comparer);
-            foreach (var file in files)
-            {
-                try
-                {
-                    var bytes = File.ReadAllBytes(Path.Combine(root, file));
-                    var types = MutationTargets.Read(file, System.Text.Encoding.UTF8.GetString(bytes));
-                    if (types.Count is 0)
-                    {
-                        continue;
-                    }
-
-                    hashes[file] = Convert.ToHexStringLower(SHA256.HashData(bytes));
-                    targets[file] = types;
-                }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                {
-                    // A file that cannot be read now is neither asked nor counted.
-                }
-            }
-
-            return (hashes, targets);
-        }
-
-        /// <summary>Whether nothing but the time and commit would change: the store is not rewritten then.</summary>
-        private static bool Same(MutationMeasurement? previous, MutationMeasurement current) =>
-            previous is not null
-            && previous.Source == current.Source
-            && previous.Total == current.Total
-            && previous.Waiting == current.Waiting
-            && previous.Failed == current.Failed
-            && previous.Files.Count == current.Files.Count
-            && current.Files.All(pair =>
-                previous.Files.TryGetValue(pair.Key, out var file) && file.Hash == pair.Value.Hash
-            );
     }
 }

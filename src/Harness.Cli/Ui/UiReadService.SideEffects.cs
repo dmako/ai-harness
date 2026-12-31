@@ -20,7 +20,8 @@ internal sealed partial class UiReadService
     /// <summary>
     /// Architecture › Side effects (TASK-0283): the C# members the last syncs found changing state, as
     /// roslyn-backed-mcp's find_type_mutations reported them, with their mutation scopes, callers and configured level;
-    /// a page of them (<c>offset</c>, <c>limit</c>, only those with a <c>scope</c>), the highest level first. Without
+    /// a page of them (<c>offset</c>, <c>limit</c>, only those with a <c>scope</c>), the highest level first. Members
+    /// that wait to be asked again keep their last answer and are <c>updating</c> (TASK-0338). Without
     /// answers (turned off, no provider, no sync yet, a failed one) <c>state</c> and <c>reason</c> say why.
     /// </summary>
     private JsonObject SideEffects(JsonObject project, UiReadRequest request)
@@ -56,7 +57,11 @@ internal sealed partial class UiReadService
             reason += blocked.Length > 0 ? "; " + blocked : "";
             enable = offer;
         }
-        var members = levels.Enabled ? measurement?.AllMembers() ?? [] : [];
+        var all = levels.Enabled ? measurement?.AllRows() ?? [] : [];
+        var members = all.Select(row => row.Member).ToArray();
+        var updating = all.Where(row => row.Updating)
+            .Select(row => row.Member)
+            .ToHashSet<MutatingMember>(ReferenceEqualityComparer.Instance);
         var rows = SideEffectsReader.Rows(members, levels);
         var shown = scope.Length is 0
             ? rows
@@ -93,7 +98,12 @@ internal sealed partial class UiReadService
                     .ToArray()
             ),
             ["members"] = shown.Count,
-            ["rows"] = new JsonArray(page.Select(row => (JsonNode)SideEffectRow(row.Member, row.Level)).ToArray()),
+            // how many of all members show their last answer until the new one is there
+            ["updating"] = updating.Count,
+            ["rows"] = new JsonArray(
+                page.Select(row => (JsonNode)SideEffectRow(row.Member, row.Level, updating.Contains(row.Member)))
+                    .ToArray()
+            ),
             ["more"] = (long)offset + page.Length < shown.Count,
         };
         return answer;
@@ -115,7 +125,7 @@ internal sealed partial class UiReadService
             return ("off", "turned off in the configuration ([architecture.mutations] enabled = false)", null);
         }
 
-        if (measuring is not MeasureState.None && (measurement is null || measurement.Files.Count < measurement.Total))
+        if (measuring is not MeasureState.None && measurement is not { Complete: true })
         {
             return ("measuring", MeasuringReason(measurement, measuring), null);
         }
@@ -149,6 +159,11 @@ internal sealed partial class UiReadService
             return ("partial", $"{asked}; the rest wait for the next sync{why}{stale}", null);
         }
 
+        if (!measurement.Complete)
+        {
+            return ("partial", $"{Outdated(measurement)} until the next sync has them counted again{stale}", null);
+        }
+
         return ("ready", stale.Length is 0 ? null : stale[2..], null);
     }
 
@@ -156,9 +171,23 @@ internal sealed partial class UiReadService
         $"asked for {measurement.Files.Count.ToString(CultureInfo.InvariantCulture)} of"
         + $" {measurement.Total.ToString(CultureInfo.InvariantCulture)} C# files";
 
+    /// <summary>Which members show counts of an earlier state (TASK-0338).</summary>
+    private static string Outdated(MutationMeasurement measurement)
+    {
+        var count = measurement.AllRows().Count(row => row.Updating);
+        return count is 1
+            ? "code that may call one member changed since its callers were counted; its last count is shown"
+            : $"code that may call {count.ToString(CultureInfo.InvariantCulture)} members changed since their callers were"
+                + " counted; their last counts are shown";
+    }
+
     private static string MeasuringReason(MutationMeasurement? measurement, MeasureState measuring) =>
         (measuring, measurement) switch
         {
+            (MeasureState.Queued, { } known) when known.Files.Count >= known.Total => Outdated(known)
+                + " until they are updated in the background, which waits for its turn",
+            (_, { } known) when known.Files.Count >= known.Total => Outdated(known)
+                + " while they are being updated in the background",
             (MeasureState.Queued, null) => "waiting for its turn; it goes on by itself in the background",
             (MeasureState.Queued, _) => Asked(measurement)
                 + "; the rest wait for their turn and go on by themselves in the background",
@@ -201,7 +230,7 @@ internal sealed partial class UiReadService
         return ("", new JsonObject { ["tool"] = tool.Name, ["config"] = global });
     }
 
-    private static JsonObject SideEffectRow(MutatingMember member, string? level) =>
+    private static JsonObject SideEffectRow(MutatingMember member, string? level, bool updating) =>
         new()
         {
             ["type"] = member.Type,
@@ -212,6 +241,7 @@ internal sealed partial class UiReadService
             ["scopes"] = new JsonArray(member.Scopes.Select(scope => (JsonNode?)scope).ToArray()),
             ["callers"] = member.Callers,
             ["later"] = member.Later,
+            ["updating"] = updating,
             ["level"] = level,
         };
 }

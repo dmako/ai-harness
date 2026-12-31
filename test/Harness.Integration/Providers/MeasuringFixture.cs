@@ -179,10 +179,9 @@ internal sealed class MeasuringFixture : IDisposable
             .Findings.Count(finding => finding.Kind == SideEffectsReader.Kind);
     }
 
-    /// <summary>Whether every file is asked and measured.</summary>
+    /// <summary>Whether every file is asked and measured, and every caller counted.</summary>
     public bool Complete(SyncFixture? project = null) =>
-        Mutations(project) is { Total: > 0 } mutations
-        && mutations.Files.Count == mutations.Total
+        Mutations(project) is { Total: > 0, Complete: true }
         && Complexity(project) is { Total: > 0 } complexity
         && complexity.Files.Count == complexity.Total;
 

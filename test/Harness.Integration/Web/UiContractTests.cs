@@ -563,6 +563,8 @@ public sealed class UiContractTests
             .Equal(("Fixture.Core.Store", "Save", "info"), ("Fixture.Core.Store", "Name", (string?)null));
         effects.Rows[0].Scopes.Should().Equal("IO");
         (effects.Rows[0].Callers, effects.Rows[0].Later, effects.Rows[0].Line).Should().Be((1, 1, 9));
+        // stored by a harness that did not note what the callers were counted in
+        (effects.Updating, effects.Rows[0].Updating).Should().Be((2, true));
         effects
             .Scopes.Select(s => (s.Scope, s.Members, s.Level))
             .Should()

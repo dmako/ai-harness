@@ -388,6 +388,11 @@ public sealed class SideEffectsAnswer
     /// <summary>Every mutation scope with its member count and configured level.</summary>
     public IReadOnlyList<MutationScopeCount> Scopes { get; init; } = [];
 
+    /// <summary>
+    /// How many of all members show their last answer until they are asked again; 0 from a server that does not say.
+    /// </summary>
+    public int Updating { get; init; }
+
     /// <summary>How many members there are (with the scope asked for, if any).</summary>
     public int Members { get; init; }
 
@@ -421,6 +426,9 @@ public sealed class MutatingMemberRow
     public int Callers { get; init; }
 
     public int Later { get; init; }
+
+    /// <summary>Whether this is its last answer, to be asked again as its code or a possible caller changed.</summary>
+    public bool Updating { get; init; }
 
     /// <summary>Its finding's level; null when its scopes are off.</summary>
     public string? Level { get; init; }

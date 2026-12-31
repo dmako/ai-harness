@@ -48,6 +48,26 @@ internal static class StorageFiles
     /// <inheritdoc cref="ReadText(string, Encoding)"/>
     internal static byte[] ReadBytes(string path) => WhileHeld(() => File.ReadAllBytes(path));
 
+    /// <summary>
+    /// Holds a lock file until disposed, so that one process at a time reads, changes and replaces what it guards.
+    /// </summary>
+    internal static FileStream Hold(string path)
+    {
+        CreateDirectory(Path.GetDirectoryName(path)!);
+        var options = new FileStreamOptions
+        {
+            Mode = FileMode.OpenOrCreate,
+            Access = FileAccess.ReadWrite,
+            Share = FileShare.None,
+        };
+        if (!OperatingSystem.IsWindows())
+        {
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        }
+
+        return WhileHeld(() => new FileStream(path, options));
+    }
+
     private static T WhileHeld<T>(Func<T> use, Action? wait = null)
     {
         var attempt = 0;

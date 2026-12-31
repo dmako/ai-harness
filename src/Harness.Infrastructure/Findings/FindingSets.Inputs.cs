@@ -129,7 +129,7 @@ public sealed partial class FindingSets
 
         if (settings.Mutations.Enabled && MutationStore.For(globalConfigurationPath, projectId).Load() is { } asked)
         {
-            if (asked.Files.Count < asked.Total)
+            if (!asked.Complete)
             {
                 return false;
             }

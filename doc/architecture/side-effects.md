@@ -32,9 +32,71 @@ the types of the C# files whose hash changed since they were last asked. The
 sync itself asks nothing: it hands them to the background measurer (below). A
 file is stored once all its types are answered, in
 `metrics/<project id>/mutations.json` with its hash, so a later sync goes on
-with the rest. Callers are counted as of the time the file was asked: a new
-caller elsewhere shows when the member's own file changes. A server without the
-tool fails the question with a fix (update it), and the measurement says so.
+with the rest. Callers in other files are followed as described below. A server
+without the tool fails the question with a fix (update it), and the measurement
+says so.
+
+## Callers in other files
+
+A changed file may add or remove callers of members declared elsewhere
+(TASK-0338). `SideEffectsPlan` finds the types it may affect from the text of
+the sources (`CallerIndex`), without asking the server. The tool counts only a
+member accessed through an instance of its type (`store.Save()`,
+`store.Name = ""`), so a call it counts always has the member's name after a
+dot. For each type that has members, the store keeps a digest (`callers`) of
+the code its callers were counted in:
+
+- the content of every `.cs`, `.razor` and `.cshtml` file, tests included, with
+  the name of one of its members after a dot (comments and strings count too);
+- the lines of every other file that name the type, since they may decide what
+  a receiver elsewhere is (`Store Create()`, `class Files : Store`);
+- the content of the type's other files when it is partial.
+
+Only files whose project is the type's or references it, directly or through
+others, take part (`ProjectReach`; a project that cannot be read reaches all).
+A type whose digest is no longer the stored one is asked again: one question,
+which answers all its members. The digest is compared, not a list of changes:
+
+- An added, changed, deleted or renamed file and a new project reference all
+  show. After switching to a branch and back, what was not asked on the branch
+  is current again without a question; one state is kept, so what was asked
+  there is asked again.
+- What waits is in the store, so it survives a restart, a stop and further
+  syncs, and each answer is saved for good: nothing starts over. A sync while
+  the measurer works adds only what it affects.
+- An answer counts as current only if no file that may matter was written,
+  added or removed while it was asked. Otherwise its counts are shown and it
+  waits for the next sync or Ask now.
+- A changed file keeps its last answers under `waits` until all its types are
+  answered, so no row goes missing meanwhile. Findings are taken from the last
+  answers too; a caller count never decides whether there is a finding, or its
+  level.
+
+**Cost.** Replayed over the last 150 commits of this repository before
+c12e7af, of which 123 change C#: a commit has the callers of 118 types counted
+again at the median, 228 at the 90th percentile and 286 at most, of 415 types
+with members. The types of the changed files themselves, asked before too, are
+21, 105 and 673. (Counted with today's members for the older commits too.) The
+measurer gets through about 2 questions a second, so the callers of a typical
+commit take about a minute in the background, and of the largest about two and a
+half. A store of an older harness has no digests: it keeps its counts and has
+every type with members asked once (416 questions, 207 s here). Reading the
+sources for the digests takes a sync about 0.1 s more: 3.7 s instead of 3.6 s
+for a commit of one file (medians of 7).
+Following 23 of these commits one after another with the real server ended in
+the same 1469 members and counts as asking everything anew.
+
+**What is still missed.** The tool itself does not count calls with `?.`,
+properties set in an object initializer, calls through an interface or a type
+parameter, unqualified calls from a derived class, and calls the source does
+not write (`foreach`, `using`, `await`, operators, `Add` of a collection
+initializer). Harness does not see a count change when nothing but the binding
+changes: a receiver whose type changes through `var` or type inference by an
+edit in a file that has neither the member after a dot nor the type's name, a
+global using or an alias, an overload that takes over a call, a compilation
+symbol, a package update, generated code and files outside the repository. Such
+a count is right again once a file with the member's name, or the type's own
+file, changes.
 
 ## The background measurer
 
@@ -149,9 +211,13 @@ members ordered by level, outside callers and place, paged with `offset`,
 `limit` and `more` and filtered by `scope`. Architecture lists Side effects only
 for a project with C# code: the structure answer's `has_csharp` says whether a
 file passes `MutationTargets.Reads`; without one the address shows Structure.
-Architecture › Side effects
+While callers are counted again, `updating` says so in all
+and per row: the rows keep their last counts and place, marked *updating* (*may
+be outdated* when nothing is measuring), and the reason says why. Architecture ›
+Side effects
 (`#/p/<id>/architecture/side-effects`) loads it only once shown, reloads it on
 sync, findings and measuring changes keeping its rows, shows a progress bar and
-**Stop** while the measurer works and **Ask now** or **Ask again** when files
+**Stop** while the measurer works (no bar when only callers wait) and **Ask now** or
+**Ask again** when files
 wait or asking failed (`POST /api/projects/{id}/measuring`), filters by scope with chips, opens
 a member's line, and says why nothing is listed.

@@ -515,6 +515,8 @@
                             <SelectableTextBlock Classes="mono small" FontWeight="SemiBold" Text="{Binding Name}" TextWrapping="Wrap" />
                             <TextBlock Classes="small" Classes.critical="{Binding IsProblem}" Classes.gold="{Binding IsWarn}" Classes.muted="{Binding IsNote}"
                                        Text="{Binding Level}" IsVisible="{Binding HasLevel}" VerticalAlignment="Center" />
+                            <TextBlock Name="SideEffectFreshness" Classes="muted small" FontStyle="Italic" Text="{Binding Freshness}" IsVisible="{Binding IsLast}" VerticalAlignment="Center"
+                                       ToolTip.Tip="Its code, or code that may call it, changed: this is the last answer until it is asked again." />
                           </WrapPanel>
                           <TextBlock Classes="muted small" Text="{Binding Detail}" TextWrapping="Wrap" />
                           <Button Classes="ghost small" HorizontalAlignment="Left" HorizontalContentAlignment="Left" AutomationProperties.Name="{Binding Place}"
