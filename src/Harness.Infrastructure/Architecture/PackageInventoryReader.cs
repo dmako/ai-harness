@@ -10,8 +10,8 @@ namespace Harness.Infrastructure.Architecture;
 /// Every direct package of a repository, per manifest (TASK-0286), whichever language <see cref="BuildReader"/>
 /// picks for Structure and Layers: NuGet packages of each .csproj/.fsproj/.vbproj as <see cref="StaticMsBuild"/>
 /// evaluates them, and npm packages of each package.json outside node_modules and generated folders, at the version
-/// the nearest lock file covering the manifest installs (package-lock.json v1-v3, yarn.lock v1), and pub packages of
-/// each pubspec.yaml at the version its pubspec.lock records (TASK-0313). A manifest without such a lock file keeps
+/// the nearest lock file covering the manifest installs (package-lock.json v1-v3, yarn.lock v1, pnpm-lock.yaml 5.x,
+/// 6.x and 9.0), and pub packages of each pubspec.yaml at the version its pubspec.lock records (TASK-0313). A manifest without such a lock file keeps
 /// its declared ranges, with no version in use.
 /// </summary>
 public sealed partial class PackageInventoryReader(AnalysisRepository repository, EcosystemReader ecosystem)
@@ -147,7 +147,11 @@ public sealed partial class PackageInventoryReader(AnalysisRepository repository
         var (section, key, spec) = dependency;
         var (source, name) = Classify(key, spec);
         string? version = null;
-        if (source is PackageSources.Registry)
+        // pnpm also records where a link: dependency points, which may be a workspace package
+        if (
+            source is PackageSources.Registry
+            || (lockFile is PnpmLock && spec.StartsWith("link:", StringComparison.Ordinal))
+        )
         {
             var locked = lockFile?.Find(folder, key, spec);
             if (locked is { Link: true })
@@ -156,6 +160,10 @@ public sealed partial class PackageInventoryReader(AnalysisRepository repository
                 source = folders.Contains(target, StringComparer.Ordinal)
                     ? PackageSources.Workspace
                     : PackageSources.File;
+            }
+            else if (locked is { Source: { } elsewhere })
+            {
+                source = elsewhere;
             }
             else if (locked is not null)
             {

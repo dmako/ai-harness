@@ -3,12 +3,21 @@ using Harness.Core.Architecture;
 
 namespace Harness.Infrastructure.Architecture;
 
-/// <summary>What a lock file installs for one dependency: its registry name, version, and whether it is a link.</summary>
-internal sealed record NpmLocked(string Name, string Version, bool Link = false, string Resolved = "");
+/// <summary>
+/// What a lock file installs for one dependency: its registry name ("" for the declared one), version, whether it is a
+/// link to <paramref name="Resolved"/>, and where it comes from when the lock file says it is not a registry.
+/// </summary>
+internal sealed record NpmLocked(
+    string Name,
+    string Version,
+    bool Link = false,
+    string Resolved = "",
+    string? Source = null
+);
 
 /// <summary>
-/// An npm lock file read once: <c>package-lock.json</c> (or <c>npm-shrinkwrap.json</c>) v1, v2, v3, or
-/// <c>yarn.lock</c> v1. A damaged or unsupported file has a <see cref="Problem"/> and finds nothing.
+/// An npm lock file read once: <c>package-lock.json</c> (or <c>npm-shrinkwrap.json</c>) v1, v2, v3,
+/// <c>yarn.lock</c> v1, or <c>pnpm-lock.yaml</c> (<see cref="PnpmLock"/>). A damaged or unsupported file has a <see cref="Problem"/> and finds nothing.
 /// </summary>
 internal abstract class NpmLockFile
 {
@@ -37,15 +46,15 @@ internal abstract class NpmLockFile
     public static NpmLockFile Read(AnalysisRepository repository, string path)
     {
         var name = System.IO.Path.GetFileName(path);
-        if (name is "pnpm-lock.yaml")
-        {
-            return new Unsupported(path, "is not read (package-lock.json and yarn.lock v1 are)");
-        }
-
         try
         {
             using var stream = Open(repository, path);
-            return name is "yarn.lock" ? YarnLock.Parse(path, stream) : PackageLock.Parse(path, stream);
+            return name switch
+            {
+                "yarn.lock" => YarnLock.Parse(path, stream),
+                "pnpm-lock.yaml" => PnpmLock.Parse(path, stream),
+                _ => PackageLock.Parse(path, stream),
+            };
         }
         catch (Exception error)
             when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)

@@ -390,7 +390,6 @@ public sealed class PackageInventoryTests
     )]
     [InlineData("yarn.lock", "__metadata:\n  version: 8\n\n\"react@npm:^18\":\n  version: 18.2.0\n", "Yarn 2+")]
     [InlineData("yarn.lock", "# yarn lockfile v1\n\nreact@^18.2.0\n  version \"18.2.0\"\n", "damaged at line 3")]
-    [InlineData("pnpm-lock.yaml", "lockfileVersion: '9.0'\n", "is not read")]
     public void DamagedOrUnsupportedLockFileKeepsDeclaredRangesWithANote(string name, string text, string note)
     {
         using var tree = new ReaderTree(

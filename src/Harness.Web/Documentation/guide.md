@@ -944,9 +944,10 @@ version `pubspec.lock` records, and only when it comes from pub.dev; one from
 the SDK, Git, a path or another server gets no marks, and its name is not
 sent anywhere. An npm package is looked up at the
 version its lock file installs (`package-lock.json`, `npm-shrinkwrap.json`,
-`yarn.lock` v1); without one it shows the range `package.json` declares and
-no marks, and says why (no lock file, or a workspace, file, git or URL
-dependency that does not come from the registry).
+`yarn.lock` v1, or `pnpm-lock.yaml` with lockfileVersion 5.x, 6.0, 6.1 or
+9.0); without one it shows the range `package.json` declares and no marks,
+and says why (no lock file, or a workspace, file, git or URL dependency that
+does not come from the registry).
 
 The data comes from the package sources your NuGet configuration resolves
 to (nuget.config from the repository up, then the user-level NuGet.Config,
