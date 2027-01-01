@@ -10,7 +10,8 @@ namespace Harness.Ui.Hosting;
 /// The desktop app's last resort (TASK-0298): an exception nothing handled is written to a file with its stack, as a
 /// windowed app has no console to print it to. An entry holds the time, the app's version, the system and the
 /// exceptions. The message of a <see cref="HarnessApiException"/> is left out: it is the server's answer, which may
-/// quote a task or a memory. The file starts over once it is <see cref="Limit"/> long, keeping the one before.
+/// quote a task or a memory; the answer's status is kept. The file starts over once it is <see cref="Limit"/> long,
+/// keeping the one before.
 /// </summary>
 public sealed class CrashLog(string path, long limit = CrashLog.Limit)
 {
@@ -96,11 +97,19 @@ public sealed class CrashLog(string path, long limit = CrashLog.Limit)
         return text.AppendLine().ToString();
     }
 
+    private static string LeftOut(HarnessApiException exception) =>
+        exception.Status > 0
+            ? string.Create(
+                CultureInfo.InvariantCulture,
+                $"(status {exception.Status}; the server's message is left out)"
+            )
+            : "(the server's message is left out)";
+
     private static void Append(StringBuilder text, Exception exception)
     {
         text.Append(exception.GetType().FullName)
             .Append(": ")
-            .AppendLine(exception is HarnessApiException ? "(the server's message is left out)" : exception.Message);
+            .AppendLine(exception is HarnessApiException failed ? LeftOut(failed) : exception.Message);
         if (exception.StackTrace is { Length: > 0 } stack)
         {
             text.AppendLine(stack);

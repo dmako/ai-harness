@@ -615,17 +615,14 @@ public sealed class UiContractTests
         var workspaceSaved = await api.WorkspaceBoardAsync("main", Token);
         workspaceSaved.Settings.Sort.Should().Be("name");
         workspaceSaved.Settings.Projects.Should().Equal(id);
-        (
-            await FluentActions
-                .Awaiting(() =>
-                    api.SetWorkspaceBoardAsync("main", new WorkspaceBoardChange { Projects = ["prj_nobody"] }, Token)
-                )
-                .Should()
-                .ThrowAsync<HarnessApiException>()
-        )
-            .Which.Message.Should()
-            .Contain("400")
-            .And.Contain("not a member");
+        var stranger = await FluentActions
+            .Awaiting(() =>
+                api.SetWorkspaceBoardAsync("main", new WorkspaceBoardChange { Projects = ["prj_nobody"] }, Token)
+            )
+            .Should()
+            .ThrowAsync<HarnessApiException>();
+        stranger.Which.Status.Should().Be(400);
+        stranger.Which.Message.Should().Contain("not a member").And.NotStartWith("400");
         var workspaceTasks = await api.WorkspaceTasksAsync("main", Token);
         workspaceTasks
             .Tasks.Select(t => (t.Project, t.Id))
@@ -679,6 +676,7 @@ public sealed class UiContractTests
             .Awaiting(() => api.SetBoardAsync(id, new BoardChange { Sort = "nonsense" }, Token))
             .Should()
             .ThrowAsync<HarnessApiException>();
-        refused.Which.Message.Should().Contain("400").And.Contain("nonsense");
+        refused.Which.Status.Should().Be(400);
+        refused.Which.Message.Should().Contain("nonsense").And.NotStartWith("400");
     }
 }

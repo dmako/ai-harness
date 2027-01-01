@@ -227,7 +227,7 @@
               <Border Classes="tick" VerticalAlignment="Top"><c:Icon Kind="close" /></Border>
               <StackPanel>
                 <TextBlock Text="The write was refused" />
-                <TextBlock Classes="detail" Text="403: writes need the X-Harness-UI: 1 header" />
+                <TextBlock Classes="detail" Text="writes need the X-Harness-UI: 1 header" />
               </StackPanel>
             </StackPanel>
           </Border>

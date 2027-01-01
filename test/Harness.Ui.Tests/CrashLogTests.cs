@@ -33,7 +33,7 @@ public sealed class CrashLogTests : IDisposable
         var cause = Thrown(() => throw new TaskCanceledException("HttpClient.Timeout of 100 seconds elapsing"));
         log.Write(
             "The app ended",
-            Thrown(() => throw new HarnessApiException("409: task 'Secret plan' is claimed", cause))
+            Thrown(() => throw new HarnessApiException("task 'Secret plan' is claimed", cause) { Status = 409 })
         );
 
         var text = System.IO.File.ReadAllText(File);
@@ -41,7 +41,7 @@ public sealed class CrashLogTests : IDisposable
         text.Should().Contain("System.InvalidOperationException: Call from invalid thread");
         text.Should()
             .Contain(nameof(AnEntryHoldsTheExceptionsWithTheirStacksButNotTheServersMessage), "the stack is there");
-        text.Should().Contain("Harness.Ui.Api.HarnessApiException: (the server's message is left out)");
+        text.Should().Contain("Harness.Ui.Api.HarnessApiException: (status 409; the server's message is left out)");
         text.Should()
             .Contain("caused by System.Threading.Tasks.TaskCanceledException: HttpClient.Timeout of 100 seconds");
         text.Should().NotContain("Secret plan");

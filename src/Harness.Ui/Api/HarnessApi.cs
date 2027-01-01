@@ -106,8 +106,7 @@ public sealed partial class HarnessApi(HttpClient http)
         TimeSpan? limit = null
     )
     {
-        // without the query: it may hold what was searched for
-        var name = $"{request.Method} /{request.RequestUri!.OriginalString.Split('?')[0].TrimStart('/')}";
+        var name = Name(request);
         var most = limit ?? Usual;
         most = http.Timeout > TimeSpan.Zero && http.Timeout < most ? http.Timeout : most;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -117,7 +116,10 @@ public sealed partial class HarnessApi(HttpClient http)
         }
         try
         {
-            return await http.SendAsync(request, completion, stop.Token);
+            var response = await http.SendAsync(request, completion, stop.Token);
+            // a handler need not set it, and EnsureAsync names the request by it
+            response.RequestMessage ??= request;
+            return response;
         }
         catch (OperationCanceledException exception) when (!token.IsCancellationRequested)
         {
@@ -130,31 +132,50 @@ public sealed partial class HarnessApi(HttpClient http)
         }
     }
 
+    /// <summary>The request as failures name it, without the query: it may hold what was searched for.</summary>
+    private static string Name(HttpRequestMessage request)
+    {
+        var uri = request.RequestUri!;
+        var path = uri.IsAbsoluteUri ? uri.AbsolutePath : uri.OriginalString.Split('?')[0];
+        return $"{request.Method} /{path.TrimStart('/')}";
+    }
+
     private static HarnessApiException Unreadable(string path, JsonException exception) =>
         new($"{path.Split('?')[0]}: the answer cannot be read", exception);
 
+    /// <summary>
+    /// Fails for a refusal with the server's message alone, as people read it (<see cref="HarnessApiException.Status"/>
+    /// holds the status); an answer without one is told by its request and status.
+    /// </summary>
     internal static async Task EnsureAsync(HttpResponseMessage response, CancellationToken token)
     {
         if (response.IsSuccessStatusCode)
         {
             return;
         }
-        string message;
+        string? message = null;
         try
         {
-            message = (await response.Content.ReadFromJsonAsync(UiJsonContext.Default.ApiError, token))?.Error
-                ?? response.ReasonPhrase
-                ?? "";
+            message = (await response.Content.ReadFromJsonAsync(UiJsonContext.Default.ApiError, token))?.Error;
         }
         catch (JsonException)
-        {
-            message = response.ReasonPhrase ?? "";
+        { // not harness ui's answer, such as a proxy's page
         }
-        throw new HarnessApiException($"{(int)response.StatusCode}: {message}") { Status = (int)response.StatusCode };
+        var status = (int)response.StatusCode;
+        if (string.IsNullOrWhiteSpace(message))
+        {
+            // HTTP/2 and the browser give no reason phrase
+            message =
+                $"{Name(response.RequestMessage!)}: failed with status {status} {response.ReasonPhrase}".TrimEnd();
+        }
+        throw new HarnessApiException(message) { Status = status };
     }
 }
 
-/// <summary>A harness ui request that failed, with the server's message, or that it got no readable answer.</summary>
+/// <summary>
+/// A harness ui request that failed, with the server's message, or that it got no readable answer. The message is shown
+/// as it is; code decides by <see cref="Status"/>.
+/// </summary>
 public sealed class HarnessApiException : Exception
 {
     /// <summary>The answer's HTTP status; 0 when there was no answer or it could not be read.</summary>

@@ -466,7 +466,7 @@ public sealed class DeploymentViewTests
             var section = await DrawnAsync(model, "prod");
 
             section.HasRows.Should().BeTrue();
-            section.CompareError.Should().Be("Could not compare them: 500: fixture failure 500");
+            section.CompareError.Should().Be("Could not compare them: fixture failure 500");
             window.Close();
         });
 
@@ -629,7 +629,7 @@ public sealed class DeploymentViewTests
             asking = section.DownloadCommand.ExecuteAsync(null);
             (await QuestionAsync(model)).AcceptCommand.Execute(null);
             await asking;
-            section.DownloadError.Should().Be("Could not download: 400: fixture failure 400");
+            section.DownloadError.Should().Be("Could not download: fixture failure 400");
             window.Close();
         });
 
@@ -644,7 +644,7 @@ public sealed class DeploymentViewTests
             section.Environment = section.Environments[1];
             await Ui.UntilAsync(() => section.HasDrawError);
 
-            section.DrawError.Should().Be("Could not draw it: 500: fixture failure 500");
+            section.DrawError.Should().Be("Could not draw it: fixture failure 500");
             section.HasRows.Should().BeFalse();
             section.HasSelection.Should().BeFalse();
             api.Failures.Clear();

@@ -144,7 +144,7 @@ public sealed class TaskDeferTests
             Ui.Settle();
 
             model.Services.Dialogs.Current.Should().BeSameAs(form, "it stays open with the server's words");
-            form.Error.Should().Be("400: " + Claimed);
+            form.Error.Should().Be(Claimed);
             form.Reason.Should().Be("later");
             model.Services.Toasts.Items.Should().BeEmpty();
             window.Close();
@@ -163,7 +163,7 @@ public sealed class TaskDeferTests
             await InvokeAsync(dialog);
 
             model.Services.Dialogs.Current.Should().BeSameAs(dialog);
-            dialog.Error.Should().Be("400: " + NotDeferred);
+            dialog.Error.Should().Be(NotDeferred);
             dialog.StatusWord.Should().Be("blocked");
             dialog.Callout.Should().Be("Blocked: waits for a key");
             dialog.Actions.Select(a => a.Label).Should().Equal("Delete…", "Edit…", "Defer…");
