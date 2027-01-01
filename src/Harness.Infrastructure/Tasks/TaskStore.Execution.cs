@@ -64,11 +64,12 @@ public sealed partial class TaskStore
         Execute(
             c,
             t,
-            "UPDATE tasks SET status='claimed',claimant=$by,claim_token=$token,claimed_at=$stamp,lease_until=$until,updated_at=$stamp WHERE id=$id AND status='ready'",
+            "UPDATE tasks SET status='claimed',claimant=$by,claim_token=$token,claimed_at=$stamp,lease_until=$until,lease_ticks=$ticks,updated_at=$stamp WHERE id=$id AND status='ready'",
             ("$by", actor.AuditName),
             ("$token", token),
             ("$stamp", stamp),
             ("$until", HarnessDatabase.FormatTime(now.Add(lease))),
+            ("$ticks", lease.Ticks),
             ("$id", id)
         );
         AddEvent(c, t, id, "claimed", "ready", "claimed", actor.AuditName, "lease " + GoDuration(lease), stamp);
@@ -183,20 +184,26 @@ public sealed partial class TaskStore
                     Transition(c, t, current, status, actor, input.Reason, stamp);
                 }
 
+                // renews by the claimed length and never moves the end earlier (FormatTime's text sorts by time)
+                var lease = input.Lease > TimeSpan.Zero ? input.Lease : ClaimedLease(c, t, id);
                 Execute(
                     c,
                     t,
-                    "UPDATE tasks SET lease_until=$until WHERE id=$id AND status IN ('claimed','in_progress','review')",
-                    (
-                        "$until",
-                        HarnessDatabase.FormatTime(now.Add(input.Lease <= TimeSpan.Zero ? DefaultLease : input.Lease))
-                    ),
+                    "UPDATE tasks SET lease_until=max(coalesce(lease_until,''),$until) WHERE id=$id AND status IN ('claimed','in_progress','review')",
+                    ("$until", HarnessDatabase.FormatTime(now.Add(lease))),
                     ("$id", id)
                 );
                 return Get(c, t, id);
             },
             cancellationToken
         );
+    }
+
+    // read apart from Get, which also reads other projects' databases that may not have the column yet
+    private static TimeSpan ClaimedLease(SqliteConnection c, SqliteTransaction t, string id)
+    {
+        using var command = Command(c, t, "SELECT lease_ticks FROM tasks WHERE id=$id", ("$id", id));
+        return command.ExecuteScalar() is long ticks ? TimeSpan.FromTicks(ticks) : DefaultLease;
     }
 
     public TaskCompletionResult Complete(
@@ -248,7 +255,7 @@ public sealed partial class TaskStore
                     c,
                     t,
                     """
-                    UPDATE tasks SET status='done',claimant=NULL,claim_token=NULL,lease_until=NULL,completion_summary=$summary,completion_commit=$commit,
+                    UPDATE tasks SET status='done',claimant=NULL,claim_token=NULL,lease_until=NULL,lease_ticks=NULL,completion_summary=$summary,completion_commit=$commit,
                     completion_checks=$checks,completed_by=$by,completed_at=$stamp,updated_at=$stamp WHERE id=$id
                     """,
                     ("$summary", CredentialRedactor.Redact(input.Summary.Trim())),

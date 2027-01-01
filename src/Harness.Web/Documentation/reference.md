@@ -1842,6 +1842,12 @@ progress). Agents take tasks with `task_next` and complete them with
 evidence for every acceptance criterion; you follow them with `harness tasks
 list` or in harness ui (Work).
 
+A claim holds a task for a lease: 2 hours, or the length asked for with
+`lease_minutes` (`task_claim`, `task_next`; at most 1440) or `harness tasks
+claim --lease`. Every `task_update` renews it by that same length from now,
+and never moves its end earlier. A claim whose lease runs out goes back to
+ready. A claim made by an older harness is renewed by 2 hours.
+
 | Command | What it does |
 |---|---|
 | `harness tasks add --title … [--goal --accept … --depends … --blueprint --type --priority --scope --prefix --id]` | Adds a task by hand with the next free id of the prefix (default: the prefix of the backlog's newest task). `--depends` takes this project's task ids, or `<project>:<task id>` for another registered project's task (its short name, folder name, parent/folder or id, any case; a name two projects share is refused): the task stays in the backlog until that one is done, and goes back if it reopens (its status is read again after 30 s). Backlog files and `task_propose` take the same form. harness ui: Work › Tasks › New task, whose dependency search offers the workspace's other projects' open tasks. |
