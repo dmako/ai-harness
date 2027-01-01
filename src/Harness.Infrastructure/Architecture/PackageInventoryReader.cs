@@ -323,11 +323,20 @@ public sealed partial class PackageInventoryReader(AnalysisRepository repository
         return null;
     }
 
-    /// <summary>The names of the workspace packages under <paramref name="root"/>.</summary>
+    private readonly Dictionary<string, HashSet<string>> _members = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The names of the workspace packages under <paramref name="root"/>, found once for all of its members.
+    /// </summary>
     private HashSet<string> Members(Dictionary<string, NpmManifest> manifests, HashSet<string> files, string root)
     {
+        if (_members.TryGetValue(root, out var members))
+        {
+            return members;
+        }
+
         var globs = Globs(manifests, files, root);
-        return manifests
+        members = manifests
             .Values.Where(manifest =>
                 manifest.Name.Length > 0
                 && Under(manifest.Folder, root)
@@ -336,6 +345,8 @@ public sealed partial class PackageInventoryReader(AnalysisRepository repository
             )
             .Select(manifest => manifest.Name)
             .ToHashSet(StringComparer.Ordinal);
+        _members.Add(root, members);
+        return members;
     }
 
     private readonly Dictionary<string, List<string>> _globs = new(StringComparer.Ordinal);
@@ -475,8 +486,14 @@ public sealed partial class PackageInventoryReader(AnalysisRepository repository
     internal static bool NpmSkipped(string file) =>
         BuildReader.TsGenerated(file) || file.Split('/').Any(part => part is "bin" or "obj" or "bower_components");
 
-    private static bool Matches(string glob, string relative) =>
-        relative.Length > 0 && glob.Trim() is { Length: > 0 } trimmed && BuildReader.Glob(trimmed, relative);
+    /// <summary>Workspace globs compared with a folder so far; it must not grow with the square of the packages.</summary>
+    internal int GlobMatches { get; private set; }
+
+    private bool Matches(string glob, string relative)
+    {
+        GlobMatches++;
+        return relative.Length > 0 && glob.Trim() is { Length: > 0 } trimmed && BuildReader.Glob(trimmed, relative);
+    }
 
     private static string FolderOf(string path) =>
         Path.GetDirectoryName(path)?.Replace('\\', '/') is { Length: > 0 } value ? value : "";

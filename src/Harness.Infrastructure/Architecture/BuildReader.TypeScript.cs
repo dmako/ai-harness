@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Harness.Core.Architecture;
+using Harness.Infrastructure.Architecture.Helm;
 using Harness.Infrastructure.Workspaces;
 
 namespace Harness.Infrastructure.Architecture;
@@ -672,6 +673,7 @@ public sealed partial class BuildReader
         return directory is "" or "." || relative.Length > 0;
     }
 
+    /// <summary>Whether a workspace glob names the folder: only <c>*</c>, <c>?</c> and a final <c>/**</c> are special.</summary>
     internal static bool Glob(string glob, string directory)
     {
         if (glob.StartsWith("./", StringComparison.Ordinal))
@@ -685,18 +687,10 @@ public sealed partial class BuildReader
             return directory.StartsWith(glob[..^2], StringComparison.Ordinal);
         }
 
-        var pattern =
-            "^"
-            + Regex
-                .Escape(glob)
-                .Replace("\\*", "[^/]*", StringComparison.Ordinal)
-                .Replace("\\?", "[^/]", StringComparison.Ordinal)
-            + "$";
-        return Regex.IsMatch(
-            directory,
-            pattern,
-            RegexOptions.CultureInvariant | RegexOptions.NonBacktracking,
-            TimeSpan.FromSeconds(1)
+        // not a Regex: with more globs than its static cache holds, each call would build one again (TASK-0346)
+        return HelmPattern.Matches(
+            glob.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("[", "\\[", StringComparison.Ordinal),
+            directory
         );
     }
 
