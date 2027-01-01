@@ -967,6 +967,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-19T23:58:16.230429400Z"
 
 [[memory]]
+id = "mem_4ee84c8c6e729bb7"
+type = "warning"
+scope = "project"
+content = "An AOT publish with `-r <rid>` rewrites `packages.lock.json` files of the solution; restore them before committing."
+source_ref = "TASK-0306"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2027-01-01T20:04:20.965942700Z"
+
+[[memory]]
 id = "mem_4f0219c765cec375"
 type = "decision"
 scope = "path:src/Harness.Cli/Ui/UiReadService.Providers.cs"
@@ -1264,6 +1273,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-19T23:54:27.376583700Z"
 
 [[memory]]
+id = "mem_6865678210000307"
+type = "decision"
+scope = "path:src/Harness.Scm.Forgejo"
+content = "Forgejo write scopes are tested only by posting an empty object to the impossible repository `-/-`, and only on Forgejo 7 or later; other servers show writing as not verified."
+source_ref = "TASK-0340, commit 2a41996"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2027-01-01T20:03:25.089849100Z"
+
+[[memory]]
 id = "mem_68fe76ec1c620e24"
 type = "decision"
 scope = "path:src/Harness.Infrastructure/Architecture"
@@ -1282,6 +1300,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T16:17:58.679226700Z"
 
 [[memory]]
+id = "mem_69cec60fb7893deb"
+type = "constraint"
+scope = "path:src/Harness.Scm.Gitlab"
+content = "A GitLab token rotation is sent at most once and never cancelled after sending; only a JSON 4xx answer or HTTP 429 counts as a refusal, and anything else means the user needs a new token."
+source_ref = "TASK-0342, commit 730a5de"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2027-01-01T20:03:09.036725700Z"
+
+[[memory]]
 id = "mem_69e2967794589fc6"
 type = "decision"
 scope = "path:src/Harness.Infrastructure/Tasks"
@@ -1289,6 +1316,15 @@ content = "A task's definition can be edited (UI, `TaskStore.Edit`) only while i
 source_ref = "TASK-0046"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-07T21:50:53.938040500Z"
+
+[[memory]]
+id = "mem_6acde0e12de27f60"
+type = "decision"
+scope = "path:src/Harness.Scm"
+content = "Renewing an SCM token stays off `IScmClient` and `IScmConfiguration` (`IScmTokenRenewer`, `ScmConfigurationFile.ReplaceTokenAsync`), so nothing agents call can reach it."
+source_ref = "TASK-0342, commit 730a5de"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2027-01-01T20:03:17.529406400Z"
 
 [[memory]]
 id = "mem_6b160f3caaa13276"
@@ -1307,6 +1343,15 @@ content = "WSL Ubuntu 26.10 mounts /tmp as a tmpfs that is wiped when the WSL VM
 source_ref = "TASK-0255"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-22T10:04:49.070257200Z"
+
+[[memory]]
+id = "mem_6c36daecb1982c65"
+type = "decision"
+scope = "path:src/Harness.Ui"
+content = "The `Mono` font list puts the system's monospace fonts first and the embedded JetBrains Mono NL after them, so the desktop layout stays as it is; the font files are made only by `scripts/subset_font.py`."
+source_ref = "TASK-0334, commit cfea1f9"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2027-01-01T20:03:13.651311600Z"
 
 [[memory]]
 id = "mem_6d66e93d63433fe9"
@@ -1885,6 +1930,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-06T17:10:03.194735200Z"
 
 [[memory]]
+id = "mem_a4942708e5e738ac"
+type = "convention"
+scope = "project"
+content = "Links to an SCM's token form are built only by `IScmProvider.NewToken`; harness ui gets them from `GET /api/scm/new-token` ahead of the click, so the new tab opens directly from it."
+source_ref = "TASK-0341, commit d8f1994"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2027-01-01T20:03:40.259375500Z"
+
+[[memory]]
 id = "mem_a54f26d36a56c2c2"
 type = "warning"
 scope = "path:src/Harness.Infrastructure/Projects"
@@ -1937,6 +1991,15 @@ content = "Avalonia Fluent's `TextBox` draws its placeholder (`PART_Placeholder`
 source_ref = "TASK-0152"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-06T17:13:22.715566300Z"
+
+[[memory]]
+id = "mem_a9a41cfd1f4c0368"
+type = "warning"
+scope = "path:src/Harness.Ui"
+content = "MarkView draws highlighted code only through the Mermaid extension's renderer; removing `UseMermaid()` from `HarnessMarkdown` would silently remove the colours."
+source_ref = "TASK-0329, commit 18c8023"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2027-01-01T20:04:05.511007400Z"
 
 [[memory]]
 id = "mem_a9f6392c43d89923"
@@ -2533,6 +2596,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-06T17:03:48.278247500Z"
 
 [[memory]]
+id = "mem_e429731d73b9ddf0"
+type = "decision"
+scope = "path:src/Harness.Infrastructure/Scm"
+content = "An SCM token's expiry is stored only while the connection still has the tested type, URL and token; for a token from an environment variable a truncated hash of the token is stored beside it."
+source_ref = "TASK-0340, commit 2a41996"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2027-01-01T20:03:21.067298600Z"
+
+[[memory]]
 id = "mem_e4ef65b2843e9fb3"
 type = "decision"
 scope = "path:src/Harness.Infrastructure/Architecture/Helm/Download"
@@ -2675,6 +2747,15 @@ content = "Live SQLite watches cover registered project databases only; wider us
 source_ref = "TASK-0035"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T17:03:10.541918800Z"
+
+[[memory]]
+id = "mem_f12780ad6e6cdc2b"
+type = "convention"
+scope = "path:src/Harness.Ui"
+content = "Code shown in harness ui outside Markdown goes through CodeView with a CodeText: colours come from the text source, never from inlines, and Text stays the plain string; a file's language comes only from CodeLanguages.OfFile."
+source_ref = "TASK-0333, commit 3d71c8f"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2027-01-01T20:03:33.214526500Z"
 
 [[memory]]
 id = "mem_f1ffd6a552979837"
