@@ -4,7 +4,7 @@ using YamlDotNet.Core.Events;
 namespace Harness.Infrastructure.Architecture;
 
 /// <summary>
-/// <c>pnpm-lock.yaml</c> with lockfileVersion 5.0 to 5.4 (pnpm 3 to 7), 6.0 and 6.1 (pnpm 8) or 9.0 (pnpm 9 to 11).
+/// <c>pnpm-lock.yaml</c> with lockfileVersion 5.0 to 5.4 (pnpm 3 to 7), 6.0 and 6.1 (pnpm 8) or 9.0 (pnpm 9 to 12).
 /// Only what each project (importer) lists directly is kept; the rest of the file is walked once and not held.
 /// <para>
 /// A project's dependency is written as <c>name: reference</c> (5.x, its specifiers apart) or
@@ -12,7 +12,8 @@ namespace Harness.Infrastructure.Architecture;
 /// without <c>importers</c>. A reference is a version with what it was resolved against (<c>1.2.3_peer@1.0.0</c> in
 /// 5.x, <c>1.2.3(peer@1.0.0)</c> later), another package for an alias (<c>/name/1.2.3</c>, <c>/name@1.2.3</c>,
 /// <c>name@1.2.3</c>), <c>link:</c> or <c>file:</c> with a folder, or where else it came from (git, a tarball).
-/// pnpm 11 may write a first YAML document with its own packages before the project's; that one is passed over.
+/// pnpm 11 and 12 may write a first YAML document with their own packages before the project's; that one is passed
+/// over. Not read is 13.0, which pnpm 13 writes, and pnpm 12 only with its experimental <c>lockfile.format: v13</c>.
 /// </para>
 /// </summary>
 internal sealed class PnpmLock : NpmLockFile

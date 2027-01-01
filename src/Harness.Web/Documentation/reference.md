@@ -967,6 +967,12 @@ folder names, as npm would; npm's own cache is never read.
   (a sync's findings) uses one up to a week old. `HARNESS_NPM_OFFLINE=1`
   keeps every npm lookup to the cache, as `HARNESS_NUGET_OFFLINE=1` does for
   NuGet; `[architecture.packages] enabled = false` reads no registry.
+- **pnpm lock files:** `pnpm-lock.yaml` of pnpm 3 to 12 is read:
+  lockfileVersion 5.0 to 5.4 (pnpm 3 to 7), 6.0 and 6.1 (pnpm 8) and 9.0
+  (pnpm 9 to 12). The `v13` format (lockfileVersion 13.0) is not: pnpm 13
+  writes it, and pnpm 12 only when `pnpm-workspace.yaml` sets
+  `lockfile.format: v13`. Such a file is named in the notes as not supported,
+  and the declared ranges are kept.
 - **Yarn 2+ lock files:** `yarn.lock` with `__metadata` version 4 to 10
   (Yarn 2, 3 and 4) is read; another version is named in a note. The root
   `package.json`'s `resolutions` apply, and a `catalog:` range is taken from

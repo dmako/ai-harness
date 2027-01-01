@@ -11,7 +11,7 @@ namespace Harness.Unit.Architecture;
 
 /// <summary>
 /// The npm versions in use from pnpm-lock.yaml (TASK-0331). The fixtures are written by hand in the shape pnpm gives
-/// each lockfileVersion.
+/// each lockfileVersion, or cut down from files it wrote (<see cref="Pnpm12"/>, <see cref="Lock130"/>).
 /// </summary>
 public sealed class PnpmLockTests
 {
@@ -224,6 +224,117 @@ public sealed class PnpmLockTests
           react@18.3.1: {}
         """;
 
+    /// <summary>What pnpm 12.31 wrote for a workspace, cut down to a few packages.</summary>
+    private const string Pnpm12 = """
+        lockfileVersion: '9.0'
+
+        settings:
+          autoInstallPeers: true
+          excludeLinksFromLockfile: false
+
+        catalogs:
+          default:
+            react:
+              specifier: ^18.0.0
+              version: 18.3.1
+          old:
+            react-dom:
+              specifier: ^18.0.0
+              version: 18.3.1
+
+        overrides:
+          js-tokens: 4.0.0
+
+        importers:
+
+          .:
+            dependencies:
+              '@babel/helper-module-transforms':
+                specifier: ^7.0.0
+                version: 7.29.20(@babel/core@7.29.21)
+              pad:
+                specifier: npm:left-pad@^1.0.0
+                version: left-pad@1.3.0
+              react:
+                specifier: 'catalog:'
+                version: 18.3.1
+            devDependencies:
+              '@babel/core':
+                specifier: ^7.24.0
+                version: 7.29.21
+              react-dom:
+                specifier: catalog:old
+                version: 18.3.1(react@18.3.1)
+            optionalDependencies:
+              fsevents:
+                specifier: ^2.3.0
+                version: 2.3.3
+
+          packages/a:
+            dependencies:
+              '@acme/b':
+                specifier: workspace:^
+                version: link:../b
+              react:
+                specifier: ^17.0.0
+                version: 17.0.2
+
+          packages/b: {}
+
+        packages:
+
+          js-tokens@4.0.0:
+            resolution: {integrity: sha512-AAAA}
+
+          react-dom@18.3.1:
+            resolution: {integrity: sha512-AAAA}
+            peerDependencies:
+              react: ^18.3.1
+
+        snapshots:
+
+          js-tokens@4.0.0: {}
+
+          react-dom@18.3.1(react@18.3.1):
+            dependencies:
+              react: 18.3.1
+        """;
+
+    /// <summary>The format pnpm 13 writes, and pnpm 12 with <c>lockfile.format: v13</c>, cut down likewise.</summary>
+    private const string Lock130 = """
+        {
+        	"lockfileVersion": "13.0",
+
+        	"settings": {
+        		"autoInstallPeers": true,
+        		"catalogs": {
+        			"default": {
+        				"react": {
+        					"specifier": "^18.2.0",
+        					"version": "18.3.1",
+        				},
+        			},
+        		},
+        	},
+
+        	"projects": {
+        		".": {
+        			"dependencies": {
+        				"ms": "2.1.2",
+        				"react": "catalog:",
+        			},
+        		},
+        	},
+
+        	"packages": {
+        		"react@18.3.1": {
+        			"integrity": "sha512-AAAA",
+        			"engines": {"node": ">=0.10.0"},
+        		},
+        	},
+        }
+        """;
+
     private static PackageInventory Read(ReaderTree tree)
     {
         var repository = tree.Repository();
@@ -316,6 +427,51 @@ public sealed class PnpmLockTests
 
     [Fact]
     public void LockFileVersion9ReadsEveryImporterAndCatalogRanges() => ShouldReadTheMonorepo(Lock90);
+
+    [Fact]
+    public void TheLockFileOfPnpm12ReadsWorkspacesAndCatalogs()
+    {
+        using var tree = new ReaderTree(
+            new()
+            {
+                ["package.json"] = """
+                {
+                  "name": "root", "private": true,
+                  "dependencies": {
+                    "react": "catalog:", "pad": "npm:left-pad@^1.0.0", "@babel/helper-module-transforms": "^7.0.0"
+                  },
+                  "devDependencies": { "react-dom": "catalog:old", "@babel/core": "^7.24.0" },
+                  "optionalDependencies": { "fsevents": "^2.3.0" }
+                }
+                """,
+                ["pnpm-workspace.yaml"] = Workspace,
+                ["packages/a/package.json"] = """
+                { "name": "@acme/a", "dependencies": { "react": "^17.0.0", "@acme/b": "workspace:^" } }
+                """,
+                ["packages/b/package.json"] = """{ "name": "@acme/b", "version": "1.0.0" }""",
+                ["pnpm-lock.yaml"] = Pnpm12,
+            }
+        );
+
+        var inventory = Read(tree);
+
+        inventory.Notes().Should().BeEmpty();
+        Manifest(inventory, "package.json")
+            .Packages.Select(p => (p.Alias ?? p.Name, p.Name, p.Version, p.Source))
+            .Should()
+            .BeEquivalentTo([
+                Registry("react", "18.3.1"),
+                ("pad", "left-pad", "1.3.0", PackageSources.Registry),
+                Registry("@babel/helper-module-transforms", "7.29.20"),
+                Registry("react-dom", "18.3.1"),
+                Registry("@babel/core", "7.29.21"),
+                Registry("fsevents", "2.3.3"),
+            ]);
+        Manifest(inventory, "packages/a/package.json")
+            .Packages.Select(p => (p.Alias ?? p.Name, p.Name, p.Version, p.Source))
+            .Should()
+            .BeEquivalentTo([Registry("react", "17.0.2"), Other("@acme/b", PackageSources.Workspace)]);
+    }
 
     [Fact]
     public void CarriageReturnsAndAByteOrderMarkDoNotMatter() =>
@@ -430,10 +586,7 @@ public sealed class PnpmLockTests
         new()
         {
             { "lockfileVersion: '13.0'\n", "lockfileVersion 13.0 is not supported (5.0 to 5.4, 6.0, 6.1 and 9.0 are)" },
-            {
-                "{\n\t\"lockfileVersion\": \"13.0\",\n\t\"projects\": {},\n}\n",
-                "lockfileVersion 13.0 is not supported"
-            },
+            { Lock130, "lockfileVersion 13.0 is not supported" },
             { "lockfileVersion: 7.0\n", "lockfileVersion 7.0 is not supported" },
             { "lockfileVersion: 9.1\n", "lockfileVersion 9.1 is not supported" },
             { "", "has no lockfileVersion" },
