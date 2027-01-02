@@ -122,11 +122,26 @@ providers measure`:
   starts one itself if the other has already ended. On Unix it has its own
   session and none of the caller's descriptors, so a Git client that reads a
   hook's output is not kept waiting.
-- **Servers:** `ProjectMeasurer` notes whether the project's shared server
-  already runs. If not, it starts it, and stops it when the project is done
-  (`stop-unused`: the broker refuses while a client is connected). A server that
-  ran before, or that an agent uses by then, is left alone. So a pass over many
-  projects holds one server of its own at a time, within its `memory_mb`.
+- **Servers:** the project's shared server is started when none runs, and
+  stopped when the project is done. Whose a server is, its broker knows, not the
+  measurer (TASK-0348): the measurer starts one with `--measuring`, and it stays
+  the measurer's (`measuring` in its record) until someone else calls a tool or
+  asks a question, or the user restarts it. Syncs and the measurer begin their
+  connections with `notifications/harness/own-work` and do not count. When a
+  project is done, `ProjectMeasurer` sends `stop-measured` to every server
+  recorded as a measurer's. The broker decides under the lock its connections
+  join by: it stops only its measurer's server, with nobody connected or just
+  connecting. So a pass over many projects holds one server of its own at a
+  time, within its `memory_mb`.
+- **A measurer that is killed** leaves its server running and still marked. The
+  next one connects to it and stops it. When none follows, the broker stops by
+  itself after 5 minutes without a connection (`ProviderLimits.MeasurerGone`),
+  also when the measurer was killed before it connected. No process id decides:
+  a killed process's pipe is closed by the system, and the broker is asked on
+  its own pipe. A server someone else has used is left to `idle_minutes`, and
+  `harness providers sessions` says which ones are the measurer's. A broker or
+  measurer of an older harness knows no mark: its servers are never stopped
+  this way, and an older measurer's calls make a marked server anyone's.
 - **Pace:** Roslyn-Backed-MCP 5.5.0 keeps the times of the calls it answered in
   the last window, all sessions together, and refuses the next one at the
   limit; refused calls are not counted. `MeasurePace` reads the limit and window

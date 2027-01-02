@@ -473,8 +473,10 @@ in the background asks for every file that waits. Loading the workspace
   number of syncs ask for a project once. The process ends when no project
   waits.
 - **The server:** when none runs for the project, it is started and stopped
-  again after the project is done. A server that already ran, or that an agent
-  or harness ui uses by then, is left running.
+  again after the project is done. A server that already ran, or that an agent,
+  harness ui or you have used by then, is left running. When the background
+  process is killed, the next one uses its server and stops it; without a next
+  one the server stops by itself after about 5 minutes.
 - **Room for agents:** it takes at most half of the calls the server's rate
   limit allows (`ROSLYNMCP_RATE_LIMIT_MAX_REQUESTS` per
   `ROSLYNMCP_RATE_LIMIT_WINDOW_SECONDS`), spread evenly. When the server

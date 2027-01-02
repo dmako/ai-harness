@@ -21,7 +21,7 @@ internal sealed class MeasureCommand(ProjectLifecycle lifecycle, BuildInformatio
     {
         var projects = new ProjectMeasurer(
             lifecycle,
-            location => new SyncProviders(lifecycle, location),
+            location => new SyncProviders(lifecycle, location, SharedServerUse.Measuring),
             SharedServerListing.Files(lifecycle.GlobalConfigurationPath),
             TimeProvider.System,
             error.Writer

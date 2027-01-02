@@ -227,6 +227,65 @@ public sealed class BackgroundMeasuringTests
     }
 
     [Fact]
+    public async Task TheServerAKilledMeasurerLeavesIsUsedAndStoppedByTheNextOne()
+    {
+        using var fixture = await MeasuringFixture.CreateAsync(files: 3);
+        var left = await LeaveServerAsync(fixture);
+
+        (await fixture.CliAsync("sync")).Code.Should().Be(0);
+
+        // its one server holds the gate: it is the one the next measurer asks
+        await fixture.UntilAsync(
+            () => fixture.Servers.Read(left.Key) is { Clients: 1 },
+            "the next measurer uses the server"
+        );
+        File.Delete(Path.Combine(fixture.Server.Root, "workspace_load.gate"));
+        await fixture.UntilMeasuredAsync();
+        fixture.Starts.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task TheServerAKilledMeasurerLeavesIsNotStoppedOnceAnAgentHasUsedIt()
+    {
+        using var fixture = await MeasuringFixture.CreateAsync(files: 3);
+        var left = await LeaveServerAsync(fixture);
+        File.Delete(Path.Combine(fixture.Server.Root, "workspace_load.gate"));
+        await using (var session = await SharedServerTests.SessionAsync(fixture.Global, fixture.Sync.Root))
+        {
+            (await SharedServerTests.ReferencesAsync(session)).Should().Contain("\"Handle\"");
+
+            (await fixture.CliAsync("sync")).Code.Should().Be(0);
+            await fixture.UntilCompleteAsync(fixture.Sync);
+            await fixture.UntilMeasurerEndedAsync();
+
+            (await SharedServerTests.ReferencesAsync(session)).Should().Contain("\"Handle\"");
+        }
+
+        // nor by a later one, when no session is open just then
+        fixture.Sync.Write("App/Extra.cs", "namespace App;\npublic class Extra { }\n");
+        await fixture.Sync.CommitAsync("extra");
+        (await fixture.CliAsync("sync")).Code.Should().Be(0);
+        await fixture.UntilAsync(() => fixture.Mutations() is { Files.Count: 4 }, "the new file is asked about");
+        await fixture.UntilMeasurerEndedAsync();
+        fixture.Servers.Running().Should().ContainSingle().Which.BrokerPid.Should().Be(left.BrokerPid);
+        fixture.Starts.Should().ContainSingle();
+    }
+
+    /// <summary>Kills a measurer while its server loads the workspace, which waits for workspace_load.gate.</summary>
+    private static async Task<SharedServerRecord> LeaveServerAsync(MeasuringFixture fixture)
+    {
+        fixture.Server.Write("workspace_load.gate", "");
+        (await fixture.CliAsync("sync")).Code.Should().Be(0);
+        await fixture.UntilAsync(() => fixture.Calls.Contains("workspace_load"), "the workspace is being loaded");
+        await fixture.KillMeasurerAsync();
+        await fixture.UntilAsync(
+            () => fixture.Servers.Running() is [{ Clients: 0 }],
+            "the broker sees that the measurer is gone"
+        );
+        return fixture.Servers.Running()[0];
+    }
+
+    [Fact]
     public async Task TheDoctorsWorkspaceFixIsFollowedByTheMeasuring()
     {
         using var fixture = await MeasuringFixture.CreateAsync(files: 3);

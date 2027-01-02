@@ -11,4 +11,10 @@ public static class ProviderLimits
     /// through all the same, so background work ends also when questions never pause.
     /// </summary>
     public static TimeSpan BackgroundHold { get; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// How long a shared server the background measurer started runs with nobody connected (TASK-0348): a measurer that
+    /// was killed leaves it, and the next one may still use it by then. A living one reconnects within seconds.
+    /// </summary>
+    public static TimeSpan MeasurerGone { get; } = TimeSpan.FromMinutes(5);
 }

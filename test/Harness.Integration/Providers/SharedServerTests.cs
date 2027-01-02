@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Pipes;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
@@ -512,10 +513,17 @@ public sealed class SharedServerTests
         ProviderProcessOptions options,
         SharedServerFiles files,
         TextWriter log,
-        Func<Task> body
+        Func<Task> body,
+        bool measuring = false
     )
     {
-        using var host = new SharedServerHost(options, files, log, check: TimeSpan.FromMilliseconds(100));
+        using var host = new SharedServerHost(
+            options,
+            files,
+            log,
+            check: TimeSpan.FromMilliseconds(100),
+            measuring: measuring
+        );
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var running = host.RunAsync(stop.Token);
         try
@@ -687,6 +695,174 @@ public sealed class SharedServerTests
         (await running.WaitAsync(TimeSpan.FromSeconds(20), Token)).Should().Be(0);
         File.Exists(files.Record(options.Shared!.Key)).Should().BeFalse();
         await ProviderFixture.EventuallyAsync(() => !Alive(server));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AMeasurersServerStopsOnceLeftAloneAlsoWhenTheMeasurerNeverConnected(bool connects)
+    {
+        using var fixture = new ProviderFixture();
+        var (options, _, _) = Shared(fixture, TimeSpan.FromHours(2), memoryLimit: 0);
+        var files = new SharedServerFiles(Path.Combine(fixture.Root, "shared"));
+        var clock = new LaterClock();
+        using var host = new SharedServerHost(
+            options,
+            files,
+            TextWriter.Null,
+            check: TimeSpan.FromMilliseconds(100),
+            time: clock,
+            measuring: true
+        );
+        var running = host.RunAsync(Token);
+        await ProviderFixture.EventuallyAsync(() => files.Read(options.Shared!.Key) is { Measuring: true });
+        if (connects)
+        {
+            var brokers = new SharedServers(files, new("not-started", [])).For(SharedServerUse.Measuring);
+            await using var client = await ClientAsync(brokers, options);
+            clock.Later = TimeSpan.FromMinutes(20);
+            (await LoadAsync(client)).Should().Be("ws-1");
+            running.IsCompleted.Should().BeFalse("the measurer is connected, however long it asks nothing");
+        }
+
+        clock.Later += TimeSpan.FromMinutes(6);
+        (await running.WaitAsync(ProviderFixture.HangGuard, Token)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task OnlyAServerThatIsTheMeasurersAndNobodyUsesStopsForIt()
+    {
+        using var fixture = new ProviderFixture();
+        var (options, _, _) = Shared(fixture, TimeSpan.FromHours(2), memoryLimit: 0);
+        var key = options.Shared!.Key;
+        var files = new SharedServerFiles(Path.Combine(fixture.Root, "shared"));
+        var brokers = new SharedServers(files, new("not-started", []));
+
+        // started by anyone else, it is never the measurer's, whoever used it
+        await RunBrokerAsync(options, files, TextWriter.Null, async () =>
+        {
+            await using (var measurer = await ClientAsync(brokers.For(SharedServerUse.Measuring), options))
+            {
+                _ = await LoadAsync(measurer);
+            }
+
+            (await AskedAsync()).Should().Be((false, false));
+            (await SharedServers.StopMeasuredAsync(files, key, ProviderFixture.HangGuard, Token)).Should().BeFalse();
+        });
+
+        // the measurer's: not while someone connects or is connected, and no more once they asked something
+        await RunBrokerAsync(
+            options,
+            files,
+            TextWriter.Null,
+            async () =>
+            {
+                await using (var silent = new NamedPipeClientStream(".", SharedServerFiles.Pipe(key)))
+                {
+                    await silent.ConnectAsync(Token);
+                    (await AskedAsync()).Should().Be((false, true), "it is about to say what it wants");
+                }
+
+                await using (var sync = await ClientAsync(brokers.For(SharedServerUse.OwnWork), options))
+                {
+                    _ = await LoadAsync(sync);
+                    (await AskedAsync()).Should().Be((false, true), "a sync uses it without making it its own");
+                }
+
+                await using var agent = await ClientAsync(brokers, options);
+                (await AskedAsync()).Should().Be((false, true), "an agent is connected");
+                _ = await LoadAsync(agent);
+                (await AskedAsync()).Should().Be((false, false), "an agent used it");
+            },
+            measuring: true
+        );
+        await RunBrokerAsync(
+            options,
+            files,
+            TextWriter.Null,
+            async () =>
+            {
+                _ = await SharedServers.ControlAsync(key, "restart", Token);
+                (await AskedAsync()).Should().Be((false, false), "the user restarted it");
+            },
+            measuring: true
+        );
+
+        // and else it does
+        await RunBrokerAsync(
+            options,
+            files,
+            TextWriter.Null,
+            async () =>
+                (await SharedServers.StopMeasuredAsync(files, key, ProviderFixture.HangGuard, Token)).Should().BeTrue(),
+            measuring: true
+        );
+
+        async Task<(bool Stops, bool Measuring)> AskedAsync()
+        {
+            var answer = (await SharedServers.ControlAsync(key, "stop-measured", Token))!;
+            return ((bool)answer["ok"]!, (bool)answer["measuring"]!);
+        }
+    }
+
+    [Fact]
+    public async Task ASessionThatComesWhileTheBrokerStopsStartsAnotherOnceItIsGone()
+    {
+        using var fixture = new ProviderFixture();
+        var (options, starts, _) = Shared(fixture, TimeSpan.FromMinutes(5), memoryLimit: 0);
+        var key = options.Shared!.Key;
+        var files = new SharedServerFiles(Path.Combine(fixture.Root, "shared"));
+        var brokers = new SharedServers(files, new("dotnet", [UiFixture.CliPath]))
+        {
+            StartTimeout = ProviderFixture.HangGuard,
+        };
+        Directory.CreateDirectory(files.Directory);
+        try
+        {
+            Task<McpProcessClient> connecting;
+            // a stopping broker listens no more and holds its lock to the end
+            await using (new FileStream(files.Lock(key), FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+            {
+                connecting = Task.Run(() => ClientAsync(brokers, options), Token);
+                await ProviderFixture.EventuallyAsync(() => File.Exists(files.Log(key)));
+                var first = File.GetLastWriteTimeUtc(files.Log(key));
+                await ProviderFixture.EventuallyAsync(() => File.GetLastWriteTimeUtc(files.Log(key)) > first);
+            }
+
+            await using var client = await connecting;
+            (await LoadAsync(client)).Should().Be("ws-1");
+            Lines(starts).Should().ContainSingle();
+        }
+        finally
+        {
+            Kill(files);
+        }
+    }
+
+    [Fact]
+    public void AProcessThatOnlyHasTheBrokersIdNowIsNotTakenForIt()
+    {
+        using var fixture = new ProviderFixture();
+        var files = new SharedServerFiles(Path.Combine(fixture.Root, "shared"));
+        Directory.CreateDirectory(files.Directory);
+        // this process started long after the broker recorded itself
+        var record = new SharedServerRecord
+        {
+            Key = Guid.NewGuid().ToString("N"),
+            BrokerPid = Environment.ProcessId,
+            StartedAt = DateTimeOffset.UtcNow.AddDays(-1),
+            Measuring = true,
+        };
+        File.WriteAllText(files.Record(record.Key), record.ToJson().ToJsonString());
+
+        // the clock was set since: the broker still holds its lock
+        using (new FileStream(files.Lock(record.Key), FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+        {
+            files.Running().Should().ContainSingle().Which.Measuring.Should().BeTrue();
+        }
+
+        files.IsRunning(record.Key).Should().BeFalse();
+        File.Exists(files.Record(record.Key)).Should().BeFalse();
     }
 
     [Fact]

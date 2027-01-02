@@ -102,7 +102,7 @@ public sealed class SharedServerFiles(string directory)
         List<SharedServerRecord> running = [];
         foreach (var record in Records())
         {
-            if (Alive(record.BrokerPid))
+            if (Alive(record))
             {
                 running.Add(record);
                 continue;
@@ -125,20 +125,36 @@ public sealed class SharedServerFiles(string directory)
     public bool IsRunning(string key) =>
         Running().Any(record => string.Equals(record.Key, key, StringComparison.Ordinal));
 
-    private static bool Alive(int pid)
+    private bool Alive(SharedServerRecord record)
     {
-        if (pid <= 0)
+        if (record.BrokerPid <= 0)
         {
             return false;
         }
 
         try
         {
-            using var process = System.Diagnostics.Process.GetProcessById(pid);
-            return !process.HasExited;
+            using var process = System.Diagnostics.Process.GetProcessById(record.BrokerPid);
+            // a process started after the broker recorded itself only has its id now. The lock has the last word, since
+            // the clock may have been set; it is not tried each time, as a broker starting just then would find it taken
+            return !process.HasExited
+                && (!StartedAfter(process, record.StartedAt) || BackgroundServerFiles.IsHeld(Lock(record.Key)));
         }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException)
         {
+            return false;
+        }
+    }
+
+    private static bool StartedAfter(System.Diagnostics.Process process, DateTimeOffset recorded)
+    {
+        try
+        {
+            return process.StartTime.ToUniversalTime() > recorded.UtcDateTime;
+        }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException)
+        {
+            // not readable: no reason to take it for another one
             return false;
         }
     }
@@ -190,6 +206,9 @@ public sealed record SharedServerRecord
 
     /// <summary>When the running server process last answered a load, replayed or asked; null while it holds none.</summary>
     public DateTimeOffset? LoadedAt { get; init; }
+
+    /// <summary>Whether a background measurer started it and nobody else has used it: harness may stop it.</summary>
+    public bool Measuring { get; init; }
     public int Clients { get; init; }
     public long Calls { get; init; }
     public int Loads { get; init; }
@@ -213,6 +232,7 @@ public sealed record SharedServerRecord
             ["server_started_at"] = ServerStartedAt?.ToString("O"),
             ["last_call_at"] = LastCallAt?.ToString("O"),
             ["loaded_at"] = LoadedAt?.ToString("O"),
+            ["measuring"] = Measuring,
             ["clients"] = Clients,
             ["calls"] = Calls,
             ["loads"] = Loads,
@@ -238,6 +258,7 @@ public sealed record SharedServerRecord
                 ServerStartedAt = Time(json, "server_started_at"),
                 LastCallAt = Time(json, "last_call_at"),
                 LoadedAt = Time(json, "loaded_at"),
+                Measuring = json["measuring"] is JsonValue flag && flag.TryGetValue<bool>(out var yes) && yes,
                 Clients = (int)Number(json, "clients"),
                 Calls = Number(json, "calls"),
                 Loads = (int)Number(json, "loads"),

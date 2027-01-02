@@ -2,6 +2,7 @@ using Harness.Core.Providers;
 using Harness.Core.Telemetry;
 using Harness.Infrastructure.Architecture.Measuring;
 using Harness.Infrastructure.Processes;
+using Harness.Infrastructure.Processes.Shared;
 using Harness.Infrastructure.Projects;
 using Harness.Infrastructure.Telemetry;
 using Harness.Providers.Mcp;
@@ -18,14 +19,18 @@ internal sealed class SyncProviders : IMeasuringProviders
 {
     private readonly TelemetryRecorder _calls;
 
-    public SyncProviders(ProjectLifecycle lifecycle, ProjectLocation location)
+    public SyncProviders(
+        ProjectLifecycle lifecycle,
+        ProjectLocation location,
+        SharedServerUse use = SharedServerUse.OwnWork
+    )
     {
         var configuration = location.Configuration.Value;
         _calls = new(location.DatabasePath, configuration.Storage.BusyTimeoutMs);
         Registry = ConfiguredProviders.Build(
             configuration.Providers,
             location.Root,
-            new ProviderProcessFactory(),
+            new ProviderProcessFactory(SharedServers.Machine?.For(use)),
             // A provider that answered it does not know this repository is not started again for it (TASK-0103).
             notIndexed: new NotIndexedMemo(
                 Path.Combine(

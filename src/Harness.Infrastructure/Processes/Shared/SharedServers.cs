@@ -5,6 +5,19 @@ using Harness.Core.Providers;
 
 namespace Harness.Infrastructure.Processes.Shared;
 
+/// <summary>Who connects to shared servers, which decides whose a server is (TASK-0348).</summary>
+public enum SharedServerUse
+{
+    /// <summary>An agent's session, harness ui or the user: a server they start or ask is theirs.</summary>
+    Anyone,
+
+    /// <summary>A sync: it uses a server that runs without making it its own.</summary>
+    OwnWork,
+
+    /// <summary>The background measurer: a server it starts is its own until someone else asks it something.</summary>
+    Measuring,
+}
+
 /// <summary>
 /// Connects harness processes to shared MCP servers: one broker per key (a detached
 /// <c>harness providers serve &lt;spec&gt;</c>) holds the server process and answers every connection on its pipe, so a
@@ -19,6 +32,12 @@ public sealed class SharedServers(SharedServerFiles files, ProviderProcessOption
     public static SharedServers? Machine { get; set; }
 
     public SharedServerFiles Files { get; } = files;
+
+    /// <summary>Who makes the connections.</summary>
+    public SharedServerUse Use { get; init; }
+
+    /// <summary>The same brokers, for someone else.</summary>
+    public SharedServers For(SharedServerUse use) => new(Files, broker) { StartTimeout = StartTimeout, Use = use };
 
     /// <summary>How long a started broker may take to listen.</summary>
     public TimeSpan StartTimeout { get; init; } = TimeSpan.FromSeconds(20);
@@ -56,21 +75,19 @@ public sealed class SharedServers(SharedServerFiles files, ProviderProcessOption
             return connected;
         }
 
-        DetachedProcess.Start(
-            broker with
-            {
-                Arguments = [.. broker.Arguments, "providers", "serve", spec],
-                WorkingDirectory = Files.Directory,
-                AllowDetachedChildren = true,
-            },
-            Files.Log(shared.Key)
-        );
+        var process = StartBroker(shared.Key);
         var deadline = DateTimeOffset.UtcNow + StartTimeout;
         while (DateTimeOffset.UtcNow < deadline)
         {
             if (TryConnect(shared.Key, TimeSpan.FromMilliseconds(250)) is { } started)
             {
                 return started;
+            }
+
+            // it found the lock taken by a broker that does not listen: one that is stopping, so another is needed
+            if (process.Completion is { IsCompletedSuccessfully: true, Result: 0 })
+            {
+                process = StartBroker(shared.Key);
             }
         }
 
@@ -80,8 +97,23 @@ public sealed class SharedServers(SharedServerFiles files, ProviderProcessOption
         );
     }
 
-    /// <summary>Asks the broker <paramref name="key"/> to stop, to stop unless it is used (stop-unused), to restart its
-    /// server, or to report (status).</summary>
+    private DetachedProcess StartBroker(string key)
+    {
+        // told as it starts, not once connected: whoever started it may be killed in between
+        string[] measuring = Use is SharedServerUse.Measuring ? ["--measuring"] : [];
+        return DetachedProcess.Start(
+            broker with
+            {
+                Arguments = [.. broker.Arguments, "providers", "serve", Files.Spec(key), .. measuring],
+                WorkingDirectory = Files.Directory,
+                AllowDetachedChildren = true,
+            },
+            Files.Log(key)
+        );
+    }
+
+    /// <summary>Asks the broker <paramref name="key"/> to stop, to stop if it is the background measurer's and nobody
+    /// uses it (stop-measured), to restart its server, or to report (status).</summary>
     public static async Task<JsonObject?> ControlAsync(string key, string command, CancellationToken cancellationToken)
     {
         if (!SharedServerFiles.IsKey(key))
@@ -120,14 +152,15 @@ public sealed class SharedServers(SharedServerFiles files, ProviderProcessOption
     }
 
     /// <summary>
-    /// Stops the server <paramref name="key"/> unless a harness process is connected to it, and waits until it is gone
-    /// (TASK-0301). False when it is in use and goes on.
+    /// Stops the server <paramref name="key"/> if a background measurer, this one or one that was killed, started it
+    /// and nobody else has used it, and waits until it is gone (TASK-0301, TASK-0348). Its broker decides; false when
+    /// it goes on.
     /// </summary>
     /// <param name="files">Where its broker keeps its files.</param>
     /// <param name="key">The server's key.</param>
     /// <param name="patience">How long the caller's own connection, just closed, may still count as one.</param>
     /// <param name="cancellationToken">Ends the waiting.</param>
-    public static async Task<bool> StopUnusedAsync(
+    public static async Task<bool> StopMeasuredAsync(
         SharedServerFiles files,
         string key,
         TimeSpan patience,
@@ -138,13 +171,14 @@ public sealed class SharedServers(SharedServerFiles files, ProviderProcessOption
         var since = System.Diagnostics.Stopwatch.GetTimestamp();
         while (true)
         {
-            var answer = await ControlAsync(key, "stop-unused", cancellationToken).ConfigureAwait(false);
-            if (answer is null || Agreed(answer))
+            var answer = await ControlAsync(key, "stop-measured", cancellationToken).ConfigureAwait(false);
+            if (answer is null || Says(answer, "ok"))
             {
                 break;
             }
 
-            if (System.Diagnostics.Stopwatch.GetElapsedTime(since) >= patience)
+            // an older harness's broker answers neither: it never serves a measurer's server
+            if (!Says(answer, "measuring") || System.Diagnostics.Stopwatch.GetElapsedTime(since) >= patience)
             {
                 return false;
             }
@@ -160,15 +194,15 @@ public sealed class SharedServers(SharedServerFiles files, ProviderProcessOption
         return true;
     }
 
-    private static bool Agreed(JsonObject answer) =>
-        answer["ok"] is JsonValue value && value.TryGetValue<bool>(out var ok) && ok;
+    private static bool Says(JsonObject answer, string name) =>
+        answer[name] is JsonValue value && value.TryGetValue<bool>(out var yes) && yes;
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage(
         "Reliability",
         "CA2000:Dispose objects before losing scope",
         Justification = "A connected pipe is owned by the connection returned; a failed one is disposed here."
     )]
-    private static SharedServerConnection? TryConnect(string key, TimeSpan timeout)
+    private SharedServerConnection? TryConnect(string key, TimeSpan timeout)
     {
         var pipe = new NamedPipeClientStream(
             ".",
@@ -179,6 +213,11 @@ public sealed class SharedServers(SharedServerFiles files, ProviderProcessOption
         try
         {
             pipe.Connect((int)timeout.TotalMilliseconds);
+            if (Use is not SharedServerUse.Anyone)
+            {
+                pipe.Write(OwnWork);
+            }
+
             return new(pipe);
         }
         catch (Exception error) when (error is TimeoutException or IOException)
@@ -198,6 +237,10 @@ public sealed class SharedServers(SharedServerFiles files, ProviderProcessOption
             throw;
         }
     }
+
+    private static readonly byte[] OwnWork = Encoding.UTF8.GetBytes(
+        new JsonObject { ["jsonrpc"] = "2.0", ["method"] = SharedServerMessages.OwnWork }.ToJsonString() + "\n"
+    );
 
     /// <summary>What a broker is started from: the server's command line and environment, and how it is kept.</summary>
     internal static JsonObject Spec(ProviderProcessOptions options)

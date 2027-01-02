@@ -17,7 +17,8 @@ public interface IMeasuringProviders : IAsyncDisposable
 
 /// <summary>
 /// Measures what waits in one project (TASK-0301): starts its C# server when none runs, asks at the pace that leaves
-/// room for agents, takes the findings again, and stops the server it started unless an agent uses it by then.
+/// room for agents, takes the findings again, and stops the server a measurer started, this one or one that was killed
+/// (TASK-0348), unless someone else has used it by then.
 /// </summary>
 /// <param name="lifecycle">The machine's projects.</param>
 /// <param name="open">The project's providers.</param>
@@ -47,18 +48,18 @@ public sealed class ProjectMeasurer(
             return;
         }
 
-        List<string> started = [];
         try
         {
             await using var providers = open(location);
-            await MeasureAsync(location, providers.Registry, started, token).ConfigureAwait(false);
+            await MeasureAsync(location, providers.Registry, token).ConfigureAwait(false);
         }
         finally
         {
-            // the providers are closed by now: what is still connected is an agent, harness ui or another sync
-            foreach (var key in started)
+            // the providers are closed by now: what is still connected is an agent, harness ui or another sync. Only one
+            // measurer runs, so every server a measurer started is this one's to stop: its broker knows, not this process
+            foreach (var server in servers.Running().Where(server => server.Measuring))
             {
-                await StopAsync(key).ConfigureAwait(false);
+                await StopAsync(server.Key).ConfigureAwait(false);
             }
         }
     }
@@ -68,26 +69,21 @@ public sealed class ProjectMeasurer(
         using CancellationTokenSource limit = new(StopLimit);
         try
         {
-            _ = await SharedServers.StopUnusedAsync(servers, key, Patience, limit.Token).ConfigureAwait(false);
+            _ = await SharedServers.StopMeasuredAsync(servers, key, Patience, limit.Token).ConfigureAwait(false);
         }
         catch (Exception error) when (error is OperationCanceledException or IOException)
         {
-            // it stops by itself once idle
+            // it stops by itself once left alone
         }
     }
 
-    private async Task MeasureAsync(
-        ProjectLocation location,
-        IProviderRegistry registry,
-        List<string> started,
-        CancellationToken token
-    )
+    private async Task MeasureAsync(ProjectLocation location, IProviderRegistry registry, CancellationToken token)
     {
         var parts = await PartsAsync(location, registry, token).ConfigureAwait(false);
         var answered = false;
         foreach (var group in parts.GroupBy(part => part.Provider))
         {
-            answered |= await AskAsync(location, group.Key, [.. group], started, token).ConfigureAwait(false);
+            answered |= await AskAsync(location, group.Key, [.. group], token).ConfigureAwait(false);
         }
 
         if (answered)
@@ -129,7 +125,6 @@ public sealed class ProjectMeasurer(
         ProjectLocation location,
         IProvider provider,
         IReadOnlyList<MeasurePart> parts,
-        List<string> started,
         CancellationToken token
     )
     {
@@ -139,11 +134,6 @@ public sealed class ProjectMeasurer(
         }
 
         var key = (provider as ISharedProvider)?.SharedKey ?? "";
-        if (key.Length > 0 && !servers.IsRunning(key))
-        {
-            started.Add(key);
-        }
-
         if (await LoadAsync(location, provider, token).ConfigureAwait(false) is { } failure)
         {
             foreach (var part in parts)

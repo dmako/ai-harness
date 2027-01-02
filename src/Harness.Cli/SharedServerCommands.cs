@@ -8,13 +8,16 @@ namespace Harness.Cli;
 internal sealed class ProviderServeSettings
 {
     public string Spec { get; init; } = "";
+
+    /// <summary>Whether the background measurer starts it, and may stop it.</summary>
+    public bool Measuring { get; init; }
 }
 
 /// <summary>The detached broker of one shared provider server, started by its first session.</summary>
 internal sealed class ProviderServeCommand(CliErrorOutput error)
 {
     public Task<int> ExecuteAsync(ProviderServeSettings settings, CancellationToken cancellationToken) =>
-        SharedServerHost.RunAsync(settings.Spec, error.Writer, cancellationToken);
+        SharedServerHost.RunAsync(settings.Spec, settings.Measuring, error.Writer, cancellationToken);
 }
 
 /// <summary>The shared provider servers as harness providers sessions shows and changes them.</summary>
@@ -46,6 +49,11 @@ internal static class SharedServerListing
         if (record.Restarts > 0)
         {
             parts.Add(record.Restarts is 1 ? "restarted once" : "restarted " + record.Restarts + " times");
+        }
+
+        if (record.Measuring)
+        {
+            parts.Add("started by the background measuring");
         }
 
         return string.Join(", ", parts);

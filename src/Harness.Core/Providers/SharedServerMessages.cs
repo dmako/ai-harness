@@ -14,4 +14,10 @@ public static class SharedServerMessages
 
     /// <summary>The notification that a question, which may take several calls, begins (<c>open</c>) or has ended.</summary>
     public const string Question = "notifications/harness/question";
+
+    /// <summary>
+    /// The notification a connection of harness's own work (a sync, the background measurer) begins with: what it calls
+    /// does not make the background measurer's server someone else's (TASK-0348).
+    /// </summary>
+    public const string OwnWork = "notifications/harness/own-work";
 }

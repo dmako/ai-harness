@@ -92,7 +92,9 @@ empty answers.
   shared has a server per process and needs none of this. With no question for `idle_minutes` (120)
   it stops; past `memory_mb` with nothing pending it kills the server. A server that ends closes every connection
   and the sessions' supervisors reconnect and load again. `harness providers sessions` and harness ui list the
-  brokers' records and send them `stop` or `restart` lines on the pipe.
+  brokers' records and send them `stop` or `restart` lines on the pipe. A record whose process id belongs to a process
+  started later, with the broker's lock free, is a dead broker's. A connection that finds a broker stopping starts
+  another until the lock is free. The background measurer's servers stop earlier ([Side effects](side-effects.md)).
 
 ## Built-in search
 
