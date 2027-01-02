@@ -723,8 +723,11 @@ public sealed class SharedServerTests
             clock.Later = TimeSpan.FromMinutes(20);
             (await LoadAsync(client)).Should().Be("ws-1");
             running.IsCompleted.Should().BeFalse("the measurer is connected, however long it asks nothing");
+            await ProviderFixture.EventuallyAsync(() => files.Read(options.Shared!.Key) is { Clients: 1 });
         }
 
+        // the time alone counts from when the broker sees the connection end, which must be before the clock moves on
+        await ProviderFixture.EventuallyAsync(() => files.Read(options.Shared!.Key) is { Clients: 0 });
         clock.Later += TimeSpan.FromMinutes(6);
         (await running.WaitAsync(ProviderFixture.HangGuard, Token)).Should().Be(0);
     }

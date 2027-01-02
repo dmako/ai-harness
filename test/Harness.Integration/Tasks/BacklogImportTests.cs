@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using AwesomeAssertions;
+using Harness.Infrastructure.Git;
 using Harness.Infrastructure.Storage;
 using Harness.Infrastructure.Tasks;
 using Harness.Integration.Sync;
@@ -151,7 +152,8 @@ public sealed class BacklogImportTests
         [
             "tasks",
             "import",
-            Path.Combine(fixture.Root, "changed.yaml"),
+            // as Git names the folder (macOS: /private/var, not /var), or the file is not one of the project
+            Path.Combine(GitRepository.PhysicalDirectory(fixture.Root), "changed.yaml"),
             .. json ? ["--json"] : Array.Empty<string>(),
         ];
 

@@ -595,7 +595,7 @@ public sealed class PnpmLockTests
             { "lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies: {react\n", "damaged YAML at line" },
             { "<<<<<<< HEAD\nlockfileVersion: '9.0'\n=======\n>>>>>>> x\n", "damaged YAML" },
             // cut short: the versions are there, the packages that follow them are not
-            { Lock90[..Lock90.IndexOf("packages:\n\n  react", StringComparison.Ordinal)], "is cut short" },
+            { Lock90[..Lock90.IndexOf("packages:", StringComparison.Ordinal)], "is cut short" },
             { Lock90[..Lock90.IndexOf("snapshots:", StringComparison.Ordinal)], "is cut short" },
             { "lockfileVersion: '9.0'\nx: &a [y]\nz: *a\n", "uses a YAML alias" },
             { "lockfileVersion: '9.0'\nx: " + new string('[', 100_000), "nested deeper than 64 levels" },

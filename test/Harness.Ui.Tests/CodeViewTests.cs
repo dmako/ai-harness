@@ -209,7 +209,12 @@ public sealed class CodeViewTests
                 .Equal(plain.TextLayout.TextLines.Select(line => (line.FirstTextSourceIndex, line.Length)));
             for (var i = 0; i <= text.Length; i++)
             {
-                view.TextLayout.HitTestTextPosition(i).Should().Be(plain.TextLayout.HitTestTextPosition(i));
+                // the runs are added up in another order, so the last digits may differ
+                var (hit, expected) = (view.TextLayout.HitTestTextPosition(i), plain.TextLayout.HitTestTextPosition(i));
+                hit.X.Should().BeApproximately(expected.X, 1e-6);
+                hit.Y.Should().BeApproximately(expected.Y, 1e-6);
+                hit.Width.Should().BeApproximately(expected.Width, 1e-6);
+                hit.Height.Should().BeApproximately(expected.Height, 1e-6);
             }
 
             view.Focus();
