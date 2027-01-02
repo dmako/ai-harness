@@ -10,7 +10,8 @@ namespace Harness.Ui.Hosting;
 /// The desktop app's last resort (TASK-0298): an exception nothing handled is written to a file with its stack, as a
 /// windowed app has no console to print it to. An entry holds the time, the app's version, the system and the
 /// exceptions. The message of a <see cref="HarnessApiException"/> is left out: it is the server's answer, which may
-/// quote a task or a memory; the answer's status is kept. The file starts over once it is <see cref="Limit"/> long,
+/// quote a task or a memory; the answer's status is kept. Where another exception among them repeats that message, as
+/// a group or a wrapper does, it is left out there too. The file starts over once it is <see cref="Limit"/> long,
 /// keeping the one before.
 /// </summary>
 public sealed class CrashLog(string path, long limit = CrashLog.Limit)
@@ -88,7 +89,8 @@ public sealed class CrashLog(string path, long limit = CrashLog.Limit)
         text.Append(CultureInfo.InvariantCulture, $"{DateTime.UtcNow:yyyy-MM-ddTHH:mm:ssZ} {what}")
             .Append(CultureInfo.InvariantCulture, $" (harness-ui-app {version}, {RuntimeInformation.OSDescription})")
             .AppendLine();
-        Append(text, exception);
+        // The longest first: a message that holds a shorter one has to go as a whole.
+        Append(text, exception, [.. Answers(exception).OrderByDescending(x => x.Message.Trim().Length)]);
         if (text.Length > EntryLimit)
         {
             text.Length = EntryLimit;
@@ -105,20 +107,43 @@ public sealed class CrashLog(string path, long limit = CrashLog.Limit)
             )
             : "(the server's message is left out)";
 
-    private static void Append(StringBuilder text, Exception exception)
+    private static void Append(StringBuilder text, Exception exception, HarnessApiException[] answers)
     {
         text.Append(exception.GetType().FullName)
             .Append(": ")
-            .AppendLine(exception is HarnessApiException failed ? LeftOut(failed) : exception.Message);
+            .AppendLine(
+                exception is HarnessApiException failed ? LeftOut(failed) : Without(exception.Message, answers)
+            );
         if (exception.StackTrace is { Length: > 0 } stack)
         {
             text.AppendLine(stack);
         }
-        var many = (exception as AggregateException)?.InnerExceptions;
-        foreach (var cause in many ?? new[] { exception.InnerException }.OfType<Exception>())
+        foreach (var cause in Causes(exception))
         {
             text.Append("caused by ");
-            Append(text, cause);
+            Append(text, cause, answers);
         }
+    }
+
+    private static IEnumerable<Exception> Causes(Exception exception) =>
+        (exception as AggregateException)?.InnerExceptions ?? new[] { exception.InnerException }.OfType<Exception>();
+
+    /// <summary>The failed requests among an exception and all its causes.</summary>
+    private static IEnumerable<HarnessApiException> Answers(Exception exception)
+    {
+        var below = Causes(exception).SelectMany(Answers);
+        return exception is HarnessApiException failed ? below.Prepend(failed) : below;
+    }
+
+    private static string Without(string message, HarnessApiException[] answers)
+    {
+        foreach (var answer in answers)
+        {
+            if (answer.Message.Trim() is { Length: > 0 } said)
+            {
+                message = message.Replace(said, LeftOut(answer), StringComparison.Ordinal);
+            }
+        }
+        return message;
     }
 }
