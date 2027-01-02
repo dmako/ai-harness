@@ -120,7 +120,7 @@ public sealed class WorkspaceViewTests
 
     private const string Issues = """
         {"issues":[
-           {"kind":"cycle","level":"problem","subject":"Api \u21c4 Worker","summary":"each uses the other's packages","title":"Api and Worker use each other's packages","why":"Neither can ship alone.","projects":["api","worker"],"evidence":[{"project":"api","path":"Api.csproj","line":3,"note":"references Worker.Client"}]},
+           {"kind":"cycle","level":"problem","subject":"Api \u2194 Worker","summary":"each uses the other's packages","title":"Api and Worker use each other's packages","why":"Neither can ship alone.","projects":["api","worker"],"evidence":[{"project":"api","path":"Api.csproj","line":3,"note":"references Worker.Client"}]},
            {"kind":"hub","level":"info","subject":"Core","summary":"3 members depend on it","title":"Core is a hub","why":"Its changes ripple.","projects":["core"],"evidence":[]},
            {"kind":"version-drift","level":"warn","subject":"Core.Contracts","summary":"1.1.0, 1.2.0","title":"Core.Contracts at 1.1.0 and 1.2.0","why":"Two versions in one system.","projects":["api","worker"],"evidence":[]},
            {"kind":"duplicate","level":"warn","subject":"Money","title":"Money twice","why":"copies","projects":[],"evidence":[]}]}
@@ -288,7 +288,7 @@ public sealed class WorkspaceViewTests
                 .Count(b => b.Classes.Contains("behind"))
                 .Should()
                 .Be(2);
-            Texts("brk:kafka").Should().Contain(["⇄ Kafka", "broker"]);
+            Texts("brk:kafka").Should().Contain(["↔ Kafka", "broker"]);
             Texts("ext:import").Should().Contain("outside the workspace");
             map.NodeFor("prj_na")!.Classes.Should().Contain("sys-service");
 
@@ -536,7 +536,7 @@ public sealed class WorkspaceViewTests
             var design = issues.Issues;
             design.Counts.Should().Be("1 problem · 1 note");
             design.Groups.Select(g => g.Label).Should().Equal("Cycles", "Hubs");
-            design.Selection!.Subject.Should().Be("Api ⇄ Worker");
+            design.Selection!.Subject.Should().Be("Api ↔ Worker");
             design.Todo.Should().StartWith("Find the dependency");
             design.Places.Single().Where.Should().Be("Api.csproj:3");
             design.Projects.Should().Equal("Api", "Worker");
@@ -619,7 +619,7 @@ public sealed class WorkspaceViewTests
             await Ui.UntilAsync(() => core.Cells[0].HasMarks);
             core.Cells[0]
                 .Marks.Should()
-                .Contain("Core.Contracts: ⓘ newer stable 1.2.0 (you use 1.1.0)")
+                .Contain("Core.Contracts: ↑ newer stable 1.2.0 (you use 1.1.0)")
                 .And.Contain("⚠ high vulnerability, fixed in 1.2.0");
             core.Cells[0].Severe.Should().BeTrue();
             api.GetsWithQuery.Should()

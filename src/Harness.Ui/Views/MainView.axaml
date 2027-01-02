@@ -82,8 +82,9 @@
                      Classes.offline="{Binding Services.Live.IsOffline}"
                      Text="{Binding Services.Live.State, StringFormat='● {0}'}"
                      AutomationProperties.Name="{Binding Services.Live.State, StringFormat='Connection: {0}'}" />
-          <Button Name="ThemeButton" DockPanel.Dock="Right" Classes="ghost" Content="◐" Margin="8,0"
+          <Button Name="ThemeButton" DockPanel.Dock="Right" Classes="ghost" Margin="8,0" HorizontalContentAlignment="Center"
                   AutomationProperties.Name="Theme" ToolTip.Tip="Theme">
+            <c:Icon Kind="theme" Margin="0" />
             <Button.Flyout>
               <MenuFlyout>
                 <MenuItem Header="System" Command="{Binding SelectThemeCommand}" CommandParameter="system" />

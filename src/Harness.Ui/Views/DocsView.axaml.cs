@@ -1,5 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.VisualTree;
+using Harness.Ui.Controls;
 
 namespace Harness.Ui.Views;
 
@@ -14,7 +16,32 @@ public sealed partial class DocsView : UserControl
 
     private int _arranged = -1;
 
-    public DocsView() => InitializeComponent();
+    public DocsView()
+    {
+        InitializeComponent();
+        DocText.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == DocsMarkdown.BodyProperty)
+            {
+                ToStart();
+            }
+        };
+    }
+
+    /// <summary>
+    /// Another section starts at its beginning: it arrives in parts, so where the last one was scrolled to says nothing.
+    /// </summary>
+    private void ToStart()
+    {
+        if (this.FindAncestorOfType<ScrollViewer>() is { } scroller)
+        {
+            var start = _arranged is 1 ? 0 : Article.TranslatePoint(default, this)?.Y ?? 0;
+            if (scroller.Offset.Y > start)
+            {
+                scroller.Offset = scroller.Offset.WithY(start);
+            }
+        }
+    }
 
     protected override Size MeasureOverride(Size availableSize)
     {

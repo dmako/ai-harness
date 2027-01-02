@@ -98,7 +98,7 @@ public sealed class MemberTile(ProjectInfo project) : ObservableObject
     public bool HasAgents => Agents is not null;
 }
 
-/// <summary>A line of the workspace at a glance (app.js atAGlance): its sign, what it says, more, and where the detail is.</summary>
+/// <summary>A line of the workspace at a glance (app.js atAGlance): its icon, what it says, more, and where the detail is.</summary>
 public sealed record GlanceLine(string Icon, string Text, string? More = null, string? Href = null)
 {
     public bool HasMore => More is { Length: > 0 };
@@ -237,17 +237,17 @@ public sealed partial class GlanceSection(WorkspaceContext context)
             .ToArray();
         if (words.Length is 0)
         {
-            lines.Add(new GlanceLine("✓", "Nothing open", "· no findings or design issues"));
+            lines.Add(new GlanceLine("st-ok", "Nothing open", "· no findings or design issues"));
             return;
         }
         string icon;
         if (p > 0)
         {
-            icon = "✕";
+            icon = "st-fail";
         }
         else
         {
-            icon = w > 0 ? "▲" : "○";
+            icon = w > 0 ? "st-warn" : "level-info";
         }
         lines.Add(
             new GlanceLine(
@@ -285,7 +285,7 @@ public sealed partial class GlanceSection(WorkspaceContext context)
         {
             more = "· " + string.Join(", ", badges.Select(g => $"{g.Key} ({g.Count()})"));
         }
-        lines.Add(new GlanceLine("▦", $"Made of {string.Join(", ", parts)}", more));
+        lines.Add(new GlanceLine("workspace", $"Made of {string.Join(", ", parts)}", more));
         var calls = sys.Links.Where(l => l.Style is "grpc" or "http").ToArray();
         foreach (var n in services)
         {
@@ -298,7 +298,7 @@ public sealed partial class GlanceSection(WorkspaceContext context)
             {
                 lines.Add(
                     new GlanceLine(
-                        "⇣",
+                        "down",
                         $"Every other service calls {n.Name}",
                         "· it is the one they cannot run without",
                         Arch
@@ -308,7 +308,7 @@ public sealed partial class GlanceSection(WorkspaceContext context)
         }
         if (sys.Smells.FirstOrDefault(x => x.Kind is "sync-cycle") is { } cycle)
         {
-            lines.Add(new GlanceLine("▲", cycle.Title, null, Arch));
+            lines.Add(new GlanceLine("st-warn", cycle.Title, null, Arch));
         }
         var dbs = sys.Nodes.Where(n => n.Kind is "database").ToArray();
         if (dbs.Length > 0)
@@ -317,7 +317,7 @@ public sealed partial class GlanceSection(WorkspaceContext context)
             var shared = sys.Smells.Count(x => x.Kind is "shared-database");
             lines.Add(
                 new GlanceLine(
-                    "⛁",
+                    "database",
                     $"{Shell.Plural(dbs.Length, "database")} in the code"
                         + (tenant > 0 ? $", {tenant} of them per tenant" : ""),
                     shared > 0 ? $"· {shared} shared between services" : "· each owned by one service",
@@ -346,7 +346,7 @@ public sealed partial class GlanceSection(WorkspaceContext context)
             {
                 lines.Add(
                     new GlanceLine(
-                        "◇",
+                        "library",
                         $"{context.Label(id)} is used by {(k == of ? $"all {k}" : $"{k} of {of}")} other members",
                         "· a library, used through its packages",
                         Route.WorkspaceHref(context.Name, "architecture", "build")
@@ -384,7 +384,7 @@ public sealed partial class GlanceSection(WorkspaceContext context)
             var owners = string.Join(", ", behind.Values.SelectMany(x => x).Distinct());
             lines.Add(
                 new GlanceLine(
-                    "↺",
+                    "refresh",
                     $"{behind.Count} member{(behind.Count is 1 ? " uses" : "s use")} older versions of packages from {owners}",
                     "· than their owners declare now",
                     VersionsHref
@@ -395,7 +395,7 @@ public sealed partial class GlanceSection(WorkspaceContext context)
         {
             lines.Add(
                 new GlanceLine(
-                    "?",
+                    "question",
                     $"{stale.Count} package version declaration{(stale.Count is 1 ? " looks" : "s look")} stale",
                     "· " + string.Join(", ", stale.Take(2)) + (stale.Count > 2 ? "…" : ""),
                     VersionsHref
@@ -406,7 +406,7 @@ public sealed partial class GlanceSection(WorkspaceContext context)
         {
             lines.Add(
                 new GlanceLine(
-                    "↺",
+                    "refresh",
                     $"{r.Name} versions differ",
                     "· " + string.Join(", ", r.Versions.Values.SelectMany(v => v).Distinct()),
                     VersionsHref

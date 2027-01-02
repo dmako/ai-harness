@@ -211,6 +211,10 @@ public sealed partial class MainView : UserControl
             return;
         }
         var root = _model?.Services.Dialogs.IsOpen is true ? (Control)Dialogs : Page;
+        if (root.GetVisualDescendants().OfType<DocsMarkdown>().FirstOrDefault()?.ShowAll() is true)
+        {
+            root.UpdateLayout();
+        }
         foreach (var control in root.GetVisualDescendants().OfType<Control>().Where(t => t.IsEffectivelyVisible))
         {
             var content = TextOf(control);

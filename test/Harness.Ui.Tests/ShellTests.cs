@@ -198,6 +198,10 @@ public sealed class ShellTests
             var view = window.GetVisualDescendants().OfType<MainView>().Single();
             var button = view.FindControl<Button>("ThemeButton")!;
             var flyout = button.Flyout.Should().BeOfType<MenuFlyout>().Subject;
+            var icon = button.Content.Should().BeOfType<Icon>().Subject;
+            icon.Kind.Should().Be("theme");
+            icon.Bounds.Center.X.Should().BeApproximately(button.Bounds.Width / 2, 1);
+            Avalonia.Automation.AutomationProperties.GetName(button).Should().Be("Theme");
             flyout.ShowAt(button);
             Ui.Settle();
             flyout.Items.OfType<MenuItem>().Select(item => item.Header).Should().Equal("System", "Light", "Dark");
@@ -436,8 +440,8 @@ public sealed class ShellTests
             banner.Background.Should().BeOfType<LinearGradientBrush>();
             homeView.FindControl<TextBlock>("SinceVisit")!.Text.Should().Be(home.Activity.Since);
             homeView.TryFindResource("Accent", homeView.ActualThemeVariant, out var accent).Should().BeTrue();
-            var mark = banner.GetVisualDescendants().OfType<TextBlock>().First();
-            mark.Text.Should().Be("✦");
+            var mark = banner.GetVisualDescendants().OfType<Icon>().Single();
+            mark.Kind.Should().Be("feature");
             mark.Foreground.Should().Be(accent);
             var menu = window.GetVisualDescendants().OfType<ToggleButton>().Single(b => b.Name == "Menu");
             if (width < 760)

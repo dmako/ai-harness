@@ -134,7 +134,7 @@ internal sealed partial class UiReadService
                         )
                     )
             );
-            var subject = string.Join(" ⇄ ", projects);
+            var subject = string.Join(" ↔ ", projects);
             yield return Issue(
                 "cycle",
                 "problem",

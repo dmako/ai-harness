@@ -13,8 +13,9 @@ public static class Converters
     public static IValueConverter WorkspaceHref { get; } =
         new FuncValueConverter<string?, string?>(name => name is null ? null : Navigation.Route.WorkspaceHref(name));
 
-    /// <summary>A group's open state as its chevron: open points down, closed points right.</summary>
-    public static IValueConverter Chevron { get; } = new FuncValueConverter<bool, string>(open => open ? "▾" : "▸");
+    /// <summary>A group's open state as its chevron icon: open points down, closed points right.</summary>
+    public static IValueConverter Chevron { get; } =
+        new FuncValueConverter<bool, string>(open => open ? "chevron" : "chevron-right");
 
     /// <summary>true is semibold (the current one of a list), false normal.</summary>
     public static IValueConverter Bold { get; } =

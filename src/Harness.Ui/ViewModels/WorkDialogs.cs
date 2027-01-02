@@ -49,7 +49,7 @@ public sealed record CheckRow(string Result, string Text, string? Evidence, bool
         Result switch
         {
             "pass" => "✓",
-            "fail" => "✕",
+            "fail" => "✗",
             "n/a" => "–",
             _ => "○",
         };

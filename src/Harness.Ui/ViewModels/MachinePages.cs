@@ -1414,8 +1414,15 @@ public sealed partial class SearchPage : PageViewModel
 }
 
 /// <summary>A docs section in the list beside the text.</summary>
-public sealed record DocLink(string Slug, string Title, bool Current)
+public sealed partial class DocLink(string slug, string title) : ObservableObject
 {
+    public string Slug { get; } = slug;
+    public string Title { get; } = title;
+
+    /// <summary>Whether it is the section shown.</summary>
+    [ObservableProperty]
+    public partial bool Current { get; set; }
+
     public string Href => "#/docs/" + Uri.EscapeDataString(Slug);
 }
 
@@ -1485,21 +1492,25 @@ public sealed partial class DocsPage : PageViewModel
         var list = _list!;
         string Title(string doc) =>
             list.Docs.FirstOrDefault(d => d.Name.Equals(doc, StringComparison.OrdinalIgnoreCase))?.Title ?? doc;
-        Lists.Sync(
-            Groups,
-            list.Sections.GroupBy(s => s.Doc)
-                .Select(g =>
-                {
-                    var items = g.Select(s => new DocLink(s.Slug, s.Title, s.Slug == slug)).ToList();
-                    var intro = items.Count > 0 && items[0].Title == Title(g.Key) ? items[0] : null;
-                    return new DocGroup(Title(g.Key), intro, [.. items.Where(i => i != intro)]);
-                })
-        );
+        // the list is read once: another section only moves its mark
+        if (Groups.Count is 0)
+        {
+            foreach (var g in list.Sections.GroupBy(s => s.Doc))
+            {
+                var items = g.Select(s => new DocLink(s.Slug, s.Title)).ToList();
+                var intro = items.Count > 0 && items[0].Title == Title(g.Key) ? items[0] : null;
+                Groups.Add(new DocGroup(Title(g.Key), intro, [.. items.Where(i => i != intro)]));
+            }
+        }
+        foreach (var link in Groups.SelectMany(g => g.Intro is { } intro ? g.Items.Prepend(intro) : g.Items))
+        {
+            link.Current = link.Slug == slug;
+        }
         var at = list.Sections.ToList().FindIndex(s => s.Slug == slug);
-        Previous = at > 0 ? new DocLink(list.Sections[at - 1].Slug, list.Sections[at - 1].Title, false) : null;
+        Previous = at > 0 ? new DocLink(list.Sections[at - 1].Slug, list.Sections[at - 1].Title) : null;
         Next =
             at >= 0 && at < list.Sections.Count - 1
-                ? new DocLink(list.Sections[at + 1].Slug, list.Sections[at + 1].Title, false)
+                ? new DocLink(list.Sections[at + 1].Slug, list.Sections[at + 1].Title)
                 : null;
     }
 }

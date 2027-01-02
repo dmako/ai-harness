@@ -314,7 +314,7 @@ public sealed partial class SystemSection : SectionViewModel
         var broker = n.Kind is "broker";
         return new SystemCard(
             n.Id,
-            broker ? "⇄ " + n.Name : n.Name,
+            broker ? "↔ " + n.Name : n.Name,
             n.Kind,
             broker ? "broker" : "outside the workspace",
             n.Detail is { Length: > 0 } d ? $"declared by {d}" : n.Name
@@ -544,7 +544,7 @@ public sealed partial class BuildSection : SectionViewModel
             Cycles,
             model.Cycles.Select(c => new DepChip(
                 c[0],
-                "▲ " + string.Join(" ⇄ ", c.Select(Label).Order(StringComparer.OrdinalIgnoreCase))
+                "▲ " + string.Join(" ↔ ", c.Select(Label).Order(StringComparer.OrdinalIgnoreCase))
             ))
         );
         Model = model;

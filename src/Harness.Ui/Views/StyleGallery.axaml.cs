@@ -54,5 +54,10 @@ public sealed partial class StyleGallery : UserControl
         "status-deferred",
         "level-info",
         "copy",
+        "theme",
+        "database",
+        "library",
+        "question",
+        "chevron-right",
     ];
 }

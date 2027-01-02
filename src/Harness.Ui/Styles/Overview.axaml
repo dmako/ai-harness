@@ -100,6 +100,11 @@
     <Setter Property="HorizontalAlignment" Value="Center" />
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
+  <Style Selector="Border.glyph c|Icon">
+    <Setter Property="Foreground" Value="{DynamicResource Ink2}" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
   <Style Selector="TextBlock.failed">
     <Setter Property="Foreground" Value="{DynamicResource Critical}" />
     <Setter Property="FontSize" Value="{StaticResource TextXs}" />
