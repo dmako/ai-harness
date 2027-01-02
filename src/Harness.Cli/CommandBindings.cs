@@ -444,7 +444,13 @@ internal static class CommandBindings
     {
         var specArgument = new Argument<string>("spec") { Description = null };
         command.Arguments.Add(specArgument);
-        return result => new Harness.Cli.ProviderServeSettings { Spec = result.GetValue(specArgument) ?? "" };
+        var measuringOption = new Option<bool>("--measuring") { Description = "The background measurer starts it" };
+        command.Options.Add(measuringOption);
+        return result => new Harness.Cli.ProviderServeSettings
+        {
+            Spec = result.GetValue(specArgument) ?? "",
+            Measuring = result.GetValue(measuringOption),
+        };
     }
 
     internal static Func<ParseResult, Harness.Cli.MeasureSettings> BindMeasureSettings(Command command)

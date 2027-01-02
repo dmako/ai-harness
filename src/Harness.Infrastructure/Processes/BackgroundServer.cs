@@ -32,14 +32,17 @@ public sealed class BackgroundServerFiles(string directory, string name)
     private string CommandLock => Path.Combine(Directory, name + ".command.lock");
 
     /// <summary>Whether a background server holds its lock.</summary>
-    public bool IsRunning()
+    public bool IsRunning() => IsHeld(Lock);
+
+    /// <summary>Whether a process holds the lock <paramref name="path"/>.</summary>
+    internal static bool IsHeld(string path)
     {
-        if (!File.Exists(Lock))
+        if (!File.Exists(path))
         {
             return false;
         }
 
-        using var held = TryLock(Lock);
+        using var held = TryLock(path);
         return held is null;
     }
 

@@ -22,6 +22,14 @@ public sealed partial class DialogLayer : UserControl
     {
         InitializeComponent();
         AddHandler(KeyDownEvent, Keys, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        // a refusal under a long body would be out of sight
+        Error.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == IsVisibleProperty && Error.IsVisible)
+            {
+                Dispatcher.UIThread.Post(Error.BringIntoView, DispatcherPriority.Loaded);
+            }
+        };
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -96,10 +104,19 @@ public sealed partial class DialogLayer : UserControl
             return;
         }
         var source = e.Source as Avalonia.Visual;
-        var picker = source as ComboBox ?? source?.GetVisualAncestors().OfType<ComboBox>().FirstOrDefault();
+        var picker = source?.GetSelfAndVisualAncestors().FirstOrDefault(v => v is ComboBox or CalendarDatePicker);
         if (picker is not null && e.Key is Key.Enter)
         {
             // Let the picker open or accept its choice; Enter must not submit the surrounding form.
+            return;
+        }
+        var openCalendar = Body.GetVisualDescendants()
+            .OfType<CalendarDatePicker>()
+            .FirstOrDefault(c => c.IsDropDownOpen);
+        if (openCalendar is not null && e.Key is Key.Escape)
+        {
+            openCalendar.IsDropDownOpen = false;
+            e.Handled = true;
             return;
         }
         var openPicker = Body.GetVisualDescendants().OfType<ComboBox>().FirstOrDefault(c => c.IsDropDownOpen);

@@ -10,8 +10,8 @@ namespace Harness.Infrastructure.Architecture;
 /// Every direct package of a repository, per manifest (TASK-0286), whichever language <see cref="BuildReader"/>
 /// picks for Structure and Layers: NuGet packages of each .csproj/.fsproj/.vbproj as <see cref="StaticMsBuild"/>
 /// evaluates them, and npm packages of each package.json outside node_modules and generated folders, at the version
-/// the nearest lock file covering the manifest installs (package-lock.json v1-v3, yarn.lock v1), and pub packages of
-/// each pubspec.yaml at the version its pubspec.lock records (TASK-0313). A manifest without such a lock file keeps
+/// the nearest lock file covering the manifest installs (package-lock.json v1-v3, yarn.lock v1 and Yarn 2+,
+/// pnpm-lock.yaml 5.x, 6.x and 9.0), and pub packages of each pubspec.yaml at the version its pubspec.lock records (TASK-0313). A manifest without such a lock file keeps
 /// its declared ranges, with no version in use.
 /// </summary>
 public sealed partial class PackageInventoryReader(AnalysisRepository repository, EcosystemReader ecosystem)
@@ -114,6 +114,12 @@ public sealed partial class PackageInventoryReader(AnalysisRepository repository
             var packages = manifest
                 .Dependencies.Select(dependency => Package(dependency, usable, folder, members, manifests.Keys, places))
                 .ToArray();
+            var declared = manifest.Dependencies.Select(dependency => (dependency.Key, dependency.Spec));
+            if (usable is YarnBerryLock yarn && yarn.CatalogNote(folder, declared) is { } note)
+            {
+                notes.Add(note);
+            }
+
             result.Add(
                 new(manifest.Path, ManifestName(manifest), PackageEcosystem.Npm.Name, packages)
                 {
@@ -147,7 +153,13 @@ public sealed partial class PackageInventoryReader(AnalysisRepository repository
         var (section, key, spec) = dependency;
         var (source, name) = Classify(key, spec);
         string? version = null;
-        if (source is PackageSources.Registry)
+        // pnpm also records where a link: dependency points, which may be a workspace package, and Yarn's resolutions
+        // may put a registry package in place of any declared one
+        if (
+            source is PackageSources.Registry
+            || (lockFile is PnpmLock && spec.StartsWith("link:", StringComparison.Ordinal))
+            || (lockFile is YarnBerryLock yarn && yarn.Redirects(folder, key, spec))
+        )
         {
             var locked = lockFile?.Find(folder, key, spec);
             if (locked is { Link: true })
@@ -157,8 +169,13 @@ public sealed partial class PackageInventoryReader(AnalysisRepository repository
                     ? PackageSources.Workspace
                     : PackageSources.File;
             }
+            else if (locked is { Source: { } elsewhere })
+            {
+                source = elsewhere;
+            }
             else if (locked is not null)
             {
+                source = PackageSources.Registry;
                 name = locked.Name.Length > 0 ? locked.Name : name;
                 version = NpmVersion.Parse(locked.Version)?.Text;
             }
@@ -195,7 +212,7 @@ public sealed partial class PackageInventoryReader(AnalysisRepository repository
 
         if (
             text is "." or ".."
-            || new[] { "file:", "link:", "portal:", "./", "../", "/", "~/" }.Any(prefix =>
+            || new[] { "file:", "link:", "portal:", "exec:", "./", "../", "/", "~/" }.Any(prefix =>
                 text.StartsWith(prefix, StringComparison.Ordinal)
             )
         )
@@ -204,7 +221,7 @@ public sealed partial class PackageInventoryReader(AnalysisRepository repository
         }
 
         if (
-            new[] { "git+", "git:", "github:", "gitlab:", "bitbucket:", "gist:" }.Any(prefix =>
+            new[] { "git+", "git:", "git@", "ssh:", "github:", "gitlab:", "bitbucket:", "gist:" }.Any(prefix =>
                 text.StartsWith(prefix, StringComparison.Ordinal)
             )
         )
@@ -306,11 +323,20 @@ public sealed partial class PackageInventoryReader(AnalysisRepository repository
         return null;
     }
 
-    /// <summary>The names of the workspace packages under <paramref name="root"/>.</summary>
+    private readonly Dictionary<string, HashSet<string>> _members = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The names of the workspace packages under <paramref name="root"/>, found once for all of its members.
+    /// </summary>
     private HashSet<string> Members(Dictionary<string, NpmManifest> manifests, HashSet<string> files, string root)
     {
+        if (_members.TryGetValue(root, out var members))
+        {
+            return members;
+        }
+
         var globs = Globs(manifests, files, root);
-        return manifests
+        members = manifests
             .Values.Where(manifest =>
                 manifest.Name.Length > 0
                 && Under(manifest.Folder, root)
@@ -319,6 +345,8 @@ public sealed partial class PackageInventoryReader(AnalysisRepository repository
             )
             .Select(manifest => manifest.Name)
             .ToHashSet(StringComparer.Ordinal);
+        _members.Add(root, members);
+        return members;
     }
 
     private readonly Dictionary<string, List<string>> _globs = new(StringComparer.Ordinal);
@@ -458,8 +486,14 @@ public sealed partial class PackageInventoryReader(AnalysisRepository repository
     internal static bool NpmSkipped(string file) =>
         BuildReader.TsGenerated(file) || file.Split('/').Any(part => part is "bin" or "obj" or "bower_components");
 
-    private static bool Matches(string glob, string relative) =>
-        relative.Length > 0 && glob.Trim() is { Length: > 0 } trimmed && BuildReader.Glob(trimmed, relative);
+    /// <summary>Workspace globs compared with a folder so far; it must not grow with the square of the packages.</summary>
+    internal int GlobMatches { get; private set; }
+
+    private bool Matches(string glob, string relative)
+    {
+        GlobMatches++;
+        return relative.Length > 0 && glob.Trim() is { Length: > 0 } trimmed && BuildReader.Glob(trimmed, relative);
+    }
 
     private static string FolderOf(string path) =>
         Path.GetDirectoryName(path)?.Replace('\\', '/') is { Length: > 0 } value ? value : "";

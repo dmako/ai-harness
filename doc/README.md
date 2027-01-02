@@ -22,3 +22,4 @@ code evidence between agents and a browser UI. Start with the embedded
 - [MIT license](../LICENSE)
 - [Unicode Character Database notice (Unicode License v3)](third-party-notices/unicode-license-v3.txt)
 - [Notices of the Go projects the Helm renderer follows](third-party-notices)
+- [JetBrains Mono notice (SIL Open Font License 1.1), harness ui's monospace font](third-party-notices/jetbrains-mono-license.txt)

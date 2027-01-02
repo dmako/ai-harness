@@ -67,6 +67,7 @@ public sealed partial class ScmRow(ScmEntry entry) : ObservableObject
         }
         Entry = entry;
         Test = entry.LastTest;
+        Expiry = entry.Expiry;
         foreach (
             var name in new[]
             {
@@ -75,6 +76,7 @@ public sealed partial class ScmRow(ScmEntry entry) : ObservableObject
                 nameof(HasAliases),
                 nameof(Aliases),
                 nameof(TokenLine),
+                nameof(CanRenew),
             }
         )
         {
@@ -83,6 +85,9 @@ public sealed partial class ScmRow(ScmEntry entry) : ObservableObject
     }
 
     public string TypeLabel => ScmTypes.Label(Entry.Type);
+
+    /// <summary>Whether its token can be replaced by a new one here: a GitLab token with an expiry date.</summary>
+    public bool CanRenew => Entry.RenewUntil is not null;
     public bool HasAliases => Entry.Aliases.Count > 0;
     public string Aliases => "Also cloned from " + string.Join(", ", Entry.Aliases);
 
@@ -113,6 +118,28 @@ public sealed partial class ScmRow(ScmEntry entry) : ObservableObject
     )]
     public partial ScmTest? Test { get; set; } = entry.LastTest;
 
+    /// <summary>When its token expires: as stored, or as a test just found.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ExpiryLine), nameof(ExpiryWarns))]
+    public partial ScmExpiry? Expiry { get; private set; } = entry.Expiry;
+
+    public string? ExpiryLine => Line(Expiry);
+    public bool ExpiryWarns => Expiry?.Warn is true;
+
+    /// <summary>"Token: expires 2027-03-01 (61 days left)"; null when the server says nothing about it.</summary>
+    public static string? Line(ScmExpiry? expiry) => expiry?.Text is { Length: > 0 } text ? "Token: " + text : null;
+
+    /// <summary>Shows a test's result, with the expiry date when it found one.</summary>
+    public void Tested(ScmTest test)
+    {
+        ArgumentNullException.ThrowIfNull(test);
+        Test = test;
+        if (test.Expiry is { Known: true } found)
+        {
+            Expiry = found;
+        }
+    }
+
     [ObservableProperty]
     public partial bool Testing { get; set; }
 
@@ -136,7 +163,9 @@ public sealed partial class ScmRow(ScmEntry entry) : ObservableObject
                 return "Connected"
                     + (t.Version is { Length: > 0 } v ? $" to version {v}" : "")
                     + (t.User is { Length: > 0 } u ? $" as {u}" : "")
-                    + ".";
+                    + "."
+                    + (t.Access?.Summary is { Length: > 0 } access ? " " + access : "")
+                    + (t.Note is { Length: > 0 } note ? " " + note : "");
             }
             var failure = t.Failure is { } f ? Failures.GetValueOrDefault(f, "Failed") : "Failed";
             return t.Message is { Length: > 0 } m ? $"{failure}: {m}" : failure;
@@ -684,14 +713,16 @@ public sealed partial class ScmSection(UiServices services) : SectionViewModel("
         row.Testing = true;
         try
         {
-            row.Test = await services.Api.TestScmAsync(
-                new ScmForm
-                {
-                    Name = row.Entry.Name,
-                    Type = "",
-                    Address = "",
-                },
-                CancellationToken.None
+            row.Tested(
+                await services.Api.TestScmAsync(
+                    new ScmForm
+                    {
+                        Name = row.Entry.Name,
+                        Type = "",
+                        Address = "",
+                    },
+                    CancellationToken.None
+                )
             );
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
@@ -707,9 +738,22 @@ public sealed partial class ScmSection(UiServices services) : SectionViewModel("
     [RelayCommand]
     private async Task AddAsync()
     {
-        if (await services.Dialogs.ShowAsync(ScmFormDialog.For(services, null)))
+        var form = ScmFormDialog.For(services, null);
+        if (await services.Dialogs.ShowAsync(form))
         {
-            await RefreshAsync(force: true);
+            await SavedAsync(form.Name.Trim());
+        }
+    }
+
+    /// <summary>
+    /// A saved connection is tested at once: the list says what its token can do, and the token's expiry date is stored.
+    /// </summary>
+    private async Task SavedAsync(string name)
+    {
+        await RefreshAsync(force: true);
+        if (Rows.FirstOrDefault(r => string.Equals(r.Entry.Name, name, StringComparison.OrdinalIgnoreCase)) is { } row)
+        {
+            await TestAsync(row);
         }
     }
 
@@ -718,8 +762,29 @@ public sealed partial class ScmSection(UiServices services) : SectionViewModel("
     {
         if (await services.Dialogs.ShowAsync(ScmFormDialog.For(services, row.Entry)))
         {
-            await RefreshAsync(force: true);
+            await SavedAsync(row.Entry.Name);
         }
+    }
+
+    /// <summary>
+    /// Replaces the row's token. However it ends the list is read again; a renewal without a clear end is shown in a
+    /// dialog of its own, since the form must not send it again.
+    /// </summary>
+    [RelayCommand]
+    private async Task RenewAsync(ScmRow row)
+    {
+        if (await services.Dialogs.ShowAsync(ScmRenewDialog.For(services, row.Entry)) is not { } renewal)
+        {
+            return;
+        }
+        if (renewal.State is ScmRenewDialog.Renewed)
+        {
+            services.Toasts.Show($"Token of SCM {row.Entry.Name} renewed");
+            await RefreshAsync(force: true);
+            return;
+        }
+        await services.Dialogs.ShowAsync(ScmRenewalDialog.For(row.Entry.Name, renewal));
+        await SavedAsync(row.Entry.Name);
     }
 
     [RelayCommand]
@@ -754,18 +819,21 @@ public sealed partial class ScmSection(UiServices services) : SectionViewModel("
 
 /// <summary>
 /// Adding an SCM or editing one (app.js scmForm): name, type, URL, token (empty keeps the stored one on an edit) and
-/// aliases; Test connection checks the values as typed before they are saved.
+/// aliases; Test connection checks the values as typed before they are saved. For GitLab and Forgejo it also guides the
+/// user through creating the token (ScmFormDialog.NewToken.cs).
 /// </summary>
 public sealed partial class ScmFormDialog : FormDialog<bool>
 {
     private readonly UiServices _services;
     private readonly ScmEntry? _entry;
+    private int _testRun;
 
     private ScmFormDialog(UiServices services, ScmEntry? entry)
     {
         _services = services;
         _entry = entry;
         Name = entry?.Name ?? "";
+        ReadOnlyLevel = entry?.LastTest?.Access?.Level is ReadOnlyName;
         Type = entry is null ? null : ScmTypes.All.FirstOrDefault(c => c.Value == entry.Type);
         Address = entry?.Address ?? "";
         Aliases = [.. (entry?.Aliases ?? []).Select(a => new LineItem(a))];
@@ -783,9 +851,14 @@ public sealed partial class ScmFormDialog : FormDialog<bool>
     public static IReadOnlyList<Choice> Types => ScmTypes.All;
     public bool Editing => _entry is not null;
     public string TokenHint =>
-        Editing
-            ? "Leave empty to keep the stored token."
-            : "A personal or project access token with API access (GitLab: api; GitHub: pull requests read and write).";
+        (Editing, Guided) switch
+        {
+            (true, true) => "Leave empty to keep the stored token, or paste a new one: harness tests it at once.",
+            (true, false) => "Leave empty to keep the stored token.",
+            (false, true) => "Paste the token here: harness tests it at once.",
+            _ =>
+                "A personal or project access token with API access (GitLab: api; GitHub: pull requests read and write).",
+        };
     public string TokenPlaceholder => Editing ? "(unchanged)" : "";
     public ObservableCollection<LineItem> Aliases { get; }
 
@@ -793,10 +866,11 @@ public sealed partial class ScmFormDialog : FormDialog<bool>
     public partial string Name { get; set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Guided), nameof(TokenHint))]
     public partial Choice? Type { get; set; }
 
     [ObservableProperty]
-    public partial string Address { get; set; }
+    public partial string Address { get; set; } = "";
 
     [ObservableProperty]
     public partial string Token { get; set; } = "";
@@ -807,6 +881,13 @@ public sealed partial class ScmFormDialog : FormDialog<bool>
     [ObservableProperty]
     public partial bool TestOk { get; private set; }
 
+    /// <summary>When the tested token expires, warning when that is close or past.</summary>
+    [ObservableProperty]
+    public partial string? TestExpiry { get; private set; }
+
+    [ObservableProperty]
+    public partial bool TestExpiryWarns { get; private set; }
+
     [RelayCommand]
     private void AddAlias() => Aliases.Add(new LineItem(""));
 
@@ -814,14 +895,21 @@ public sealed partial class ScmFormDialog : FormDialog<bool>
     private void RemoveAlias(LineItem alias) => Aliases.Remove(alias);
 
     /// <summary>Tests the values as typed (a saved one's own token when the field is left empty).</summary>
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task TestAsync()
     {
+        ForgetTest();
+        var run = _testRun;
         TestLine = "Testing…";
         Error = null;
         try
         {
             var test = await _services.Api.TestScmAsync(Form(), CancellationToken.None);
+            if (run != _testRun)
+            {
+                return;
+            }
+            TestedAccess = test.Access;
             TestOk = test.Ok;
             TestLine = new ScmRow(
                 new ScmEntry
@@ -832,12 +920,27 @@ public sealed partial class ScmFormDialog : FormDialog<bool>
                     LastTest = test,
                 }
             ).TestLine;
+            TestExpiry = ScmRow.Line(test.Expiry);
+            TestExpiryWarns = test.Expiry?.Warn is true;
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
-            TestLine = null;
-            Error = exception.Message;
+            if (run == _testRun)
+            {
+                TestLine = null;
+                Error = exception.Message;
+            }
         }
+    }
+
+    /// <summary>What was tested changed: its result goes, and one still on its way is not shown.</summary>
+    private void ForgetTest()
+    {
+        _testRun++;
+        TestLine = null;
+        TestExpiry = null;
+        TestExpiryWarns = false;
+        TestedAccess = null;
     }
 
     protected override string? Validate()
@@ -1311,8 +1414,15 @@ public sealed partial class SearchPage : PageViewModel
 }
 
 /// <summary>A docs section in the list beside the text.</summary>
-public sealed record DocLink(string Slug, string Title, bool Current)
+public sealed partial class DocLink(string slug, string title) : ObservableObject
 {
+    public string Slug { get; } = slug;
+    public string Title { get; } = title;
+
+    /// <summary>Whether it is the section shown.</summary>
+    [ObservableProperty]
+    public partial bool Current { get; set; }
+
     public string Href => "#/docs/" + Uri.EscapeDataString(Slug);
 }
 
@@ -1382,21 +1492,25 @@ public sealed partial class DocsPage : PageViewModel
         var list = _list!;
         string Title(string doc) =>
             list.Docs.FirstOrDefault(d => d.Name.Equals(doc, StringComparison.OrdinalIgnoreCase))?.Title ?? doc;
-        Lists.Sync(
-            Groups,
-            list.Sections.GroupBy(s => s.Doc)
-                .Select(g =>
-                {
-                    var items = g.Select(s => new DocLink(s.Slug, s.Title, s.Slug == slug)).ToList();
-                    var intro = items.Count > 0 && items[0].Title == Title(g.Key) ? items[0] : null;
-                    return new DocGroup(Title(g.Key), intro, [.. items.Where(i => i != intro)]);
-                })
-        );
+        // the list is read once: another section only moves its mark
+        if (Groups.Count is 0)
+        {
+            foreach (var g in list.Sections.GroupBy(s => s.Doc))
+            {
+                var items = g.Select(s => new DocLink(s.Slug, s.Title)).ToList();
+                var intro = items.Count > 0 && items[0].Title == Title(g.Key) ? items[0] : null;
+                Groups.Add(new DocGroup(Title(g.Key), intro, [.. items.Where(i => i != intro)]));
+            }
+        }
+        foreach (var link in Groups.SelectMany(g => g.Intro is { } intro ? g.Items.Prepend(intro) : g.Items))
+        {
+            link.Current = link.Slug == slug;
+        }
         var at = list.Sections.ToList().FindIndex(s => s.Slug == slug);
-        Previous = at > 0 ? new DocLink(list.Sections[at - 1].Slug, list.Sections[at - 1].Title, false) : null;
+        Previous = at > 0 ? new DocLink(list.Sections[at - 1].Slug, list.Sections[at - 1].Title) : null;
         Next =
             at >= 0 && at < list.Sections.Count - 1
-                ? new DocLink(list.Sections[at + 1].Slug, list.Sections[at + 1].Title, false)
+                ? new DocLink(list.Sections[at + 1].Slug, list.Sections[at + 1].Title)
                 : null;
     }
 }

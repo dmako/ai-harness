@@ -622,6 +622,13 @@ internal static class CliCommands
                     .ExecuteAsync(settings, token)
         );
         AddScmAlias(Group(root, groups, "scm alias"), services);
+        Add(
+            scm,
+            "renew",
+            "Replace a GitLab token that expires with a new one, without creating or copying it",
+            Harness.Cli.Scm.ScmBindings.BindRenew,
+            (settings, token) => Run<Harness.Cli.Scm.ScmRenewCommand>(services).ExecuteAsync(settings, token)
+        );
         Add(scm, "remove", "Remove an SCM", Harness.Cli.Scm.ScmBindings.BindRemove, (settings, token) =>
             ActivatorUtilities.CreateInstance<Harness.Cli.Scm.ScmRemoveCommand>(services).ExecuteAsync(settings, token)
         );

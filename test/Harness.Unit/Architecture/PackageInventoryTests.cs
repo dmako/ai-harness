@@ -388,9 +388,7 @@ public sealed class PackageInventoryTests
         "{ \"lockfileVersion\": 1, \"dependencies\": [] }",
         "dependencies is not an object"
     )]
-    [InlineData("yarn.lock", "__metadata:\n  version: 8\n\n\"react@npm:^18\":\n  version: 18.2.0\n", "Yarn 2+")]
     [InlineData("yarn.lock", "# yarn lockfile v1\n\nreact@^18.2.0\n  version \"18.2.0\"\n", "damaged at line 3")]
-    [InlineData("pnpm-lock.yaml", "lockfileVersion: '9.0'\n", "is not read")]
     public void DamagedOrUnsupportedLockFileKeepsDeclaredRangesWithANote(string name, string text, string note)
     {
         using var tree = new ReaderTree(
@@ -451,6 +449,94 @@ public sealed class PackageInventoryTests
             .Match<PackageManifest>(m => m.Packages.Count == 0 && m.Notes!.Count == 1);
         Manifest(inventory, "App.csproj").Packages.Should().ContainSingle();
     }
+
+    [Fact]
+    public void WorkspaceGlobsAreComparedInProportionToThePackages()
+    {
+        var (few, many) = (GlobMatches(40), GlobMatches(80));
+
+        few.Should().BePositive();
+        many.Should().BeLessThanOrEqualTo(few * 2, "twice the packages may take twice the work, not four times");
+    }
+
+    /// <summary>The glob matches of reading a workspace with that many packages, which the last glob includes.</summary>
+    private static int GlobMatches(int count)
+    {
+        Dictionary<string, string> files = new()
+        {
+            ["package.json"] = """{ "name": "root", "workspaces": ["apps/*", "tools/*", "packages/*"] }""",
+        };
+        for (var index = 0; index < count; index++)
+        {
+            files[string.Create(CultureInfo.InvariantCulture, $"packages/p{index}/package.json")] = string.Create(
+                CultureInfo.InvariantCulture,
+                $$"""{ "name": "p{{index}}", "dependencies": { "p{{(index + 1) % count}}": "^1.0.0" } }"""
+            );
+        }
+        files["yarn.lock"] = "# yarn lockfile v1\n";
+        using var tree = new ReaderTree(files);
+        var repository = tree.Repository();
+        var reader = new PackageInventoryReader(repository, new(repository));
+
+        var packages = reader.Read().Manifests.SelectMany(manifest => manifest.Packages).ToArray();
+
+        packages.Should().HaveCount(count).And.OnlyContain(package => package.Source == PackageSources.Workspace);
+        return reader.GlobMatches;
+    }
+
+    [Fact]
+    public void ComparingWorkspaceGlobsBuildsNothingHoweverManyThereAre()
+    {
+        // more than the 15 patterns that Regex's static methods keep
+        var globs = Enumerable
+            .Range(0, 40)
+            .Select(index => string.Create(CultureInfo.InvariantCulture, $"packages/group{index}/*"))
+            .ToArray();
+        BuildReader.Glob(globs[0], "packages/group0/a").Should().BeTrue();
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var matches = 0;
+        for (var round = 0; round < 10; round++)
+        {
+            foreach (var glob in globs)
+            {
+                matches += BuildReader.Glob(glob, "packages/group7/a") ? 1 : 0;
+            }
+        }
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        matches.Should().Be(10);
+        // building a regex for each of the 400 takes about 1 MB
+        allocated.Should().BeLessThan(100_000);
+    }
+
+    [Theory]
+    [InlineData("packages/*", "packages/a", true)]
+    [InlineData("./packages/*/", "packages/a", true)]
+    [InlineData("packages/*", "packages/a/b", false)]
+    [InlineData("packages/*", "packages", false)]
+    [InlineData("packages/*", "other/packages/a", false)]
+    [InlineData("*/test-*-x", "a/test-b-c-x", true)]
+    [InlineData("tests/test-*", "tests/other", false)]
+    [InlineData("a*b*c", "abbcbc", true)]
+    [InlineData("a*b*c", "ab/c", false)]
+    [InlineData("p?", "pa", true)]
+    [InlineData("p?", "p", false)]
+    [InlineData("p?a", "p/a", false)]
+    [InlineData("packages/**", "packages/a/b", true)]
+    [InlineData("packages/**", "packages", false)]
+    [InlineData("**", "a", true)]
+    [InlineData("**", "a/b", false)]
+    [InlineData("**/a", "x/y/a", false)]
+    [InlineData("!packages/a", "packages/a", false)]
+    [InlineData("a.b", "axb", false)]
+    [InlineData("Packages/*", "packages/a", false)]
+    [InlineData("[ab]", "a", false)]
+    [InlineData("[ab]*", "[ab]c", true)]
+    [InlineData("a\\*", "a\\b", true)]
+    [InlineData("a\\b", "ab", false)]
+    public void WorkspaceGlobsTakeOnlyStarsAndQuestionMarks(string glob, string folder, bool expected) =>
+        BuildReader.Glob(glob, folder).Should().Be(expected);
 
     [Fact]
     public void ReadingALargePackageLockStaysFast()

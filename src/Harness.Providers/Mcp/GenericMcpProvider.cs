@@ -33,12 +33,6 @@ public partial class GenericMcpProvider
     private readonly SemaphoreSlim _loadGate = new(1, 1);
     private Loaded? _loaded;
 
-    /// <summary>A walk asks for this many answers per hop; more would only be cut by the walk's own limit.</summary>
-    private const int WalkLimit = 200;
-
-    /// <summary>The most calls one walk makes, so a wide fan-out cannot keep a search busy.</summary>
-    private const int WalkCalls = ProviderLimits.WalkCalls;
-
     public GenericMcpProvider(
         string name,
         ProviderConfiguration configuration,
@@ -717,119 +711,6 @@ public partial class GenericMcpProvider
         {
             _loadGate.Release();
         }
-    }
-
-    /// <summary>
-    /// A walk (code.impact): the walked capability asked for the query, then for each member it answered, hop by hop up
-    /// to the mapping's depth; each member once, at the hop it was first reached, within the request's path.
-    /// </summary>
-    private async Task<ProviderResult> WalkAsync(
-        ProviderRequest request,
-        CapabilityMapping walk,
-        CancellationToken cancellationToken
-    )
-    {
-        var (prepared, unasked) = await PrepareAsync(request, cancellationToken).ConfigureAwait(false);
-        if (unasked is not null)
-        {
-            return unasked;
-        }
-
-        await using var question = await QuestionAsync(request.Capability, cancellationToken).ConfigureAwait(false);
-        var start = await WalkStartAsync(request, walk, prepared, cancellationToken).ConfigureAwait(false);
-        if (start.Failure is not null)
-        {
-            return start.Failure;
-        }
-
-        var limit = request.Limit > 0 ? request.Limit : 20;
-        var depth = walk.Depth > 0 ? walk.Depth : 4;
-        var bytes = 0;
-        var timedOut = false;
-        var calls = 0;
-        List<ProviderItem> items = [];
-        List<string> frontier = start.Full
-            ? [request.Query]
-            : [.. start.Symbols.Select(symbol => symbol.Name).Distinct(StringComparer.Ordinal)];
-        var seen = frontier.Select(SymbolName.Unparametrized).ToHashSet(StringComparer.Ordinal);
-        for (var hop = 1; hop <= depth && frontier.Count > 0; hop++)
-        {
-            List<string> next = [];
-            foreach (var target in frontier)
-            {
-                if (++calls > WalkCalls)
-                {
-                    return Walked(true);
-                }
-
-                var asked = System.Diagnostics.Stopwatch.GetTimestamp();
-                var answer = await AskAsync(new(walk.Walk, target, Limit: WalkLimit), true, cancellationToken)
-                    .ConfigureAwait(false);
-                Report(
-                    "impact.hop",
-                    target,
-                    asked,
-                    answer.Error?.Message ?? "",
-                    answer.TimedOut,
-                    answer.Bytes,
-                    answer.Items,
-                    answer.Truncated
-                );
-                bytes = checked(bytes + answer.Bytes);
-                timedOut |= answer.TimedOut;
-                if (answer.Error is not null)
-                {
-                    if (hop is 1)
-                    {
-                        return answer with { Bytes = bytes };
-                    }
-
-                    continue;
-                }
-
-                foreach (var item in answer.Items)
-                {
-                    var member = SymbolName.Unparametrized(
-                        item.QualifiedName is { Length: > 0 } name ? name : item.Name ?? ""
-                    );
-                    if (member.Length is 0 || !seen.Add(member))
-                    {
-                        continue;
-                    }
-
-                    next.Add(member);
-                    if (!request.Covers(item.Path ?? ""))
-                    {
-                        continue;
-                    }
-
-                    if (items.Count == limit)
-                    {
-                        return Walked(true);
-                    }
-
-                    items.Add(
-                        item with
-                        {
-                            Depth = hop,
-                            Label = string.IsNullOrEmpty(item.Label) ? "calls" : item.Label,
-                        }
-                    );
-                }
-            }
-            frontier = next;
-        }
-        return Walked(false);
-
-        ProviderResult Walked(bool truncated) =>
-            new()
-            {
-                Items = items,
-                Bytes = bytes,
-                Truncated = truncated || start.Cut,
-                Note = start.Note,
-                TimedOut = timedOut,
-            };
     }
 
     /// <summary>

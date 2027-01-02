@@ -8,7 +8,7 @@
              x:Class="Harness.Ui.Views.BoardView"
              x:DataType="vm:BoardViewModel"
              d:DataContext="{x:Static preview:PreviewData.Board}">
-  <!-- a project's Board (app.js viewBoard), or a workspace's (every member's tasks, a project picker instead of the
+  <!-- a project's Board (app.js viewBoard), or a workspace's (every member's tasks, a picker of its projects instead of the
        blueprint's, each card naming its project): the pickers, then a column per status side by side, each scrolling on
        its own; the page fills the window (MainView pins it) so only the columns scroll. A section like the others:
        loading, its error with Retry. Column widths follow the width (BoardView.axaml.cs). -->
@@ -25,8 +25,8 @@
             <ComboBox Name="HideDonePicker" ItemsSource="{Binding HideDoneOptions}" SelectedItem="{Binding HideDone}" AutomationProperties.Name="Hide done tasks older than" />
           </StackPanel>
           <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,0,4" IsVisible="{Binding IsWorkspace}">
-            <TextBlock Name="ProjectLabel" Classes="label" Text="Project:" VerticalAlignment="Center" />
-            <ComboBox Name="ProjectPicker" ItemsSource="{Binding Projects}" SelectedItem="{Binding Project}" AutomationProperties.Name="Project" MaxWidth="320" />
+            <TextBlock Name="ProjectLabel" Classes="label" Text="Projects:" VerticalAlignment="Center" />
+            <views:ProjectFilter Name="ProjectFilter" DataContext="{Binding ProjectFilter}" />
           </StackPanel>
           <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,0,4" IsVisible="{Binding IsProject}">
             <TextBlock Name="BlueprintLabel" Classes="label" Text="Blueprint:" VerticalAlignment="Center" />

@@ -122,10 +122,160 @@ public sealed class ScmDoctorTests : IDisposable
         checks["scm"].Level.Should().Be("ok");
         checks["scm:work"]
             .Should()
-            .Be(("ok", "GitLab https://gitlab.example.com: version 17.5.0, signed in as reviewer", null));
+            .Be(
+                (
+                    "ok",
+                    "GitLab https://gitlab.example.com: version 17.5.0, signed in as reviewer. Reading and writing are not verified: GitLab does not show this token's scopes. The user's role in a project can still limit what works. Token: expiry date unknown.",
+                    null
+                )
+            );
         checks["scm project"].Level.Should().Be("ok");
         checks["scm project"].Detail.Should().Be("work (gitlab) group/repo from remote origin: reachable (group/repo)");
         server.Requests.Should().AllSatisfy(request => request.Headers["PRIVATE-TOKEN"].Should().Be(Good));
+    }
+
+    private const string Self = Api + "/personal_access_tokens/self";
+
+    private static string Details(string scope, double days) =>
+        $$"""{"scopes":["{{scope}}"],"expires_at":"{{DateTimeOffset.UtcNow.AddDays(days):yyyy-MM-ddTHH:mm:ssZ}}"}""";
+
+    [Fact]
+    public async Task ATestStoresTheExpiryAndDoctorAndListShowItWithoutTheServer()
+    {
+        Repo("git@gitlab.example.com:group/repo.git");
+        await Store.AddAsync(new("work", "gitlab", "https://gitlab.example.com", Good, null), Token);
+        using var server = Gitlab().Json("GET", Self, Details("read_api", 60.5));
+        var date = DateTimeOffset.UtcNow.AddDays(60.5).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        (await RunAsync(server, "scm", "list")).Output.Should().Contain("expiry date unknown");
+
+        var json = await RunAsync(server, "scm", "test", "work", "--json");
+
+        json.Code.Should().Be(0, json.Error);
+        using (var document = JsonDocument.Parse(json.Output))
+        {
+            var test = document.RootElement.GetProperty("scm")[0];
+            var access = test.GetProperty("access");
+            access.GetProperty("level").GetString().Should().Be("read_only");
+            access.GetProperty("read").GetString().Should().Be("yes");
+            access.GetProperty("write").GetString().Should().Be("no");
+            access.GetProperty("missing_write")[0].GetString().Should().Be("api");
+            test.GetProperty("note").GetString().Should().Be(ScmTokenAccess.RoleNote);
+            var expiry = test.GetProperty("expiry");
+            expiry.GetProperty("state").GetString().Should().Be("expires");
+            expiry.GetProperty("date").GetString().Should().Be(date);
+            expiry.GetProperty("days_left").GetInt32().Should().Be(61);
+            expiry.GetProperty("warn").GetBoolean().Should().BeFalse();
+        }
+
+        var text = await RunAsync(server, "scm", "test", "work");
+        text.Output.Should()
+            .Contain("Read only: works for reading. Cannot comment or create merge requests: `api` is missing.")
+            .And.Contain($"Token: expires {date} (61 days left).");
+
+        using var down = new FakeScmServer { Fail = _ => new HttpRequestException("Connection refused") };
+        var unreachable = await DoctorAsync(down);
+        unreachable["scm:work"].Level.Should().Be("fail");
+        unreachable["scm:work"]
+            .Detail.Should()
+            .Contain("unreachable")
+            .And.Contain($"Token: expires {date} (61 days left).");
+        var list = await RunAsync(down, "scm", "list");
+        list.Output.Should().Contain($"expires {date} (61 days left)");
+        (json.Output + text.Output + list.Output + json.Error + text.Error).Should().NotContain(Good);
+    }
+
+    [Theory]
+    [InlineData(14.5, "ok", "(15 days left)")]
+    [InlineData(13.5, "warn", "(14 days left)")]
+    [InlineData(0.5, "warn", "(1 day left)")]
+    [InlineData(-0.5, "warn", "Token: expired ")]
+    public async Task DoctorWarnsFromFourteenDaysBeforeTheExpiry(double days, string level, string detail)
+    {
+        Repo("git@gitlab.example.com:group/repo.git");
+        await Store.AddAsync(new("work", "gitlab", "https://gitlab.example.com", Good, null), Token);
+        using var server = Gitlab().Json("GET", Self, Details("api", days));
+
+        var check = (await DoctorAsync(server))["scm:work"];
+
+        check.Level.Should().Be(level);
+        check.Detail.Should().Contain("Read and write: ").And.Contain(detail);
+        (check.Fix ?? "")
+            .Contains("harness scm set work --token-stdin", StringComparison.Ordinal)
+            .Should()
+            .Be(level is "warn");
+        // named, never done; an expired token can only be replaced by hand
+        (check.Fix ?? "")
+            .Contains("harness scm renew work", StringComparison.Ordinal)
+            .Should()
+            .Be(level is "warn" && days > 0);
+        server.Requests.Should().OnlyContain(request => request.Method == HttpMethod.Get);
+    }
+
+    [Fact]
+    public async Task ATokenThatCannotReadFailsWithTheMissingScope()
+    {
+        Repo("git@gitlab.example.com:group/repo.git");
+        await Store.AddAsync(new("work", "gitlab", "https://gitlab.example.com", Good, null), Token);
+        using var server = Gitlab().Json("GET", Self, """{"scopes":["read_user"],"expires_at":null}""");
+
+        var checks = await DoctorAsync(server);
+
+        checks["scm:work"].Level.Should().Be("fail");
+        checks["scm:work"].Detail.Should().Contain("`read_api` is missing").And.Contain("Token: no expiry date.");
+        checks["scm:work"].Fix.Should().Contain("Token permissions");
+    }
+
+    [Fact]
+    public async Task AFineGrainedTokenRefusedItsUserIsNotVerifiedInsteadOfFailing()
+    {
+        Repo("git@gitlab.example.com:group/repo.git");
+        await Store.AddAsync(new("work", "gitlab", "https://gitlab.example.com", Good, null), Token);
+        using var server = new FakeScmServer();
+        server
+            .Json("GET", Api + "/version", """{"version":"19.5.0"}""")
+            .On("GET", Api + "/user", new FakeResponse(HttpStatusCode.Forbidden, """{"message":"403 Forbidden"}"""))
+            .Json("GET", Self, """{"scopes":["granular"],"granular":true,"expires_at":null}""");
+
+        var check = (await DoctorAsync(server))["scm:work"];
+
+        check.Level.Should().Be("ok");
+        check.Detail.Should().Contain("version 19.5.0, its user not shown. Reading and writing are not verified");
+    }
+
+    [Fact]
+    public async Task SavingAConnectionTestsItAndStoresItsTokensExpiry()
+    {
+        using var server = Gitlab().Json("GET", Self, Details("api", 60.5));
+
+        var add = await RunAsync(
+            server,
+            "scm",
+            "add",
+            "work",
+            "--type",
+            "gitlab",
+            "--url",
+            "https://gitlab.example.com",
+            "--token",
+            Good
+        );
+
+        add.Code.Should().Be(0, add.Error);
+        add.Output.Should().Contain("Added SCM work").And.Contain("[ok  ] scm:work").And.Contain("(61 days left)");
+        Store.Find("work")!.Expiry!.At.Should().NotBeNull();
+
+        server.Requests.Clear();
+        (await RunAsync(server, "scm", "set", "work", "--rename", "corp")).Code.Should().Be(0);
+        server.Requests.Should().BeEmpty("a rename changes nothing the test looks at");
+        Store.Find("corp")!.Expiry!.At.Should().NotBeNull();
+
+        using var down = new FakeScmServer { Fail = _ => new HttpRequestException("Connection refused") };
+        var set = await RunAsync(down, "scm", "set", "corp", "--token", "glpat-another-token-0123", "--json");
+        set.Code.Should().Be(0, "the token is saved whatever the test finds");
+        using var json = JsonDocument.Parse(set.Output);
+        json.RootElement.GetProperty("test").GetProperty("failure").GetString().Should().Be("unreachable");
+        json.RootElement.GetProperty("expiry").GetProperty("state").GetString().Should().Be("unknown");
+        (add.Output + add.Error + set.Output + set.Error).Should().NotContain(Good).And.NotContain("another-token");
     }
 
     [Fact]
@@ -177,7 +327,13 @@ public sealed class ScmDoctorTests : IDisposable
 
         checks["scm:hub"]
             .Should()
-            .Be(("ok", "GitHub https://github.com: version github.com, signed in as reviewer", null));
+            .Be(
+                (
+                    "ok",
+                    "GitHub https://github.com: version github.com, signed in as reviewer. The user's role in a project can still limit what works. Token: expiry date unknown.",
+                    null
+                )
+            );
         checks["scm project"].Level.Should().Be("ok");
         checks["scm project"].Detail.Should().Be("hub (github) owner/repo from remote origin: reachable (owner/repo)");
         server.Requests.Should().AllSatisfy(request => request.Uri.Host.Should().Be("api.github.com"));

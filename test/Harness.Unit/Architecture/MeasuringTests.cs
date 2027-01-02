@@ -2,8 +2,8 @@ using AwesomeAssertions;
 using Harness.Core.Architecture;
 using Harness.Core.Providers;
 using Harness.Infrastructure.Architecture.Measuring;
-using Harness.Infrastructure.Architecture.Mutations;
 using Harness.Infrastructure.Processes;
+using Harness.Infrastructure.Storage;
 using Xunit;
 
 namespace Harness.Unit.Architecture;
@@ -333,22 +333,27 @@ public sealed class MeasuringTests : IDisposable
     }
 
     [Fact]
-    public async Task AnswersAreStoredAlthoughSomeoneReadsTheFormerOnes()
+    public void AnswersAreStoredAlthoughSomeoneReadsTheFormerOnes()
     {
-        var store = new MutationStore(_directory);
-        store.Save(Answers("first"));
-        // Windows replaces no file that is open
-        var reader = File.OpenRead(store.Watched);
+        // the file behind every store of measured answers
+        var file = new MeasurementFile<MutationMeasurement>(_directory, "mutations.json");
+        file.Save(Answers("first"));
+        using var reader = File.OpenRead(file.FilePath);
+        var waits = 0;
 
-        var saved = Task.Run(() => store.Save(Answers("second")), Token);
-        while (!saved.IsCompleted && Directory.GetFiles(_directory, "*.tmp").Length is 0)
+        // the reader is done only once the save has found the file held, however slow the machine is
+        file.Save(Answers("second"), () =>
         {
-            await Task.Yield();
+            waits++;
+            reader.Dispose();
+        });
+
+        if (OperatingSystem.IsWindows())
+        {
+            waits.Should().BePositive("Windows replaces no file that is open");
         }
 
-        await reader.DisposeAsync();
-        await saved;
-        store.Load()!.Commit.Should().Be("second");
+        file.Load()!.Commit.Should().Be("second");
         Directory.GetFiles(_directory, "*.tmp").Should().BeEmpty();
 
         static MutationMeasurement Answers(string commit) =>

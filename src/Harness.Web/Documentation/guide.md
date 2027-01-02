@@ -186,6 +186,15 @@ an approved proposal, or a task naming one no blueprint has yet), goes
 first, and the ordered ones move down by one; one you have not placed
 comes after the ordered ones.
 
+To set a task aside, open it and choose Defer…, then say why. You can defer
+a ready, backlog or blocked task, not one an agent has claimed: if an agent
+claimed it in the meantime, the dialog says so and nothing changes. Agents
+are not given a deferred task, and the Board leaves it out. To get it back,
+open it (Work › Tasks, the Deferred filter) and choose Bring back: it is
+ready, or in the backlog while its dependencies are not done. Both are in the
+task's audit trail under your name, as with `harness tasks defer` and
+`harness tasks ready`.
+
 To delete a task, use the bin at the end of its row: a dialog says what
 goes (the task, its criteria, its dependencies and its audit trail) before
 anything does. Deleting is refused while an agent holds the task or while
@@ -198,6 +207,24 @@ A task's goal and a blueprint's goal and notes may be written in markdown
 harness ui renders them in the task's dialog, on the blueprint's card and
 in the Inbox, and shows a one-line plain excerpt above a blueprint's tasks.
 Agents are told they may use it.
+
+A fenced code block is coloured, there as in the documentation and in
+knowledge entries, when its fence names one of these languages (in any case;
+some other names in brackets):
+
+- Bat (`cmd`, `batch`), Make (`makefile`), PowerShell (`ps1`, `pwsh`) and
+  Shell (`sh`, `bash`, `zsh`)
+- C# (`cs`), Dart, Go (`golang`), Python (`py`) and Rust (`rs`)
+- Javascript (`js`, `jsx`) and Typescript (`ts`, `tsx`)
+- HTML, with its `script` and `style`, CSS, SCSS and XML (`axaml`, `csproj`
+  and the like)
+- JSON, TOML, YAML (`yml`) and SQL (`tsql`, `postgresql`, `mysql`)
+- Docker (`dockerfile`), Diff (`patch`) and Git: a commit message
+  (`gitcommit`) or the list of an interactive rebase (`git-rebase`); a `git`
+  block is read as a rebase list when its first line that is no comment picks
+  a commit, such as `pick 1a2b3c4`, and as a commit message otherwise
+
+Any other block stays plain, as does a line of more than 2000 characters.
 
 Blueprints are kept in harness ui too: Work › Blueprints › New blueprint
 starts with the next free id (M17 after M16, or BP-001); the pencil on a
@@ -264,8 +291,7 @@ flight or next; and what needs a person, most urgent first. Then:
   and architecture work.
 - **Board:** the tasks as a read-only board, a card per task in a column
   per status: backlog, ready, claimed, in progress, review, done and blocked.
-  Deferred tasks are not on the Board: only `harness tasks defer` sets a task
-  aside, and Work › Tasks lists them. A card shows the task's type, id and
+  Deferred tasks are not on the Board; Work › Tasks lists them. A card shows the task's type, id and
   priority, its title, and its blueprint's title in the blueprint's colour.
   The task's id opens it as Work › Tasks does (with Edit and Delete where
   Work allows them).
@@ -418,12 +444,92 @@ only you can read it, with each stored token encrypted by keys in `scm-keys/`
 next to it: keep the two together in backups and on other machines (see the
 reference's SCM connections for what the encryption does and does not protect).
 
+**Create the token.** harness knows which scopes a GitLab or Forgejo token
+needs, so you do not have to:
+
+1. In harness ui, Machine › SCM connections › Add, enter the type and URL and
+   choose what agents may do: **Read only** (read merge requests, their changes
+   and comments) or **Read and write** (also comment, edit, approve and create
+   them).
+2. Press **Create token**. The server's token page opens in a new tab with the
+   form filled in; sign in if it asks you to. Set an expiry date if the server
+   has one, and create the token.
+3. Copy the token and paste it into the dialog. harness tests it at once and
+   says what it can do. If it lacks rights for what you chose, **Create token**
+   is offered again.
+
+Editing a connection offers the same for replacing its token. On the command
+line, `harness scm add` (or `set`) without a token prints the link and the
+scopes; then run it again with the token:
+
+```
+harness scm add work --type gitlab --url https://gitlab.example.com --access read-only
+harness scm add work --type gitlab --url https://gitlab.example.com --token-stdin
+```
+
+- **GitLab**: the form gets the name, a description and the scopes: `read_api`
+  and `self_rotate` for Read only, `api` for Read and write. `self_rotate` only
+  lets the token renew itself, so that it can be replaced before it expires. It
+  is optional: a token without it is accepted, and GitLab before 17.9 does not
+  have it.
+- **Forgejo** 15 and later: the form gets the name, access to all repositories
+  and the scopes `read:user`, `read:repository` and `read:issue`, or
+  `read:user`, `write:repository` and `write:issue`. An older Forgejo and Gitea
+  have no such form: choose **Open the token page** and select the scopes that
+  the dialog lists. A token's name can be used only once, so change it when you
+  already have a token named `harness`.
+- **GitHub**: create the token yourself, with the permissions in
+  [Token permissions](#guide-token-permissions).
+
 **Check it.** `harness scm test` (or Test connection in harness ui) shows the
 server's version and the token's user, or what failed: unreachable, TLS,
-token rejected, not permitted, wrong server type, each with its fix.
-`harness doctor` does the same for every connection, warns if `scm.toml` can
-be read by others, and says which SCM and project the current repository is
-on and whether the token reaches it.
+token rejected, not permitted, wrong server type, each with its fix. It also
+says what the token is good for, for example "Read only: works for reading.
+Cannot comment or create merge requests: `api` is missing", and when it
+expires ([What a test finds out](#guide-token-permissions) has the details).
+It changes nothing on the server. `harness scm add` and `set` and harness ui
+test a connection when they save it. `harness doctor` does the same for every
+connection, warns if `scm.toml` can be read by others, and says which SCM and
+project the current repository is on and whether the token reaches it.
+
+**When a token expires.** harness keeps the expiry date a test found beside the
+token, so `harness scm list`, `harness doctor` and harness ui show it with the
+days left even when the server cannot be reached. Doctor and harness ui warn
+from 14 days before that date, and when the token has expired. Renew a stored
+GitLab token before then; for any other token, and for an expired one, create a
+new token (Edit the connection in harness ui, or `harness scm set <name>` for
+the link) and store it with `harness scm set <name> --token-stdin`. "No expiry
+date" means that the server says the token has none; "expiry date unknown"
+that no test could tell yet.
+
+**Renew a GitLab token.** Choose **Renew** beside the expiry date in harness ui
+(Machine › SCM connections), or run:
+
+```
+harness scm renew work                       # asks first; expires in 364 days
+harness scm renew work --expires 2027-06-30  # a date of your own
+```
+
+GitLab replaces the token with a new one that has the same rights, and harness
+saves it and tests the connection. You never see or copy the new token.
+
+- **The old token stops working at once, everywhere it is used**: on other
+  machines, in scripts and in CI too. Only harness on this machine gets the new
+  one. So renew only a token that harness uses alone; you are asked to confirm
+  this.
+- The token needs the `self_rotate` scope (GitLab 17.9 and later) or `api`, an
+  expiry date, and must not have expired. A token from an environment variable
+  and a fine-grained one cannot be renewed. harness says so before it changes
+  anything, and what to do instead.
+- GitLab allows at most a year, or less when its administrator set a shorter
+  limit. When it refuses the date, you see its reason and the old token stays in
+  use.
+- If GitLab's answer is lost, or the new token cannot be saved, harness says that
+  the connection needs a new token and gives the link of the token page. Do not
+  renew the old token again: GitLab takes that for a stolen token and revokes the
+  new one as well.
+
+Agents cannot renew a token, and `harness doctor` only names the command.
 
 **Which project.** A project needs no setup: harness takes the repository's
 git remotes (`origin` first), finds the connection whose host (and path, for
@@ -500,11 +606,24 @@ project's SCM project); **comment** is `scm_add_merge_request_comment` and
 **approve** is `scm_approve_merge_request`; **create** is
 `scm_create_merge_request` with its assignees and reviewers.
 
+What a connection test finds out about the token, without creating or changing
+anything on the server:
+
+| SCM | What the token allows | Expiry date |
+|---|---|---|
+| GitLab | Read from the token's own scopes: **Read and write** with `api`, **Read only** with `read_api`; without either the test fails. Not verified for fine-grained tokens, and when GitLab does not show the token's details (an older version, or a group or project token it refuses) | shown |
+| Forgejo | Tried out: each missing scope is named. Not verified for writing on Gitea and on Forgejo before 7 | its tokens have none |
+| GitHub | Not looked at | shown when GitHub's answers name it; otherwise unknown |
+
+A token that cannot read all that agents need fails the test; one that can only
+read passes it. The test looks at the token only: the user's role in a project
+(the last column of the GitLab table, for example) can still limit what works.
+
 **GitLab** (personal, group and project access tokens):
 
 | Operation | Calls | Scope | Role in the project |
 |---|---|---|---|
-| test | `GET /version`, `GET /user` | `read_api` | none |
+| test | `GET /version`, `GET /user`, `GET /personal_access_tokens/self` (the token's scopes and expiry date; any scope) | `read_api` | none |
 | projects | `GET /projects?membership=true` | `read_api` | member |
 | read | `GET /projects/:id/merge_requests`, `…/:iid`, `…/approvals`, `…/diffs` (or `…/changes`), `…/discussions` | `read_api` | Reporter (Guest cannot see the code of a private project) |
 | comment | `POST …/notes`, `POST …/discussions` | `api` | Reporter (Planner and up can comment) |
@@ -538,7 +657,7 @@ Sources: [token scopes](https://docs.gitlab.com/security/tokens/access_token_sco
 
 | Operation | Calls | Scopes |
 |---|---|---|
-| test | `GET /version`, `GET /user` | `read:user` |
+| test | `GET /version`, `GET /user`, `GET /repos/search`, `GET /repos/issues/search`; `POST /repos/-/-/pulls` and `…/issues`, to see whether the write scopes are refused: no such repository can exist, so nothing is written | `read:user`, `read:repository`, `read:issue` |
 | projects | `GET /repos/search`, `GET /user/repos` | `read:repository`, `read:user` |
 | read | `GET /repos/{owner}/{repo}/pulls…` (pulls, reviews, review comments, `.diff`), `GET /repos/{owner}/{repo}/issues/{index}/comments` | `read:repository`, `read:issue` |
 | comment | `POST /repos/…/issues/{index}/comments` (general), `POST /repos/…/pulls/{index}/reviews` (diff line) | `write:issue`, `write:repository` |
@@ -825,8 +944,10 @@ version `pubspec.lock` records, and only when it comes from pub.dev; one from
 the SDK, Git, a path or another server gets no marks, and its name is not
 sent anywhere. An npm package is looked up at the
 version its lock file installs (`package-lock.json`, `npm-shrinkwrap.json`,
-`yarn.lock` v1); without one it shows the range `package.json` declares and
-no marks, and says why (no lock file, or a workspace, file, git or URL
+`yarn.lock` of Yarn 1 or Yarn 2+, or `pnpm-lock.yaml` of pnpm 3 to 12, with
+lockfileVersion 5.x, 6.0, 6.1 or 9.0, but not the `v13` format of pnpm 13,
+experimental in pnpm 12); without one it shows the range `package.json` declares
+and no marks, and says why (no lock file, or a workspace, file, git or URL
 dependency that does not come from the registry).
 
 The data comes from the package sources your NuGet configuration resolves

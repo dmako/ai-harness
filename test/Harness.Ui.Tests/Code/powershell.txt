@@ -1,0 +1,16 @@
+«c #Requires -Version 7»
+«c <# a block»
+«c    comment #>»
+«w param»([string]«k $Name» = «s "it's `"»«k $env:USER»«s `" or ""me"""», [int] «k $Count» = «n 5»)
+«w foreach» («k $file» «w in» Get-ChildItem «k -Path» . «k -Recurse») {
+    «w if» («k $file».Length «w -gt» «n 10MB» «w -and» «k $Name» «w -notlike» «s 'it''s*'») { «w return» «k $true» }
+}
+«k $text» = «s @"»
+«s Hello $Name, "quoted" and 'single'»
+«s   "@ is not the end»
+«s "@»
+«k $raw» = «s @'»
+«s $(not run)»
+«s '@» + «s "sum: »$(«n 1» + (Get-Date).Year)«s  »«k ${Name}»«s !"»
+«k $table» = @{ «k Name» = «s 'x'»; «k Size» = «n 1.5» }
+dotnet publish src «k -c» Release «k --no-restore»

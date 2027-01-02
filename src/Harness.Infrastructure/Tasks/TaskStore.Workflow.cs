@@ -253,6 +253,14 @@ public sealed partial class TaskStore
             {
                 Refresh(c, t);
                 var current = Get(c, t, id);
+                if (status is "deferred" && TaskWorkflow.HoldsClaim(current.Status))
+                {
+                    throw new InvalidOperationException(
+                        $"{current.Id}: {current.Claimant} has claimed it (status {current.Status.Replace('_', ' ')}), "
+                            + "so it cannot be deferred; the claim is kept and nothing changed"
+                    );
+                }
+
                 if (TaskWorkflow.HoldsClaim(current.Status))
                 {
                     Authorize(current, actor);
@@ -269,11 +277,33 @@ public sealed partial class TaskStore
         TaskActor actor,
         string note = "",
         CancellationToken cancellationToken = default
+    ) => Reopen(id, actor, note, deferredOnly: false, cancellationToken);
+
+    /// <summary>
+    /// <see cref="Unblock"/> for a deferred task only (harness ui's Bring back): one that is not deferred any more,
+    /// blocked included, is refused and left as it is.
+    /// </summary>
+    public TaskRecord Resume(string id, TaskActor actor, CancellationToken cancellationToken = default) =>
+        Reopen(id, actor, "", deferredOnly: true, cancellationToken);
+
+    private TaskRecord Reopen(
+        string id,
+        TaskActor actor,
+        string note,
+        bool deferredOnly,
+        CancellationToken cancellationToken
     ) =>
         database.WithTransaction(
             (c, t) =>
             {
                 var current = Get(c, t, id);
+                if (deferredOnly && current.Status is not "deferred")
+                {
+                    throw new InvalidOperationException(
+                        $"{current.Id}: not deferred any more (status {current.Status.Replace('_', ' ')}); nothing changed"
+                    );
+                }
+
                 if (current.Status is not ("blocked" or "deferred"))
                 {
                     throw new InvalidOperationException($"{id}: not blocked or deferred (status {current.Status})");

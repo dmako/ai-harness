@@ -19,7 +19,15 @@
       "token_available": true,
       "token_encrypted": true,
       "token_error": null,
-      "last_test": null
+      "expiry": {
+        "state": "expires",
+        "date": "2027-03-01",
+        "days_left": 61,
+        "warn": false,
+        "text": "expires 2027-03-01 (61 days left)"
+      },
+      "last_test": null,
+      "renew_until": "2027-12-30"
     }
   ]
 }

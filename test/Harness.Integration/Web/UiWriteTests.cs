@@ -693,6 +693,73 @@ public sealed class UiWriteTests
     }
 
     [Fact]
+    public async Task TheWorkspaceBoardShowsTheChosenProjectsThatAreStillMembers()
+    {
+        using var fixture = await WorkspaceFixture.CreateAsync();
+        var (first, second) = (fixture.Members[0].Id, fixture.Members[1].Id);
+        await fixture.Store.CreateAsync("chosen", Token);
+        await fixture.Store.JoinAsync("chosen", [first], Token);
+        for (var i = 0; i < 2; i++)
+        {
+            using var database = fixture.Repositories[i].Database();
+            new TaskStore(database).Import(
+                [new TaskDefinition { Id = "T-" + i, Title = "Task " + i }],
+                "fixture",
+                cancellationToken: Token
+            );
+        }
+        await using var server = await UiFixture.StartAsync(
+            fixture.Repositories[0],
+            environment: new Dictionary<string, string> { ["HARNESS_CONFIG_DIR"] = fixture.Global }
+        );
+        const string Board = "/api/workspaces/chosen/board";
+        static string Ids(JsonNode answer) => answer["settings"]!["projects"]!.ToJsonString();
+        static string[] Cards(JsonNode answer) =>
+            [
+                .. answer["columns"]!
+                    .AsArray()
+                    .SelectMany(c => c!["tasks"]!.AsArray())
+                    .Select(t => t!["id"]!.GetValue<string>())
+                    .Order(StringComparer.Ordinal),
+            ];
+
+        await PostAsync(server.Client, Board, $$"""{"projects":["{{first}}"]}""");
+        // a project added later is not in a chosen set
+        await fixture.Store.JoinAsync("chosen", [second], Token);
+        var board = await UiTests.ReadAsync(server.Client, Board);
+        Ids(board).Should().Be($"[\"{first}\"]");
+        Cards(board).Should().Equal("T-0");
+
+        await PostAsync(server.Client, Board, $$"""{"projects":["{{second}}","{{first}}"]}""");
+        Cards(await UiTests.ReadAsync(server.Client, Board)).Should().Equal("T-0", "T-1");
+
+        // a project that left is ignored
+        await fixture.Store.LeaveAsync("chosen", second, Token);
+        board = await UiTests.ReadAsync(server.Client, Board);
+        Ids(board).Should().Be($"[\"{first}\"]");
+        Cards(board).Should().Equal("T-0");
+
+        // none of the chosen left: all are shown
+        await fixture.Store.JoinAsync("chosen", [second], Token);
+        await PostAsync(server.Client, Board, $$"""{"projects":["{{second}}"]}""");
+        await fixture.Store.LeaveAsync("chosen", second, Token);
+        board = await UiTests.ReadAsync(server.Client, Board);
+        Ids(board).Should().Be("[]");
+        Cards(board).Should().Equal("T-0");
+
+        // all projects includes those added later
+        await PostAsync(server.Client, Board, """{"projects":[]}""");
+        await fixture.Store.JoinAsync("chosen", [second], Token);
+        board = await UiTests.ReadAsync(server.Client, Board);
+        Ids(board).Should().Be("[]");
+        Cards(board).Should().Equal("T-0", "T-1");
+
+        using var request = Request(server.Client, Board, """{"projects":["prj_nobody"]}""");
+        using var response = await server.Client.SendAsync(request, Token);
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task NewUiCallsShowTrendsAddKnowledgeMoveTasksSwitchTelemetryAndRunFixes()
     {
         using var fixture = await SyncFixture.CreateAsync();

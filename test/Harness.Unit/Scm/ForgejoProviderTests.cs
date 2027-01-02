@@ -76,6 +76,107 @@ public sealed class ForgejoProviderTests
         server.Requests.Should().AllSatisfy(request => request.Headers["Authorization"].Should().Be("token " + Secret));
     }
 
+    /// <summary>
+    /// A Forgejo that checks a token's scopes as its router does: before anything else, by the method (reading or
+    /// writing) and the group of the route.
+    /// </summary>
+    private static FakeScmServer Scoped(string version, params string[] scopes)
+    {
+        var server = new FakeScmServer();
+        server.Json("GET", Api + "/version", $$"""{"version":"{{version}}"}""");
+        void Route(string method, string path, string category, HttpStatusCode status, string body)
+        {
+            var level = method is "GET" ? "read" : "write";
+            var allowed = scopes.Contains("write:" + category) || scopes.Contains($"{level}:{category}");
+            server.On(
+                method,
+                Api + path,
+                allowed
+                    ? new FakeResponse(status, body)
+                    : new FakeResponse(
+                        HttpStatusCode.Forbidden,
+                        $$"""{"message":"token does not have at least one of required scope(s): [{{level}}:{{category}}]"}"""
+                    )
+            );
+        }
+
+        const string Missing = """{"message":"The target couldn't be found."}""";
+        Route("GET", "/user", "user", HttpStatusCode.OK, """{"id":1,"login":"alice"}""");
+        Route("GET", "/repos/search", "repository", HttpStatusCode.OK, """{"ok":true,"data":[]}""");
+        Route("GET", "/repos/issues/search", "issue", HttpStatusCode.OK, "[]");
+        Route("POST", "/repos/-/-/pulls", "repository", HttpStatusCode.NotFound, Missing);
+        Route("POST", "/repos/-/-/issues", "issue", HttpStatusCode.NotFound, Missing);
+        return server;
+    }
+
+    [Theory]
+    [InlineData("read:user write:repository write:issue", "read_write", "", "")]
+    [InlineData("read:user read:repository read:issue", "read_only", "", "write:repository write:issue")]
+    [InlineData("read:user write:repository read:issue", "read_only", "", "write:issue")]
+    [InlineData("read:repository read:issue", "none", "read:user", "write:repository write:issue")]
+    [InlineData("read:user read:issue", "none", "read:repository", "write:repository write:issue")]
+    [InlineData("read:user write:repository", "none", "read:issue", "write:issue")]
+    [InlineData("", "none", "read:user read:repository read:issue", "write:repository write:issue")]
+    public async Task MissingScopesAreNamedWithoutWritingAnything(
+        string scopes,
+        string level,
+        string missingToRead,
+        string missingToWrite
+    )
+    {
+        using var server = Scoped("17.0.2+gitea-1.22.0", scopes.Split(' '));
+        using var client = Connect(server);
+
+        var test = await client.TestConnectionAsync(Token);
+
+        test.Ok.Should().Be(level is not "none");
+        test.Access!.Level.Should().Be(level);
+        string.Join(' ', test.Access.MissingToRead).Should().Be(missingToRead);
+        string.Join(' ', test.Access.MissingToWrite).Should().Be(missingToWrite);
+        foreach (var scope in test.Access.MissingToRead.Concat(test.Access.MissingToWrite))
+        {
+            test.Access.Summary.Should().Contain($"`{scope}`");
+        }
+
+        test.Expiry.Should().Be(ScmTokenExpiry.Never);
+        // everything but reading goes to a repository that cannot exist, with nothing in it
+        server
+            .Requests.Where(request => request.Method != HttpMethod.Get)
+            .Select(request => (request.Method.Method, request.Path, request.Body))
+            .Should()
+            .Equal(("POST", Api + "/repos/-/-/pulls", "{}"), ("POST", Api + "/repos/-/-/issues", "{}"));
+    }
+
+    [Theory]
+    [InlineData("1.24.0")] // Gitea
+    [InlineData("1.21.11+gitea-1.21.0")] // a Forgejo before 7
+    public async Task WritingIsNotVerifiedOnServersWhoseOrderOfChecksIsNotKnown(string version)
+    {
+        using var server = Scoped(version, "read:user", "write:repository", "write:issue");
+        using var client = Connect(server);
+
+        var test = await client.TestConnectionAsync(Token);
+
+        (test.Ok, test.Access!.Read, test.Access.Write).Should().Be((true, ScmVerdict.Yes, ScmVerdict.NotVerified));
+        test.Access.Summary.Should().Contain("Writing is not verified");
+        test.Expiry.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task OtherRefusalsAreNotTakenForMissingScopes()
+    {
+        using var proxied = new FakeScmServer();
+        proxied
+            .Json("GET", Api + "/version", """{"version":"17.0.2+gitea-1.22.0"}""")
+            .Json("GET", Api + "/user", """{"id":1,"login":"alice"}""")
+            .On("GET", Api + "/repos/search", new FakeResponse(HttpStatusCode.Forbidden, "blocked", "text/plain"));
+        using var client = Connect(proxied);
+
+        var test = await client.TestConnectionAsync(Token);
+
+        (test.Ok, test.Access!.Read, test.Access.MissingToRead.Count).Should().Be((true, ScmVerdict.NotVerified, 0));
+    }
+
     [Fact]
     public async Task ConnectionFailuresAreCategorised()
     {

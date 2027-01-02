@@ -347,9 +347,9 @@ shared_at = "2026-12-25T10:27:28.806732100Z"
 
 [[memory]]
 id = "mem_1a099df40e37cd09"
-type = "warning"
-scope = "path:src/Harness.Infrastructure/Tasks"
-content = "CLI backlog import commits tasks before blueprints in separate transactions, so a blueprint validation failure can leave task changes committed; `--dry-run` rolls back each transaction."
+type = "fact"
+scope = "project"
+content = "A backlog import saves its tasks and blueprints in one transaction (`TaskStore.ImportBacklog`); a failure or `--dry-run` changes nothing."
 source_ref = "TASK-0035"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T16:49:18.613449400Z"
@@ -826,7 +826,7 @@ shared_at = "2026-12-15T17:06:35.118586100Z"
 id = "mem_4158f5e0a23e93ac"
 type = "decision"
 scope = "path:src/Harness.Infrastructure/Architecture"
-content = "The package inventory (`PackageInventoryReader`) takes an npm version in use only from the nearest lock file covering the manifest (its own folder's or its workspace root's: npm-shrinkwrap.json > package-lock.json > yarn.lock); a lock of an unrelated project above does not cover it. pnpm-lock.yaml, Yarn 2+ and package-lock lockfileVersion > 3 are reported as unsupported in the manifest's notes, with declared ranges kept. Lock files up to 64 MiB are read straight from disk, not through the 4 MiB analysis read."
+content = "The package inventory (`PackageInventoryReader`) takes an npm version in use only from the nearest lock file covering the manifest (its own folder's or its workspace root's: npm-shrinkwrap.json > package-lock.json > yarn.lock > pnpm-lock.yaml); a lock of an unrelated project above does not cover it. Read are package-lock v1-v3, yarn.lock v1 and Yarn 2+ (`__metadata` 4-10), and pnpm-lock.yaml 5.x, 6.0, 6.1 and 9.0; any other version is named in the manifest's notes, with declared ranges kept. Lock files up to 64 MiB are read straight from disk, not through the 4 MiB analysis read; YAML ones in one pass through `BoundedYaml`."
 source_ref = "TASK-0286, commit c0d3be2"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-23T08:55:06.906328500Z"
@@ -862,7 +862,7 @@ shared_at = "2026-12-15T16:41:58.249087700Z"
 id = "mem_44cb420d62d4e687"
 type = "warning"
 scope = "path:src/Harness.Infrastructure/Architecture/Mutations"
-content = "Side-effect callers (externalCallers) are counted as of when the member's file was last asked: a new caller in another file shows only once the member's own file changes and is asked again."
+content = "Side-effect caller counts follow changes in other files by a text digest (names after a dot, lines naming the type). They still miss what the Roslyn tool does not count (?. calls, object initializers, calls through an interface or type parameter) and changes of binding only (var inference, global usings, package updates)."
 source_ref = "TASK-0283"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-23T08:56:50.778212300Z"
@@ -952,7 +952,7 @@ shared_at = "2026-12-15T17:32:31.965615100Z"
 id = "mem_4d1e1ec179c8e684"
 type = "decision"
 scope = "path:src/Harness.Ui"
-content = "Harness documentation and knowledge Markdown is rendered with `MarkView.Avalonia` with Mermaid; syntax highlighting is deferred because its TextMate dependency breaks the .NET 11 browser publish."
+content = "harness ui highlights code with its own highlighter in `src/Harness.Ui/Highlighting`, independent of MarkView; a language is one small definition, its names in `CodeLanguages` and a marked sample in `test/Harness.Ui.Tests/Code`. Colours are the `Code*` tokens."
 source_ref = "User decisions 2026-11-20; TASK-0206"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-06T16:43:33.388465500Z"
@@ -965,6 +965,15 @@ content = "`UiLiveHub` sends initial SSE frames before the background change-sou
 source_ref = "macOS CI artifact 2026-10-23; UiLiveLifecycleTests.PagesShareOneWatcherAndLastDisconnectDisposesItBeforeReconnect; Windows and WSL SSE regression tests"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-19T23:58:16.230429400Z"
+
+[[memory]]
+id = "mem_4ee84c8c6e729bb7"
+type = "warning"
+scope = "project"
+content = "An AOT publish with `-r <rid>` rewrites `packages.lock.json` files of the solution; restore them before committing."
+source_ref = "TASK-0306"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2027-01-01T20:04:20.965942700Z"
 
 [[memory]]
 id = "mem_4f0219c765cec375"
@@ -997,7 +1006,7 @@ shared_at = "2026-11-13T16:59:51.863470900Z"
 id = "mem_5063d4015280127b"
 type = "warning"
 scope = "path:src/Harness.Ui"
-content = "The browser build of the Avalonia UI has no system fonts: only embedded ones (Inter) exist, so the `Mono` family (Cascadia Mono, Consolas, Menlo) falls back to Inter in the browser. Ids and code need an embedded monospace font (with its licence in third-party notices)."
+content = "harness ui's browser build has no system fonts: only Inter and the embedded JetBrains Mono NL. Symbols in neither (e.g. `⇄ ⓘ ◐ ✎`) draw as empty boxes there, although they look right in the desktop app."
 source_ref = "TASK-0147"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-19T23:33:46.955322500Z"
@@ -1264,6 +1273,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-19T23:54:27.376583700Z"
 
 [[memory]]
+id = "mem_6865678210000307"
+type = "decision"
+scope = "path:src/Harness.Scm.Forgejo"
+content = "Forgejo write scopes are tested only by posting an empty object to the impossible repository `-/-`, and only on Forgejo 7 or later; other servers show writing as not verified."
+source_ref = "TASK-0340, commit ce1e3f9"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2027-01-01T20:03:25.089849100Z"
+
+[[memory]]
 id = "mem_68fe76ec1c620e24"
 type = "decision"
 scope = "path:src/Harness.Infrastructure/Architecture"
@@ -1282,6 +1300,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T16:17:58.679226700Z"
 
 [[memory]]
+id = "mem_69cec60fb7893deb"
+type = "constraint"
+scope = "path:src/Harness.Scm.Gitlab"
+content = "A GitLab token rotation is sent at most once and never cancelled after sending; only a JSON 4xx answer or HTTP 429 counts as a refusal, and anything else means the user needs a new token."
+source_ref = "TASK-0342, commit 92b68d8"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2027-01-01T20:03:09.036725700Z"
+
+[[memory]]
 id = "mem_69e2967794589fc6"
 type = "decision"
 scope = "path:src/Harness.Infrastructure/Tasks"
@@ -1289,6 +1316,15 @@ content = "A task's definition can be edited (UI, `TaskStore.Edit`) only while i
 source_ref = "TASK-0046"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-07T21:50:53.938040500Z"
+
+[[memory]]
+id = "mem_6acde0e12de27f60"
+type = "decision"
+scope = "path:src/Harness.Scm"
+content = "Renewing an SCM token stays off `IScmClient` and `IScmConfiguration` (`IScmTokenRenewer`, `ScmConfigurationFile.ReplaceTokenAsync`), so nothing agents call can reach it."
+source_ref = "TASK-0342, commit 92b68d8"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2027-01-01T20:03:17.529406400Z"
 
 [[memory]]
 id = "mem_6b160f3caaa13276"
@@ -1307,6 +1343,15 @@ content = "WSL Ubuntu 26.10 mounts /tmp as a tmpfs that is wiped when the WSL VM
 source_ref = "TASK-0255"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-22T10:04:49.070257200Z"
+
+[[memory]]
+id = "mem_6c36daecb1982c65"
+type = "decision"
+scope = "path:src/Harness.Ui"
+content = "The `Mono` font list puts the system's monospace fonts first and the embedded JetBrains Mono NL after them, so the desktop layout stays as it is; the font files are made only by `scripts/subset_font.py`."
+source_ref = "TASK-0334, commit 88cc648"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2027-01-01T20:03:13.651311600Z"
 
 [[memory]]
 id = "mem_6d66e93d63433fe9"
@@ -1519,7 +1564,7 @@ shared_at = "2026-12-15T17:29:47.100324900Z"
 id = "mem_7d3cc92bf3e70212"
 type = "warning"
 scope = "project"
-content = "The shipped price table (`src/Harness.Infrastructure/Configuration/Pricing/pricing.toml`) holds Anthropic first-party prices as of 2026-10-06 and no OpenAI/Codex prices; update it when prices change. Cache writes use the 5-minute rate (1.25× input), although Claude Code mostly writes the 1-hour cache (2× input), so Claude cache-write cost is understated."
+content = "The shipped price table (`src/Harness.Infrastructure/Configuration/Pricing/pricing.toml`) holds Anthropic and OpenAI (Codex) standard prices read from the providers' own pages on 2026-12-31; update it from those pages when prices or models change. Usage is stored as sums per minute, so rates that depend on one request's size (Claude Haiku 5.5 above 100K tokens, OpenAI above 272K) are not applied. Usage stored before schema 32 does not split cache writes and stays at the 5-minute rate."
 source_ref = "TASK-0114"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-19T23:15:34.037850100Z"
@@ -1744,7 +1789,7 @@ shared_at = "2026-12-15T15:58:19.659369200Z"
 id = "mem_984bd700c47e91f9"
 type = "decision"
 scope = "project"
-content = "Use `System.CommandLine` instead of `Spectre.Console.Cli` for the CLI so trimming and Native AOT are supported; `Spectre.Console` can remain for terminal rendering."
+content = "Use `System.CommandLine` instead of `Spectre.Console.Cli` for the CLI so trimming and Native AOT are supported; `Spectre.Console` is not used either: the CLI writes plain text and terminal control codes itself."
 source_ref = "TASK-0034; user instruction 2026-10-22: replace Spectre.Console.Cli with System.CommandLine for AOT/trimming."
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-19T23:44:51.626260000Z"
@@ -1885,6 +1930,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-06T17:10:03.194735200Z"
 
 [[memory]]
+id = "mem_a4942708e5e738ac"
+type = "convention"
+scope = "project"
+content = "Links to an SCM's token form are built only by `IScmProvider.NewToken`; harness ui gets them from `GET /api/scm/new-token` ahead of the click, so the new tab opens directly from it."
+source_ref = "TASK-0341, commit c401a50"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2027-01-01T20:03:40.259375500Z"
+
+[[memory]]
 id = "mem_a54f26d36a56c2c2"
 type = "warning"
 scope = "path:src/Harness.Infrastructure/Projects"
@@ -1939,6 +1993,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-06T17:13:22.715566300Z"
 
 [[memory]]
+id = "mem_a9a41cfd1f4c0368"
+type = "warning"
+scope = "path:src/Harness.Ui"
+content = "MarkView draws highlighted code only through the Mermaid extension's renderer; removing `UseMermaid()` from `HarnessMarkdown` would silently remove the colours."
+source_ref = "TASK-0329, commit ed1c793"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2027-01-01T20:04:05.511007400Z"
+
+[[memory]]
 id = "mem_a9f6392c43d89923"
 type = "decision"
 scope = "path:src/Harness.Infrastructure/Architecture/Argo"
@@ -1969,7 +2032,7 @@ shared_at = "2026-11-13T16:57:10.481345900Z"
 id = "mem_ac2cfc09b7bcaf4f"
 type = "constraint"
 scope = "project"
-content = "Git commit messages follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/): a single one-line message `type(scope)?: description`, scope optional, no body, and no Co-Authored-By or other trailers."
+content = "Git commit messages follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/): a single one-line message `type(scope)?: description`, scope optional, no body, no Co-Authored-By or other trailers, and no harness task ids (`TASK-…`, `ARCH-…`): those are only local identifiers."
 source_ref = "user request 2026-10-26"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-13T16:37:54.035521800Z"
@@ -2320,7 +2383,7 @@ shared_at = "2026-11-19T22:56:20.955356400Z"
 id = "mem_cebfbb1337ed16b3"
 type = "decision"
 scope = "project"
-content = "Use direct `Microsoft.Data.Sqlite` SQL, Tomlyn, YamlDotNet, the MCP SDK, `System.CommandLine` and Spectre.Console rendering with the ASP.NET shared framework, external Git, `Channels` and generated `System.Text.Json` metadata; publish trimmed Native AOT executables."
+content = "Use direct `Microsoft.Data.Sqlite` SQL, Tomlyn, YamlDotNet, the MCP SDK and `System.CommandLine` with the ASP.NET shared framework, external Git, `Channels` and generated `System.Text.Json` metadata; publish trimmed Native AOT executables."
 source_ref = "TASK-0035; doc/architecture/README.md; doc/testing.md"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-19T23:46:04.583158800Z"
@@ -2414,6 +2477,15 @@ content = ".NET 11 Native AOT binaries export `DotNetRuntimeContractDescriptor` 
 source_ref = "TASK-0118; verify_aot.py; release.yml"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T17:12:33.369812600Z"
+
+[[memory]]
+id = "mem_d825560c10c76016"
+type = "decision"
+scope = "path:src/Harness.Infrastructure/Processes/Shared"
+content = "Whose a shared provider server is, its broker knows, not the process that started it: a server the background measurer started (--measuring) is the measurer's until someone else calls a tool, opens a question or restarts it. Harness's own work (syncs, the measurer) must begin its connections with notifications/harness/own-work, or it takes the mark away. A marked broker left alone stops after 5 minutes."
+source_ref = "TASK-0348, commit 176aa49, doc/architecture/side-effects.md"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2027-01-02T10:01:11.166212500Z"
 
 [[memory]]
 id = "mem_d841a0ce5630e5a1"
@@ -2533,6 +2605,15 @@ shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-06T17:03:48.278247500Z"
 
 [[memory]]
+id = "mem_e429731d73b9ddf0"
+type = "decision"
+scope = "path:src/Harness.Infrastructure/Scm"
+content = "An SCM token's expiry is stored only while the connection still has the tested type, URL and token; for a token from an environment variable a truncated hash of the token is stored beside it."
+source_ref = "TASK-0340, commit ce1e3f9"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2027-01-01T20:03:21.067298600Z"
+
+[[memory]]
 id = "mem_e4ef65b2843e9fb3"
 type = "decision"
 scope = "path:src/Harness.Infrastructure/Architecture/Helm/Download"
@@ -2585,6 +2666,15 @@ content = "Browser tests share one headless Edge per run (`SharedBrowser`, start
 source_ref = "TASK-0079"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-19T23:38:36.279329700Z"
+
+[[memory]]
+id = "mem_e852c40777bd267e"
+type = "warning"
+scope = "path:src/Harness.Infrastructure/Processes/RedirectedStreams.cs"
+content = "harness, harness-collect and harness-share write UTF-8 without a BOM to a redirected stdout or stderr and read redirected stdin as UTF-8, whatever the console's code page. Code that starts them and reads a pipe must set StandardOutputEncoding and StandardErrorEncoding to UTF-8: .NET's default is the console's code page."
+source_ref = "ARCH-0139, commit e4d7913"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2027-01-02T10:14:37.596755600Z"
 
 [[memory]]
 id = "mem_ea0d122fc023aa95"
@@ -2675,6 +2765,15 @@ content = "Live SQLite watches cover registered project databases only; wider us
 source_ref = "TASK-0035"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T17:03:10.541918800Z"
+
+[[memory]]
+id = "mem_f12780ad6e6cdc2b"
+type = "convention"
+scope = "path:src/Harness.Ui"
+content = "Code shown in harness ui outside Markdown goes through CodeView with a CodeText: colours come from the text source, never from inlines, and Text stays the plain string; a file's language comes only from CodeLanguages.OfFile."
+source_ref = "TASK-0333, commit da3e78f"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2027-01-01T20:03:33.214526500Z"
 
 [[memory]]
 id = "mem_f1ffd6a552979837"

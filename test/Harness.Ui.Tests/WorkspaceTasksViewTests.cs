@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.VisualTree;
 using AwesomeAssertions;
+using CommunityToolkit.Mvvm.Input;
 using Harness.Ui.ViewModels;
 using Harness.Ui.Views;
 using Xunit;
@@ -35,8 +36,12 @@ public sealed class WorkspaceTasksViewTests
          {"id":"prj_gone","name":"prj_gone","tasks":0,"note":"not registered on this machine"}]
         """;
 
-    private static string Board(string project = "") => $$"""
-        {"settings":{"sort":"priority","hide_done_days":7,"project":"{{project}}"},
+    private static string Board(params string[] chosen) =>
+        $$"""
+        {"settings":{"sort":"priority","hide_done_days":7,"projects":[{{string.Join(
+            ",",
+            chosen.Select(c => $"\"{c}\"")
+        )}}]},
          "defaults":{"sort":"priority","hide_done_days":7},
          "sorts":["priority","id","name","created","changed"],
          "hide_done_days_options":[1,3,7,14],
@@ -105,9 +110,11 @@ public sealed class WorkspaceTasksViewTests
             ((TaskCardViewModel)api.DataContext!).Link.ToString().Should().EndWith("#/p/prj_api/work/tasks/TASK-0001");
 
             var view = window.GetVisualDescendants().OfType<BoardView>().Single();
-            view.FindControl<ComboBox>("ProjectPicker")!.IsEffectivelyVisible.Should().BeTrue();
+            view.FindControl<ProjectFilter>("ProjectFilter")!.IsEffectivelyVisible.Should().BeTrue();
             view.FindControl<ComboBox>("BlueprintPicker")!.IsEffectivelyVisible.Should().BeFalse();
-            board.Projects.Select(p => p.Label).Should().Equal("all projects", "Fixture project", "Api", "prj_gone");
+            board.ProjectFilter.Items.Select(p => p.Name).Should().Equal("Fixture project", "Api", "prj_gone");
+            board.ProjectFilter.Items.Select(p => p.Color).Should().Equal("teal", "orange", "blue");
+            board.ProjectFilter.Text.Should().Be("all projects");
             board.Unreadable.Should().Be("prj_gone: not registered on this machine");
         });
 
@@ -116,25 +123,20 @@ public sealed class WorkspaceTasksViewTests
         Ui.RunAsync(async () =>
         {
             var fixture = Api();
-            var (window, _, model) = await OpenAsync("board", fixture);
+            var (_, _, model) = await OpenAsync("board", fixture);
             var board = (BoardViewModel)((WorkspacePage)model.Page!).Body!;
             await Ui.UntilAsync(() => board.HasContent);
             var gets = fixture.Gets.Count(g => g == Root + "/board");
-            fixture.Answers[Root + "/board"] = Board(project: "prj_api");
+            fixture.Answers[Root + "/board"] = Board("prj_api");
 
-            window
-                .GetVisualDescendants()
-                .OfType<BoardView>()
-                .Single()
-                .FindControl<ComboBox>("ProjectPicker")!
-                .SelectedIndex = 2;
-            await board.SaveCommand.ExecutionTask!;
+            board.ProjectFilter.Items.Single(p => p.Id == "prj_api").Chosen = true;
+            await board.SavingProjects;
 
             var post = fixture.Posts.Should().ContainSingle().Subject;
             post.Path.Should().Be(Root + "/board");
-            post.Body.Should().Be("""{"project":"prj_api"}""");
+            post.Body.Should().Be("""{"projects":["prj_api"]}""");
             fixture.Gets.Count(g => g == Root + "/board").Should().Be(gets + 1);
-            board.Project!.Label.Should().Be("Api");
+            board.ProjectFilter.Text.Should().Be("Api");
         });
 
     [Fact]
@@ -186,7 +188,7 @@ public sealed class WorkspaceTasksViewTests
 
             tasks.StatusChips.Single(c => c.Key == "done").On = true;
             tasks.Rows.Should().HaveCount(4);
-            tasks.Project = tasks.Projects.Single(p => p.Value == "prj_api");
+            tasks.ProjectFilter.Items.Single(p => p.Id == "prj_api").Chosen = true;
             tasks.Rows.Select(r => r.Task.Title).Should().Equal("Shared id in the api", "Api done");
             tasks.StatusChips.Single(c => c.Key == "ready").Count.Should().Be(1);
 
@@ -194,6 +196,46 @@ public sealed class WorkspaceTasksViewTests
             tasks.StatusChips.Single(c => c.Key == "done").On = false;
             tasks.Rows.Should().BeEmpty();
             tasks.Empty.Should().Be("No task matches these filters.");
+        });
+
+    [Theory]
+    [InlineData("tasks")]
+    [InlineData("board")]
+    public Task ATaskIsDeferredFromTheWorkspaceInItsOwnProjectAndThePageFollows(string view) =>
+        Ui.RunAsync(async () =>
+        {
+            const string Own = "/api/projects/prj_api/tasks";
+            var fixture = Api();
+            fixture.Answers[Own] = """
+                {"tasks":[{"id":"TASK-0001","title":"Shared id in the api","status":"ready","priority":"high","type":"feature"}]}
+                """;
+            fixture.Answers["/api/projects/prj_api/blueprints"] = """{"blueprints":[]}""";
+            fixture.Reply = (_, _) => "{}";
+            var (_, _, model) = await OpenAsync(view, fixture);
+            var page = ((WorkspacePage)model.Page!).Body!;
+            await Ui.UntilAsync(() => ((SectionViewModel)page).HasContent);
+            if (page is BoardViewModel board)
+            {
+                _ = board.OpenTaskCommand.ExecuteAsync("prj_api\u0001TASK-0001");
+            }
+            else
+            {
+                var tasks = (WorkspaceTasksViewModel)page;
+                _ = tasks.OpenTaskCommand.ExecuteAsync(tasks.Rows[0]);
+            }
+            await Ui.UntilAsync(() => model.Services.Dialogs.Current is TaskDialog);
+            var dialog = (TaskDialog)model.Services.Dialogs.Current!;
+            await dialog.Loaded;
+            _ = ((IAsyncRelayCommand)dialog.Actions.Single(a => a.Label == "Defer…").Command).ExecuteAsync(null);
+            await Ui.UntilAsync(() => model.Services.Dialogs.Current is DeferTaskDialog);
+            var form = (DeferTaskDialog)model.Services.Dialogs.Current!;
+            var gets = fixture.Gets.Count(g => g == $"{Root}/{view}");
+            form.Reason = "later";
+
+            await form.AcceptCommand.ExecuteAsync(null);
+
+            fixture.Posts.Should().ContainSingle().Which.Path.Should().Be(Own + "/TASK-0001/defer");
+            await Ui.UntilAsync(() => fixture.Gets.Count(g => g == $"{Root}/{view}") == gets + 1);
         });
 
     [Fact]

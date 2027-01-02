@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using AwesomeAssertions;
 using Harness.Core.Architecture;
 using Harness.Infrastructure.Architecture.DeadCode;
 using Harness.Infrastructure.Architecture.Measuring;
@@ -179,10 +180,9 @@ internal sealed class MeasuringFixture : IDisposable
             .Findings.Count(finding => finding.Kind == SideEffectsReader.Kind);
     }
 
-    /// <summary>Whether every file is asked and measured.</summary>
+    /// <summary>Whether every file is asked and measured, and every caller counted.</summary>
     public bool Complete(SyncFixture? project = null) =>
-        Mutations(project) is { Total: > 0 } mutations
-        && mutations.Files.Count == mutations.Total
+        Mutations(project) is { Total: > 0, Complete: true }
         && Complexity(project) is { Total: > 0 } complexity
         && complexity.Files.Count == complexity.Total;
 
@@ -199,6 +199,15 @@ internal sealed class MeasuringFixture : IDisposable
     /// <summary>Waits until no measurer and no server it started runs.</summary>
     public Task IdleAsync() =>
         UntilAsync(() => !Measurer.IsRunning() && Servers.Running().Count is 0, "neither a measurer nor a server runs");
+
+    /// <summary>Ends the measurer as a crash does, without what it started.</summary>
+    public async Task KillMeasurerAsync()
+    {
+        using var measurer = Measurer.Read()?.Find();
+        measurer.Should().NotBeNull("a measurer runs");
+        measurer.Kill();
+        await measurer.WaitForExitAsync(Token).WaitAsync(Patience, Token);
+    }
 
     public Task UntilMeasurerEndedAsync() => UntilAsync(() => !Measurer.IsRunning(), "the measurer ended");
 

@@ -6,8 +6,9 @@ import shutil
 import xml.etree.ElementTree as ET
 
 
-# What harness's own code is made from: the Unicode tables, and the Go projects whose behaviour the renderer of Helm
-# charts follows closely (src/Harness.Infrastructure/Architecture/Helm). None of it is a package.
+# What harness's own code is made from: the Unicode tables, the Go projects whose behaviour the renderer of Helm
+# charts follows closely (src/Harness.Infrastructure/Architecture/Helm), and the monospace font of harness ui
+# (scripts/subset_font.py). None of it is a package.
 SOURCES = (
     ("Unicode Character Database", "18.0.0", "Unicode-3.0", ("unicode-license-v3.txt",)),
     ("Go standard library", "1.26.0", "BSD-3-Clause", ("go-license.txt",)),
@@ -22,6 +23,7 @@ SOURCES = (
     ("dario.cat/mergo", "1.0.1", "BSD-3-Clause", ("mergo-license.txt",)),
     ("shopspring/decimal", "1.4.0", "MIT", ("decimal-license.txt",)),
     ("spf13/cast", "1.7.0", "MIT", ("cast-license.txt",)),
+    ("JetBrains Mono NL", "2.304", "OFL-1.1", ("jetbrains-mono-license.txt",)),
 )
 
 

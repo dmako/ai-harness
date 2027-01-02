@@ -254,7 +254,7 @@
                         <Button Classes="row" Command="{Binding $parent[views:WorkView].((vm:WorkViewModel)DataContext).Plan.ToggleCommand}"
                                 CommandParameter="{Binding}" AutomationProperties.Name="{Binding AccessibleName}">
                           <WrapPanel ItemSpacing="10" LineSpacing="4">
-                            <TextBlock Text="{Binding Open, Converter={x:Static c:Converters.Chevron}}" VerticalAlignment="Center" />
+                            <c:Icon Kind="{Binding Open, Converter={x:Static c:Converters.Chevron}}" VerticalAlignment="Center" />
                             <Border Classes="bpframe" c:StyleClass.Name="{Binding FrameClass}" VerticalAlignment="Center">
                               <TextBlock Text="{Binding Name}" />
                             </Border>

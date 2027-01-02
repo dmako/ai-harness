@@ -1,6 +1,7 @@
 using Harness.Core.Hooks;
 using Harness.Core.Memory;
 using Harness.Core.Tasks;
+using Harness.Infrastructure.Agents;
 using Harness.Infrastructure.Storage;
 
 namespace Harness.Infrastructure.Tasks;
@@ -123,7 +124,7 @@ public sealed partial class TaskStore
                     """
                     SELECT client,session_id,origin,started_at,ended_at,status,model,transcript_path,input_tokens,
                         output_tokens,cache_read_tokens,cache_write_tokens,cost_usd,reasoning_tokens,active_ms,
-                        first_activity,last_activity
+                        first_activity,last_activity,cache_write_1h_tokens,cost_estimates
                     FROM agent_sessions WHERE task_id=$id ORDER BY started_at,id
                     """,
                     ("$id", id)
@@ -154,6 +155,8 @@ public sealed partial class TaskStore
                             ActiveMs = reader.GetInt64(14),
                             FirstActivity = reader.GetString(15),
                             LastActivity = reader.GetString(16),
+                            CacheWriteHourTokens = reader.GetInt64(17),
+                            CostEstimates = PriceEstimates.Parse(reader.GetString(18)),
                         }
                     );
                 }

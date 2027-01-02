@@ -1,0 +1,21 @@
+«w diff --git a/query.sql b/query.sql»
+«w index 1a2b3c4..5d6e7f8 100644»
+«w --- a/query.sql»
+«w +++ b/query.sql»
+«k @@ -1,4 +1,4 @@ select things»
+ select *
+«r --- the old comment»
+«a +++ the new one»
+ from items
+
+«k @@ -20 +20,2 @@»
+«r -where id = 1»
+«a +where id = 2»
+«a +  and live»
+«c \ No newline at end of file»
+«w diff --git a/new.txt b/new.txt»
+«w new file mode 100644»
+«w --- /dev/null»
+«w +++ b/new.txt»
+«k @@ -0,0 +1 @@»
+«a +hello»

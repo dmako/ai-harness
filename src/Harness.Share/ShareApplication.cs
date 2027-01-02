@@ -101,7 +101,7 @@ public static partial class ShareApplication
             Load(path);
             return true;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
         {
             return false;
         }
@@ -255,8 +255,16 @@ public static partial class ShareApplication
             await app.WaitForShutdownAsync();
             return 0;
         }
+        // InvalidDataException (no release to serve) is no IOException; left unhandled, the runtime would print it in
+        // the console's code page
         catch (Exception ex)
-            when (ex is IOException or ArgumentException or InvalidOperationException or UnauthorizedAccessException)
+            when (ex
+                    is IOException
+                        or InvalidDataException
+                        or ArgumentException
+                        or InvalidOperationException
+                        or UnauthorizedAccessException
+            )
         {
             await Console.Error.WriteLineAsync("harness-share: " + ex.Message);
             return 1;

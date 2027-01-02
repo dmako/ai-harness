@@ -1,0 +1,21 @@
+«c # settings»
+«k title» = «s "TOML \"example\""»
+«k [server.http]»
+«k port» = «n 8_080»   «c # the port»
+«k ratio» = «n -0.5»
+«k since» = «n 2026-12-31T10:00:00Z»
+«k "quoted key"» = «s 'C:\temp'»
+«k site».«k "a.b"».«k on» = «w true»
+«k hosts» = [
+  «s "alpha"»,
+  { «k name» = «s "x"», «k weight» = «n 2» },
+]
+«k text» = «s """»
+«s First "line"»
+«s [not.a.table] \"""»
+«s last"""»
+«k literal» = «s '''»
+«s it's \ raw»
+«s '''»
+«k [[items]]»
+«k max» = «w inf»

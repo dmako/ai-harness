@@ -300,11 +300,13 @@ public static class AgentUsageRefresh
                         t,
                         """
                         INSERT INTO agent_usage(client,session_id,path,minute,model,input,cached_input,cache_write,output,
-                            reasoning,active_ms,first_at,last_at)
-                        VALUES($client,$session,$path,$minute,$model,$input,$cached,$write,$output,$reasoning,$active,$first,$last)
+                            reasoning,active_ms,first_at,last_at,cache_write_1h)
+                        VALUES($client,$session,$path,$minute,$model,$input,$cached,$write,$output,$reasoning,$active,$first,$last,
+                            $hour)
                         ON CONFLICT(client,session_id,path,minute,model) DO UPDATE SET
                             input=input+excluded.input, cached_input=cached_input+excluded.cached_input,
                             cache_write=cache_write+excluded.cache_write, output=output+excluded.output,
+                            cache_write_1h=cache_write_1h+excluded.cache_write_1h,
                             reasoning=reasoning+excluded.reasoning, active_ms=active_ms+excluded.active_ms,
                             first_at=min(first_at,excluded.first_at), last_at=max(last_at,excluded.last_at)
                         """,
@@ -316,6 +318,7 @@ public static class AgentUsageRefresh
                         ("$input", bucket.Tokens.Input),
                         ("$cached", bucket.Tokens.CachedInput),
                         ("$write", bucket.Tokens.CacheWrite),
+                        ("$hour", bucket.Tokens.CacheWriteHour),
                         ("$output", bucket.Tokens.Output),
                         ("$reasoning", bucket.Tokens.Reasoning),
                         ("$active", bucket.ActiveMs),
@@ -387,7 +390,7 @@ public static class AgentUsageRefresh
                         UPDATE agent_sessions SET model=$model,transcript_path=$path,input_tokens=$input,
                             output_tokens=$output,cache_read_tokens=$cached,cache_write_tokens=$write,
                             reasoning_tokens=$reasoning,cost_usd=$cost,active_ms=$active,first_activity=$first,
-                            last_activity=$last
+                            last_activity=$last,cache_write_1h_tokens=$hour,cost_estimates=$estimates
                         WHERE id=$id
                         """,
                         ("$model", string.Join(", ", usage.Models)),
@@ -396,6 +399,8 @@ public static class AgentUsageRefresh
                         ("$output", usage.Tokens.Output),
                         ("$cached", usage.Tokens.CachedInput),
                         ("$write", usage.Tokens.CacheWrite),
+                        ("$hour", usage.Tokens.CacheWriteHour),
+                        ("$estimates", PriceEstimates.Format(usage.Estimates)),
                         ("$reasoning", usage.Tokens.Reasoning),
                         ("$cost", usage.Cost),
                         ("$active", usage.ActiveMs),
@@ -413,6 +418,7 @@ public static class AgentUsageRefresh
         TokenCounts Tokens,
         IReadOnlyList<string> Models,
         double? Cost,
+        IReadOnlyList<PriceEstimate> Estimates,
         long ActiveMs,
         string First,
         string Last
@@ -432,7 +438,7 @@ public static class AgentUsageRefresh
             t,
             """
             SELECT model,SUM(input),SUM(cached_input),SUM(cache_write),SUM(output),SUM(reasoning),SUM(active_ms),
-                MIN(first_at),MAX(last_at)
+                MIN(first_at),MAX(last_at),SUM(cache_write_1h)
             FROM agent_usage WHERE client=$client AND session_id=$session AND first_at>$from AND first_at<=$to
             GROUP BY model ORDER BY model
             """,
@@ -444,6 +450,7 @@ public static class AgentUsageRefresh
         using var reader = command.ExecuteReader();
         var tokens = TokenCounts.Zero;
         List<string> models = [];
+        List<PriceEstimate> estimates = [];
         double? cost = 0;
         long active = 0;
         string first = "",
@@ -456,7 +463,8 @@ public static class AgentUsageRefresh
                 reader.GetInt64(2),
                 reader.GetInt64(3),
                 reader.GetInt64(4),
-                reader.GetInt64(5)
+                reader.GetInt64(5),
+                reader.GetInt64(9)
             );
             tokens = tokens.Add(used);
             active += reader.GetInt64(6);
@@ -470,12 +478,18 @@ public static class AgentUsageRefresh
                 continue;
             }
             models.Add(model);
-            cost = prices.Find(model) is { } price && cost is { } sum ? sum + price.Cost(used) : null;
+            var match = prices.Find(model);
+            cost = match is not null && cost is { } sum ? sum + match.Price.Cost(used) : null;
+            if (match is { Estimated: true })
+            {
+                estimates.Add(new(model, match.Entry));
+            }
         }
         return new(
             tokens,
             models,
             tokens.Total is 0 ? null : cost,
+            cost is null ? [] : estimates,
             active,
             first.Length is 0 ? "" : MemoryTimestampText(first),
             last.Length is 0 ? "" : MemoryTimestampText(last)

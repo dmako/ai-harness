@@ -63,6 +63,16 @@ public sealed class ScmHttpClient : IDisposable
             ConnectTimeout = TimeSpan.FromSeconds(15),
         };
 
+    /// <summary>The same for a request that must reach the server it is sent to and no other: it follows no redirect.</summary>
+    public static HttpMessageHandler DirectHandler { get; } =
+        new SocketsHttpHandler
+        {
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+            AutomaticDecompression = DecompressionMethods.All,
+            ConnectTimeout = TimeSpan.FromSeconds(15),
+            AllowAutoRedirect = false,
+        };
+
     public async Task<ScmResponse<T>> GetAsync<T>(
         string path,
         JsonTypeInfo<T> type,
@@ -99,6 +109,137 @@ public sealed class ScmHttpClient : IDisposable
         var json = JsonSerializer.Serialize(body, bodyType);
         using var response = await SendAsync(method, path, json, cancellationToken).ConfigureAwait(false);
         return await ReadAsync(response, path, type, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// A POST whose effect must not happen twice and whose answer must not be lost, since it holds a new secret. It is
+    /// sent at most once: no retry after HTTP 429, and <see cref="OnceContent" /> lets no handler send it again. It
+    /// cannot be cancelled, only time out. When it was sent and no clear refusal came back, the failure has
+    /// <see cref="ScmException.OutcomeUnknown" /> and tells nothing of what did come back.
+    /// </summary>
+    public async Task<T> PostOnceAsync<TBody, T>(
+        string path,
+        TBody body,
+        JsonTypeInfo<TBody> bodyType,
+        JsonTypeInfo<T> type
+    )
+    {
+        using var content = new OnceContent(JsonSerializer.SerializeToUtf8Bytes(body, bodyType));
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(path, UriKind.Relative))
+        {
+            Content = content,
+        };
+        _authenticate(request.Headers);
+        using var timeout = new CancellationTokenSource(Limits.Timeout);
+        try
+        {
+            using var response = await _http
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
+                .ConfigureAwait(false);
+            if (Refuses(response))
+            {
+                throw await RefusalAsync(path, response, timeout.Token).ConfigureAwait(false);
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                throw Lost($"it answered HTTP {(int)response.StatusCode}", response.StatusCode);
+            }
+
+            var answer = await response.Content.ReadAsByteArrayAsync(timeout.Token).ConfigureAwait(false);
+            return JsonSerializer.Deserialize(answer, type) ?? throw new JsonException("The answer was null.");
+        }
+        catch (Exception exception) when (exception is not ScmException)
+        {
+            // the exception's own words may quote what came back, so once the request was sent they go no further
+            throw exception switch
+            {
+                _ when !content.Sent => ScmErrors.FromTransport(Connection.Endpoint.BaseUrl, Redacted(exception)),
+                JsonException => Lost("its answer cannot be read"),
+                OperationCanceledException => Lost("it did not answer in time"),
+                _ => Lost("the connection was lost"),
+            };
+        }
+    }
+
+    private ScmException Lost(string what, HttpStatusCode? status = null) =>
+        new(ScmErrorKind.Server, $"{Connection.Endpoint.BaseUrl.Host}: {what}.", status) { OutcomeUnknown = true };
+
+    /// <summary>
+    /// Whether the server says that it did not do what was asked: a client error as its API gives it, in JSON, or a rate
+    /// limit. The same status from something in between (a proxy's page) proves nothing about the server.
+    /// </summary>
+    private static bool Refuses(HttpResponseMessage response) =>
+        response.StatusCode switch
+        {
+            HttpStatusCode.TooManyRequests => true,
+            HttpStatusCode.BadRequest
+            or HttpStatusCode.Unauthorized
+            or HttpStatusCode.Forbidden
+            or HttpStatusCode.NotFound
+            or HttpStatusCode.MethodNotAllowed
+            or HttpStatusCode.UnprocessableEntity => response.Content.Headers.ContentType?.MediaType
+                is "application/json",
+            _ => false,
+        };
+
+    /// <summary>A refusal with the server's reason: only the message it gives in JSON, never another part of the body.</summary>
+    private async Task<ScmException> RefusalAsync(
+        string path,
+        HttpResponseMessage response,
+        CancellationToken cancellationToken
+    )
+    {
+        string? reason = null;
+        try
+        {
+            reason = JsonMessage(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
+        }
+        catch (Exception exception)
+            when (exception is HttpRequestException or IOException or OperationCanceledException or JsonException)
+        { /* The status alone says that it refused. */
+        }
+
+        return new ScmException(
+            ScmErrors.FromStatus(response.StatusCode),
+            $"POST {PathOnly(path)}: HTTP {(int)response.StatusCode}"
+                + (reason is null ? "" : ": " + ScmErrors.Redact(OneLine(reason), Connection.Token)),
+            response.StatusCode
+        );
+    }
+
+    /// <summary>A JSON body that lets itself be sent only once, whoever tries: a retry or a redirect fails instead.</summary>
+    private sealed class OnceContent : HttpContent
+    {
+        private readonly byte[] _json;
+        private int _sent;
+
+        public OnceContent(byte[] json)
+        {
+            _json = json;
+            Headers.ContentType = new MediaTypeHeaderValue("application/json", "utf-8");
+        }
+
+        /// <summary>Whether it started to be sent; before that the server has nothing it could act on.</summary>
+        public bool Sent => Volatile.Read(ref _sent) is not 0;
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+            SerializeToStreamAsync(stream, context, CancellationToken.None);
+
+        protected override Task SerializeToStreamAsync(
+            Stream stream,
+            TransportContext? context,
+            CancellationToken cancellationToken
+        ) =>
+            Interlocked.Exchange(ref _sent, 1) is 0
+                ? stream.WriteAsync(_json, cancellationToken).AsTask()
+                : throw new InvalidOperationException("This request must not be sent twice.");
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = _json.Length;
+            return true;
+        }
     }
 
     /// <summary>
@@ -311,27 +452,39 @@ public sealed class ScmHttpClient : IDisposable
     /// <summary>The "message" or "error" of a JSON error body, else its start, on one line.</summary>
     private static string ServerMessage(string text)
     {
-        var message = text;
+        string message;
         try
         {
-            using var document = JsonDocument.Parse(text);
-            if (document.RootElement.ValueKind is JsonValueKind.Object)
-            {
-                foreach (var key in new[] { "message", "error", "error_description" })
-                {
-                    if (document.RootElement.TryGetProperty(key, out var value))
-                    {
-                        message = value.ValueKind is JsonValueKind.String ? value.GetString()! : value.GetRawText();
-                        break;
-                    }
-                }
-            }
+            message = JsonMessage(text) ?? text;
         }
         catch (JsonException)
         {
             message = text.TrimStart().StartsWith("<", StringComparison.Ordinal) ? "" : text;
         }
 
+        return OneLine(message);
+    }
+
+    /// <summary>The "message" or "error" of a JSON object, or null; throws when the text is not JSON.</summary>
+    private static string? JsonMessage(string text)
+    {
+        using var document = JsonDocument.Parse(text);
+        if (document.RootElement.ValueKind is JsonValueKind.Object)
+        {
+            foreach (var key in new[] { "message", "error", "error_description" })
+            {
+                if (document.RootElement.TryGetProperty(key, out var value))
+                {
+                    return value.ValueKind is JsonValueKind.String ? value.GetString() : value.GetRawText();
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static string OneLine(string message)
+    {
         message = string.Join(' ', message.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)).Trim();
         return message.Length > MaxErrorText ? message[..MaxErrorText] + "…" : message;
     }

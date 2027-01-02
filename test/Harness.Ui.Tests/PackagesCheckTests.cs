@@ -263,7 +263,7 @@ public sealed class PackagesCheckTests
 
             Text(window, "PackagesCheckError")
                 .Should()
-                .Be(refused ? "The packages could not be checked: 500: fixture failure 500" : "no answer in time");
+                .Be(refused ? "The packages could not be checked: fixture failure 500" : "no answer in time");
             Latest(section).Should().Be("13.0.3");
             Text(window, "PackagesChecked").Should().Be("Last checked 6 h ago");
             CheckButton(window).IsEffectivelyEnabled.Should().BeTrue();

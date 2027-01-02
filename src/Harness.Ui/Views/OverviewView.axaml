@@ -199,7 +199,10 @@
                     <c:AppLink Classes="row" Href="{Binding Href}" AutomationProperties.Name="{Binding Head}">
                       <DockPanel>
                         <Border DockPanel.Dock="Left" Classes="glyph">
-                          <TextBlock Text="{Binding Glyph}" />
+                          <Panel>
+                            <TextBlock Text="{Binding Glyph}" IsVisible="{Binding !HasIcon}" />
+                            <c:Icon Kind="{Binding Icon}" Size="12" IsVisible="{Binding HasIcon}" />
+                          </Panel>
                         </Border>
                         <StackPanel Spacing="1">
                           <DockPanel>

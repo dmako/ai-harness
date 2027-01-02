@@ -459,6 +459,43 @@ public sealed class TaskStoreTests
     }
 
     [Fact]
+    public async Task AWorkspaceBoardKeepsItsChosenProjectsAndReadsTheSingleProjectOfAnEarlierVersion()
+    {
+        using var s = new State();
+        var path = Path.Combine(s.Directory, "ui.json");
+        // as an earlier version wrote it: one project id per workspace, "" for all
+        await File.WriteAllTextAsync(
+            path,
+            """
+            {"version":1,"board":{"workspaces":{
+              "ws_one":{"sort":"name","project":"prj_a"},
+              "ws_all":{"project":""}}}}
+            """,
+            Token
+        );
+        var settings = new UiPreferences(s.Directory);
+        settings.WorkspaceBoard("ws_one").Projects.Should().Equal("prj_a");
+        settings.WorkspaceBoard("ws_one").Settings.Sort.Should().Be("name");
+        settings.WorkspaceBoard("ws_all").Projects.Should().BeEmpty();
+        settings.WorkspaceBoard("ws_new").Projects.Should().BeEmpty();
+
+        // a change of something else keeps the old choice
+        await settings.SetWorkspaceBoardAsync("ws_one", "id", null, null, Token);
+        new UiPreferences(s.Directory).WorkspaceBoard("ws_one").Projects.Should().Equal("prj_a");
+
+        await settings.SetWorkspaceBoardAsync("ws_one", null, null, ["prj_b", "prj_c", "prj_b"], Token);
+        new UiPreferences(s.Directory).WorkspaceBoard("ws_one").Projects.Should().Equal("prj_b", "prj_c");
+        (await File.ReadAllTextAsync(path, Token))
+            .Should()
+            .NotContain("\"prj_a\"", "the earlier version's choice is replaced");
+
+        // all projects: nothing is kept
+        await settings.SetWorkspaceBoardAsync("ws_one", null, null, [], Token);
+        new UiPreferences(s.Directory).WorkspaceBoard("ws_one").Projects.Should().BeEmpty();
+        new UiPreferences(s.Directory).WorkspaceBoard("ws_one").Settings.Sort.Should().Be("id");
+    }
+
+    [Fact]
     public void BlueprintsKeepTheOrderTheAuthorGaveThemAndUnorderedOnesFollow()
     {
         using var s = new State();
@@ -759,7 +796,7 @@ public sealed class TaskStoreTests
         }
 
         using var database = HarnessDatabase.Open(path, cancellationToken: Token);
-        database.SchemaVersion().Should().Be(31);
+        database.SchemaVersion().Should().Be(33);
         var store = new TaskStore(database);
         var blueprint = store.Blueprints(Token).Should().ContainSingle().Which.Definition;
         blueprint.Id.Should().Be("M1");

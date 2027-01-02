@@ -1517,6 +1517,97 @@ public sealed class ArchitectureViewTests
     [InlineData(390, true)]
     [InlineData(1280, false)]
     [InlineData(1280, true)]
+    public Task SideEffectsKeepTheirLastCountsAndSaySoWhileCallersAreCountedAgain(int width, bool dark) =>
+        Ui.RunAsync(async () =>
+        {
+            var api = Api();
+            api.Answers[Root + "/side-effects"] = Answer("ready", null, 3, false);
+            var (window, _, model) = await OpenAsync("architecture/side-effects", api, width);
+            window.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
+            Ui.Settle();
+            var s = Architecture(model).SideEffects;
+            var view = window.GetVisualDescendants().OfType<ArchitectureView>().Single();
+            var seen = new List<int>();
+            s.Rows.CollectionChanged += (_, _) => seen.Add(s.Rows.Count);
+            var store = s.Rows[1];
+            (s.HasReason, store.IsLast, store.AccessibleName.EndsWith("construction", StringComparison.Ordinal))
+                .Should()
+                .Be((false, false, true));
+
+            // a sync found a possible caller of the first member changed
+            await ChangeAsync(
+                "sync",
+                Answer(
+                    "measuring",
+                    "code that may call one member changed since its callers were counted; its last count is shown"
+                        + " while they are being updated in the background",
+                    3,
+                    true
+                )
+            );
+            await Ui.UntilAsync(() => s.IsMeasuring);
+            Ui.Settle();
+            s.Rows.Select(row => (row.Name, row.Callers, row.Freshness))
+                .Should()
+                .Equal(
+                    ("Uploader.Send", "3 callers, 3 after construction", "updating"),
+                    ("Store.Save", "1 caller, after construction", "")
+                );
+            s.Rows[0].AccessibleName.Should().EndWith("(updating)");
+            s.Rows[1].Should().BeSameAs(store, "what is current is not drawn again");
+            view.GetVisualDescendants()
+                .OfType<TextBlock>()
+                .Where(text => text.Name == "SideEffectFreshness" && text.IsEffectivelyVisible)
+                .Should()
+                .ContainSingle()
+                .Which.Text.Should()
+                .Be("updating");
+            view.FindControl<Border>("SideEffectsReason")!.IsEffectivelyVisible.Should().BeTrue();
+            s.HasProgress.Should().BeFalse("every file is asked: a full bar would say it is done");
+            s.IsEmpty.Should().BeFalse();
+            UiChecks.Check(window).Should().BeEmpty();
+
+            // stopped, the count may be of an earlier state
+            await ChangeAsync("measuring", Answer("partial", "until the next sync", 3, true));
+            await Ui.UntilAsync(() => s.State == "partial");
+            Ui.Settle();
+            s.Rows[0].Freshness.Should().Be("may be outdated");
+            s.Askable.Should().BeTrue();
+            UiChecks.Check(window).Should().BeEmpty();
+
+            // counted
+            await ChangeAsync("measuring", Answer("ready", null, 4, false));
+            await Ui.UntilAsync(() => s.State == "ready");
+            Ui.Settle();
+            (s.Rows[0].Callers, s.Rows[0].IsLast, s.HasReason)
+                .Should()
+                .Be(("4 callers, 4 after construction", false, false));
+            seen.Should().NotContain(0, "the rows never go away").And.NotContain(1);
+            window.Close();
+
+            Task ChangeAsync(string kind, string answer)
+            {
+                api.Answers[Root + "/side-effects"] = answer;
+                api.Change($$$"""{"projects":["prj_fixture"],"kinds":{"prj_fixture":["{{{kind}}}"]}}""");
+                return Task.CompletedTask;
+            }
+
+            static string Answer(string state, string? reason, int callers, bool updating)
+            {
+                var answer = JsonNode.Parse(SideEffects)!.AsObject();
+                (answer["state"], answer["reason"], answer["files"]) = (state, reason, 3);
+                (answer["askable"], answer["updating"]) = (state is "partial", updating ? 1 : 0);
+                var row = answer["rows"]![0]!;
+                (row["callers"], row["later"], row["updating"]) = (callers, callers, updating);
+                return answer.ToJsonString();
+            }
+        });
+
+    [Theory]
+    [InlineData(390, false)]
+    [InlineData(390, true)]
+    [InlineData(1280, false)]
+    [InlineData(1280, true)]
     public Task SideEffectsEnableRoslynOnceConfirmed(int width, bool dark) =>
         Ui.RunAsync(async () =>
         {
@@ -1770,7 +1861,8 @@ public sealed class ArchitectureViewTests
             var api = Api();
             api.Answers[Root + "/structure"] = PackagesStructure();
             api.Answers[Root + "/packages"] = PackagesMarks;
-            api.Delays[Root + "/packages"] = TimeSpan.FromSeconds(2);
+            var sources = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            api.Gates[Root + "/packages"] = sources.Task;
             var (window, _, model) = await OpenAsync("architecture/packages", api);
             var architecture = Architecture(model);
             architecture.ShowsPackages.Should().BeTrue();
@@ -1807,6 +1899,7 @@ public sealed class ArchitectureViewTests
                 .Equal("package", "version", "latest", "vulnerabilities", "action");
 
             // the sources answer: the newest stable version, the advisories (high first), the sources' notes
+            sources.SetResult();
             await Ui.UntilAsync(() => table.Rows[0].IsNewer);
             Ui.Settle();
             var json = table.Rows[0];

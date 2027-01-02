@@ -55,6 +55,18 @@ public sealed record MutatingMember(
 /// <summary>What the provider answered for one type: its mutating members, and whether the answer was cut.</summary>
 public sealed record TypeMutations(string Path, string Type, IReadOnlyList<MutatingMember> Members, bool Cut);
 
+/// <summary>
+/// The state of the code a type's callers were counted in (TASK-0338): a digest of the source files that mention its
+/// members or itself. <see cref="Now"/> is the digest a later sync found when it differs: the callers are then counted
+/// again, and the last counts stand until they are. Back in the state they were counted in, they are current again.
+/// </summary>
+/// <param name="Asked">The state counted in; empty when it is not known.</param>
+/// <param name="Now">The state now, while it is another one; null when the counts are current.</param>
+public sealed record CallerState(
+    [property: JsonPropertyName("asked")] string Asked,
+    [property: JsonPropertyName("now"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Now = null
+);
+
 /// <summary>One C# file's mutating members, the types asked and the hash of the content they were read from.</summary>
 public sealed record MutationFile
 {
@@ -71,12 +83,29 @@ public sealed record MutationFile
 
     [JsonPropertyName("members")]
     public IReadOnlyList<MutatingMember> Members { get; init; } = [];
+
+    /// <summary>
+    /// What the callers of each type with members were counted in, by its full name; null as harness before 0.25 stored
+    /// it, whose counts are of an unknown state.
+    /// </summary>
+    [JsonPropertyName("callers"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, CallerState>? Callers { get; init; }
+
+    /// <summary>Whether the callers of a type's members are of an earlier state, to be counted again.</summary>
+    public bool Outdated(string type) => Callers?.GetValueOrDefault(type) is null or { Now: not null };
 }
+
+/// <summary>A file whose types wait to be asked: its content's hash now, and its last answers, shown meanwhile.</summary>
+public sealed record MutationWait(
+    [property: JsonPropertyName("hash")] string Hash,
+    [property: JsonPropertyName("last"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MutationFile? Last
+);
 
 /// <summary>
 /// A project's potential side effects (TASK-0283): each C# file's mutating members as the provider reported them,
-/// kept while the file's content stays the same, so a sync asks only about the types of files that changed. External
-/// callers in other files are counted as of when the file was asked.
+/// kept while the file's content stays the same, so a sync asks only about the types of files that changed, and about
+/// the types whose callers a changed file may be (TASK-0338). What waits is stored too, so it outlives a restart and
+/// further syncs.
 /// </summary>
 public sealed record MutationMeasurement
 {
@@ -102,13 +131,33 @@ public sealed record MutationMeasurement
     [JsonPropertyName("failed"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Failed { get; init; }
 
+    /// <summary>The files whose types were asked with the content they have now.</summary>
     [JsonPropertyName("files")]
     public IReadOnlyDictionary<string, MutationFile> Files { get; init; } = new Dictionary<string, MutationFile>();
 
-    /// <summary>Every member once: a partial type asked from each of its files answers the same members.</summary>
-    public IReadOnlyList<MutatingMember> AllMembers() =>
+    /// <summary>The files whose types wait to be asked; null when none does.</summary>
+    [JsonPropertyName("waits"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, MutationWait>? Waits { get; init; }
+
+    /// <summary>Whether every file was asked and every caller counted in the state of the last sync.</summary>
+    [JsonIgnore]
+    public bool Complete => Files.Count >= Total && !AllRows().Any(row => row.Updating);
+
+    /// <summary>Every member once, the last answers of a file that waits included.</summary>
+    public IReadOnlyList<MutatingMember> AllMembers() => [.. AllRows().Select(row => row.Member)];
+
+    /// <summary>
+    /// Every member once (a partial type asked from each of its files answers the same members), and whether what is
+    /// known of it is of an earlier state, to be asked again.
+    /// </summary>
+    public IReadOnlyList<(MutatingMember Member, bool Updating)> AllRows() =>
         Files
-            .Values.SelectMany(file => file.Members)
-            .DistinctBy(member => (member.Path, member.Line, member.Type, member.Name))
+            .Values.SelectMany(file =>
+                file.Members.Select(member => (Member: member, Updating: file.Outdated(member.Type)))
+            )
+            .Concat(
+                (Waits?.Values ?? []).SelectMany(wait => (wait.Last?.Members ?? []).Select(member => (member, true)))
+            )
+            .DistinctBy(row => (row.Item1.Path, row.Item1.Line, row.Item1.Type, row.Item1.Name))
             .ToArray();
 }

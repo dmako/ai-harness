@@ -1,0 +1,37 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Harness.Ui.ViewModels"
+             xmlns:c="using:Harness.Ui.Controls"
+             x:Class="Harness.Ui.Views.ProjectFilter"
+             x:DataType="vm:ProjectFilterViewModel">
+  <!-- the projects a workspace's Board or Tasks shows: a button saying which, opening a list of check boxes that stays
+       open while several are picked (a click outside or Escape closes it). Styles: ProjectTags.axaml. -->
+  <Button Name="Open" Classes="projfilter" ToolTip.Tip="{Binding Tip}"
+          AutomationProperties.Name="{Binding AccessibleName}">
+    <DockPanel>
+      <c:Icon DockPanel.Dock="Right" Kind="chevron" />
+      <TextBlock Name="Chosen" Text="{Binding Text}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+    </DockPanel>
+    <Button.Flyout>
+      <Flyout Placement="BottomEdgeAlignedLeft" FlyoutPresenterClasses="projfilter">
+        <StackPanel Name="Choices" KeyboardNavigation.TabNavigation="Cycle">
+          <CheckBox Name="All" Classes="projall" Content="All projects" AutomationProperties.Name="All projects"
+                    IsChecked="{Binding IsAll, Mode=OneWay}" Command="{Binding ChooseAllCommand}" />
+          <Border Classes="fsep" Margin="0,4" />
+          <ScrollViewer Name="Scroller">
+            <ItemsControl Name="Projects" ItemsSource="{Binding Items}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:ProjectFilterItem">
+                  <CheckBox Classes="projcheck" c:StyleClass.Name="{Binding ColorClass}" IsChecked="{Binding Chosen}"
+                            AutomationProperties.Name="{Binding Name}">
+                    <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+                  </CheckBox>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </StackPanel>
+      </Flyout>
+    </Button.Flyout>
+  </Button>
+</UserControl>

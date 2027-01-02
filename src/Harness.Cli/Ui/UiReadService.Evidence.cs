@@ -222,7 +222,7 @@ internal sealed partial class UiReadService
                             {
                                 ["member"] = member.Title.Length > 0 ? member.Title : member.Name,
                                 ["member_id"] = member.Id,
-                                ["project"] = unit.Path,
+                                ["project"] = unit.Path is "." ? unit.Name : unit.Path,
                             }
                         )
                     );

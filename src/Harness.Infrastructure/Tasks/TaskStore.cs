@@ -415,7 +415,7 @@ public sealed partial class TaskStore(
         Execute(
             c,
             t,
-            "UPDATE tasks SET status=$status,claimant=NULL,claim_token=NULL,claimed_at=NULL,lease_until=NULL,updated_at=$stamp WHERE id=$id",
+            "UPDATE tasks SET status=$status,claimant=NULL,claim_token=NULL,claimed_at=NULL,lease_until=NULL,lease_ticks=NULL,updated_at=$stamp WHERE id=$id",
             ("$status", status),
             ("$stamp", stamp),
             ("$id", id)

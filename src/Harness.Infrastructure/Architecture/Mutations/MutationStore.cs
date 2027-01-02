@@ -23,4 +23,22 @@ public sealed class MutationStore(string directory)
     public MutationMeasurement? Load() => _file.Load();
 
     public void Save(MutationMeasurement measurement) => _file.Save(measurement);
+
+    /// <summary>
+    /// Changes what is stored, one process at a time: a sync notes what waits while the background measurer adds its
+    /// answers. The same measurement returned is not written again.
+    /// </summary>
+    public MutationMeasurement Update(Func<MutationMeasurement?, MutationMeasurement> change)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        using var held = StorageFiles.Hold(_file.FilePath + ".lock");
+        var stored = _file.Load();
+        var changed = change(stored);
+        if (!ReferenceEquals(changed, stored))
+        {
+            _file.Save(changed);
+        }
+
+        return changed;
+    }
 }

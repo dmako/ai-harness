@@ -15,5 +15,6 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="Fixtures/**/*.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Code/*.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

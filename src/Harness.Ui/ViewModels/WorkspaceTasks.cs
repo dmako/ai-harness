@@ -23,7 +23,7 @@ public sealed record WorkspaceTaskRow(TaskRow Task, string Project, string Proje
 
 /// <summary>
 /// A workspace's Tasks: every member's tasks in one list, each row naming its project. Status chips (the open ones at
-/// first) and a project picker narrow it; a row opens the task's dialog in its own project, and the project's tag
+/// first) and a picker of any set of its projects narrow it; a row opens the task's dialog in its own project, and the project's tag
 /// leads to that project's Work › Tasks. Rows are ordered by status (as Work › Tasks orders its chips), then priority
 /// (highest first), then the members' order and the id. Follows live updates of any member's tasks and of the
 /// workspace's membership.
@@ -36,13 +36,13 @@ public sealed partial class WorkspaceTasksViewModel : SectionViewModel
     private readonly UiServices _services;
     private readonly HashSet<string> _statuses = new(TaskStates.Open, StringComparer.Ordinal);
     private WorkspaceTaskList? _list;
-    private bool _applying;
 
     public WorkspaceTasksViewModel(UiServices services, string workspace)
         : base("", null, LiveKinds)
     {
         _services = services;
         Workspace = workspace;
+        ProjectFilter = new(_ => Draw());
         StatusChips =
         [
             .. TaskStates.All.Select(s => new FilterChip(s, TaskStates.Words(s), 0, StatusToggled)
@@ -57,11 +57,11 @@ public sealed partial class WorkspaceTasksViewModel : SectionViewModel
     public override bool AnyProject => true;
 
     public IReadOnlyList<FilterChip> StatusChips { get; }
-    public ObservableCollection<Choice> Projects { get; } = [];
-    public ObservableCollection<WorkspaceTaskRow> Rows { get; } = [];
 
-    [ObservableProperty]
-    public partial Choice? Project { get; set; }
+    /// <summary>The members whose tasks are listed: this page's own choice, not saved.</summary>
+    public ProjectFilterViewModel ProjectFilter { get; }
+
+    public ObservableCollection<WorkspaceTaskRow> Rows { get; } = [];
 
     /// <summary>Why the list is empty, else null.</summary>
     [ObservableProperty]
@@ -118,14 +118,6 @@ public sealed partial class WorkspaceTasksViewModel : SectionViewModel
     private void OpenProject(WorkspaceTaskRow row) =>
         _services.Host.Navigation.Go(Route.ProjectHref(row.Project, "work", "tasks"));
 
-    partial void OnProjectChanged(Choice? value)
-    {
-        if (!_applying)
-        {
-            Draw();
-        }
-    }
-
     private void StatusToggled(FilterChip chip)
     {
         if (chip.On)
@@ -136,10 +128,7 @@ public sealed partial class WorkspaceTasksViewModel : SectionViewModel
         {
             _statuses.Remove(chip.Key);
         }
-        if (!_applying)
-        {
-            Draw();
-        }
+        Draw();
     }
 
     private void Draw()
@@ -148,28 +137,15 @@ public sealed partial class WorkspaceTasksViewModel : SectionViewModel
         {
             return;
         }
-        _applying = true;
-        try
-        {
-            var chosen = Project?.Value ?? "";
-            Same(
-                Projects,
-                [new Choice("", "all projects"), .. list.Projects.Select(p => new Choice(p.Id, p.DisplayName))]
-            );
-            Project = Projects.FirstOrDefault(c => c.Value == chosen) ?? Projects[0];
-        }
-        finally
-        {
-            _applying = false;
-        }
-        var project = Project?.Value ?? "";
+        ProjectFilter.Show(list.Projects);
+        var chosen = ProjectFilter.Shown.ToHashSet(StringComparer.Ordinal);
         var members = list.Projects.Select((p, i) => (p, i)).ToDictionary(x => x.p.Id, StringComparer.Ordinal);
-        var inProject = list.Tasks.Where(t => project.Length is 0 || t.Project == project).ToArray();
+        var inProjects = list.Tasks.Where(t => chosen.Count is 0 || chosen.Contains(t.Project ?? "")).ToArray();
         foreach (var chip in StatusChips)
         {
-            chip.Count = inProject.Count(t => t.Status == chip.Key);
+            chip.Count = inProjects.Count(t => t.Status == chip.Key);
         }
-        var shown = inProject
+        var shown = inProjects
             .Where(t => _statuses.Contains(t.Status))
             .OrderBy(t => Rank(TaskStates.All, t.Status))
             .ThenBy(t => Rank(PriorityOrder, t.Priority))
@@ -187,8 +163,9 @@ public sealed partial class WorkspaceTasksViewModel : SectionViewModel
             })
             .ToArray();
         Lists.Sync(Rows, shown);
-        CountText =
-            $"{Shell.Plural(shown.Length, "task")} shown of {list.Tasks.Count} in {Shell.Plural(list.Projects.Count, "project")}";
+        var projects = Shell.Plural(list.Projects.Count, "project");
+        var of = chosen.Count is 0 ? projects : $"{chosen.Count} of {projects}";
+        CountText = $"{Shell.Plural(shown.Length, "task")} shown of {inProjects.Length} in {of}";
         Unreadable = string.Join(
             "; ",
             list.Projects.Where(p => p.Note is { Length: > 0 }).Select(p => $"{p.DisplayName}: {p.Note}")
@@ -235,8 +212,4 @@ public sealed partial class WorkspaceTasksViewModel : SectionViewModel
             Route.ProjectHref(t.Project ?? "", "work", t.Id)
         );
     }
-
-    /// <summary>Changes only the choices that differ, so a bound picker keeps its state.</summary>
-    private static void Same(ObservableCollection<Choice> target, IReadOnlyList<Choice> wanted) =>
-        Lists.Sync(target, wanted);
 }

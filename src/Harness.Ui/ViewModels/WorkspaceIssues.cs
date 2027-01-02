@@ -711,7 +711,7 @@ public sealed partial class VersionsSection : SectionViewModel
                     var who = names.Count > 1 ? name + ": " : "";
                     if (mark!.Latest is { Length: > 0 } latest)
                     {
-                        lines.Add($"{who}ⓘ newer stable {latest} (you use {version})");
+                        lines.Add($"{who}↑ newer stable {latest} (you use {version})");
                     }
                     lines.AddRange(
                         mark.Vulnerabilities.Select(v =>

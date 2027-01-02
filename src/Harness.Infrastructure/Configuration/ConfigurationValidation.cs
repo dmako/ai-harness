@@ -72,7 +72,9 @@ internal static class ConfigurationValidation
         foreach (var (model, price) in configuration.Pricing.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
             Require(
-                new[] { price.Input, price.CachedInput, price.CacheWrite, price.Output }.All(v => v is null or >= 0),
+                new[] { price.Input, price.CachedInput, price.CacheWrite, price.CacheWriteHour, price.Output }.All(v =>
+                    v is null or >= 0
+                ),
                 $"pricing.{model}: prices must be >= 0"
             );
         }

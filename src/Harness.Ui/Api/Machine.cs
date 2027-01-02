@@ -141,7 +141,14 @@ public sealed class ScmEntry
     public bool TokenAvailable { get; init; }
     public bool? TokenEncrypted { get; init; }
     public string? TokenError { get; init; }
+
+    /// <summary>When the token expires, as stored by the last test that could tell.</summary>
+    public ScmExpiry? Expiry { get; init; }
+
     public ScmTest? LastTest { get; init; }
+
+    /// <summary>The expiry date (2027-12-30) Renew starts with; null when the token cannot be renewed here.</summary>
+    public string? RenewUntil { get; init; }
 }
 
 /// <summary>A connection test: connected (version, user), or the failure's kind, message and what to do.</summary>
@@ -154,6 +161,44 @@ public sealed class ScmTest
     public string? Message { get; init; }
     public string? Hint { get; init; }
     public string? At { get; init; }
+
+    /// <summary>What the token's scopes allow; null when the test does not look at them (GitHub).</summary>
+    public ScmAccess? Access { get; init; }
+
+    /// <summary>What the test cannot see: the user's role in a project.</summary>
+    public string? Note { get; init; }
+
+    public ScmExpiry? Expiry { get; init; }
+}
+
+/// <summary>What a token's scopes allow: read and write are yes, no or not_verified.</summary>
+public sealed class ScmAccess
+{
+    /// <summary>none, read_only or read_write; null when not verified.</summary>
+    public string? Level { get; init; }
+
+    public string? Read { get; init; }
+    public string? Write { get; init; }
+    public IReadOnlyList<string> MissingRead { get; init; } = [];
+    public IReadOnlyList<string> MissingWrite { get; init; } = [];
+    public string? Summary { get; init; }
+}
+
+/// <summary>A token's expiry: its state (expires, expired, never or unknown), date and days left.</summary>
+public sealed class ScmExpiry
+{
+    public required string State { get; init; }
+    public string? Date { get; init; }
+    public int? DaysLeft { get; init; }
+
+    /// <summary>It has expired or does so within 14 days.</summary>
+    public bool Warn { get; init; }
+
+    /// <summary>"expires 2027-03-01 (61 days left)", "no expiry date", …</summary>
+    public string? Text { get; init; }
+
+    [JsonIgnore]
+    public bool Known => State is not "unknown";
 }
 
 public sealed class ScmTestAnswer
@@ -174,6 +219,47 @@ public sealed class ScmForm
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? Aliases { get; init; }
+}
+
+/// <summary>POST /api/scm/{name}/renew: the new token's expiry date (2027-12-30).</summary>
+public sealed class ScmRenew
+{
+    public required string ExpiresAt { get; init; }
+}
+
+/// <summary>How a renewal ended.</summary>
+public sealed class ScmRenewal
+{
+    /// <summary>renewed, refused (nothing changed) or token_lost (the connection needs a new token).</summary>
+    public required string State { get; init; }
+
+    public required string Message { get; init; }
+
+    /// <summary>The server's token page, when the user has to create a new token instead.</summary>
+    public Uri? Page { get; init; }
+}
+
+/// <summary>
+/// GET /api/scm/new-token: how to create a token on a server, per level; none for a type without a link (GitHub).
+/// </summary>
+public sealed class ScmNewTokens
+{
+    public required IReadOnlyList<ScmNewToken> Levels { get; init; }
+}
+
+public sealed class ScmNewToken
+{
+    /// <summary>read_only or read_write.</summary>
+    public required string Level { get; init; }
+
+    /// <summary>The server's token form, filled in.</summary>
+    public required Uri Link { get; init; }
+
+    /// <summary>The server's token page, for a server that does not fill the form in.</summary>
+    public required Uri Page { get; init; }
+
+    public required IReadOnlyList<string> Scopes { get; init; }
+    public string? Note { get; init; }
 }
 
 /// <summary>GET /api/shared-servers: the shared provider servers (shared = true), the machine's or a project's.</summary>

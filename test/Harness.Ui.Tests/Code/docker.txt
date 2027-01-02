@@ -1,0 +1,22 @@
+«c # syntax=docker/dockerfile:1»
+«w FROM» mcr.microsoft.com/dotnet/sdk:11.0 «w AS» build
+«w ARG» VERSION=«n 1.0»
+«w ENV» PATH=«s "»«k $PATH»«s :/tools"» HOME=«k ${HOME}»
+«w WORKDIR» /src
+«w COPY» «k --from»=base . .
+«w run» dotnet publish «k -o» /out \
+    «c # a comment inside»
+    «k --no-restore» && echo «s "done »«k $VERSION»«s "» «c # trailing»
+«w RUN» <<«s EOF»
+«s set -e»
+«s if [ -n "$HOME" ]; then echo 'a»
+«s b'; fi»
+«s EOF»
+«w COPY» <<-«s "END"» /app/config
+«s 	key=$value»
+«s 	END»
+«w HEALTHCHECK» «k --interval»=«n 30s» \
+  «w CMD» curl -f http://localhost/ || exit «n 1»
+«w ONBUILD» «w RUN» echo from
+«w EXPOSE» «n 8080»
+«w ENTRYPOINT» [«s "dotnet"», «s "app.dll"»]

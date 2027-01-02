@@ -68,6 +68,9 @@ public static class TaskStates
 
     public static bool Editable(TaskSummary task) => task.Status is "ready" or "backlog";
 
+    /// <summary>Whether the task's dialog offers Defer…: nobody holds it and it is still open.</summary>
+    public static bool Deferrable(TaskSummary task) => task.Status is "ready" or "backlog" or "blocked";
+
     /// <summary>How long a claim still holds and how urgent that is (app.js lease()): "" fine, warn, bad.</summary>
     public static (string Text, string Level) Lease(TaskClaim? claim, DateTimeOffset? now = null)
     {

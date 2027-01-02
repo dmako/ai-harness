@@ -56,17 +56,20 @@ public sealed class TaskDetailsTests
         Ui.RunAsync(async () =>
         {
             var (window, api, model) = await OpenAsync();
-            api.Delays[Tasks] = TimeSpan.FromSeconds(2);
+            var read = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            api.Gates[Tasks] = read.Task;
             Point(window, Card(window, "TASK-0002"));
             await Ui.UntilAsync(() => model.Services.TaskDetails.HasPlan(Fixtures.ProjectId));
             window.MouseMove(new Point(1, 1));
             Ui.Settle();
             model.Services.TaskDetails.HasPlan(Fixtures.ProjectId).Should().BeFalse("dropped, nobody waits for it");
-            await Task.Delay(TimeSpan.FromSeconds(2.2));
+            read.SetResult();
+            // time for a request still waiting to be answered
+            await Task.Delay(200);
+            Ui.Settle();
             api.Gets.Should().NotContain(Tasks, "the request was cancelled before it was answered");
 
             // a click afterwards reads again
-            api.Delays.Clear();
             var dialog = Open(model, "TASK-0002");
             await dialog.Loaded;
             dialog.Task.Should().NotBeNull();

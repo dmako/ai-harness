@@ -14,7 +14,7 @@ public sealed class AnalysisRepository(string root, IReadOnlyList<string> files,
     public string Root { get; } = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
     public IReadOnlyList<string> Files { get; } = files;
     public List<string> Notes { get; } = [];
-    public int PhysicalReads { get; private set; }
+    public int PhysicalReads => _physicalReads;
 
     // What the analysis learned of the disk, kept while it lasts (TASK-0095): whether a path exists, where each
     // path segment leads once its links are followed, and each parsed MSBuild file. Project evaluation asks the
@@ -22,10 +22,14 @@ public sealed class AnalysisRepository(string root, IReadOnlyList<string> files,
     // Windows each disk check costs about 0.1 ms.
     private readonly ConcurrentDictionary<string, bool> _exists = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, string> _segments = new(StringComparer.Ordinal);
+    private int _physicalReads;
     private int _diskProbes;
     private int _xmlParses;
 
-    /// <summary>Path segments checked on disk (a directory or link test each); each distinct segment once.</summary>
+    /// <summary>
+    /// Path segments checked on disk (a link test each); each distinct segment once, unless <see cref="ReadAll"/>
+    /// meets it on two threads at the same moment. What a folder's listing told is not counted.
+    /// </summary>
     public int DiskProbes => _diskProbes;
 
     /// <summary>MSBuild files parsed; each file once, whichever reader asks.</summary>
@@ -60,7 +64,65 @@ public sealed class AnalysisRepository(string root, IReadOnlyList<string> files,
             return cached;
         }
 
-        var text = "";
+        var (text, failure) = Load(relative);
+        Keep(relative, text, failure);
+        return text;
+    }
+
+    /// <summary>
+    /// Reads the files not read yet side by side, so that <see cref="Read"/> finds them: opening tens of thousands one
+    /// after another is most of an analysis (ARCH-0136). Texts and notes are kept in the order asked.
+    /// </summary>
+    internal void ReadAll(IEnumerable<string> relatives)
+    {
+        var wanted = relatives.Distinct(StringComparer.Ordinal).Where(file => !_text.ContainsKey(file)).ToArray();
+        var read = new (string Text, string? Failure)[wanted.Length];
+        // more than eight at once wait for each other in the file system and take longer
+        ParallelOptions options = new() { CancellationToken = token, MaxDegreeOfParallelism = 8 };
+        var folders = wanted.Select(file => Path.GetDirectoryName(file) ?? "").Distinct(StringComparer.Ordinal);
+        Parallel.ForEach(folders, options, FindPlain);
+        Parallel.For(0, wanted.Length, options, at => read[at] = Load(wanted[at]));
+        for (var at = 0; at < wanted.Length; at++)
+        {
+            Keep(wanted[at], read[at].Text, read[at].Failure);
+        }
+    }
+
+    /// <summary>
+    /// Keeps which of a folder's entries are no links: one listing tells it of them all, for less than asking about each.
+    /// </summary>
+    private void FindPlain(string folder)
+    {
+        try
+        {
+            var plain = new DirectoryInfo(folder.Length is 0 ? Root : Resolve(folder))
+                .EnumerateFileSystemInfos()
+                .Where(entry => !entry.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                .Select(entry => entry.FullName);
+            foreach (var path in plain)
+            {
+                _segments.TryAdd(path, path);
+            }
+        }
+        catch (Exception error)
+            when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+        { /* Reading its files tells why. */
+        }
+    }
+
+    private void Keep(string relative, string text, string? failure)
+    {
+        if (failure is not null)
+        {
+            Notes.Add(relative + ": " + failure);
+        }
+
+        _text.Add(relative, text);
+    }
+
+    /// <summary>The file's text, or "" and why it cannot be read; touches nothing another thread may be using.</summary>
+    private (string Text, string? Failure) Load(string relative)
+    {
         try
         {
             var path = Resolve(relative);
@@ -88,16 +150,14 @@ public sealed class AnalysisRepository(string root, IReadOnlyList<string> files,
 
                 output.Write(buffer.AsSpan(0, count));
             }
-            PhysicalReads++;
-            text = Utf8.GetString(output.GetBuffer(), 0, checked((int)output.Length));
+            Interlocked.Increment(ref _physicalReads);
+            return (Utf8.GetString(output.GetBuffer(), 0, checked((int)output.Length)), null);
         }
         catch (Exception error)
             when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
         {
-            Notes.Add(relative + ": " + error.Message.Split('\n')[0]);
+            return ("", error.Message.Split('\n')[0]);
         }
-        _text.Add(relative, text);
-        return text;
     }
 
     /// <summary>
@@ -175,6 +235,12 @@ public sealed class AnalysisRepository(string root, IReadOnlyList<string> files,
     private string Follow(string path)
     {
         Interlocked.Increment(ref _diskProbes);
+        // one question to the disk is enough for what is no link; a missing path has every attribute, this one too
+        if (!new FileInfo(path).Attributes.HasFlag(FileAttributes.ReparsePoint))
+        {
+            return path;
+        }
+
         FileSystemInfo entry = Directory.Exists(path) ? new DirectoryInfo(path) : new FileInfo(path);
         return entry.LinkTarget is null
             ? path

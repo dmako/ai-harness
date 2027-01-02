@@ -165,6 +165,7 @@ public sealed class UiFixtureShapeTests
     {
         ["/api/knowledge"] = "?level=user",
         ["/api/search"] = "?q=fixture",
+        ["/api/scm/new-token"] = "?type=gitlab&url=https%3A%2F%2Fgitlab.example.com",
         ["/api/projects/{id}/applies"] = "?scope=project",
         ["/api/projects/{id}/memories"] =
             "?type=goal,constraint,decision,convention,warning,fact,open_question&limit=500&levels=1&inactive=1",

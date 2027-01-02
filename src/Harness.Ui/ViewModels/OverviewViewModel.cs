@@ -578,7 +578,7 @@ public sealed record ActivityDay(string Label, int Calls, int Changes, bool Toda
 /// <summary>An activity line (app.js activityRow): what and when, then who and the detail.</summary>
 public sealed record ActivityRow(
     string Kind,
-    string Glyph,
+    string? Glyph,
     string Head,
     string? HeadMuted,
     string? Failed,
@@ -594,6 +594,18 @@ public sealed record ActivityRow(
     public bool HasLevel => Level is { Length: > 0 };
     public bool IsWarn => Level is "warn";
     public bool IsProblem => Level is "problem" or "fail";
+
+    /// <summary>The drawn mark of what is not a session, which shows its client's letter (Glyph).</summary>
+    public string? Icon =>
+        Kind switch
+        {
+            "session" => null,
+            "task" => "st-ok",
+            "memory" => "edit",
+            "sync" => "refresh",
+            _ => "type-other",
+        };
+    public bool HasIcon => Icon is not null;
     public string LevelIcon => IsWarn ? "st-warn" : "st-fail";
 }
 
@@ -607,13 +619,6 @@ public sealed partial class ActivityViewModel : SectionViewModel
     public override bool GlowsOnChange => true;
 
     private const int Shown = 8;
-    private static readonly Dictionary<string, string> Glyphs = new(StringComparer.Ordinal)
-    {
-        ["task"] = "✓",
-        ["memory"] = "✎",
-        ["sync"] = "↻",
-    };
-
     private static readonly Dictionary<string, string> Clients = new(StringComparer.Ordinal)
     {
         ["claude-code"] = "Claude Code",
@@ -876,16 +881,6 @@ public sealed partial class ActivityViewModel : SectionViewModel
         {
             parts.Add(who);
         }
-        return new ActivityRow(
-            x.Kind,
-            Glyphs.GetValueOrDefault(x.Kind, "•"),
-            x.Title,
-            null,
-            null,
-            when,
-            x.Level,
-            string.Join(" · ", parts),
-            href
-        );
+        return new ActivityRow(x.Kind, null, x.Title, null, null, when, x.Level, string.Join(" · ", parts), href);
     }
 }

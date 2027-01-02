@@ -46,10 +46,10 @@
                 </StackPanel>
               </Border>
               <Border Name="Error" Classes="error" IsVisible="{Binding HasError}">
-                <StackPanel Orientation="Horizontal">
-                  <c:Icon Kind="status-ready" />
+                <DockPanel>
+                  <c:Icon DockPanel.Dock="Left" Kind="status-ready" />
                   <SelectableTextBlock Text="{Binding Error}" TextWrapping="Wrap" />
-                </StackPanel>
+                </DockPanel>
               </Border>
             </StackPanel>
           </Border>

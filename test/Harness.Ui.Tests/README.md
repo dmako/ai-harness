@@ -32,6 +32,7 @@ drawing: no window and no browser. Each test opens a view against `FixtureApi`, 
 | Slow an endpoint | `Delays[...]` |
 | Keep an endpoint waiting while the test looks at the page | `Gates[...]`, a task the test ends |
 | Fail an endpoint | `Failures[...]` |
+| Refuse an endpoint with a message | `Refusals[...]` |
 | Time an endpoint out | `Timeouts.Add(...)` |
 | Keep answers back until the test says so | `Hold` |
 | Send live events | `Change(json)` / `Agent(json)` on `/api/events` |
@@ -46,6 +47,13 @@ must exist in the server's answer.
 To capture fresh answers, run that test class with `HARNESS_CAPTURE_UI_FIXTURES` set to a folder. It writes the
 server's answers there as `api/...{id}....json` files, with the fixture project's id replaced by `{id}`. Review them
 and copy what a test needs into `Fixtures/`.
+
+## Code samples
+
+`Code/` holds one sample per highlighted language, named as a code block names it, with marks around its coloured
+pieces: `«c comment»`, `«s string»`, `«n number»`, `«w keyword»`, `«k key»`, `«a added»`, `«r removed»`. `CodeLanguageTests` compares the marks and
+also reads every beginning and end of the sample and damaged copies of it. For a new language write the plain code, run
+the class with `HARNESS_WRITE_CODE_SAMPLES` set to the folder, and review the marks it wrote.
 
 ## Running
 

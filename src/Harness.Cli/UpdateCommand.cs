@@ -151,6 +151,8 @@ internal sealed class UpdateCommand(
             {
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
+                // harness writes UTF-8 to a pipe; the default here would be the console's code page
+                StandardOutputEncoding = System.Text.Encoding.UTF8,
                 UseShellExecute = false,
                 CreateNoWindow = true,
             };

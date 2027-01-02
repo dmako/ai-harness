@@ -209,7 +209,7 @@ public sealed class UiAgentTests
                 "\n",
                 $$$"""{"type":"user","sessionId":"{{{Session}}}","timestamp":"2026-11-08T10:00:00Z","message":{"role":"user","content":"fix the build"}}""",
                 $$$"""{"type":"assistant","sessionId":"{{{Session}}}","timestamp":"2026-11-08T10:00:05Z","message":{"id":"m1","model":"claude-sonnet-5-5","content":[{"type":"tool_use","name":"Bash","input":{"command":"dotnet build"}}],"usage":{"input_tokens":3,"output_tokens":4} } }""",
-                $$$"""{"type":"assistant","sessionId":"{{{Session}}}","timestamp":"2026-11-08T10:00:09Z","message":{"id":"m2","model":"claude-sonnet-5-5","content":[{"type":"text","text":"The build passes."}],"usage":{"input_tokens":3,"output_tokens":4} } }"""
+                $$$"""{"type":"assistant","sessionId":"{{{Session}}}","timestamp":"2026-11-08T10:00:09Z","message":{"id":"m2","model":"claude-sonnet-5-9","content":[{"type":"text","text":"The build passes."}],"usage":{"input_tokens":3,"cache_creation_input_tokens":9,"cache_creation":{"ephemeral_5m_input_tokens":2,"ephemeral_1h_input_tokens":7},"output_tokens":4} } }"""
             ) + "\n",
             new UTF8Encoding(false),
             Token
@@ -232,6 +232,16 @@ public sealed class UiAgentTests
             .GetValue<string>()
             .Should()
             .Be(transcript);
+        var used = await new HarnessApi(server.Client).TaskSessionsAsync(id, "TASK-0001", Token);
+        foreach (var usage in (SessionUsage[])[used.Sessions.Single(), used.Totals])
+        {
+            (usage.CacheWriteTokens, usage.CacheWriteHourTokens).Should().Be((9L, 7L));
+            usage.CostUsd.Should().BeGreaterThan(0);
+            usage
+                .CostEstimates.Select(e => (e.Model, e.PricedAs))
+                .Should()
+                .Equal(("claude-sonnet-5-9", "claude-sonnet-5"));
+        }
 
         var tail = await Read(server.Client, project + "/tasks/TASK-0001/sessions/claude-code/" + Session + "/tail");
         var typedTail = await new HarnessApi(server.Client).TranscriptTailAsync(

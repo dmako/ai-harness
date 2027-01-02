@@ -659,8 +659,7 @@ internal sealed partial class TaskCommandRunner(ProjectLifecycle lifecycle, Text
         var backlog = BacklogCodec.Read(file);
         var relative = Path.GetRelativePath(root, Path.GetFullPath(file));
         var source = relative.StartsWith("..", StringComparison.Ordinal) ? file : relative;
-        var imported = store.Import(backlog.Tasks, source, settings.DryRun, cancellationToken);
-        var blueprints = store.ImportBlueprints(backlog.Blueprints, source, settings.DryRun, cancellationToken);
+        var (imported, blueprints) = store.ImportBacklog(backlog, source, settings.DryRun, cancellationToken);
         if (settings.Json)
         {
             await JsonAsync(

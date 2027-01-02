@@ -1,0 +1,17 @@
+«w @charset» «s "utf-8"»;
+«c /* a block»
+«c    comment */»
+:«w root» { «k --gap»: «n 4px»; }
+.«w card», #«w main» > «w a»:«w hover»::«w after» {
+  «k color»: «n #ff8800»;
+  «k margin»: «n -1.5em» auto «n 0» «w !important»;
+  «k width»: calc(«n 100%» - var(«k --gap»));
+  «k font-family»: «s "Segoe UI"»,
+    sans-serif;
+  «k background»: url(http://example.org/a.png)
+}
+«w @media» (max-width: «n 600px») {
+  «w a»:«w not»(.«w on»),
+  «w input»[«w type»=«s "text"»] { «k display»:none }
+}
+«w @keyframes» spin { «w from» { «k opacity»: «n 0» } «n 50%» { «k opacity»: «n .5» } }

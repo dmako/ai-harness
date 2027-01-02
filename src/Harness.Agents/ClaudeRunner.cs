@@ -173,11 +173,15 @@ internal sealed class ClaudeParser : AgentParser
     private void Result(JsonObject line, DateTimeOffset at, List<AgentEvent> events)
     {
         var usage = line["usage"] as JsonObject;
+        var written = Number(usage?["cache_creation_input_tokens"]);
+        // As in the transcripts: the total holds both kinds of cache write.
+        var hour = Number((usage?["cache_creation"] as JsonObject)?["ephemeral_1h_input_tokens"]);
         var tokens = new TokenCounts(
             Number(usage?["input_tokens"]),
             Number(usage?["cache_read_input_tokens"]),
-            Number(usage?["cache_creation_input_tokens"]),
-            Number(usage?["output_tokens"])
+            written,
+            Number(usage?["output_tokens"]),
+            CacheWriteHour: Math.Max(0, Math.Min(written, hour))
         );
         events.Add(
             new(AgentEventKind.Usage, at)

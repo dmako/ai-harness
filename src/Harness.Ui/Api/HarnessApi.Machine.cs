@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 
 namespace Harness.Ui.Api;
@@ -38,6 +39,14 @@ public sealed partial class HarnessApi
 
     public Task<ScmList> ScmAsync(CancellationToken token) => GetAsync("api/scm", UiJsonContext.Default.ScmList, token);
 
+    /// <summary>How to create a token on the server typed in the SCM dialog.</summary>
+    public Task<ScmNewTokens> NewScmTokenAsync(string type, string address, CancellationToken token) =>
+        GetAsync(
+            $"api/scm/new-token?type={Uri.EscapeDataString(type)}&url={Uri.EscapeDataString(address)}",
+            UiJsonContext.Default.ScmNewTokens,
+            token
+        );
+
     /// <summary>Adds an SCM connection, or edits <paramref name="editing"/> (an empty token keeps the stored one).</summary>
     public Task SaveScmAsync(string? editing, ScmForm form, CancellationToken token) =>
         PostAsync(
@@ -54,6 +63,24 @@ public sealed partial class HarnessApi
             UiJsonContext.Default.DictionaryStringString,
             token
         );
+
+    /// <summary>
+    /// Replaces a connection's GitLab token by a new one that expires on <paramref name="expires"/>, and tests it.
+    /// </summary>
+    public async Task<ScmRenewal> RenewScmAsync(string name, DateOnly expires, CancellationToken token) =>
+        Read(
+            await PostAsync(
+                $"api/scm/{Uri.EscapeDataString(name)}/renew",
+                new ScmRenew { ExpiresAt = expires.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) },
+                UiJsonContext.Default.ScmRenew,
+                token,
+                RenewLimit
+            ),
+            UiJsonContext.Default.ScmRenewal
+        );
+
+    /// <summary>As long as GitLab's answers and the test after them can take: the server goes on without the page.</summary>
+    private static readonly TimeSpan RenewLimit = TimeSpan.FromMinutes(4);
 
     /// <summary>Tests a saved connection by name, or the form's values as typed (aliases are not tested).</summary>
     public async Task<ScmTest> TestScmAsync(ScmForm form, CancellationToken token) =>

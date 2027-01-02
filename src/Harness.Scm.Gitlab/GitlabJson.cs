@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Harness.Scm.Gitlab;
@@ -7,6 +8,16 @@ namespace Harness.Scm.Gitlab;
 internal sealed record GlVersion(string? Version, string? Revision);
 
 internal sealed record GlUser(long Id, string? Username, string? Name);
+
+/// <summary>The token's own details; <c>granular</c> marks a fine-grained token, whose scopes say nothing.</summary>
+/// <param name="ExpiresAt">A date, JSON null for a token without one; undefined when the answer has no such field.</param>
+internal sealed record GlToken(List<string>? Scopes, bool? Granular, JsonElement ExpiresAt);
+
+/// <summary>What a rotation asks for; GitLab may give only a week without a date.</summary>
+internal sealed record GlRotateBody(string ExpiresAt);
+
+/// <summary>A rotation's answer, the only one that ever holds a token.</summary>
+internal sealed record GlRotated(string? Token, JsonElement ExpiresAt);
 
 internal sealed record GlProject(
     long Id,
@@ -115,6 +126,9 @@ internal sealed record GlApproveBody(string? Sha);
 [JsonSerializable(typeof(GlVersion))]
 [JsonSerializable(typeof(GlUser))]
 [JsonSerializable(typeof(List<GlUser>))]
+[JsonSerializable(typeof(GlToken))]
+[JsonSerializable(typeof(GlRotateBody))]
+[JsonSerializable(typeof(GlRotated))]
 [JsonSerializable(typeof(GlBranch))]
 [JsonSerializable(typeof(GlCreateBody))]
 [JsonSerializable(typeof(GlProject))]

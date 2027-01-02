@@ -62,7 +62,7 @@ uninstall` alone lets you pick what to remove.
 | `harness proposals` | Knowledge agents proposed: list, show, approve, reject. |
 | `harness projects` | Every repository on this machine that uses harness (`forget <id>` drops one from the list). |
 | `harness workspace` | Groups related repositories for cross-project search and knowledge. |
-| `harness scm` | This machine's SCM connections (GitLab, Forgejo, GitHub): `list`, `add`, `set`, `remove`, `test`, `alias`, `use`, `which` (see SCM connections). |
+| `harness scm` | This machine's SCM connections (GitLab, Forgejo, GitHub): `list`, `add`, `set`, `remove`, `renew`, `test`, `alias`, `use`, `which` (see SCM connections). |
 | `harness search <query>` | Code search here, or across the workspace (`--workspace`). |
 | `harness providers sessions` | The shared provider servers (roslyn-backed-mcp's): list, restart, stop. |
 | `harness report` | What you can act on so harness serves your agents better (providers, hooks, instructions, knowledge), each with a suggested action. How harness itself gathers and serves is for its developer: it reaches them only in the opt-in telemetry. |
@@ -473,8 +473,10 @@ in the background asks for every file that waits. Loading the workspace
   number of syncs ask for a project once. The process ends when no project
   waits.
 - **The server:** when none runs for the project, it is started and stopped
-  again after the project is done. A server that already ran, or that an agent
-  or harness ui uses by then, is left running.
+  again after the project is done. A server that already ran, or that an agent,
+  harness ui or you have used by then, is left running. When the background
+  process is killed, the next one uses its server and stops it; without a next
+  one the server stops by itself after about 5 minutes.
 - **Room for agents:** it takes at most half of the calls the server's rate
   limit allows (`ROSLYNMCP_RATE_LIMIT_MAX_REQUESTS` per
   `ROSLYNMCP_RATE_LIMIT_WINDOW_SECONDS`), spread evenly. When the server
@@ -557,6 +559,10 @@ result (`side-effect` findings), from roslyn-backed-mcp's read-only
   changed since they were last asked (by the position of the type's name; static
   classes, interfaces and enums are not asked). Tests, generated and vendored
   files are left out. On this repository one type took 9 ms to 13 s.
+- **Callers elsewhere:** when a changed, new, deleted or renamed file may call a
+  member, its type is asked again as well. Until then the row keeps its last
+  count and says *updating*, or *may be outdated* while nothing is measuring.
+  Calls through an interface or with `?.` are not counted.
 - **What:** each mutating member with its scopes: `FieldWrite` (its type's
   fields), `CollectionWrite` (a collection its type holds), `IO` (files),
   `Network`, `Process` and `Database`, and how many places outside its type call
@@ -963,6 +969,16 @@ folder names, as npm would; npm's own cache is never read.
   (a sync's findings) uses one up to a week old. `HARNESS_NPM_OFFLINE=1`
   keeps every npm lookup to the cache, as `HARNESS_NUGET_OFFLINE=1` does for
   NuGet; `[architecture.packages] enabled = false` reads no registry.
+- **pnpm lock files:** `pnpm-lock.yaml` of pnpm 3 to 12 is read:
+  lockfileVersion 5.0 to 5.4 (pnpm 3 to 7), 6.0 and 6.1 (pnpm 8) and 9.0
+  (pnpm 9 to 12). The `v13` format (lockfileVersion 13.0) is not: pnpm 13
+  writes it, and pnpm 12 only when `pnpm-workspace.yaml` sets
+  `lockfile.format: v13`. Such a file is named in the notes as not supported,
+  and the declared ranges are kept.
+- **Yarn 2+ lock files:** `yarn.lock` with `__metadata` version 4 to 10
+  (Yarn 2, 3 and 4) is read; another version is named in a note. The root
+  `package.json`'s `resolutions` apply, and a `catalog:` range is taken from
+  the `.yarnrc.yml` beside the lock file.
 - **Packages view and findings:** Architecture › Packages lists the npm
   packages of every `package.json` beside the NuGet ones, at the version the
   nearest lock file installs, and asks for their marks as
@@ -1464,11 +1480,12 @@ name = "work"                     # when its git remotes do not match one
 project = "group/sub/repo"
 remote = "origin"
 
-[pricing."gpt-6.1-terra"]         # a model's API price, US$ per million tokens
-input = 1.25                      # (harness ships Claude prices; this adds or
+[pricing."my-model"]              # a model's API price, US$ per million tokens
+input = 1.25                      # (harness ships Claude and Codex prices; this adds or
 cached_input = 0.125              # overrides one; a price left out keeps the
 cache_write = 1.25                # shipped one, or the input price)
-output = 10.0
+cache_write_1h = 2.5              # the 1-hour cache; left out: twice this entry's input,
+output = 10.0                     # or the shipped one when it sets no input
 ```
 
 Providers belong in the global file (executable paths are machine
@@ -1614,13 +1631,23 @@ workspace's architecture, shared code and version differences.
 
 harness ui's workspace **Tasks** and **Board** show every member's tasks
 together, each tagged with the project it belongs to (a colour per member,
-by its place in the workspace). Tasks lists them with status chips and a
-project picker; a row opens the task in its own project, and its project
-tag opens that project's Work › Tasks. The Board has a project's columns
-and sorting, with a project picker instead of the blueprint picker; its
-choices are kept per workspace on this machine (`ui.json`), as a project's
-Board choices are. A member whose tasks cannot be read is named with the
+by its place in the workspace). Tasks lists them with status chips; a row
+opens the task in its own project, and its project tag opens that project's
+Work › Tasks. The Board has a project's columns and sorting, without the
+blueprint picker. A member whose tasks cannot be read is named with the
 reason, and the rest are still shown.
+
+Both views have a **Projects** filter with a check box per project, in the
+project's colour. Pick **all projects**, one, or any set of them; the list
+stays open while you pick.
+
+- **All projects** includes projects added to the workspace later. It is
+  also what you get when nothing is picked.
+- A set you picked stays as picked: a project added later is not in it.
+  Projects that left the workspace are ignored, and if none of the picked
+  ones is left, all projects are shown.
+- The Board keeps its choice per workspace on this machine (`ui.json`), with
+  its sorting and done-age. Tasks has its own choice, which is not saved.
 
 ## SCM connections
 
@@ -1629,23 +1656,26 @@ harness can talk to GitLab (REST API v4), Forgejo (REST API v1) and GitHub
 authenticated with an access token only. Connections are set up once per
 machine and serve every project on it, with `harness scm` or in harness ui
 under Machine › SCM connections, where Test connection checks the server's
-version and the token's user and names the failure (unreachable, TLS,
-token rejected, not permitted, wrong server type) with its fix. Which token
+version, the token's user, what the token's scopes allow (**Read only** or
+**Read and write**, with the missing scopes) and when it expires, and names the
+failure (unreachable, TLS, token rejected, not permitted, wrong server type)
+with its fix. Which token
 scopes and permissions each operation needs, per SCM, is in the guide's
 [Token permissions](#guide-token-permissions) (`harness docs
 guide-token-permissions`).
 
 | Command | What it does |
 |---|---|
-| `harness scm list [--json]` | Name, type, URL, aliases and token source of each SCM; tokens only masked (`****abcd`). |
-| `harness scm add <name> --type gitlab\|forgejo\|github --url <url> --token-stdin` | Adds an SCM; the token is read from the first line of standard input. `--token-env <VAR>` reads it from that environment variable on every call instead of storing it; `--token <t>` works but can leave the token in your shell history. |
-| `harness scm set <name> [--type] [--url] [--token-stdin\|--token\|--token-env] [--rename <new>]` | Changes an SCM; a new token or variable replaces the old one. |
+| `harness scm list [--json]` | Name, type, URL, aliases, token source and stored expiry date of each SCM; tokens only masked (`****abcd`). |
+| `harness scm add <name> --type gitlab\|forgejo\|github --url <url> --token-stdin` | Adds an SCM; the token is read from the first line of standard input. `--token-env <VAR>` reads it from that environment variable on every call instead of storing it; `--token <t>` works but can leave the token in your shell history. The saved SCM is tested; it stays saved when the test fails. Without a token nothing is added: for GitLab and Forgejo it prints the link that opens the server's token form filled in, the scopes and the token page, for `--access read-only` or `read-write` (the default), and exits 1. |
+| `harness scm set <name> [--type] [--url] [--token-stdin\|--token\|--token-env] [--access] [--rename <new>]` | Changes an SCM; a new token or variable replaces the old one. Tests it again, except after a rename alone. Without a token it prints the same link and scopes as `add` on standard error, except after a rename alone; with nothing to change it exits 1. |
 | `harness scm remove <name>` | Removes an SCM, with its aliases. |
+| `harness scm renew <name> [--expires <date>] [--yes] [--json]` | Replaces a stored GitLab token with a new one that expires on the date (`YYYY-MM-DD`; 364 days from now by default), saves it and tests the SCM. The old token stops working at once, so it asks first; `--yes` does not ask. Exits 1 when the token was not renewed or is lost. |
 | `harness scm alias list <name> [--json]` | Lists an SCM's aliases. |
 | `harness scm alias add <name> <url>` | Adds an alias: a host name (`git-alias.example.com`, or an SSH host alias from `~/.ssh/config`) or a base URL (`https://git-alias.example.com[/prefix]`, `ssh://git@ssh-alias[:port]`). |
 | `harness scm alias set <name> <old> <new>` | Replaces an alias in place. |
 | `harness scm alias remove <name> <url>` | Removes an alias. |
-| `harness scm test [<name>] [--json]` | Tests one SCM, or all of them side by side: the server's version and the token's user, or what failed and how to fix it. Exits 1 when a test fails. |
+| `harness scm test [<name>] [--json]` | Tests one SCM, or all of them side by side: the server's version, the token's user, what the token's scopes allow and when it expires, or what failed and how to fix it. It creates and changes nothing on the server. A token that cannot read what agents need fails, a read-only one passes. Exits 1 when a test fails. |
 | `harness scm use <name>\|--auto [--project <dir>] [--json]` | Chooses the SCM this repository uses on this machine (one that serves its remotes), or with `--auto` forgets the choice and detects it from the remotes again. |
 | `harness scm which [--project <dir>] [--json]` | Shows the repository's SCM, project and remote, how it was chosen, and the connections that serve it equally. Exits 1 when no SCM serves it. |
 
@@ -1678,7 +1708,35 @@ type = "gitlab"
 url = "https://gitlab.example.com"
 aliases = ["https://git-alias.example.com", "ssh-alias"] # optional: only match remotes
 token_protected = "CfDJ8..." # the token, encrypted; or: token_env = "WORK_GITLAB_TOKEN"
+token_expires = "2027-03-01" # written by a test: a date, a UTC time or "never"
 ```
+
+`token_expires` is what the last test that could tell found; without it the
+date is unknown. It goes when the token, its variable, the type or the URL
+changes, and `harness scm test` reads it again. Beside `token_env` harness also
+writes `token_expires_for`, a hash of the token the date is about, so another
+value of the variable never shows that date. In `--json` (`scm list`, `scm
+test`) `expiry` has `state` (`expires`, `expired`, `never` or `unknown`),
+`date`, `days_left` and `warn` (within 14 days, or expired); a test's `access`
+has `level` (`none`, `read_only`, `read_write`, or null when not verified),
+`read` and `write` (`yes`, `no`, `not_verified`), `missing_read`,
+`missing_write` and `summary`.
+
+`harness scm renew`, and Renew in harness ui, need a token stored in `scm.toml`
+(not `token_env`) with an expiry date that has not passed and the `self_rotate`
+(GitLab 17.9 and later) or `api` scope. harness checks this, and that it can save
+the new token, before it asks GitLab, and asks only once. It holds the lock of
+`scm.toml` until the new token is saved: another command that changes the file
+meanwhile fails after 10 seconds without changing anything, and of two renewals
+at once only one goes through. Ctrl+C or closing the page stops a renewal only
+until GitLab is asked. It ends in one of three ways:
+
+- **Renewed**: the new token is stored encrypted, with its expiry date.
+- **Refused**: the message says why (GitLab's reason when it refused the date),
+  nothing was changed and the old token stays in use.
+- **Needs a new token**: GitLab's answer was lost or unclear, or the new token
+  could not be saved. Create a token on the token page that the message links to
+  and store it with `harness scm set <name> --token-stdin`. Do not renew again.
 
 Stored tokens are encrypted (ASP.NET Core Data Protection) with keys kept in
 `scm-keys/` beside `scm.toml`. harness creates that folder readable only by
@@ -1748,7 +1806,8 @@ was chosen (`detected from the remotes`, `chosen on this machine` or `set in
 
 `harness doctor` checks them too: that `scm.toml` reads and is readable only by
 you, that each SCM has its token and answers its connection test (all tested
-at once, 15 s at most each), and which SCM and project this repository is on
+at once, 15 s at most each request) and what its token allows, with a warning
+from 14 days before the token expires, and which SCM and project this repository is on
 and whether the token reaches that project. No SCM configured is only noted.
 
 Agents work with the project's merge requests, which GitHub and Forgejo call
@@ -1791,6 +1850,12 @@ progress). Agents take tasks with `task_next` and complete them with
 evidence for every acceptance criterion; you follow them with `harness tasks
 list` or in harness ui (Work).
 
+A claim holds a task for a lease: 2 hours, or the length asked for with
+`lease_minutes` (`task_claim`, `task_next`; at most 1440) or `harness tasks
+claim --lease`. Every `task_update` renews it by that same length from now,
+and never moves its end earlier. A claim whose lease runs out goes back to
+ready. A claim made by an older harness is renewed by 2 hours.
+
 | Command | What it does |
 |---|---|
 | `harness tasks add --title … [--goal --accept … --depends … --blueprint --type --priority --scope --prefix --id]` | Adds a task by hand with the next free id of the prefix (default: the prefix of the backlog's newest task). `--depends` takes this project's task ids, or `<project>:<task id>` for another registered project's task (its short name, folder name, parent/folder or id, any case; a name two projects share is refused): the task stays in the backlog until that one is done, and goes back if it reopens (its status is read again after 30 s). Backlog files and `task_propose` take the same form. harness ui: Work › Tasks › New task, whose dependency search offers the workspace's other projects' open tasks. |
@@ -1829,9 +1894,25 @@ task's page opens. A session that worked on several tasks is shared out by
 time: a task gets what the session used after its previous task's last
 event, up to its own last event (or up to now while it still works on it).
 The price is what the same tokens would cost through the API at harness's
-price table (Claude models; others under `[pricing."<model>"]`, see
-Configuration), not what a subscription pays; a model without a price shows
-its tokens only.
+price table (current Claude models and the models Codex offers; others under
+`[pricing."<model>"]`, see Configuration), not what a subscription pays; a
+model without a price shows its tokens only. The table holds the providers'
+standard prices, without long-context, fast mode, batch or regional rates.
+
+Claude writes its prompt cache for 5 minutes or for 1 hour, and the 1-hour
+write costs more (2 times the input price instead of 1.25 times). harness
+prices each at its own rate and shows how much was written for 1 hour. Usage
+that does not say, such as all usage read by harness 0.24 or older, is priced
+at the 5-minute rate.
+
+A model without its own price takes the longest entry its name starts with.
+That is another model's price, so it is marked as an estimate and names the
+entry: `$1.50 API-equivalent (estimate: claude-opus-5-9 priced as
+claude-opus-5)`. A total with such a price in it is marked too. In JSON
+(`task_get`), `cost_estimates` lists each `model` and the entry it was
+`priced_as`. The same model under a dated or alias id
+(`claude-haiku-4-5-20251001`, `-latest`) is no estimate. To replace an
+estimate, add the model under `[pricing."<model>"]`.
 
 **Agents started from harness ui.** A task's Agent sessions › Start an agent
 runs Claude Code or Codex on the task in an agent host, `harness-agents serve`,
@@ -1990,6 +2071,14 @@ unchanged, so a change to them applies to your next action.
   `harness doctor` in the repository shows the right ID; `harness projects
   forget <the other id>` removes the extra one (the real one registers
   itself again at the next sync anyway).
+- **Garbled letters from harness in PowerShell:** harness writes UTF-8 to a
+  file or a pipe. PowerShell reads a program's piped output with the
+  console's code page, so set
+  `[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)` (in your
+  profile, to keep it) before piping, for example to `ConvertFrom-Json`.
+  Windows PowerShell 5.1 needs it for `>` too, and
+  `$OutputEncoding = [Text.UTF8Encoding]::new($false)` for text piped into
+  harness.
 - **Slow or empty C# answers:** an empty answer's `note` says when no symbol
   has the name. The first question after an edit or a load is slow, because
   the server loads and compiles the solution again (10 to 20 s on a solution

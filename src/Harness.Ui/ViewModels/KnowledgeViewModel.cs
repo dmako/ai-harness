@@ -1062,7 +1062,7 @@ public sealed record ProposalItem(MemoryProposal Proposal)
     public bool HasRationale => Proposal.Rationale is { Length: > 0 };
 
     private string Decision =>
-        (Proposal.Status is "approved" ? "✓ " : "✕ ")
+        (Proposal.Status is "approved" ? "✓ " : "✗ ")
         + Proposal.Status
         + (Proposal.DecidedBy is { Length: > 0 } by ? " by " + by : "")
         + (Proposal.DecisionNote is { Length: > 0 } note ? ": " + note : "");

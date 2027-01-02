@@ -8,7 +8,7 @@ namespace Harness.Infrastructure.Projects;
 /// harness ui's own choices, kept on this machine beside the global config (ui.json) so they reach every browser
 /// and survive restarts: the Board's defaults (Machine › Board) and each project's Board choices. A project's sort
 /// and done-age fall back to the defaults when it has none; its blueprint filter is its own only. A workspace's Board
-/// (every member's tasks) keeps its choices the same way, with the member it shows instead of a blueprint.
+/// (every member's tasks) keeps its choices the same way, with the members it shows instead of a blueprint.
 /// </summary>
 public sealed class UiPreferences(string globalDirectory)
 {
@@ -33,17 +33,16 @@ public sealed class UiPreferences(string globalDirectory)
     }
 
     /// <summary>
-    /// A workspace's Board: its own sort and done-age, else the defaults, and the member it shows ("" every member).
+    /// A workspace's Board: its own sort and done-age, else the defaults, and the members chosen to be shown (none:
+    /// every member). The ids are as they were chosen; some may have left the workspace since. A file written when
+    /// only one member could be chosen ("project") gives that one.
     /// </summary>
-    public (BoardSettings Settings, string Project) WorkspaceBoard(string workspace)
+    public (BoardSettings Settings, IReadOnlyList<string> Projects) WorkspaceBoard(string workspace)
     {
         var all = Load();
         var defaults = Defaults(all);
         var own = all["board"]?["workspaces"]?[workspace] as JsonObject;
-        return (
-            new(Sort(own) ?? defaults.Sort, Days(own) ?? defaults.HideDoneDays),
-            own?["project"] is JsonValue v && v.TryGetValue<string>(out var project) ? project : ""
-        );
+        return (new(Sort(own) ?? defaults.Sort, Days(own) ?? defaults.HideDoneDays), Chosen(own));
     }
 
     /// <summary>Sets a workspace's own Board choices; what is not given (null) stays.</summary>
@@ -51,7 +50,7 @@ public sealed class UiPreferences(string globalDirectory)
         string workspace,
         string? sort,
         int? hideDoneDays,
-        string? project,
+        IReadOnlyList<string>? projects,
         CancellationToken token = default
     )
     {
@@ -61,9 +60,11 @@ public sealed class UiPreferences(string globalDirectory)
             {
                 var target = Child(Child(board, "workspaces"), workspace);
                 Set(target, sort, hideDoneDays, blueprint: null);
-                if (project is not null)
+                if (projects is not null)
                 {
-                    target["project"] = project.Trim();
+                    // an empty choice is all projects: nothing is kept
+                    Put(target, "projects", projects);
+                    target.Remove("project");
                 }
             },
             token
@@ -172,6 +173,16 @@ public sealed class UiPreferences(string globalDirectory)
         }
 
         target[key] = new JsonArray([.. distinct.Select(id => (JsonNode?)id)]);
+    }
+
+    private static List<string> Chosen(JsonObject? board)
+    {
+        if (board?["projects"] is JsonArray list)
+        {
+            return Ids(list);
+        }
+
+        return board?["project"] is JsonValue v && v.TryGetValue<string>(out var one) && one.Length > 0 ? [one] : [];
     }
 
     private static List<string> Ids(JsonNode? node) =>

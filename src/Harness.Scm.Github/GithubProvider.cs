@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net.Http.Headers;
 
 namespace Harness.Scm.Github;
 
@@ -89,8 +90,11 @@ internal sealed class GithubClient(ScmConnection connection, HttpMessageHandler 
                 );
             }
 
-            var user = (await _http.GetAsync("user", Json.GhUser, cancellationToken).ConfigureAwait(false)).Value;
-            return ScmConnectionTest.Success(meta.InstalledVersion ?? "github.com", User(user));
+            var (user, headers) = await _http.GetAsync("user", Json.GhUser, cancellationToken).ConfigureAwait(false);
+            return ScmConnectionTest.Success(meta.InstalledVersion ?? "github.com", User(user)) with
+            {
+                Expiry = Expiry(headers),
+            };
         }
         catch (ScmException exception)
         {
@@ -106,6 +110,22 @@ internal sealed class GithubClient(ScmConnection connection, HttpMessageHandler 
             );
         }
     }
+
+    /// <summary>
+    /// The expiry GitHub names in its answers to a personal access token that has one ("2027-03-01 09:30:00 UTC", or
+    /// with an offset: "… +0000"). Without the header it stays unknown: GitHub does not say that it means "never".
+    /// </summary>
+    private static ScmTokenExpiry? Expiry(HttpResponseHeaders headers) =>
+        headers.TryGetValues("github-authentication-token-expiration", out var values)
+        && DateTimeOffset.TryParseExact(
+            values.FirstOrDefault()?.Trim(),
+            ["yyyy-MM-dd HH:mm:ss 'UTC'", "yyyy-MM-dd HH:mm:ss zzz"],
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal,
+            out var at
+        )
+            ? ScmTokenExpiry.On(at)
+            : null;
 
     public async Task<IReadOnlyList<ScmProject>> ListProjectsAsync(
         string? search,

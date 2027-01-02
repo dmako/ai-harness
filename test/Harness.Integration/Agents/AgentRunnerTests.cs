@@ -38,7 +38,7 @@ public sealed class AgentRunnerTests : IDisposable
             .Be((AgentRunStatus.Completed, run.SessionId, "started: build it", "claude-fake-1"));
         (outcome.Usage, outcome.CostUsd, outcome.DurationMs)
             .Should()
-            .Be((new TokenCounts(10, 200, 30, 40), (double?)0.0125, 1234L));
+            .Be((new TokenCounts(10, 200, 30, 40, CacheWriteHour: 20), (double?)0.0125, 1234L));
         events
             .Select(e => (e.Kind, e.Tool, e.Text))
             .Should()

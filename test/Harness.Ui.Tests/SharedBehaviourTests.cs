@@ -76,7 +76,8 @@ public sealed class SharedBehaviourTests
             var api = new FixtureApi();
             api.Answers["/api/fast"] = """{"text":"fast answer"}""";
             api.Answers["/api/slow"] = """{"text":"slow answer"}""";
-            api.Delays["/api/slow"] = TimeSpan.FromSeconds(2);
+            var slow = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            api.Gates["/api/slow"] = slow.Task;
             api.Failures["/api/broken"] = HttpStatusCode.InternalServerError;
             using var http = new HttpClient(api) { BaseAddress = Ui.Server };
             using var services = Ui.Services(http);
@@ -102,6 +103,7 @@ public sealed class SharedBehaviourTests
             await sections[2].RetryCommand.ExecuteAsync(null);
             sections[2].Text.Should().Be("fixed");
             sections[2].HasError.Should().BeFalse();
+            slow.SetResult();
             await Task.WhenAll(loads);
             sections[1].Text.Should().Be("slow answer");
             window.Close();
@@ -244,7 +246,7 @@ public sealed class SharedBehaviourTests
             api.Posts.Should().BeEmpty("the review comes before anything is sent");
 
             await form.AcceptCommand.ExecuteAsync(null);
-            form.Error.Should().Contain("400");
+            form.Error.Should().Be("fixture failure 400");
             services.Dialogs.IsOpen.Should().BeTrue("a refused write keeps the form open");
 
             api.Failures.Clear();
@@ -261,14 +263,14 @@ public sealed class SharedBehaviourTests
             var toasts = new ToastService(TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(800));
             var window = Ui.Show(new ToastLayer { DataContext = toasts }, 800, 600);
             toasts.Show("Done");
-            toasts.Fail("Not done", "403: writes need the X-Harness-UI: 1 header");
+            toasts.Fail("Not done", "writes need the X-Harness-UI: 1 header");
             Dispatcher.UIThread.RunJobs();
             window
                 .GetVisualDescendants()
                 .OfType<TextBlock>()
                 .Select(t => t.Text)
                 .Should()
-                .Contain("403: writes need the X-Harness-UI: 1 header");
+                .Contain("writes need the X-Harness-UI: 1 header");
 
             await Task.Delay(400);
             await Ui.UntilAsync(() => toasts.Items.Count is 1);

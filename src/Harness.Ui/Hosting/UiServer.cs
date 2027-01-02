@@ -295,6 +295,9 @@ public sealed class ServerProcessStarter : IServerProcessStarter
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             RedirectStandardInput = true,
+            // harness writes UTF-8 to a pipe; the default here would be the console's code page
+            StandardOutputEncoding = System.Text.Encoding.UTF8,
+            StandardErrorEncoding = System.Text.Encoding.UTF8,
         };
         foreach (var argument in arguments)
         {

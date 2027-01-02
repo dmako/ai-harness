@@ -16,7 +16,7 @@
     </StackPanel>
     <Border Name="VisitBanner" Classes="since" Margin="0,12,0,0" Background="{DynamicResource VisitGradient}" IsVisible="{Binding Activity.Since, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
       <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-        <TextBlock Text="✦" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" />
+        <c:Icon Kind="feature" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" />
         <TextBlock Name="SinceVisit" Grid.Column="1" Text="{Binding Activity.Since}" VerticalAlignment="Center" TextWrapping="Wrap" />
       </Grid>
     </Border>

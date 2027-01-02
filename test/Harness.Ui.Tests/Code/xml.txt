@@ -1,0 +1,10 @@
+<?«k xml» «w version»=«s "1.0"» «w encoding»=«s 'utf-8'»?>
+«w <!DOCTYPE note>»
+«c <!-- a comment»
+«c      with <tags/> -->»
+<«k Project» «w Sdk»=«s "Microsoft.NET.Sdk"»
+         «w x:Key»=«s 'it is "quoted"'»>
+  <«k Text»>1 &lt; 2 "plain"</«k Text»><«k Empty»/>
+  «s <![CDATA[ if (a < b) <notag>»
+«s     ]]>» after
+</«k Project»>

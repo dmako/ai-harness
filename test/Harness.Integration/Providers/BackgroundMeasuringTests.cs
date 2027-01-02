@@ -227,6 +227,65 @@ public sealed class BackgroundMeasuringTests
     }
 
     [Fact]
+    public async Task TheServerAKilledMeasurerLeavesIsUsedAndStoppedByTheNextOne()
+    {
+        using var fixture = await MeasuringFixture.CreateAsync(files: 3);
+        var left = await LeaveServerAsync(fixture);
+
+        (await fixture.CliAsync("sync")).Code.Should().Be(0);
+
+        // its one server holds the gate: it is the one the next measurer asks
+        await fixture.UntilAsync(
+            () => fixture.Servers.Read(left.Key) is { Clients: 1 },
+            "the next measurer uses the server"
+        );
+        File.Delete(Path.Combine(fixture.Server.Root, "workspace_load.gate"));
+        await fixture.UntilMeasuredAsync();
+        fixture.Starts.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task TheServerAKilledMeasurerLeavesIsNotStoppedOnceAnAgentHasUsedIt()
+    {
+        using var fixture = await MeasuringFixture.CreateAsync(files: 3);
+        var left = await LeaveServerAsync(fixture);
+        File.Delete(Path.Combine(fixture.Server.Root, "workspace_load.gate"));
+        await using (var session = await SharedServerTests.SessionAsync(fixture.Global, fixture.Sync.Root))
+        {
+            (await SharedServerTests.ReferencesAsync(session)).Should().Contain("\"Handle\"");
+
+            (await fixture.CliAsync("sync")).Code.Should().Be(0);
+            await fixture.UntilCompleteAsync(fixture.Sync);
+            await fixture.UntilMeasurerEndedAsync();
+
+            (await SharedServerTests.ReferencesAsync(session)).Should().Contain("\"Handle\"");
+        }
+
+        // nor by a later one, when no session is open just then
+        fixture.Sync.Write("App/Extra.cs", "namespace App;\npublic class Extra { }\n");
+        await fixture.Sync.CommitAsync("extra");
+        (await fixture.CliAsync("sync")).Code.Should().Be(0);
+        await fixture.UntilAsync(() => fixture.Mutations() is { Files.Count: 4 }, "the new file is asked about");
+        await fixture.UntilMeasurerEndedAsync();
+        fixture.Servers.Running().Should().ContainSingle().Which.BrokerPid.Should().Be(left.BrokerPid);
+        fixture.Starts.Should().ContainSingle();
+    }
+
+    /// <summary>Kills a measurer while its server loads the workspace, which waits for workspace_load.gate.</summary>
+    private static async Task<SharedServerRecord> LeaveServerAsync(MeasuringFixture fixture)
+    {
+        fixture.Server.Write("workspace_load.gate", "");
+        (await fixture.CliAsync("sync")).Code.Should().Be(0);
+        await fixture.UntilAsync(() => fixture.Calls.Contains("workspace_load"), "the workspace is being loaded");
+        await fixture.KillMeasurerAsync();
+        await fixture.UntilAsync(
+            () => fixture.Servers.Running() is [{ Clients: 0 }],
+            "the broker sees that the measurer is gone"
+        );
+        return fixture.Servers.Running()[0];
+    }
+
+    [Fact]
     public async Task TheDoctorsWorkspaceFixIsFollowedByTheMeasuring()
     {
         using var fixture = await MeasuringFixture.CreateAsync(files: 3);
@@ -286,6 +345,84 @@ public sealed class BackgroundMeasuringTests
         string Path(string what, SyncFixture? project = null) => $"/api/projects/{fixture.ProjectId(project)}/{what}";
         async Task<JsonNode> EffectsAsync(SyncFixture? project) =>
             await UiTests.ReadAsync(ui.Client, Path("side-effects", project));
+    }
+
+    [Fact]
+    public async Task ACallerAddedInAnotherFileIsCountedInTheBackgroundWhileTheLastCountsAreShown()
+    {
+        using var fixture = await MeasuringFixture.CreateAsync(files: 2);
+        CallersAre(1);
+        (await fixture.CliAsync("sync")).Code.Should().Be(0);
+        await fixture.UntilMeasuredAsync();
+        await using var ui = await UiFixture.StartAsync(fixture.Sync);
+        (await ShownAsync()).Should().Be(("ready", 0, "1 False, 1 False"));
+        Why().Should().AllSatisfy(why => why.Should().Contain("One place outside its type calls it."));
+
+        // a caller in a new file: the sync asks nothing, and until the server answers all stays as it was
+        CallersAre(2);
+        fixture.Server.Write("mutations.gate", "");
+        var asked = Asked();
+        fixture.Sync.Write(
+            "App/Caller.cs",
+            "namespace App;\npublic static class Caller { static void Run(Type000 type) => type.Save(); }\n"
+        );
+        await fixture.Sync.CommitAsync("a caller");
+        var synced = await fixture.CliAsync("sync");
+        synced
+            .Output.Should()
+            .Contain(
+                "asked for 2 of 2 C# files (asked 0, kept 2); the callers of 2 types are counted again;"
+                    + " the rest are asked in the background"
+            );
+        await fixture.UntilAsync(() => Asked() > asked, "a type is asked about");
+        (await ShownAsync()).Should().Be(("measuring", 2, "1 True, 1 True"));
+        Why().Should().HaveCount(2).And.AllSatisfy(why => why.Should().Contain("One place"));
+
+        // another sync, and nothing starts over
+        (await fixture.CliAsync("sync")).Code.Should().Be(0);
+        (await ShownAsync()).Should().Be(("measuring", 2, "1 True, 1 True"));
+
+        File.Delete(Path.Combine(fixture.Server.Root, "mutations.gate"));
+        await fixture.UntilMeasuredAsync();
+        (await ShownAsync()).Should().Be(("ready", 0, "2 False, 2 False"));
+        Why().Should().HaveCount(2).And.AllSatisfy(why => why.Should().Contain("2 places outside its type call it."));
+        Asked().Should().Be(asked + 2, "each type is asked once");
+
+        // a file that calls nothing asks nothing
+        var starts = fixture.Starts.Length;
+        fixture.Sync.Write("App/Free.cs", "namespace App;\npublic static class Free { }\n");
+        await fixture.Sync.CommitAsync("no caller");
+        (await fixture.CliAsync("sync")).Output.Should().NotContain("counted again");
+        await fixture.IdleAsync();
+        (Asked(), (await ShownAsync()).State).Should().Be((asked + 2, "ready"));
+        fixture.Starts.Length.Should().BeLessThanOrEqualTo(starts + 1, "only the new file's complexity is measured");
+
+        int Asked() => fixture.Calls.Count(call => call is "mutations");
+        void CallersAre(int count) =>
+            fixture.Server.Write(
+                "mutations.json",
+                """{"type":{"fullyQualifiedName":"App.Any"},"mutatingMembers":[{"name":"Save","kind":"Method","line":4,"scopes":["IO"],"callers":["""
+                    + string.Join(',', Enumerable.Repeat("{}", count))
+                    + "]}]}"
+            );
+        string[] Why()
+        {
+            using var database = fixture.Sync.Database();
+            return
+            [
+                .. new FindingStore(database)
+                    .Current(Token)
+                    .Findings.Where(finding => finding.Kind is "side-effect" && finding.Status is not "gone")
+                    .Select(finding => finding.Why),
+            ];
+        }
+
+        async Task<(string? State, int? Updating, string Rows)> ShownAsync()
+        {
+            var shown = await UiTests.ReadAsync(ui.Client, $"/api/projects/{fixture.ProjectId()}/side-effects");
+            var rows = shown["rows"]!.AsArray().Select(row => $"{(int)row!["callers"]!} {(bool)row["updating"]!}");
+            return ((string?)shown["state"], (int?)shown["updating"], string.Join(", ", rows));
+        }
     }
 
     [Fact]

@@ -9,6 +9,11 @@
   <StreamGeometry x:Key="Icon.machine">M3 4h18v12H3z M8 20h8M12 16v4</StreamGeometry>
   <StreamGeometry x:Key="Icon.docs">M6 2h9l5 5v15H6z M14 2v6h6 M9 13h7M9 17h7</StreamGeometry>
   <StreamGeometry x:Key="Icon.workspace">M12 3 l9 4.5-9 4.5-9-4.5z M3 12 l9 4.5 9-4.5 M3 16.5 l9 4.5 9-4.5</StreamGeometry>
+  <StreamGeometry x:Key="Icon.theme">M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18z</StreamGeometry>
+  <StreamGeometry x:Key="IconFill.theme">M12 3a9 9 0 0 0 0 18z</StreamGeometry>
+  <StreamGeometry x:Key="Icon.database">M4 6a8 3 0 1 0 16 0a8 3 0 1 0-16 0z M4 6v12a8 3 0 0 0 16 0V6 M4 12a8 3 0 0 0 16 0</StreamGeometry>
+  <StreamGeometry x:Key="Icon.library">M12 3l9 9-9 9-9-9z</StreamGeometry>
+  <StreamGeometry x:Key="Icon.question">M8.5 8.5a3.5 3.5 0 1 1 5.5 2.9c-1.3.9-2 1.6-2 3.1 M12 18.5h.01</StreamGeometry>
   <StreamGeometry x:Key="Icon.edit">M4 20h4L19 9l-4-4L4 16z M13.5 6.5 l4 4</StreamGeometry>
   <StreamGeometry x:Key="Icon.refresh">M20 11a8 8 0 1 0-2.3 5.7 M20 4v7h-7</StreamGeometry>
   <StreamGeometry x:Key="Icon.close">M6 6l12 12 M18 6 6 18</StreamGeometry>
@@ -27,6 +32,7 @@
   <StreamGeometry x:Key="Icon.type-other">M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8z</StreamGeometry>
   <StreamGeometry x:Key="Icon.up">M12 19V5 M6 11 l6-6 6 6</StreamGeometry>
   <StreamGeometry x:Key="Icon.chevron">M6 9 l6 6 6-6</StreamGeometry>
+  <StreamGeometry x:Key="Icon.chevron-right">M9 6 l6 6-6 6</StreamGeometry>
   <StreamGeometry x:Key="Icon.down">M12 5v14 M6 13 l6 6 6-6</StreamGeometry>
   <StreamGeometry x:Key="Icon.p-low">M12 5v14 M6 13 l6 6 6-6</StreamGeometry>
   <StreamGeometry x:Key="Icon.p-medium">M5 9h14 M5 15h14</StreamGeometry>

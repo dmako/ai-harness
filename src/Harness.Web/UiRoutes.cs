@@ -29,6 +29,8 @@ public static class UiRoutes
         "/api/projects/{id}/tasks/{tid}/edit",
         "/api/projects/{id}/tasks/{tid}/blueprint",
         "/api/projects/{id}/tasks/{tid}/delete",
+        "/api/projects/{id}/tasks/{tid}/defer",
+        "/api/projects/{id}/tasks/{tid}/resume",
         "/api/projects/{id}/tasks/{tid}/agents",
         "/api/projects/{id}/agents/{key}/{action}",
         "/api/projects/{id}/memories",
@@ -61,6 +63,7 @@ public static class UiRoutes
         "/api/scm/test",
         "/api/scm/{name}/edit",
         "/api/scm/{name}/remove",
+        "/api/scm/{name}/renew",
         "/api/projects/{id}/scm/choice",
         "/api/projects/{id}/scm/test",
         "/api/tools/{name}/setup",
@@ -135,5 +138,6 @@ public static class UiRoutes
         "/api/workspaces/{name}/tasks",
         "/api/stacks",
         "/api/scm",
+        "/api/scm/new-token",
     ];
 }

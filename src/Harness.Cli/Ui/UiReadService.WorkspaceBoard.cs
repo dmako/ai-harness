@@ -34,18 +34,15 @@ internal sealed partial class UiReadService
         CancellationToken token
     )
     {
-        var (settings, project) = Settings.WorkspaceBoard(workspace.Id);
+        var (settings, chosen) = Settings.WorkspaceBoard(workspace.Id);
         var read = ReadMemberTasks(workspace, members, token);
-        if (project.Length > 0 && read.All(m => m.Id != project))
-        {
-            project = "";
-        }
-        var tasks = read.Where(m => project.Length is 0 || m.Id == project)
+        var shown = StillMembers(chosen, workspace);
+        var tasks = read.Where(m => shown.Length is 0 || shown.Contains(m.Id, StringComparer.Ordinal))
             .SelectMany(m => m.Records.Select(t => new MemberTask(m.Id, t)))
             .ToArray();
         var columns = TaskBoard.Columns(tasks, t => t.Task, settings, DateTimeOffset.UtcNow);
         var view = BoardView(settings, blueprint: false);
-        view["project"] = project;
+        view["projects"] = shown;
         return UiJson.Node(
             new JsonObjectMap
             {
@@ -104,7 +101,16 @@ internal sealed partial class UiReadService
         );
     }
 
-    /// <summary>Sets a workspace's own Board choices (sort, hide_done_days, project); what is not given stays.</summary>
+    /// <summary>
+    /// The chosen members that are still in the workspace, in its order; none left (or none chosen) means all.
+    /// </summary>
+    private static string[] StillMembers(IReadOnlyList<string> chosen, Workspace workspace) =>
+        [.. workspace.Members.Where(id => chosen.Contains(id, StringComparer.Ordinal))];
+
+    /// <summary>
+    /// Sets a workspace's own Board choices (sort, hide_done_days, projects: an empty list is all of them); what is
+    /// not given stays.
+    /// </summary>
     private async Task<JsonNode?> SetWorkspaceBoardAsync(string name, JsonObject body, CancellationToken token)
     {
         Workspace workspace;
@@ -116,22 +122,22 @@ internal sealed partial class UiReadService
         {
             throw new UiRequestException(400, exception.Message);
         }
-        var fields = new UiWriteBody(body, "sort", "hide_done_days", "project");
-        var project = fields.Optional("project");
-        if (project is { Length: > 0 } && !workspace.Members.Contains(project, StringComparer.Ordinal))
+        var fields = new UiWriteBody(body, "sort", "hide_done_days", "projects");
+        var projects = fields.OptionalList("projects");
+        if (projects?.FirstOrDefault(id => !workspace.Members.Contains(id, StringComparer.Ordinal)) is { } stranger)
         {
-            throw new UiRequestException(400, "project " + project + " is not a member of this workspace");
+            throw new UiRequestException(400, "project " + stranger + " is not a member of this workspace");
         }
         await Settings.SetWorkspaceBoardAsync(
             workspace.Id,
             fields.Optional("sort"),
             fields.Number("hide_done_days"),
-            project,
+            projects,
             token
         );
-        var (settings, shown) = Settings.WorkspaceBoard(workspace.Id);
+        var (settings, chosen) = Settings.WorkspaceBoard(workspace.Id);
         var view = BoardView(settings, blueprint: false);
-        view["project"] = shown;
+        view["projects"] = StillMembers(chosen, workspace);
         return UiJson.Node(new JsonObjectMap { ["settings"] = view });
     }
 

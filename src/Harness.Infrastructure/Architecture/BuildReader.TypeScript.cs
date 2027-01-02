@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Harness.Core.Architecture;
+using Harness.Infrastructure.Architecture.Helm;
 using Harness.Infrastructure.Workspaces;
 
 namespace Harness.Infrastructure.Architecture;
@@ -86,9 +87,13 @@ public sealed partial class BuildReader
                 : new(StringComparer.Ordinal),
             Aliases()
         );
-        foreach (var file in code)
+        var importing = code.Select(file => (File: file, Unit: TsUnitOf(units, file)))
+            .Where(item => item.Unit is not null && (!TsTest(item.File) || item.Unit.Build.Kind is "test"))
+            .ToArray();
+        repository.ReadAll(importing.Select(item => item.File));
+        foreach (var (file, unit) in importing)
         {
-            ReadImports(graph, file);
+            ReadImports(graph, unit!, file);
         }
         foreach (var unit in units)
         {
@@ -194,14 +199,8 @@ public sealed partial class BuildReader
     }
 
     /// <summary>Records the references and npm packages a code file's imports add to its unit.</summary>
-    private void ReadImports(TsGraph graph, string file)
+    private void ReadImports(TsGraph graph, TsUnit from, string file)
     {
-        var from = TsUnitOf(graph.Units, file);
-        if (from is null || TsTest(file) && from.Build.Kind is not "test")
-        {
-            return;
-        }
-
         var lines = AnalysisRepository.Lines(repository.Read(file));
         for (var index = 0; index < lines.Length; index++)
         {
@@ -672,6 +671,7 @@ public sealed partial class BuildReader
         return directory is "" or "." || relative.Length > 0;
     }
 
+    /// <summary>Whether a workspace glob names the folder: only <c>*</c>, <c>?</c> and a final <c>/**</c> are special.</summary>
     internal static bool Glob(string glob, string directory)
     {
         if (glob.StartsWith("./", StringComparison.Ordinal))
@@ -685,18 +685,10 @@ public sealed partial class BuildReader
             return directory.StartsWith(glob[..^2], StringComparison.Ordinal);
         }
 
-        var pattern =
-            "^"
-            + Regex
-                .Escape(glob)
-                .Replace("\\*", "[^/]*", StringComparison.Ordinal)
-                .Replace("\\?", "[^/]", StringComparison.Ordinal)
-            + "$";
-        return Regex.IsMatch(
-            directory,
-            pattern,
-            RegexOptions.CultureInvariant | RegexOptions.NonBacktracking,
-            TimeSpan.FromSeconds(1)
+        // not a Regex: with more globs than its static cache holds, each call would build one again (TASK-0346)
+        return HelmPattern.Matches(
+            glob.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("[", "\\[", StringComparison.Ordinal),
+            directory
         );
     }
 

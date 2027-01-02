@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
 using AwesomeAssertions;
@@ -126,7 +127,7 @@ public sealed class MachinePagesTests
             var state = button.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "CheckState");
             action.IsVisible.Should().BeFalse();
             state.IsVisible.Should().BeTrue();
-            button.Focus(Avalonia.Input.NavigationMethod.Tab).Should().BeTrue();
+            button.Focus(NavigationMethod.Tab).Should().BeTrue();
             Ui.Settle();
             action.IsVisible.Should().BeTrue("focused, the badge offers Check for updates");
             state.IsVisible.Should().BeFalse();
@@ -489,8 +490,8 @@ public sealed class MachinePagesTests
 
             // picked by keyboard: the arrow keys move the choice, and it is kept as the dropdown kept it
             var theme = Picker("ThemePicker");
-            theme.ContainerFromIndex(theme.SelectedIndex)!.Focus(Avalonia.Input.NavigationMethod.Tab);
-            window.KeyPressQwerty(Avalonia.Input.PhysicalKey.ArrowRight, Avalonia.Input.RawInputModifiers.None);
+            theme.ContainerFromIndex(theme.SelectedIndex)!.Focus(NavigationMethod.Tab);
+            window.KeyPressQwerty(Avalonia.Input.PhysicalKey.ArrowRight, RawInputModifiers.None);
             Ui.Settle();
             page.Theme.Value.Should().Be("light");
             preferences.Get("theme").Should().Be("light");
@@ -505,12 +506,12 @@ public sealed class MachinePagesTests
             window.MouseDown(
                 board.TranslatePoint(new Point(4, 4), window)!.Value,
                 Avalonia.Input.MouseButton.Left,
-                Avalonia.Input.RawInputModifiers.Control
+                RawInputModifiers.Control
             );
             window.MouseUp(
                 board.TranslatePoint(new Point(4, 4), window)!.Value,
                 Avalonia.Input.MouseButton.Left,
-                Avalonia.Input.RawInputModifiers.Control
+                RawInputModifiers.Control
             );
             Ui.Settle();
             views.SelectedItem.Should().NotBeNull();
@@ -558,6 +559,7 @@ public sealed class MachinePagesTests
                 .Be(("/api/scm/test", """{"name":"work","type":"","url":"","token":""}""", api.Posts[^1].Origin, "1"));
             row.TestLine.Should().Be("Token rejected: 401");
             row.TestHint.Should().Be("Create a new token");
+            (row.ExpiryLine, row.ExpiryWarns).Should().Be(("Token: expires 2027-03-01 (61 days left)", false));
 
             _ = page.Scm.EditCommand.ExecuteAsync(row);
             var edit = await DialogAsync<ScmFormDialog>(model);
@@ -565,12 +567,14 @@ public sealed class MachinePagesTests
             edit.Aliases.Single().Text.Should().Be("ssh-gitlab");
             edit.Address = "https://gitlab.example.org";
             await edit.AcceptCommand.ExecuteAsync(null);
-            api.Posts[^1].Path.Should().Be("/api/scm/work/edit");
-            api.Posts[^1]
+            var saved = api.Posts.Single(post => post.Path == "/api/scm/work/edit");
+            saved
                 .Body.Should()
                 .Be(
                     """{"name":"work","type":"gitlab","url":"https://gitlab.example.org","token":"","aliases":["ssh-gitlab"]}"""
                 );
+            // what was saved is tested at once, which stores its token's expiry date
+            await Ui.UntilAsync(() => api.Posts[^1].Path == "/api/scm/test" && !page.Scm.Rows.Single().Testing);
 
             var removing = page.Scm.RemoveCommand.ExecuteAsync(page.Scm.Rows.Single());
             var confirm = await DialogAsync<ConfirmDialog>(model);
@@ -579,6 +583,419 @@ public sealed class MachinePagesTests
             await removing;
             api.Posts[^1].Should().Be(("/api/scm/work/remove", "{}", api.Posts[^1].Origin, "1"));
         });
+
+    private const string ReadOnlyTest = """
+        {"test":{"ok":true,"version":"17.2","user":"dev","note":"The user's role in a project can still limit what works.",
+          "access":{"level":"read_only","read":"yes","write":"no","missing_read":[],"missing_write":["api"],
+            "summary":"Read only: works for reading. Cannot comment or create merge requests: `api` is missing."},
+          "expiry":{"state":"expires","date":"2027-01-05","days_left":5,"warn":true,"text":"expires 2027-01-05 (5 days left)"}}}
+        """;
+
+    [Fact]
+    public Task ATestSaysWhatTheTokenCanDoAndWarnsBeforeItExpires() =>
+        Ui.RunAsync(async () =>
+        {
+            const string Line =
+                "Connected to version 17.2 as dev. Read only: works for reading. Cannot comment or create merge "
+                + "requests: `api` is missing. The user's role in a project can still limit what works.";
+            var (api, model, page) = await MachineAsync();
+            api.Reply = (_, _) => ReadOnlyTest;
+            var row = page.Scm.Rows.Single();
+
+            await page.Scm.TestCommand.ExecuteAsync(row);
+
+            row.TestLine.Should().Be(Line);
+            (row.ExpiryLine, row.ExpiryWarns).Should().Be(("Token: expires 2027-01-05 (5 days left)", true));
+
+            _ = page.Scm.EditCommand.ExecuteAsync(row);
+            var edit = await DialogAsync<ScmFormDialog>(model);
+            await edit.TestCommand.ExecuteAsync(null);
+            edit.TestLine.Should().Be(Line);
+            (edit.TestExpiry, edit.TestExpiryWarns).Should().Be(("Token: expires 2027-01-05 (5 days left)", true));
+
+            // a test that cannot tell the date keeps the stored one
+            api.Reply = (_, _) =>
+                """{"test":{"ok":false,"failure":"unreachable","message":"down","expiry":{"state":"unknown","warn":false,"text":"expiry date unknown"}}}""";
+            await page.Scm.TestCommand.ExecuteAsync(row);
+            row.ExpiryLine.Should().Be("Token: expires 2027-01-05 (5 days left)");
+        });
+
+    [Fact]
+    public Task AnScmsTestAndExpiryPassTheUiChecksInTheListAndTheDialog() =>
+        Ui.RunAsync(() =>
+            UiChecks.AssertAsync(
+                async (width, height) =>
+                {
+                    var api = new FixtureApi { Reply = (_, _) => ReadOnlyTest };
+                    var (window, _, model) = await Ui.OpenMainAsync(width, height, api: api, address: "#/machine");
+                    var page = (MachinePage)model.Page!;
+                    await Ui.UntilAsync(() => page.Scm.Rows.Count > 0);
+                    var row = page.Scm.Rows.Single();
+                    await page.Scm.TestCommand.ExecuteAsync(row);
+                    _ = page.Scm.EditCommand.ExecuteAsync(row);
+                    var edit = await DialogAsync<ScmFormDialog>(model);
+                    await Ui.UntilAsync(() => edit.CanCreate);
+                    await edit.TestCommand.ExecuteAsync(null);
+                    edit.ReadWriteLevel = true;
+                    edit.LacksRights.Should().BeTrue();
+                    Ui.Settle();
+                    return window;
+                }
+            )
+        );
+
+    private static string RenewalAnswer(string state, string message, bool page = true) =>
+        $$"""{"state":"{{state}}","message":"{{message}}","page":{{(page ? $"\"{TokenPage}\"" : "null")}}}""";
+
+    private const string TokenPage = "https://gitlab.example.com/-/user_settings/personal_access_tokens";
+    private const string RenewPath = "/api/scm/work/renew";
+
+    [Fact]
+    public Task ATokenIsRenewedOnceItsDateIsChosenAndTheWarningConfirmed() =>
+        Ui.RunAsync(async () =>
+        {
+            var (api, model, page) = await MachineAsync();
+            api.Reply = (_, _) => RenewalAnswer("renewed", "Renewed.", page: false);
+            var renewing = page.Scm.RenewCommand.ExecuteAsync(page.Scm.Rows.Single());
+            var renew = await DialogAsync<ScmRenewDialog>(model);
+            renew
+                .Expires.Should()
+                .Be(new DateTime(2027, 12, 30, 0, 0, 0, DateTimeKind.Unspecified), "the server's default is offered");
+
+            renew.Expires = null;
+            await renew.AcceptCommand.ExecuteAsync(null);
+            renew.Error.Should().Be("Choose the date the new token expires on.");
+            renew.Expires = DateTime.UtcNow.Date;
+            await renew.AcceptCommand.ExecuteAsync(null);
+            renew.Error.Should().Be("The new token must expire after today.");
+            renew.Expires = new DateTime(2099, 3, 1, 0, 0, 0, DateTimeKind.Unspecified);
+            await renew.AcceptCommand.ExecuteAsync(null);
+
+            renew.Reviewing.Should().BeTrue();
+            renew
+                .ReviewText.Should()
+                .Contain("The old token stops working at once, everywhere it is used")
+                .And.Contain("expires on 2099-03-01");
+            api.Posts.Should().BeEmpty("nothing is sent before it is confirmed");
+            var answered = new TaskCompletionSource();
+            api.Gates[RenewPath] = answered.Task;
+            var sending = renew.AcceptCommand.ExecuteAsync(null);
+            renew.Busy.Should().BeTrue();
+            renew.ReviewText.Should().Contain("Leave this open until GitLab has answered");
+            renew.CancelCommand.Execute(null);
+            model.Services.Dialogs.Current.Should().BeSameAs(renew, "how a renewal ends must be seen");
+            answered.SetResult();
+            await sending;
+            await renewing;
+
+            api.Posts.Should().ContainSingle().Which.Path.Should().Be(RenewPath);
+            api.Posts[0].Body.Should().Be("""{"expires_at":"2099-03-01"}""");
+            model.Services.Dialogs.IsOpen.Should().BeFalse();
+        });
+
+    [Fact]
+    public Task ADateTypedForTheRenewalIsTheOneConfirmed() =>
+        Ui.RunAsync(async () =>
+        {
+            var (window, _, model) = await Ui.OpenMainAsync(1280, 800, address: "#/machine");
+            var page = (MachinePage)model.Page!;
+            await Ui.UntilAsync(() => page.Scm.Rows.Count > 0);
+            _ = page.Scm.RenewCommand.ExecuteAsync(page.Scm.Rows.Single());
+            var renew = await DialogAsync<ScmRenewDialog>(model);
+            var picker = Named<CalendarDatePicker>(window, "ScmRenewDate");
+            var typed = picker.GetVisualDescendants().OfType<TextBox>().Single();
+            typed.Focus(NavigationMethod.Tab).Should().BeTrue();
+            typed.SelectAll();
+            window.KeyTextInput("2099-04-05");
+            Ui.Settle();
+
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            Ui.Settle();
+            renew.Reviewing.Should().BeFalse("Enter takes the typed date first");
+            renew.Expires.Should().Be(new DateTime(2099, 4, 5, 0, 0, 0, DateTimeKind.Unspecified));
+
+            picker.IsDropDownOpen = true;
+            Ui.Settle();
+            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Ui.Settle();
+            (picker.IsDropDownOpen, model.Services.Dialogs.IsOpen).Should().Be((false, true));
+            await renew.AcceptCommand.ExecuteAsync(null);
+            renew.ReviewText.Should().Contain("expires on 2099-04-05");
+            window.Close();
+        });
+
+    [Fact]
+    public Task RenewIsOfferedOnlyWhereTheTokenCanBeRenewed() =>
+        Ui.RunAsync(async () =>
+        {
+            foreach (var (until, offered) in new[] { ("\"2027-12-30\"", true), ("null", false) })
+            {
+                var api = new FixtureApi();
+                api.Answers["/api/scm"] = (
+                    await File.ReadAllTextAsync(
+                        Path.Combine(Fixtures.Folder, "api", "scm.json"),
+                        TestContext.Current.CancellationToken
+                    )
+                ).Replace("\"2027-12-30\"", until, StringComparison.Ordinal);
+                var (window, _, model) = await Ui.OpenMainAsync(1280, 800, api: api, address: "#/machine");
+                await Ui.UntilAsync(() => ((MachinePage)model.Page!).Scm.Rows.Count > 0);
+                Ui.Settle();
+                window
+                    .GetVisualDescendants()
+                    .OfType<Button>()
+                    .Any(b => b.Content is "Renew" && b.IsEffectivelyVisible)
+                    .Should()
+                    .Be(offered);
+                window.Close();
+            }
+        });
+
+    [Fact]
+    public Task ARefusedRenewalStaysInItsFormWithTheReason() =>
+        Ui.RunAsync(async () =>
+        {
+            var (api, model, page) = await MachineAsync();
+            api.Reply = (_, _) => RenewalAnswer("refused", "GitLab refused the renewal: too far away.");
+            _ = page.Scm.RenewCommand.ExecuteAsync(page.Scm.Rows.Single());
+            var renew = await DialogAsync<ScmRenewDialog>(model);
+
+            await renew.AcceptCommand.ExecuteAsync(null);
+            await renew.AcceptCommand.ExecuteAsync(null);
+
+            model.Services.Dialogs.Current.Should().BeSameAs(renew);
+            renew.Error.Should().Be("GitLab refused the renewal: too far away.");
+            renew.Reviewing.Should().BeFalse("another date can be chosen, and is confirmed again");
+            renew.Page.Should().Be(new Uri(TokenPage));
+            renew.CancelCommand.Execute(null);
+            await Ui.UntilAsync(() => !model.Services.Dialogs.IsOpen);
+        });
+
+    [Theory]
+    [InlineData("token_lost")]
+    [InlineData("timeout")]
+    [InlineData("failure")]
+    public Task ARenewalWithoutANewTokenIsExplainedAndNotSentAgain(string how) =>
+        Ui.RunAsync(async () =>
+        {
+            var (api, model, page) = await MachineAsync();
+            if (how is "timeout")
+            {
+                api.Timeouts.Add(RenewPath);
+            }
+            else if (how is "failure")
+            {
+                api.Failures[RenewPath] = System.Net.HttpStatusCode.InternalServerError;
+            }
+            api.Reply = (path, _) =>
+                path == RenewPath ? RenewalAnswer("token_lost", "The connection needs a new token now.") : ReadOnlyTest;
+            var renewing = page.Scm.RenewCommand.ExecuteAsync(page.Scm.Rows.Single());
+            var renew = await DialogAsync<ScmRenewDialog>(model);
+            await renew.AcceptCommand.ExecuteAsync(null);
+            await renew.AcceptCommand.ExecuteAsync(null);
+
+            var ended = await DialogAsync<ScmRenewalDialog>(model);
+            var lost = how is "token_lost";
+            ended.Title.Should().Be(lost ? "SCM work needs a new token" : "SCM work: test the connection");
+            ended.Message.Should().Contain(lost ? "needs a new token now" : "did not say how the renewal ended");
+            ended.Page.Should().Be(lost ? new Uri(TokenPage) : null);
+            await ended.AcceptCommand.ExecuteAsync(null);
+            await renewing;
+
+            api.Posts.Count(p => p.Path == RenewPath).Should().Be(1);
+            await Ui.UntilAsync(() => api.Posts[^1].Path == "/api/scm/test");
+        });
+
+    [Theory]
+    [InlineData("form", 0)]
+    [InlineData("review", 1)]
+    [InlineData("refused", 2)]
+    [InlineData("lost", 2)]
+    public Task TheRenewalDialogsPassTheUiChecks(string step, int accepts) =>
+        Ui.RunAsync(() =>
+            UiChecks.AssertAsync(
+                async (width, height) =>
+                {
+                    var api = new FixtureApi
+                    {
+                        Reply = (_, _) =>
+                            RenewalAnswer(
+                                step is "lost" ? "token_lost" : "refused",
+                                "GitLab replaced the token, but the new one could not be saved. Create a new token on GitLab's token page, then store it with Edit."
+                            ),
+                    };
+                    var (window, _, model) = await Ui.OpenMainAsync(width, height, api: api, address: "#/machine");
+                    var page = (MachinePage)model.Page!;
+                    await Ui.UntilAsync(() => page.Scm.Rows.Count > 0);
+                    _ = page.Scm.RenewCommand.ExecuteAsync(page.Scm.Rows.Single());
+                    var renew = await DialogAsync<ScmRenewDialog>(model);
+                    for (var i = 0; i < accepts; i++)
+                    {
+                        await renew.AcceptCommand.ExecuteAsync(null);
+                    }
+                    if (step is "lost")
+                    {
+                        await DialogAsync<ScmRenewalDialog>(model);
+                    }
+                    Ui.Settle();
+                    return window;
+                }
+            )
+        );
+
+    private const string ReadWriteTest = """
+        {"test":{"ok":true,"version":"17.2","user":"dev",
+          "access":{"level":"read_write","read":"yes","write":"yes","missing_read":[],"missing_write":[],
+            "summary":"Read and write: works for reading, commenting and creating merge requests."},
+          "expiry":{"state":"never","warn":false,"text":"no expiry date"}}}
+        """;
+
+    /// <summary>The SCM dialog in its window, with the links it opened recorded instead.</summary>
+    private static async Task WithScmDialogAsync(
+        bool editing,
+        Func<Window, FixtureApi, ScmFormDialog, List<Uri>, Task> test
+    )
+    {
+        var opened = new List<Uri>();
+        var previous = Links.Opener;
+        Links.Opener = (_, uri) =>
+        {
+            opened.Add(uri);
+            return Task.CompletedTask;
+        };
+        try
+        {
+            var (window, api, model) = await Ui.OpenMainAsync(1280, 1000, address: "#/machine");
+            var page = (MachinePage)model.Page!;
+            await Ui.UntilAsync(() => page.Scm.Rows.Count > 0);
+            _ = editing
+                ? page.Scm.EditCommand.ExecuteAsync(page.Scm.Rows.Single())
+                : page.Scm.AddCommand.ExecuteAsync(null);
+            await test(window, api, await DialogAsync<ScmFormDialog>(model), opened);
+        }
+        finally
+        {
+            Links.Opener = previous;
+        }
+    }
+
+    private static T Named<T>(Window window, string name)
+        where T : Control => window.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
+
+    private static void Press(Window window, Control control, Key key, PhysicalKey physical)
+    {
+        control.Focus(NavigationMethod.Tab).Should().BeTrue();
+        window.KeyPress(key, RawInputModifiers.None, physical, null);
+        window.KeyRelease(key, RawInputModifiers.None, physical, null);
+        Ui.Settle();
+    }
+
+    [Fact]
+    public Task CreateTokenOpensTheServersFormForTheChosenLevelByKeyboard() =>
+        Ui.RunAsync(() => WithScmDialogAsync(editing: false, async (window, api, add, opened) =>
+            {
+                Named<StackPanel>(window, "ScmNewToken").IsEffectivelyVisible.Should().BeFalse("no type is chosen");
+                add.Type = ScmFormDialog.Types.Single(t => t.Value == "gitlab");
+                Ui.Settle();
+                var create = Named<Button>(window, "ScmCreateToken");
+                create.IsEffectivelyVisible.Should().BeTrue();
+                create.IsEffectivelyEnabled.Should().BeFalse("the URL is missing");
+                add.LinkProblem.Should().Be("Enter the server's URL first.");
+                add.Address = "https://gitlab.example.com";
+                await Ui.UntilAsync(() => add.CanCreate);
+                Ui.Settle();
+                api.GetsWithQuery.Should()
+                    .Contain("/api/scm/new-token?type=gitlab&url=https%3A%2F%2Fgitlab.example.com");
+
+                add.ReadWriteLevel.Should().BeTrue();
+                add.Scopes.Should().Be("Scopes to select, if the page does not: api");
+                Press(window, create, Key.Enter, PhysicalKey.Enter);
+                Press(window, Named<RadioButton>(window, "ScmReadOnly"), Key.Space, PhysicalKey.Space);
+                add.ReadOnlyLevel.Should().BeTrue();
+                add.Scopes.Should().Be("Scopes to select, if the page does not: read_api, self_rotate");
+                add.ScopesNote.Should().StartWith("self_rotate only lets the token renew itself");
+                Press(window, create, Key.Space, PhysicalKey.Space);
+
+                opened.Select(u => u.Query.Split('&')[^1]).Should().Equal("scopes=api", "scopes=read_api,self_rotate");
+                Named<HyperlinkButton>(window, "ScmTokenPage")
+                    .NavigateUri.Should()
+                    .Be(new Uri("https://gitlab.example.com/-/user_settings/personal_access_tokens"));
+
+                // links are only ever offered for the address in the form
+                api.Failures["/api/scm/new-token"] = System.Net.HttpStatusCode.BadRequest;
+                add.Address = "https://other.example.com";
+                (add.CanCreate, add.TokenPage).Should().Be((false, null));
+                await Ui.UntilAsync(() => add.LinkProblem is not null);
+                add.LinkProblem.Should().Contain("fixture failure");
+                add.Scopes.Should().NotBeNull("the scopes do not depend on the address");
+            }));
+
+    [Fact]
+    public Task APastedTokenIsTestedAtOnceAndAnotherIsOfferedWhenRightsAreMissing() =>
+        Ui.RunAsync(() => WithScmDialogAsync(editing: true, async (window, api, edit, opened) =>
+            {
+                await Ui.UntilAsync(() => edit.CanCreate);
+                api.Reply = (_, _) => ReadOnlyTest;
+
+                edit.Token = "g";
+                edit.Token = "gl";
+                api.Posts.Should().BeEmpty("a token being typed is not sent");
+                edit.Token = "glpat-read-only-0001";
+                await Ui.UntilAsync(() => edit.LacksRights);
+                Ui.Settle();
+
+                api.Posts.Should().ContainSingle().Which.Body.Should().Contain("glpat-read-only-0001");
+                edit.TestLine.Should().Contain("Read only: works for reading.");
+                edit.LacksRightsLine.Should().Contain("cannot do all you chose (Read and write)");
+                var again = Named<Button>(window, "ScmCreateAgain");
+                again.IsEffectivelyVisible.Should().BeTrue();
+                Press(window, again, Key.Enter, PhysicalKey.Enter);
+                opened.Should().ContainSingle().Which.Query.Should().EndWith("scopes=api").And.NotContain("glpat");
+
+                edit.ReadOnlyLevel = true;
+                edit.LacksRights.Should().BeFalse("reading is all that was chosen");
+                edit.ReadOnlyLevel = false;
+                api.Reply = (_, _) => ReadWriteTest;
+                edit.Token = "glpat-full-token-0002"; // over the first one
+                await Ui.UntilAsync(() => edit.TestOk && edit.TestLine is not "Testing…");
+                edit.TestLine.Should().Contain("Read and write: works");
+                edit.LacksRights.Should().BeFalse();
+            }));
+
+    [Fact]
+    public Task TheResultOfAnEarlierTokensTestIsNotShownForTheNextOne() =>
+        Ui.RunAsync(() => WithScmDialogAsync(editing: true, async (_, api, edit, _) =>
+            {
+                await Ui.UntilAsync(() => edit.CanCreate);
+                var gate = new TaskCompletionSource();
+                api.Gates["/api/scm/test"] = gate.Task;
+                api.Reply = (_, body) =>
+                    body.Contains("first", StringComparison.Ordinal) ? ReadOnlyTest : ReadWriteTest;
+
+                edit.Token = "glpat-first";
+                edit.Token = "";
+                edit.TestLine.Should().BeNull();
+                edit.Token = "glpat-second";
+                gate.SetResult();
+                await Ui.UntilAsync(() => api.Posts.Count is 2 && edit.TestLine is not "Testing…");
+
+                edit.TestLine.Should().Contain("Read and write: works");
+            }));
+
+    [Fact]
+    public Task GithubGetsNoCreateToken() =>
+        Ui.RunAsync(() => WithScmDialogAsync(editing: false, (window, api, add, _) =>
+            {
+                add.Type = ScmFormDialog.Types.Single(t => t.Value == "github");
+                add.Address = "https://github.com";
+                add.Token = "ghp_secret";
+                Ui.Settle();
+
+                Named<StackPanel>(window, "ScmNewToken").IsEffectivelyVisible.Should().BeFalse();
+                add.TokenHint.Should().Contain("GitHub: pull requests read and write");
+                api.Gets.Should().NotContain("/api/scm/new-token");
+                api.Posts.Should().BeEmpty();
+                return Task.CompletedTask;
+            }));
 
     [Fact]
     public Task AnScmIsAddedOnceItsFormIsComplete() =>

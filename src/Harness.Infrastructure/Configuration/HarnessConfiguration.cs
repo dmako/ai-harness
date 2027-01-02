@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Harness.Core.Architecture;
 using Harness.Core.Providers;
 
@@ -221,13 +222,17 @@ public sealed record ComplexityLevels
 
 /// <summary>
 /// A model's API price in US dollars per million tokens. Left out, a kind keeps the shipped entry's price; for a
-/// model harness does not ship, cached input and cache writes cost what input costs.
+/// model harness does not ship, cached input and 5-minute cache writes cost what input costs. The 1-hour cache write
+/// left out is the shipped one too, unless the entry sets the input price: then it is twice that, as Anthropic bills it.
 /// </summary>
 public sealed record PriceConfiguration
 {
     public double? Input { get; set; }
     public double? CachedInput { get; set; }
     public double? CacheWrite { get; set; }
+
+    [JsonPropertyName("cache_write_1h")]
+    public double? CacheWriteHour { get; set; }
     public double? Output { get; set; }
 }
 

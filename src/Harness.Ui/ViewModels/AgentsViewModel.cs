@@ -714,6 +714,7 @@ public sealed partial class ScmCardSection(UiServices services, string projectId
     : SectionViewModel("", projectId, ["activity"])
 {
     private ScmStats? _stats;
+    private ScmExpiry? _expiry;
     private bool _drawing;
 
     public ObservableCollection<ScmPick> Picks { get; } = [];
@@ -803,6 +804,8 @@ public sealed partial class ScmCardSection(UiServices services, string projectId
         }
     }
     public bool TestOk => Test?.Test.Ok is true;
+    public string? ExpiryLine => ScmRow.Line(_expiry);
+    public bool ExpiryWarns => _expiry?.Warn is true;
     public string? ProjectCheck => Test?.Project.Detail;
     public bool ProjectOk => Test?.Project.Level is "ok";
     public string? ProjectFix => Test?.Project.Fix;
@@ -829,6 +832,7 @@ public sealed partial class ScmCardSection(UiServices services, string projectId
         try
         {
             Test = await services.Api.TestProjectScmAsync(ProjectId!, CancellationToken.None);
+            _expiry = Test.Test.Expiry is { Known: true } found ? found : _expiry;
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {
@@ -863,6 +867,7 @@ public sealed partial class ScmCardSection(UiServices services, string projectId
         _stats = card.Stats ?? _stats;
         Card = card;
         Test = card.LastTest;
+        _expiry = card.Expiry;
         _drawing = true;
         Lists.Sync(
             Picks,
@@ -904,6 +909,8 @@ public sealed partial class ScmCardSection(UiServices services, string projectId
                 nameof(NoTools),
                 nameof(TestLine),
                 nameof(TestOk),
+                nameof(ExpiryLine),
+                nameof(ExpiryWarns),
                 nameof(ProjectCheck),
                 nameof(ProjectOk),
                 nameof(ProjectFix),

@@ -16,7 +16,7 @@ providers for the `scm_` tools.
 Command handlers delegate feature work to named runners instead of putting
 implementations into dispatch switch arms. CLI views own their presentation and
 JSON shape; domain stores remain reusable by MCP and HTTP adapters. Interactive
-setup renders with Spectre.Console; it does not bind commands.
+setup draws plain text and terminal control codes itself, without a rendering package.
 
 ## Client setup and hooks
 

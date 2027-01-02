@@ -1,0 +1,19 @@
+«c # build»
+«w include» config.mk
+«k CC» ?= gcc
+«k CFLAGS» := «k -O2» \
+  «k -Wall» «k -I$(INC)»
+«w export» «k PATH» += :«k $(HOME)»/bin
+«w .PHONY»: all clean
+
+«w ifeq» («k $(OS)»,Windows_NT)
+«k EXE» = .exe
+«w endif»
+
+«k all»: «k $(BIN)» docs «c ## everything»
+«k $(BIN)»: «k $(SRC»:.c=.o)
+	«w @»«k $(CC)» «k $(CFLAGS)» «k -o» «k $@» «k $^»
+	echo «s "built »«k $@»«s  # not a comment"» \
+	  && cp «k -r» «k $<» «k $$»HOME
+«k clean»:
+	«w -»rm «k -f» *.o

@@ -1,0 +1,11 @@
+«c # Please enter the commit message for your changes.»
+«k feat(ui): highlight the remaining languages (TASK-0330)»
+
+The body explains why: it's plain text with a #hash in it,
+and a note: this is no trailer.
+
+«w BREAKING CHANGE:» the colours moved
+«w Co-Authored-By:» Someone <someone@example.org>
+«w Fixes:» #12
+«c # Changes to be committed:»
+«c #	modified:   README.md»

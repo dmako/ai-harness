@@ -11,13 +11,21 @@ namespace Harness.Ui.ViewModels;
 /// A C# member that changes state in Architecture › Side effects: its type and name, where it is declared, its
 /// mutation scopes in words and how many places outside its type call it.
 /// </summary>
-public sealed record SideEffectRow(MutatingMemberRow Member)
+/// <param name="Member">The member as last answered.</param>
+/// <param name="Measuring">Whether the background measurer works on the project now.</param>
+public sealed record SideEffectRow(MutatingMemberRow Member, bool Measuring = false)
 {
     /// <summary>Equal when the member reads the same, so a reload keeps the row.</summary>
     public bool Equals(SideEffectRow? other) =>
-        other is not null && Lists.Same(Member, other.Member, UiJsonContext.Default.MutatingMemberRow);
+        other is not null
+        && Freshness == other.Freshness
+        && Lists.Same(Member, other.Member, UiJsonContext.Default.MutatingMemberRow);
 
     public override int GetHashCode() => HashCode.Combine(Member.Path, Member.Line, Member.Name);
+
+    /// <summary>Which member it is, whatever is known of it.</summary>
+    public (string Path, int Line, string Type, string Name) Key =>
+        (Member.Path, Member.Line, Member.Type, Member.Name);
 
     /// <summary>Type.Member, the type by its short name.</summary>
     public string Name =>
@@ -62,7 +70,21 @@ public sealed record SideEffectRow(MutatingMemberRow Member)
         };
 
     public bool HasLevel => Level.Length > 0;
-    public string AccessibleName => $"{Name}: {string.Join(", ", Scopes.Select(scope => scope.Words))}; {Callers}";
+
+    /// <summary>Whether the counts are being updated or may be outdated (TASK-0338); empty when they are current.</summary>
+    public string Freshness =>
+        (Member.Updating, Measuring) switch
+        {
+            (false, _) => "",
+            (_, true) => "updating",
+            _ => "may be outdated",
+        };
+
+    public bool IsLast => Freshness.Length > 0;
+
+    public string AccessibleName =>
+        $"{Name}: {string.Join(", ", Scopes.Select(scope => scope.Words))}; {Callers}"
+        + (IsLast ? $" ({Freshness})" : "");
 }
 
 /// <summary>A mutation scope as a pill: its short label, and in words what it writes to.</summary>
@@ -85,7 +107,8 @@ public sealed record ScopePill(string Scope)
 /// <summary>
 /// Side effects (TASK-0283): the C# members that change state, as Roslyn-Backed-MCP's find_type_mutations reported
 /// them to the last syncs, the highest level first; a chip per mutation scope shows only its members, Load more the
-/// next ones. While the background measurer asks, it says how many files are done and follows them (TASK-0301); what was
+/// next ones. While the background measurer asks, it says how many files are done and follows them (TASK-0301), and
+/// members whose callers are counted again keep their last counts and say so (TASK-0338); what was
 /// cut short can be asked again from here. Without answers it says why (turned off, no provider, no sync yet, a failure) and what fixes it; without
 /// the provider it offers to enable it (TASK-0291).
 /// </summary>
@@ -109,6 +132,7 @@ public sealed partial class SideEffectsSection(UiServices services, string proje
 
     /// <summary>The C# files asked about, and how many there are.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasProgress))]
     public partial int Files { get; private set; }
 
     [ObservableProperty]
@@ -126,7 +150,9 @@ public sealed partial class SideEffectsSection(UiServices services, string proje
 
     /// <summary>The background measurer works on the project, or will in its turn.</summary>
     public bool IsMeasuring => State is "measuring";
-    public bool HasProgress => IsMeasuring && Total > 0;
+
+    /// <summary>Files are asked about; callers counted again are told in words, as their files are all done.</summary>
+    public bool HasProgress => IsMeasuring && Files < Total;
     public string AskLabel => State is "failed" ? "Ask again" : "Ask now";
     public bool HasAskError => AskError is { Length: > 0 };
 
@@ -175,7 +201,7 @@ public sealed partial class SideEffectsSection(UiServices services, string proje
     {
         // a reload asks as many as are loaded, so the rows stay
         var answer = await services.Api.SideEffectsAsync(ProjectId!, 0, Math.Max(PageSize, Rows.Count), _scope, token);
-        Show(answer, [.. answer.Rows.Select(row => new SideEffectRow(row))]);
+        Show(answer, Page(answer));
     }
 
     private void Show(SideEffectsAnswer answer, IReadOnlyList<SideEffectRow> rows)
@@ -220,6 +246,9 @@ public sealed partial class SideEffectsSection(UiServices services, string proje
             OnPropertyChanged(name);
         }
     }
+
+    private static SideEffectRow[] Page(SideEffectsAnswer answer) =>
+        [.. answer.Rows.Select(row => new SideEffectRow(row, answer.State is "measuring"))];
 
     private static string ChipLabel(MutationScopeCount scope) =>
         $"{new ScopePill(scope.Scope).Label} {scope.Members.ToString(CultureInfo.InvariantCulture)}";
@@ -313,8 +342,10 @@ public sealed partial class SideEffectsSection(UiServices services, string proje
         try
         {
             var answer = await services.Api.SideEffectsAsync(ProjectId!, offset, limit, _scope, CancellationToken.None);
-            var page = answer.Rows.Select(row => new SideEffectRow(row));
-            Show(answer, replace ? [.. page] : [.. Rows, .. page.Where(row => !Rows.Contains(row))]);
+            var page = Page(answer);
+            // by the member: counts updated since may have moved a loaded one onto this page
+            var loaded = Rows.Select(row => row.Key).ToHashSet();
+            Show(answer, replace ? page : [.. Rows, .. page.Where(row => !loaded.Contains(row.Key))]);
         }
         catch (Exception exception) when (exception is HarnessApiException or HttpRequestException)
         {

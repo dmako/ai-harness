@@ -1,0 +1,22 @@
+«c // Package main runs.»
+«w package» main
+
+«w import» (
+	«s "fmt"»
+)
+
+«c /* a block»
+«c    comment */»
+«w type» Store «w struct» {
+	Name «w string» «s `json:"name"»
+«s 	 yaml:"name"`»
+}
+
+«w func» (s *Store) Load(n «w int») («w map»[«w string»]«w any», «w error») {
+	«w var» r, q, e «w rune» = «s 'a'», «s '\''», «s '\U0001F600'»
+	«w for» i := «w range» «n 10» {
+		fmt.Println(«s "item \""», i, «n 0x1F», «n 1.5e-3», «w nil»)
+	}
+	«w if» s == «w nil» { «w return» «w nil», fmt.Errorf(«s "no store"») }
+	«w return» make(«w map»[«w string»]«w any»), «w nil»
+}

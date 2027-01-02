@@ -39,9 +39,10 @@
       </ItemsControl>
       <StackPanel Name="Article" Spacing="16" MaxWidth="660" HorizontalAlignment="Left">
         <TextBlock Classes="error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-        <c:DocsMarkdown Name="DocText" Markdown="{Binding Doc.Body}" />
-        <Border Name="NavigationSeparator" Height="1" Background="{DynamicResource Border}" />
-        <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+        <c:DocsMarkdown Name="DocText" Body="{Binding Doc.Body}" />
+        <!-- below a section still being built they would move down with every part -->
+        <Border Name="NavigationSeparator" Height="1" Background="{DynamicResource Border}" IsVisible="{Binding #DocText.IsWhole}" />
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="12" IsVisible="{Binding #DocText.IsWhole}">
           <c:AppLink Name="NextDoc" Grid.Column="1" Classes="doc-nav" Href="{Binding Next.Href}" AutomationProperties.Name="{Binding Next.Title, StringFormat='Next: {0}'}" IsVisible="{Binding Next, Converter={x:Static ObjectConverters.IsNotNull}}"
                      HorizontalAlignment="Right" MaxWidth="320">
             <StackPanel Spacing="4">

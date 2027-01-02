@@ -56,7 +56,7 @@ public sealed class TaskExecutionTests
             Token
         );
         updated.Claimant.Should().Be("claude");
-        updated.LeaseUntil.Should().Be(new MemoryTimestamp(state.Clock.GetUtcNow().AddHours(2)));
+        updated.LeaseUntil.Should().Be(new MemoryTimestamp(state.Clock.GetUtcNow().AddMinutes(1)));
         updated.Definition.Notes.Should().Contain("API_KEY=[redacted]");
         state.Store.Events("T-1", Token)[^1].Actor.Should().Be("codex");
         before = Snapshot(state.Database);
@@ -141,6 +141,130 @@ public sealed class TaskExecutionTests
             .Status.Should()
             .Be("ready");
         state.Store.Events("T-1", Token)[^1].Event.Should().Be("force_released");
+    }
+
+    [Fact]
+    public void AnUpdateRenewsByTheClaimedLengthAlsoAfterARestart()
+    {
+        using var state = new State();
+        state.Store.Import([Definition("T-1")], "fixture", cancellationToken: Token);
+        var claim = state.Store.Claim("T-1", new("agent"), TimeSpan.FromHours(8), Token);
+        var actor = new TaskActor("agent", claim.Token);
+        state.Store.Update("T-1", actor, new("in_progress"), Token).LeaseUntil.Should().Be(claim.Task.LeaseUntil);
+
+        state.Clock.Advance(TimeSpan.FromHours(5));
+        using var database = HarnessDatabase.Open(state.Database.Path, cancellationToken: Token);
+        new TaskStore(database, state.Clock)
+            .Update("T-1", actor, new(Note: "still working"), Token)
+            .LeaseUntil.Should()
+            .Be(In(state, TimeSpan.FromHours(8)));
+    }
+
+    [Fact]
+    public void AnExplicitLeaseExtendsButNeverShortensAndKeepsTheClaimedLength()
+    {
+        using var state = new State();
+        state.Store.Import([Definition("T-1")], "fixture", cancellationToken: Token);
+        var claim = state.Store.Claim("T-1", new("agent"), TimeSpan.FromHours(8), Token);
+        var actor = new TaskActor("agent", claim.Token);
+        state
+            .Store.Update("T-1", actor, new(Lease: TimeSpan.FromHours(1)), Token)
+            .LeaseUntil.Should()
+            .Be(claim.Task.LeaseUntil);
+        var extended = In(state, TimeSpan.FromHours(20));
+        state.Store.Update("T-1", actor, new(Lease: TimeSpan.FromHours(20)), Token).LeaseUntil.Should().Be(extended);
+        state.Store.Update("T-1", actor, new("review"), Token).LeaseUntil.Should().Be(extended);
+
+        state.Clock.Advance(TimeSpan.FromHours(15));
+        state.Store.Update("T-1", actor, new(), Token).LeaseUntil.Should().Be(In(state, TimeSpan.FromHours(8)));
+    }
+
+    [Fact]
+    public void AClaimWithoutARequestedLengthIsRenewedByTwoHours()
+    {
+        using var state = new State();
+        state.Store.Import([Definition("T-1")], "fixture", cancellationToken: Token);
+        var claim = state.Store.Claim("T-1", new("agent"), cancellationToken: Token);
+        state.Clock.Advance(TimeSpan.FromHours(1));
+        state
+            .Store.Update("T-1", new("agent", claim.Token), new("in_progress"), Token)
+            .LeaseUntil.Should()
+            .Be(In(state, TimeSpan.FromHours(2)));
+    }
+
+    [Fact]
+    public void ARenewedLeaseStillRunsOutAndTheNextClaimHasItsOwnLength()
+    {
+        using var state = new State();
+        state.Store.Import([Definition("T-1")], "fixture", cancellationToken: Token);
+        var first = state.Store.Claim("T-1", new("agent"), TimeSpan.FromHours(8), Token);
+        state.Store.Update("T-1", new("agent", first.Token), new("in_progress"), Token);
+        state.Clock.Advance(TimeSpan.FromHours(8));
+        state.Store.Get("T-1", Token).Status.Should().Be("ready");
+        LeaseTicks(state, "T-1").Should().Be(DBNull.Value);
+
+        var second = state.Store.Claim("T-1", new("agent"), TimeSpan.FromHours(4), Token);
+        state.Store.Release("T-1", new("agent", second.Token), cancellationToken: Token);
+        LeaseTicks(state, "T-1").Should().Be(DBNull.Value);
+
+        var third = state.Store.Claim("T-1", new("agent"), cancellationToken: Token);
+        LeaseTicks(state, "T-1").Should().Be(TaskStore.DefaultLease.Ticks);
+        state.Store.Complete(
+            "T-1",
+            new("agent", third.Token),
+            new("done", Acceptance: [new(1, "pass"), new(2, "pass")]),
+            Token
+        );
+        LeaseTicks(state, "T-1").Should().Be(DBNull.Value);
+    }
+
+    [Fact]
+    public void AClaimStoredBeforeTheLengthWasKeptHoldsAndIsRenewedByTwoHours()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "harness-task-lease-" + Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(directory, ".harness", "harness.db");
+        var clock = new Clock();
+        var until = clock.GetUtcNow().AddHours(8);
+        try
+        {
+            var before = MigrationCatalog.All.TakeWhile(m => m.Name != "0033_claim_lease_length").ToArray();
+            using (var old = HarnessDatabase.Open(path, new StorageOptions(), before, Token))
+            {
+                new TaskStore(old, clock).Import([Definition("T-1")], "fixture", cancellationToken: Token);
+                using var connection = old.OpenConnection();
+                using var command = connection.CreateCommand();
+                command.CommandText =
+                    "UPDATE tasks SET status='claimed',claimant='agent',claim_token='clm_old',claimed_at=$at,lease_until=$until";
+                command.Parameters.AddWithValue("$at", HarnessDatabase.FormatTime(clock.GetUtcNow()));
+                command.Parameters.AddWithValue("$until", HarnessDatabase.FormatTime(until));
+                command.ExecuteNonQuery();
+            }
+
+            using var database = HarnessDatabase.Open(path, cancellationToken: Token);
+            var store = new TaskStore(database, clock);
+            var actor = new TaskActor("agent", "clm_old");
+            store.Update("T-1", actor, new("in_progress"), Token).LeaseUntil.Should().Be(new MemoryTimestamp(until));
+            clock.Advance(TimeSpan.FromHours(7));
+            store
+                .Update("T-1", actor, new(), Token)
+                .LeaseUntil.Should()
+                .Be(new MemoryTimestamp(clock.GetUtcNow().AddHours(2)));
+        }
+        finally
+        {
+            TestDirectory.Delete(directory);
+        }
+    }
+
+    private static MemoryTimestamp In(State state, TimeSpan after) => new(state.Clock.GetUtcNow().Add(after));
+
+    private static object? LeaseTicks(State state, string id)
+    {
+        using var connection = state.Database.OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT lease_ticks FROM tasks WHERE id=$id";
+        command.Parameters.AddWithValue("$id", id);
+        return command.ExecuteScalar();
     }
 
     [Theory]
@@ -682,10 +806,25 @@ public sealed class TaskExecutionTests
     public async Task TaskGetReturnsTheAgentSessionsThatWorkedOnTheTask()
     {
         using var state = new State();
-        state.Store.Import([Definition("T-1"), Definition("T-2")], "fixture", cancellationToken: Token);
+        state.Store.Import(
+            [Definition("T-1"), Definition("T-2"), Definition("T-3")],
+            "fixture",
+            cancellationToken: Token
+        );
         var at = new DateTimeOffset(2026, 11, 8, 10, 0, 0, TimeSpan.Zero);
         state.Store.RecordSession("claude-code", "s-1", "T-1", HookTaskActions.Claim, at, Token);
         state.Store.RecordSession("claude-code", "s-1", "T-1", HookTaskActions.Complete, at.AddMinutes(12), Token);
+        state.Store.RecordSession("claude-code", "s-3", "T-3", HookTaskActions.Claim, at, Token);
+        using (var connection = state.Database.OpenConnection())
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = """
+                UPDATE agent_sessions SET cache_write_tokens=5,cache_write_1h_tokens=4,cost_usd=0.5,
+                    cost_estimates='[{"model":"claude-opus-5-9","priced_as":"claude-opus-5"}]'
+                WHERE session_id='s-3'
+                """;
+            (await command.ExecuteNonQueryAsync(Token)).Should().Be(1);
+        }
         await using var client = await StartAsync(state.Directory, "codex");
         async Task<JsonElement> GetAsync(string id)
         {
@@ -707,6 +846,11 @@ public sealed class TaskExecutionTests
         session.GetProperty("ended_at").GetString().Should().Be("2026-11-08T10:12:00Z");
         session.TryGetProperty("cost_usd", out _).Should().BeFalse("no usage is known yet");
         (await GetAsync("T-2")).TryGetProperty("sessions", out _).Should().BeFalse("no session worked on it");
+        var estimated = (await GetAsync("T-3")).GetProperty("sessions")[0];
+        estimated.GetProperty("cache_write_1h_tokens").GetInt64().Should().Be(4);
+        var estimate = estimated.GetProperty("cost_estimates").EnumerateArray().Should().ContainSingle().Subject;
+        estimate.GetProperty("model").GetString().Should().Be("claude-opus-5-9");
+        estimate.GetProperty("priced_as").GetString().Should().Be("claude-opus-5");
     }
 
     [Fact]

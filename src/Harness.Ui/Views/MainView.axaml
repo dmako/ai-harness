@@ -82,8 +82,9 @@
                      Classes.offline="{Binding Services.Live.IsOffline}"
                      Text="{Binding Services.Live.State, StringFormat='● {0}'}"
                      AutomationProperties.Name="{Binding Services.Live.State, StringFormat='Connection: {0}'}" />
-          <Button Name="ThemeButton" DockPanel.Dock="Right" Classes="ghost" Content="◐" Margin="8,0"
+          <Button Name="ThemeButton" DockPanel.Dock="Right" Classes="ghost" Margin="8,0" HorizontalContentAlignment="Center"
                   AutomationProperties.Name="Theme" ToolTip.Tip="Theme">
+            <c:Icon Kind="theme" Margin="0" />
             <Button.Flyout>
               <MenuFlyout>
                 <MenuItem Header="System" Command="{Binding SelectThemeCommand}" CommandParameter="system" />
@@ -173,7 +174,7 @@
                 <StackPanel Spacing="6">
                   <TextBlock Text="{Binding Location}" FontWeight="SemiBold" TextWrapping="Wrap" />
                   <ScrollViewer Classes="evidence-source" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-                    <SelectableTextBlock Classes="mono small" Text="{Binding Text}" />
+                    <c:CodeView Classes="mono small" Code="{Binding Code}" />
                   </ScrollViewer>
                 </StackPanel>
               </Border>
@@ -230,11 +231,47 @@
           <TextBlock Classes="muted small" TextWrapping="Wrap"
                      Text="The server's base address; an instance under a path keeps it (https://host/gitlab). GitHub: https://github.com or the Enterprise Server's address." />
         </StackPanel>
+        <StackPanel Name="ScmNewToken" Classes="field" IsVisible="{Binding Guided}">
+          <TextBlock Classes="label" Text="What agents may do" />
+          <RadioButton Name="ScmReadOnly" GroupName="scm-level" Content="Read only" IsChecked="{Binding ReadOnlyLevel}"
+                       AutomationProperties.Name="Read only: read merge requests, their changes and comments" />
+          <TextBlock Classes="muted small" TextWrapping="Wrap" Text="Read merge requests, their changes and comments." />
+          <RadioButton Name="ScmReadWrite" GroupName="scm-level" Content="Read and write" IsChecked="{Binding ReadWriteLevel}"
+                       AutomationProperties.Name="Read and write: also comment, edit, approve and create merge requests" />
+          <TextBlock Classes="muted small" TextWrapping="Wrap" Text="Also comment, edit, approve and create merge requests." />
+          <WrapPanel ItemSpacing="8" LineSpacing="4">
+            <Button Name="ScmCreateToken" Classes="ghost" Content="Create token" AutomationProperties.Name="Create token"
+                    c:Links.Open="{Binding CreateLink}" IsEnabled="{Binding CanCreate}" />
+            <HyperlinkButton Name="ScmTokenPage" Content="Open the token page" AutomationProperties.Name="Open the token page"
+                             VerticalAlignment="Center" NavigateUri="{Binding TokenPage}" IsVisible="{Binding CanCreate}" />
+          </WrapPanel>
+          <TextBlock Classes="muted small" Text="{Binding LinkProblem}" TextWrapping="Wrap"
+                     IsVisible="{Binding LinkProblem, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <TextBlock Name="ScmScopes" Classes="small" Text="{Binding Scopes}" TextWrapping="Wrap"
+                     IsVisible="{Binding Scopes, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <TextBlock Name="ScmScopesNote" Classes="muted small" Text="{Binding ScopesNote}" TextWrapping="Wrap"
+                     IsVisible="{Binding ScopesNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </StackPanel>
         <StackPanel Classes="field">
           <TextBlock Classes="label" Text="Token" />
           <TextBox Name="ScmToken" Text="{Binding Token}" PasswordChar="•" PlaceholderText="{Binding TokenPlaceholder}"
                    AutomationProperties.Name="Token" />
           <TextBlock Classes="muted small" Text="{Binding TokenHint}" TextWrapping="Wrap" />
+        </StackPanel>
+        <StackPanel Spacing="4">
+          <Button Name="ScmTest" Classes="ghost" Content="Test connection" AutomationProperties.Name="Test connection"
+                  Command="{Binding TestCommand}" HorizontalAlignment="Left" />
+          <TextBlock Classes="small" Text="{Binding TestLine}" TextWrapping="Wrap"
+                     IsVisible="{Binding TestLine, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <DockPanel IsVisible="{Binding TestExpiry, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+            <c:Icon DockPanel.Dock="Left" Classes="lv warn" Kind="st-warn" IsVisible="{Binding TestExpiryWarns}" />
+            <TextBlock Classes="small" Text="{Binding TestExpiry}" TextWrapping="Wrap" />
+          </DockPanel>
+          <StackPanel Spacing="4" IsVisible="{Binding LacksRights}">
+            <TextBlock Classes="small" Text="{Binding LacksRightsLine}" TextWrapping="Wrap" />
+            <Button Name="ScmCreateAgain" Classes="ghost" Content="Create token" AutomationProperties.Name="Create another token"
+                    c:Links.Open="{Binding CreateLink}" IsEnabled="{Binding CanCreate}" HorizontalAlignment="Left" />
+          </StackPanel>
         </StackPanel>
         <StackPanel Classes="field">
           <TextBlock Classes="label" Text="Aliases" />
@@ -262,12 +299,31 @@
           <TextBlock Classes="muted small" TextWrapping="Wrap"
                      Text="Other host names or base URLs this server's repositories are cloned from. They only match remotes; API calls use the URL above." />
         </StackPanel>
-        <WrapPanel ItemSpacing="8">
-          <Button Name="ScmTest" Classes="ghost" Content="Test connection" AutomationProperties.Name="Test connection"
-                  Command="{Binding TestCommand}" />
-          <TextBlock Classes="small" Text="{Binding TestLine}" TextWrapping="Wrap" VerticalAlignment="Center"
-                     IsVisible="{Binding TestLine, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-        </WrapPanel>
+      </StackPanel>
+    </DataTemplate>
+    <DataTemplate DataType="vm:ScmRenewDialog">
+      <StackPanel Spacing="10">
+        <TextBlock Text="GitLab replaces the token with a new one that has the same rights, and harness stores it."
+                   TextWrapping="Wrap" />
+        <StackPanel Classes="field">
+          <TextBlock Classes="label" Text="The new token expires on" />
+          <CalendarDatePicker Name="ScmRenewDate" SelectedDate="{Binding Expires}"
+                              SelectedDateFormat="Custom" CustomDateFormatString="yyyy-MM-dd" PlaceholderText="YYYY-MM-DD"
+                              HorizontalAlignment="Left" MinWidth="180" AutomationProperties.Name="The new token expires on" />
+          <TextBlock Classes="muted small" TextWrapping="Wrap"
+                     Text="GitLab allows at most a year, unless the server has another limit; it says so when the date is too far away." />
+        </StackPanel>
+        <HyperlinkButton Name="ScmRenewPage" Content="Open the token page" AutomationProperties.Name="Open the token page"
+                         HorizontalAlignment="Left" NavigateUri="{Binding Page}"
+                         IsVisible="{Binding Page, Converter={x:Static ObjectConverters.IsNotNull}}" />
+      </StackPanel>
+    </DataTemplate>
+    <DataTemplate DataType="vm:ScmRenewalDialog">
+      <StackPanel Spacing="10">
+        <SelectableTextBlock Name="ScmRenewalMessage" Text="{Binding Message}" TextWrapping="Wrap" />
+        <HyperlinkButton Name="ScmRenewalPage" Content="Open the token page" AutomationProperties.Name="Open the token page"
+                         HorizontalAlignment="Left" NavigateUri="{Binding Page}"
+                         IsVisible="{Binding Page, Converter={x:Static ObjectConverters.IsNotNull}}" />
       </StackPanel>
     </DataTemplate>
     <DataTemplate DataType="vm:KnowledgeViewModel">
@@ -368,6 +424,15 @@
     </DataTemplate>
     <DataTemplate DataType="vm:TaskDialog">
       <views:TaskDialogView />
+    </DataTemplate>
+    <DataTemplate DataType="vm:DeferTaskDialog">
+      <StackPanel Classes="field">
+        <TextBlock Classes="label" Text="Why it is set aside" />
+        <TextBox Name="ReasonField" Text="{Binding Reason}" TextWrapping="Wrap"
+                 AutomationProperties.Name="Why it is set aside" />
+        <TextBlock Classes="hint" Text="Agents are not given a deferred task. Bring it back from its dialog."
+                   TextWrapping="Wrap" />
+      </StackPanel>
     </DataTemplate>
     <DataTemplate DataType="vm:TaskFormDialog">
       <views:TaskFormView />
@@ -510,7 +575,7 @@
         <TextBlock Text="{Binding Head}" TextWrapping="Wrap" />
         <Border Classes="inset">
           <ScrollViewer MaxHeight="360" HorizontalScrollBarVisibility="Auto">
-            <SelectableTextBlock Name="FixDiff" Classes="mono" Text="{Binding Diff}" />
+            <c:CodeView Name="FixDiff" Classes="mono" Code="{Binding Code}" />
           </ScrollViewer>
         </Border>
         <TextBlock Classes="hint" Text="{x:Static vm:FixPreviewDialog.Note}" />

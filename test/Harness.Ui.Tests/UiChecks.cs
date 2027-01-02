@@ -67,15 +67,18 @@ internal static class UiChecks
         problems.Should().BeEmpty("the view must pass the UI checks:\n" + string.Join("\n", problems));
     }
 
-    /// <summary>Every problem the window shows now (laid out and drawn first).</summary>
-    public static List<string> Check(Window window)
+    /// <summary>
+    /// Every problem the window shows now (laid out and drawn first); <paramref name="popups"/> checks what open
+    /// popups drawn inside the window show too.
+    /// </summary>
+    public static List<string> Check(Window window, bool popups = false)
     {
         Dispatcher.UIThread.RunJobs();
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
         Dispatcher.UIThread.RunJobs();
         var problems = new List<string>();
         var size = window.ClientSize;
-        foreach (var control in window.GetVisualDescendants().OfType<Control>().Where(Shown))
+        foreach (var control in window.GetVisualDescendants().OfType<Control>().Where(c => Shown(c, popups)))
         {
             if (control is not TextBlock && !Interactive(control))
             {
@@ -239,10 +242,10 @@ internal static class UiChecks
     /// On screen and the page's own: visible, with a size, not in a popup and not a scroll bar's part (the browser
     /// checks leave native scroll bars out too; Fluent's arrows are 16 px and shown only on hover).
     /// </summary>
-    private static bool Shown(Control control) =>
+    private static bool Shown(Control control, bool popups) =>
         control.IsEffectivelyVisible
         && control.Bounds is { Width: > 0, Height: > 0 }
-        && control.FindLogicalAncestorOfType<Popup>() is null
+        && (popups || control.FindLogicalAncestorOfType<Popup>() is null)
         && control.FindAncestorOfType<ScrollBar>() is null
         && control is not ScrollBar;
 

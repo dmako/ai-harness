@@ -163,7 +163,7 @@ public sealed partial class PackageInventoryReader
     /// The outermost folder above <paramref name="folder"/> whose pub workspace includes it, directly or through
     /// nested workspaces, or null.
     /// </summary>
-    private static string? PubWorkspaceRoot(Dictionary<string, (string Path, Pubspec Pubspec)> pubspecs, string folder)
+    private string? PubWorkspaceRoot(Dictionary<string, (string Path, Pubspec Pubspec)> pubspecs, string folder)
     {
         string? root = null;
         var member = folder;

@@ -7,6 +7,12 @@ public interface IScmProvider
 
     /// <summary>A client calling the connection's server with its token. Dispose it when done.</summary>
     IScmClient Connect(ScmConnection connection);
+
+    /// <summary>How the user creates a token of a level on this server; null when harness has no link for it.</summary>
+    ScmNewToken? NewToken(ScmEndpoint endpoint, ScmTokenLevel level) => null;
+
+    /// <summary>Replaces the connection's token by a new one; null when these servers have no call for that.</summary>
+    IScmTokenRenewer? Renewer(ScmConnection connection) => null;
 }
 
 /// <summary>
@@ -18,7 +24,10 @@ public interface IScmClient : IDisposable
 {
     ScmConnection Connection { get; }
 
-    /// <summary>Checks the server is the configured kind and accepts the token; never throws for a failed check.</summary>
+    /// <summary>
+    /// Checks the server is the configured kind and accepts the token, what the token's scopes allow and when it
+    /// expires; never throws for a failed check and never creates or changes anything on the server.
+    /// </summary>
     Task<ScmConnectionTest> TestConnectionAsync(CancellationToken cancellationToken);
 
     /// <summary>Projects the token's user can access, optionally filtered by name.</summary>

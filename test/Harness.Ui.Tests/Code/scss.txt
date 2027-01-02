@@ -1,0 +1,20 @@
+«w @use» «s "sass:math"»; «c // modules»
+«k $gap»: «n 4px» «w !default»;
+«c /* a block»
+«c    comment */»
+«w @mixin» box(«k $size»: «n 10px») {
+  «k width»: «k $size»; «c // the width»
+}
+.«w card» {
+  «w @include» box(«k $gap» * «n 2»);
+  &:«w hover» { «k color»: darken(«k $accent», «n 10%»); }
+  &«w -title»::«w before» { «k content»: «s "#{$gap}"»; }
+  .#{«k $name»}«w -item» { «k margin»: #{«k $gap»} «n 0»; }
+  «k font»: {
+    «k family»: serif;
+  }
+  %«w placeholder» { «w @extend» .other; }
+}
+«w @each» «k $key», «k $value» in «k $map» {
+  .«w is-»#{«k $key»} { «k width»: math.div(«k $value», «n 2») }
+}

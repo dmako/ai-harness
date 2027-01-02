@@ -5,12 +5,44 @@ namespace Harness.Infrastructure.Tasks;
 
 public sealed partial class TaskStore
 {
+    /// <summary>
+    /// Imports a backlog's tasks and blueprints in one transaction: when either is refused, or writing fails,
+    /// nothing changes. A dry run does the same work and keeps none of it.
+    /// </summary>
+    public (TaskImportResult Tasks, int Blueprints) ImportBacklog(
+        BacklogFile backlog,
+        string source,
+        bool dryRun = false,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(backlog);
+        var tasks = PrepareTasks(backlog.Tasks);
+        return Plan(
+            (c, t) =>
+            {
+                var imported = ImportTasks(c, t, tasks, source, cancellationToken);
+                // checked only now: a backlog that is wrong in both reports what is wrong with its tasks
+                var blueprints = PrepareBlueprints(backlog.Blueprints);
+                return (imported, ImportBlueprints(c, t, blueprints, source, cancellationToken));
+            },
+            dryRun,
+            cancellationToken
+        );
+    }
+
     public TaskImportResult Import(
         IReadOnlyList<TaskDefinition> definitions,
         string source,
         bool dryRun = false,
         CancellationToken cancellationToken = default
     )
+    {
+        var defs = PrepareTasks(definitions);
+        return Plan((c, t) => ImportTasks(c, t, defs, source, cancellationToken), dryRun, cancellationToken);
+    }
+
+    private static TaskDefinition[] PrepareTasks(IReadOnlyList<TaskDefinition> definitions)
     {
         ArgumentNullException.ThrowIfNull(definitions);
         var defs = definitions.Select(d => d.Normalize()).ToArray();
@@ -23,71 +55,74 @@ public sealed partial class TaskStore
                 throw new ArgumentException($"task {d.Id} is defined twice");
             }
         }
-        return Plan(
-            (c, t) =>
+        return defs;
+    }
+
+    private TaskImportResult ImportTasks(
+        SqliteConnection c,
+        SqliteTransaction t,
+        TaskDefinition[] defs,
+        string source,
+        CancellationToken cancellationToken
+    )
+    {
+        var seen = defs.Select(d => d.Id).ToHashSet(StringComparer.Ordinal);
+        var (existing, edges) = LoadGraph(c, t);
+        // a dependency on another project's task is no edge here
+        foreach (var d in defs)
+        {
+            edges[d.Id] = TaskWorkflow.Local(d.DependsOn);
+        }
+
+        foreach (var d in defs)
+        {
+            if (
+                TaskWorkflow.Local(d.DependsOn).FirstOrDefault(dep => !seen.Contains(dep) && !existing.Contains(dep)) is
+                { } missing
+            )
             {
-                var (existing, edges) = LoadGraph(c, t);
-                // a dependency on another project's task is no edge here
-                foreach (var d in defs)
-                {
-                    edges[d.Id] = TaskWorkflow.Local(d.DependsOn);
-                }
+                throw new ArgumentException($"{d.Id} depends on unknown task {missing}");
+            }
+        }
 
-                foreach (var d in defs)
-                {
-                    if (
-                        TaskWorkflow
-                            .Local(d.DependsOn)
-                            .FirstOrDefault(dep => !seen.Contains(dep) && !existing.Contains(dep)) is
-                        { } missing
-                    )
-                    {
-                        throw new ArgumentException($"{d.Id} depends on unknown task {missing}");
-                    }
-                }
+        if (FindCycle(edges) is { } cycle)
+        {
+            throw new ArgumentException("dependency cycle: " + string.Join(" -> ", cycle));
+        }
 
-                if (FindCycle(edges) is { } cycle)
-                {
-                    throw new ArgumentException("dependency cycle: " + string.Join(" -> ", cycle));
-                }
+        var stamp = Stamp();
+        List<string> added = [],
+            updated = [],
+            unchanged = [];
+        for (var i = 0; i < defs.Length; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var d = defs[i];
+            if (!existing.Contains(d.Id))
+            {
+                Insert(c, t, d, i, source, stamp, "imported", "import", source);
+                added.Add(d.Id);
+            }
+            else if (UpdateDefinition(c, t, d, i, source, stamp, "import", "definition updated from " + source))
+            {
+                updated.Add(d.Id);
+            }
+            else
+            {
+                unchanged.Add(d.Id);
+            }
+        }
+        foreach (var d in defs)
+        {
+            ReplaceDependencies(c, t, d);
+        }
 
-                var stamp = Stamp();
-                List<string> added = [],
-                    updated = [],
-                    unchanged = [];
-                for (var i = 0; i < defs.Length; i++)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    var d = defs[i];
-                    if (!existing.Contains(d.Id))
-                    {
-                        Insert(c, t, d, i, source, stamp, "imported", "import", source);
-                        added.Add(d.Id);
-                    }
-                    else if (UpdateDefinition(c, t, d, i, source, stamp, "import", "definition updated from " + source))
-                    {
-                        updated.Add(d.Id);
-                    }
-                    else
-                    {
-                        unchanged.Add(d.Id);
-                    }
-                }
-                foreach (var d in defs)
-                {
-                    ReplaceDependencies(c, t, d);
-                }
-
-                return new TaskImportResult(
-                    added,
-                    updated,
-                    unchanged,
-                    existing.Where(id => !seen.Contains(id)).Order(StringComparer.Ordinal).ToArray(),
-                    RecomputeReadiness(c, t)
-                );
-            },
-            dryRun,
-            cancellationToken
+        return new TaskImportResult(
+            added,
+            updated,
+            unchanged,
+            existing.Where(id => !seen.Contains(id)).Order(StringComparer.Ordinal).ToArray(),
+            RecomputeReadiness(c, t)
         );
     }
 

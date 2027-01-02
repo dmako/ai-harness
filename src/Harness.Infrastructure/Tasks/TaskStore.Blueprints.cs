@@ -15,6 +15,12 @@ public sealed partial class TaskStore
         CancellationToken cancellationToken = default
     )
     {
+        var defs = PrepareBlueprints(definitions);
+        return Plan((c, t) => ImportBlueprints(c, t, defs, source, cancellationToken), dryRun, cancellationToken);
+    }
+
+    private static BlueprintDefinition[] PrepareBlueprints(IReadOnlyList<BlueprintDefinition> definitions)
+    {
         ArgumentNullException.ThrowIfNull(definitions);
         var defs = definitions
             .Select(d =>
@@ -45,78 +51,82 @@ public sealed partial class TaskStore
                 throw new ArgumentException($"blueprint {defs[i].Id} is defined twice");
             }
         }
-        var changed = 0;
-        return Plan(
-            (c, t) =>
-            {
-                var stamp = Stamp();
-                for (var i = 0; i < defs.Length; i++)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    var d = defs[i];
-                    var same = false;
-                    var ordinal = -1;
-                    using (
-                        var command = Command(
-                            c,
-                            t,
-                            "SELECT title,goal,exit,notes,ordinal,color FROM blueprints WHERE id=$id",
-                            ("$id", d.Id)
-                        )
-                    )
-                    using (var reader = command.ExecuteReader())
-                    {
-                        if (reader.Read())
-                        {
-                            // a backlog without a colour keeps the blueprint's own
-                            same =
-                                reader.GetString(0) == d.Title
-                                && reader.GetString(1) == d.Goal
-                                && reader.GetString(2) == Json(d.Exit)
-                                && reader.GetString(3) == d.Notes
-                                && (d.Color.Length is 0 || reader.GetString(5) == d.Color);
-                            ordinal = reader.GetInt32(4);
-                        }
-                    }
-                    if (same)
-                    {
-                        if (ordinal != i)
-                        {
-                            Execute(
-                                c,
-                                t,
-                                "UPDATE blueprints SET ordinal=$ordinal WHERE id=$id",
-                                ("$ordinal", i),
-                                ("$id", d.Id)
-                            );
-                        }
+        return defs;
+    }
 
-                        continue;
-                    }
-                    changed++;
+    private int ImportBlueprints(
+        SqliteConnection c,
+        SqliteTransaction t,
+        BlueprintDefinition[] defs,
+        string source,
+        CancellationToken cancellationToken
+    )
+    {
+        var stamp = Stamp();
+        var changed = 0;
+        for (var i = 0; i < defs.Length; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var d = defs[i];
+            var same = false;
+            var ordinal = -1;
+            using (
+                var command = Command(
+                    c,
+                    t,
+                    "SELECT title,goal,exit,notes,ordinal,color FROM blueprints WHERE id=$id",
+                    ("$id", d.Id)
+                )
+            )
+            using (var reader = command.ExecuteReader())
+            {
+                if (reader.Read())
+                {
+                    // a backlog without a colour keeps the blueprint's own
+                    same =
+                        reader.GetString(0) == d.Title
+                        && reader.GetString(1) == d.Goal
+                        && reader.GetString(2) == Json(d.Exit)
+                        && reader.GetString(3) == d.Notes
+                        && (d.Color.Length is 0 || reader.GetString(5) == d.Color);
+                    ordinal = reader.GetInt32(4);
+                }
+            }
+            if (same)
+            {
+                if (ordinal != i)
+                {
                     Execute(
                         c,
                         t,
-                        """
-                        INSERT INTO blueprints(id,title,goal,exit,notes,source,ordinal,color,updated_at) VALUES($id,$title,$goal,$exit,$notes,$source,$ordinal,$color,$stamp)
-                        ON CONFLICT(id) DO UPDATE SET title=excluded.title,goal=excluded.goal,exit=excluded.exit,notes=excluded.notes,source=excluded.source,ordinal=excluded.ordinal,color=excluded.color,updated_at=excluded.updated_at
-                        """,
-                        ("$id", d.Id),
-                        ("$title", d.Title),
-                        ("$goal", d.Goal),
-                        ("$exit", Json(d.Exit)),
-                        ("$notes", d.Notes),
-                        ("$source", source),
+                        "UPDATE blueprints SET ordinal=$ordinal WHERE id=$id",
                         ("$ordinal", i),
-                        ("$color", ColorFor(c, t, d.Id, d.Color)),
-                        ("$stamp", stamp)
+                        ("$id", d.Id)
                     );
                 }
-                return changed;
-            },
-            dryRun,
-            cancellationToken
-        );
+
+                continue;
+            }
+            changed++;
+            Execute(
+                c,
+                t,
+                """
+                INSERT INTO blueprints(id,title,goal,exit,notes,source,ordinal,color,updated_at) VALUES($id,$title,$goal,$exit,$notes,$source,$ordinal,$color,$stamp)
+                ON CONFLICT(id) DO UPDATE SET title=excluded.title,goal=excluded.goal,exit=excluded.exit,notes=excluded.notes,source=excluded.source,ordinal=excluded.ordinal,color=excluded.color,updated_at=excluded.updated_at
+                """,
+                ("$id", d.Id),
+                ("$title", d.Title),
+                ("$goal", d.Goal),
+                ("$exit", Json(d.Exit)),
+                ("$notes", d.Notes),
+                ("$source", source),
+                ("$ordinal", i),
+                ("$color", ColorFor(c, t, d.Id, d.Color)),
+                ("$stamp", stamp)
+            );
+        }
+        return changed;
     }
 
     // Unlike task reads, blueprint progress does not refresh leases or readiness.

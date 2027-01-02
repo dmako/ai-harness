@@ -71,6 +71,7 @@ internal sealed partial class ScmCommandRunner(
                             .Select(outcome =>
                             {
                                 var wire = ScmProviders.Wire(outcome.Test, at);
+                                wire["expiry"] = ScmProviders.Wire(outcome.Entry.Expiry, at);
                                 wire["name"] = outcome.Entry.Name;
                                 wire["type"] = ScmKinds.Name(outcome.Entry.Endpoint.Kind);
                                 wire["url"] = outcome.Entry.Endpoint.BaseUrl.AbsoluteUri.TrimEnd('/');
@@ -85,20 +86,25 @@ internal sealed partial class ScmCommandRunner(
         }
         else
         {
-            foreach (var check in outcomes.Select(ScmDoctor.Check))
-            {
-                await output.WriteLineAsync(
-                    $"[{check.Level, -4}] {check.Name, -12} {check.Detail}",
-                    CancellationToken.None
-                );
-                if (check.Fix is not null)
-                {
-                    await output.WriteLineAsync($"                    fix: {check.Fix}", CancellationToken.None);
-                }
-            }
+            await WriteChecksAsync(outcomes).ConfigureAwait(false);
         }
 
         return outcomes.All(outcome => outcome.Test.Ok) ? 0 : 1;
+    }
+
+    private async Task WriteChecksAsync(IReadOnlyList<ScmTestOutcome> outcomes)
+    {
+        foreach (var check in outcomes.Select(ScmDoctor.Check))
+        {
+            await output.WriteLineAsync(
+                $"[{check.Level, -4}] {check.Name, -12} {check.Detail}",
+                CancellationToken.None
+            );
+            if (check.Fix is not null)
+            {
+                await output.WriteLineAsync($"                    fix: {check.Fix}", CancellationToken.None);
+            }
+        }
     }
 
     private async Task<int> GuardAsync(string verb, Func<Task<int>> run)
@@ -143,7 +149,7 @@ internal sealed partial class ScmCommandRunner(
         foreach (var entry in entries)
         {
             await output.WriteLineAsync(
-                $"{entry.Name, -16} {ScmKinds.Name(entry.Endpoint.Kind), -8} {entry.Endpoint.BaseUrl.AbsoluteUri.TrimEnd('/')}  {TokenText(entry)}",
+                $"{entry.Name, -16} {ScmKinds.Name(entry.Endpoint.Kind), -8} {entry.Endpoint.BaseUrl.AbsoluteUri.TrimEnd('/')}  {TokenText(entry)}{ExpiryText(entry)}",
                 CancellationToken.None
             );
             if (entry.Endpoint.Aliases.Count > 0)
@@ -160,16 +166,29 @@ internal sealed partial class ScmCommandRunner(
 
     private async Task<int> AddEntryAsync(ScmTokenSettings settings, CancellationToken token)
     {
-        var (secret, variable) = await TokenAsync(settings, required: true).ConfigureAwait(false);
+        var (secret, variable) = await TokenAsync(settings).ConfigureAwait(false);
+        if (secret is null && variable is null)
+        {
+            var endpoint = new ScmEndpoint(
+                settings.Name,
+                ScmEntryRules.Kind(settings.Type),
+                ScmEntryRules.BaseUrl(settings.Url)
+            );
+            throw new ScmConfigurationException(
+                "A token is required: pipe it with --token-stdin, or name an environment variable with --token-env."
+                    + NewTokenText(endpoint, settings.Access)
+            );
+        }
+
         var entry = await Store
             .AddAsync(new ScmEntryInput(settings.Name, settings.Type, settings.Url, secret, variable), token)
             .ConfigureAwait(false);
-        return await DoneAsync(settings, "Added", entry).ConfigureAwait(false);
+        return await DoneAsync(settings, "Added", entry, test: true, token).ConfigureAwait(false);
     }
 
     private async Task<int> SetEntryAsync(ScmSetSettings settings, CancellationToken token)
     {
-        var (secret, variable) = await TokenAsync(settings, required: false).ConfigureAwait(false);
+        var (secret, variable) = await TokenAsync(settings).ConfigureAwait(false);
         var change = new ScmEntryChange(
             Empty(settings.Type),
             Empty(settings.Url),
@@ -181,11 +200,52 @@ internal sealed partial class ScmCommandRunner(
         {
             throw new ScmConfigurationException(
                 "Nothing to change: give --type, --url, --token-stdin, --token, --token-env or --rename."
+                    + (Store.Find(settings.Name) is { } stored ? NewTokenText(stored.Endpoint, settings.Access) : "")
             );
         }
 
         var entry = await Store.UpdateAsync(settings.Name, change, token).ConfigureAwait(false);
-        return await DoneAsync(settings, "Updated", entry).ConfigureAwait(false);
+        // a rename alone changes nothing the test looks at
+        var tested = change with { Rename = null } != new ScmEntryChange();
+        var code = await DoneAsync(settings, "Updated", entry, tested, token).ConfigureAwait(false);
+        // another server or type usually needs another token; standard error keeps --json output as it is
+        if (
+            secret is null
+            && variable is null
+            && (tested || settings.Access is not null)
+            && NewTokenText(entry.Endpoint, settings.Access) is { Length: > 0 } text
+        )
+        {
+            await error.Writer.WriteLineAsync(
+                "harness scm set: the token was not changed." + text,
+                CancellationToken.None
+            );
+        }
+
+        return code;
+    }
+
+    /// <summary>
+    /// The lines that say how to create a token for the chosen level (read and write unless given): the link, the scopes
+    /// and the plain token page. Empty for a type without such a link.
+    /// </summary>
+    private static string NewTokenText(ScmEndpoint endpoint, ScmTokenLevel? access)
+    {
+        var level = access ?? ScmTokenLevel.ReadWrite;
+        if (ScmProviders.NewToken(endpoint, level) is not { } created)
+        {
+            return "";
+        }
+
+        var other = access is null ? "; --access read-only for less" : "";
+        return string.Join(
+            Environment.NewLine,
+            "",
+            $"Create a token ({ScmTokenLevels.Display(level)}{other}): {created.Link.AbsoluteUri}",
+            $"Scopes to select, if the page does not fill them in: {string.Join(", ", created.Scopes)}",
+            $"Token page: {created.Page.AbsoluteUri}",
+            created.Note
+        );
     }
 
     private async Task<int> RemoveEntryAsync(ScmNameSettings settings, CancellationToken token)
@@ -210,11 +270,25 @@ internal sealed partial class ScmCommandRunner(
         return 0;
     }
 
-    private async Task<int> DoneAsync(ScmSettings settings, string verb, ScmEntry entry)
+    /// <summary>
+    /// Says what was saved and tests it, which stores the token's expiry date. The save stands whatever the test finds.
+    /// </summary>
+    private async Task<int> DoneAsync(
+        ScmSettings settings,
+        string verb,
+        ScmEntry entry,
+        bool test,
+        CancellationToken token
+    )
     {
+        var outcomes = test
+            ? await ScmDoctor.TestAllAsync(Store, [entry], http.Handler, token).ConfigureAwait(false)
+            : [];
         if (settings.Json)
         {
-            await output.WriteLineAsync(HarnessJson.Serialize(Wire(entry), Indented), CancellationToken.None);
+            var wire = Wire(outcomes is [{ Entry: var tested }] ? tested : entry);
+            wire["test"] = outcomes is [{ Test: var result }] ? ScmProviders.Wire(result, DateTimeOffset.UtcNow) : null;
+            await output.WriteLineAsync(HarnessJson.Serialize(wire, Indented), CancellationToken.None);
             return 0;
         }
 
@@ -223,11 +297,12 @@ internal sealed partial class ScmCommandRunner(
             CancellationToken.None
         );
         await output.WriteLineAsync("Stored in " + Store.FilePath, CancellationToken.None);
+        await WriteChecksAsync(outcomes).ConfigureAwait(false);
         return 0;
     }
 
-    /// <summary>The token or variable the options give: at most one of --token, --token-stdin and --token-env.</summary>
-    private async Task<(string? Token, string? Variable)> TokenAsync(ScmTokenSettings settings, bool required)
+    /// <summary>The token or variable the options give: one of --token, --token-stdin and --token-env, or neither.</summary>
+    private async Task<(string? Token, string? Variable)> TokenAsync(ScmTokenSettings settings)
     {
         var given =
             (settings.Token.Length > 0 ? 1 : 0)
@@ -240,11 +315,7 @@ internal sealed partial class ScmCommandRunner(
 
         if (given is 0)
         {
-            return required
-                ? throw new ScmConfigurationException(
-                    "A token is required: pipe it with --token-stdin, or name an environment variable with --token-env."
-                )
-                : (null, null);
+            return (null, null);
         }
 
         if (settings.TokenEnv.Length > 0)
@@ -278,6 +349,10 @@ internal sealed partial class ScmCommandRunner(
             _ => "token " + entry.MaskedToken + (entry.PlainText ? " (unencrypted)" : ""),
         };
 
+    /// <summary>The stored expiry behind the token; empty without a token.</summary>
+    private static string ExpiryText(ScmEntry entry) =>
+        entry.TokenAvailable ? ", " + ScmTokenExpiry.Describe(entry.Expiry, DateTimeOffset.UtcNow) : "";
+
     internal static JsonObjectMap Wire(ScmEntry entry) =>
         new()
         {
@@ -291,5 +366,6 @@ internal sealed partial class ScmCommandRunner(
             ["token_available"] = entry.TokenAvailable,
             ["token_encrypted"] = entry.TokenSource is ScmTokenSource.Stored ? !entry.PlainText : null,
             ["token_error"] = entry.TokenError,
+            ["expiry"] = ScmProviders.Wire(entry.Expiry, DateTimeOffset.UtcNow),
         };
 }

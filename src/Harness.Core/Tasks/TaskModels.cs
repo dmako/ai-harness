@@ -137,10 +137,16 @@ public sealed record AgentSession(
     public long OutputTokens { get; init; }
     public long CacheReadTokens { get; init; }
     public long CacheWriteTokens { get; init; }
+
+    /// <summary>The part of the cache writes known to be written for one hour (its own, higher price).</summary>
+    public long CacheWriteHourTokens { get; init; }
     public long ReasoningTokens { get; init; }
 
     /// <summary>The API-equivalent price of the tokens; null when a model they were used with has no price.</summary>
     public double? CostUsd { get; init; }
+
+    /// <summary>The models without a price of their own in <see cref="CostUsd"/>, which makes it an estimate.</summary>
+    public IReadOnlyList<PriceEstimate> CostEstimates { get; init; } = [];
 
     /// <summary>The time the session's turns took (not idle time between them), in milliseconds.</summary>
     public long ActiveMs { get; init; }

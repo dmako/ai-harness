@@ -255,11 +255,20 @@
                       <SelectableTextBlock Classes="mono small" Text="{Binding Entry.Address}" TextWrapping="Wrap" />
                       <TextBlock Classes="muted small" Text="{Binding Aliases}" IsVisible="{Binding HasAliases}" TextWrapping="Wrap" />
                       <TextBlock Classes="muted small" Text="{Binding TokenLine}" TextWrapping="Wrap" />
-                      <StackPanel Orientation="Horizontal" Spacing="6">
-                        <c:Icon Classes="lv" Kind="st-ok" IsVisible="{Binding TestOk}" />
-                        <c:Icon Classes="lv problem" Kind="st-fail" IsVisible="{Binding TestFailed}" />
+                      <WrapPanel ItemSpacing="8">
+                        <DockPanel VerticalAlignment="Center" IsVisible="{Binding ExpiryLine, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                          <c:Icon DockPanel.Dock="Left" Classes="lv warn" Kind="st-warn" IsVisible="{Binding ExpiryWarns}" />
+                          <TextBlock Classes="small" Text="{Binding ExpiryLine}" TextWrapping="Wrap" />
+                        </DockPanel>
+                        <Button Classes="ghost small" Content="Renew" AutomationProperties.Name="{Binding Entry.Name, StringFormat='Renew the token of SCM {0}'}"
+                                ToolTip.Tip="Replace the token with a new one before it expires" IsVisible="{Binding CanRenew}"
+                                Command="{Binding $parent[views:MachineView].((vm:MachinePage)DataContext).Scm.RenewCommand}" CommandParameter="{Binding}" />
+                      </WrapPanel>
+                      <DockPanel>
+                        <c:Icon DockPanel.Dock="Left" Classes="lv" Kind="st-ok" IsVisible="{Binding TestOk}" />
+                        <c:Icon DockPanel.Dock="Left" Classes="lv problem" Kind="st-fail" IsVisible="{Binding TestFailed}" />
                         <TextBlock Classes="small" Text="{Binding TestLine}" TextWrapping="Wrap" />
-                      </StackPanel>
+                      </DockPanel>
                       <TextBlock Classes="muted small" Text="{Binding TestHint}" IsVisible="{Binding HasTestHint}" TextWrapping="Wrap" />
                     </StackPanel>
                   </DockPanel>

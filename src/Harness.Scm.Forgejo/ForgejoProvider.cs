@@ -6,6 +6,14 @@ namespace Harness.Scm.Forgejo;
 /// <param name="handler">The HTTP handler; the process-wide shared one when null (tests pass a fake).</param>
 public sealed class ForgejoProvider(HttpMessageHandler? handler = null, ScmLimits? limits = null) : IScmProvider
 {
+    internal const string ReadUser = "read:user";
+    internal const string ReadRepository = "read:repository";
+    internal const string ReadIssue = "read:issue";
+    internal const string WriteRepository = "write:repository";
+    internal const string WriteIssue = "write:issue";
+
+    private const string TokenPage = "user/settings/applications";
+
     public ScmKind Kind => ScmKind.Forgejo;
 
     public IScmClient Connect(ScmConnection connection)
@@ -14,6 +22,29 @@ public sealed class ForgejoProvider(HttpMessageHandler? handler = null, ScmLimit
         return connection.Endpoint.Kind is ScmKind.Forgejo
             ? new ForgejoClient(connection, handler ?? ScmHttpClient.SharedHandler, limits ?? ScmLimits.Default)
             : throw new ArgumentException("The connection is not a Forgejo one.", nameof(connection));
+    }
+
+    /// <summary>
+    /// The filled in form exists from Forgejo 15 (undocumented; <c>NewAccessTokenGetForm</c> of 17.0.2). The version is
+    /// not asked for, as a server may refuse it without a token: older servers and Gitea need <c>Page</c> instead.
+    /// </summary>
+    public ScmNewToken NewToken(ScmEndpoint endpoint, ScmTokenLevel level)
+    {
+        string[] scopes =
+            level is ScmTokenLevel.ReadOnly
+                ? [ReadUser, ReadRepository, ReadIssue]
+                : [ReadUser, WriteRepository, WriteIssue];
+        return new ScmNewToken(
+            ScmNewToken.Address(
+                endpoint,
+                TokenPage + "/tokens/new",
+                [("name", ScmNewToken.TokenName), ("resource", "all"), .. scopes.Select(scope => ("scope", scope))]
+            ),
+            ScmNewToken.Address(endpoint, TokenPage),
+            scopes,
+            "Give it access to all repositories. Forgejo before 15 and Gitea have no form that harness can fill in: "
+                + "use the token page there. Each token needs a name of its own."
+        );
     }
 }
 
@@ -48,10 +79,25 @@ internal sealed class ForgejoClient(ScmConnection connection, HttpMessageHandler
                 );
             }
 
-            var user = (
-                await _http.GetAsync("api/v1/user", Json.FjUser, cancellationToken).ConfigureAwait(false)
-            ).Value;
-            return ScmConnectionTest.Success(version.Version, User(user));
+            FjUser? user = null;
+            try
+            {
+                user = (
+                    await _http.GetAsync("api/v1/user", Json.FjUser, cancellationToken).ConfigureAwait(false)
+                ).Value;
+            }
+            catch (ScmException exception) when (ScopeRefused(exception))
+            { /* The missing read:user is reported with the other scopes. */
+            }
+
+            var forgejo = IsForgejo(version.Version);
+            return ScmConnectionTest.Checked(
+                version.Version,
+                user is null ? null : User(user),
+                await AccessAsync(user is not null, forgejo, cancellationToken).ConfigureAwait(false),
+                // its tokens have no expiry date (checked up to 17.0.2); another server's may
+                forgejo ? ScmTokenExpiry.Never : null
+            );
         }
         catch (ScmException exception)
         {
@@ -67,6 +113,114 @@ internal sealed class ForgejoClient(ScmConnection connection, HttpMessageHandler
             );
         }
     }
+
+    /// <summary>
+    /// What the token's scopes allow. Forgejo does not tell a token's scopes, but refuses a call that lacks one by name.
+    /// Reading asks for one item of two lists. Writing posts an empty object to the pull requests and issues of the
+    /// repository "-/-", which cannot exist ("-" is no valid user name and a reserved repository name): Forgejo checks the scope
+    /// before it looks the repository up, so the answer is 403 without the scope and 404 with it, and nothing can be
+    /// written either way.
+    /// </summary>
+    /// <param name="forgejo">
+    /// Whether the server is known to check in that order; if not, its 404 says nothing about the scope.
+    /// </param>
+    private async Task<ScmTokenAccess> AccessAsync(bool user, bool forgejo, CancellationToken cancellationToken)
+    {
+        const string Nowhere = "api/v1/repos/-/-/";
+        Task<ScmVerdict> ReadsAsync(string path) =>
+            ProbeAsync(
+                async () =>
+                {
+                    await _http.GetTextAsync(path, cancellationToken).ConfigureAwait(false);
+                    return ScmVerdict.Yes;
+                },
+                ScmVerdict.NotVerified
+            );
+        Task<ScmVerdict> WritesAsync(string path) =>
+            ProbeAsync(
+                async () =>
+                {
+                    await _http
+                        .SendAsync(
+                            HttpMethod.Post,
+                            Nowhere + path,
+                            new FjPullEdit(null, null), // an empty object
+                            Json.FjPullEdit,
+                            Json.FjPullEdit,
+                            cancellationToken
+                        )
+                        .ConfigureAwait(false);
+                    return ScmVerdict.NotVerified;
+                },
+                forgejo ? ScmVerdict.Yes : ScmVerdict.NotVerified
+            );
+
+        (string Scope, ScmVerdict Verdict)[] reads =
+        [
+            (ForgejoProvider.ReadUser, user ? ScmVerdict.Yes : ScmVerdict.No),
+            (ForgejoProvider.ReadRepository, await ReadsAsync("api/v1/repos/search?limit=1").ConfigureAwait(false)),
+            (ForgejoProvider.ReadIssue, await ReadsAsync("api/v1/repos/issues/search?limit=1").ConfigureAwait(false)),
+        ];
+        (string Scope, ScmVerdict Verdict)[] writes =
+        [
+            (ForgejoProvider.WriteRepository, await WritesAsync("pulls").ConfigureAwait(false)),
+            (ForgejoProvider.WriteIssue, await WritesAsync("issues").ConfigureAwait(false)),
+        ];
+        return new ScmTokenAccess(
+            Overall(reads),
+            Overall(writes),
+            Missing(reads),
+            Missing(writes),
+            "the server's answers do not tell whether the token has the scopes"
+        )
+        {
+            WritesPartly = writes.Any(write => write.Verdict is ScmVerdict.Yes),
+        };
+    }
+
+    /// <summary>A probe's verdict: No when the scope was refused, <paramref name="notFound" /> for a 404.</summary>
+    private static async Task<ScmVerdict> ProbeAsync(Func<Task<ScmVerdict>> call, ScmVerdict notFound)
+    {
+        try
+        {
+            return await call().ConfigureAwait(false);
+        }
+        catch (ScmException exception) when (ScopeRefused(exception))
+        {
+            return ScmVerdict.No;
+        }
+        catch (ScmException exception)
+        {
+            return exception.Kind is ScmErrorKind.NotFound ? notFound : ScmVerdict.NotVerified;
+        }
+    }
+
+    private static ScmVerdict Overall((string Scope, ScmVerdict Verdict)[] scopes)
+    {
+        if (scopes.Any(scope => scope.Verdict is ScmVerdict.No))
+        {
+            return ScmVerdict.No;
+        }
+
+        return scopes.All(scope => scope.Verdict is ScmVerdict.Yes) ? ScmVerdict.Yes : ScmVerdict.NotVerified;
+    }
+
+    private static List<string> Missing((string Scope, ScmVerdict Verdict)[] scopes) =>
+        [.. scopes.Where(scope => scope.Verdict is ScmVerdict.No).Select(scope => scope.Scope)];
+
+    /// <summary>403 "token does not have at least one of required scope(s): …", not another refusal.</summary>
+    private static bool ScopeRefused(ScmException exception) =>
+        exception.Kind is ScmErrorKind.Forbidden
+        && exception.Message.Contains("required scope(s)", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A Forgejo from 7 on, whose routes were checked (up to 17.0.2): its version ends in the Gitea API it is
+    /// compatible with, "17.0.2+gitea-1.22.0"; Gitea's own is "1.24.0".
+    /// </summary>
+    private static bool IsForgejo(string version) =>
+        version.Contains("+gitea-", StringComparison.Ordinal)
+        && int.TryParse(version.Split('.', 2)[0], NumberStyles.None, CultureInfo.InvariantCulture, out var major)
+        && major >= 7;
 
     public async Task<IReadOnlyList<ScmProject>> ListProjectsAsync(
         string? search,

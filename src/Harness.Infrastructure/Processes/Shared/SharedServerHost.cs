@@ -16,6 +16,8 @@ namespace Harness.Infrastructure.Processes.Shared;
 /// to every server process the broker starts, so a question after a restart finds it loaded. Without a call for the
 /// idle time the broker stops; past the memory bound it restarts the server, closing the connections, whose providers
 /// connect and load again. Background calls wait while a question of any process is open (<see cref="QuestionGate"/>).
+/// A server the background measurer started is the measurer's until someone else asks it something; left alone by a
+/// measurer that was killed, it stops by itself (TASK-0348).
 /// </summary>
 public sealed class SharedServerHost : IDisposable
 {
@@ -39,6 +41,13 @@ public sealed class SharedServerHost : IDisposable
     private readonly object _gate = new();
     private readonly object _recording = new();
     private bool _closed;
+
+    /// <summary>Whether a background measurer started this broker and nobody else has used its server.</summary>
+    private bool _measuring;
+
+    /// <summary>Connections that have not said yet what they are.</summary>
+    private int _arriving;
+    private DateTimeOffset _aloneSince;
     private readonly CancellationTokenSource _stop = new();
     private readonly Dictionary<long, Pending> _pending = [];
     private readonly Dictionary<string, Task<JsonObject>> _loads = new(StringComparer.Ordinal);
@@ -69,7 +78,8 @@ public sealed class SharedServerHost : IDisposable
         TextWriter log,
         IProviderProcessFactory? processes = null,
         TimeSpan? check = null,
-        TimeProvider? time = null
+        TimeProvider? time = null,
+        bool measuring = false
     )
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -80,7 +90,8 @@ public sealed class SharedServerHost : IDisposable
         _processes = processes ?? new ProviderProcessFactory();
         _questions = new(ProviderLimits.BackgroundHold, time);
         _time = time ?? TimeProvider.System;
-        _lastCall = _time.GetUtcNow();
+        _lastCall = _aloneSince = _time.GetUtcNow();
+        _measuring = measuring;
         _check = check
             ?? TimeSpan.FromTicks(
                 Math.Clamp(_shared.Idle.Ticks / 4, TimeSpan.TicksPerSecond, 30 * TimeSpan.TicksPerSecond)
@@ -92,10 +103,16 @@ public sealed class SharedServerHost : IDisposable
     private Task LogAsync(string text) => _log.WriteLineAsync(text.AsMemory(), CancellationToken.None);
 
     /// <summary>Runs the broker the spec file describes; 0 also when another broker already serves it.</summary>
-    public static async Task<int> RunAsync(string spec, TextWriter log, CancellationToken cancellationToken)
+    public static async Task<int> RunAsync(
+        string spec,
+        bool measuring,
+        TextWriter log,
+        CancellationToken cancellationToken
+    )
     {
         var options = SharedServers.ReadSpec(spec);
-        using var host = new SharedServerHost(options, new(Path.GetDirectoryName(Path.GetFullPath(spec))!), log);
+        var files = new SharedServerFiles(Path.GetDirectoryName(Path.GetFullPath(spec))!);
+        using var host = new SharedServerHost(options, files, log, measuring: measuring);
         return await host.RunAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -202,6 +219,12 @@ public sealed class SharedServerHost : IDisposable
                 return (true, null);
             }
 
+            if (_measuring && Alone() && _time.GetUtcNow() - _aloneSince > ProviderLimits.MeasurerGone)
+            {
+                _log.WriteLine($"{DateTimeOffset.UtcNow:O} left by the background measurer; stopping");
+                return (true, null);
+            }
+
             if (_server is not { } server)
             {
                 return (false, null);
@@ -227,6 +250,21 @@ public sealed class SharedServerHost : IDisposable
                     + $"{_shared.MemoryLimit / 1048576} MiB; restarting it"
             );
             return (false, server);
+        }
+    }
+
+    /// <summary>
+    /// Nobody is connected, so nobody waits for a call still pending either; one just connecting counts as somebody.
+    /// The caller holds the gate.
+    /// </summary>
+    private bool Alone() => _connections.Count is 0 && _arriving is 0;
+
+    /// <summary>Someone beside harness's own work uses the server: it is no longer the measurer's to stop.</summary>
+    private void UsedBy(Connection? connection)
+    {
+        lock (_gate)
+        {
+            _measuring &= connection is { OwnWork: true };
         }
     }
 
@@ -337,6 +375,12 @@ public sealed class SharedServerHost : IDisposable
     private async Task ServeAsync(Connection connection, CancellationToken token)
     {
         var joined = false;
+        var arriving = true;
+        lock (_gate)
+        {
+            _arriving++;
+        }
+
         try
         {
             using var reader = new StreamReader(connection.Pipe, Utf8, false, PipeBuffer, leaveOpen: true);
@@ -349,6 +393,7 @@ public sealed class SharedServerHost : IDisposable
 
                 if (message["harness"] is JsonValue control)
                 {
+                    Arrived();
                     await ControlAsync(connection, control.GetValue<string>()).ConfigureAwait(false);
                     return;
                 }
@@ -358,9 +403,11 @@ public sealed class SharedServerHost : IDisposable
                 if (!joined)
                 {
                     joined = true;
+                    connection.OwnWork = message["method"]?.GetValue<string>() is SharedServerMessages.OwnWork;
                     lock (_gate)
                     {
                         _connections.Add(connection);
+                        Arrived();
                     }
 
                     Record();
@@ -384,12 +431,25 @@ public sealed class SharedServerHost : IDisposable
         {
             lock (_gate)
             {
-                _connections.Remove(connection);
+                Arrived();
+                if (_connections.Remove(connection))
+                {
+                    _aloneSince = _time.GetUtcNow();
+                }
             }
 
             _questions.Leave(connection);
             connection.Close();
             Record();
+        }
+
+        void Arrived()
+        {
+            lock (_gate)
+            {
+                _arriving -= arriving ? 1 : 0;
+                arriving = false;
+            }
         }
     }
 
@@ -407,22 +467,30 @@ public sealed class SharedServerHost : IDisposable
                 await connection.AnswerBeforeClosingAsync(new JsonObject { ["ok"] = true }).ConfigureAwait(false);
                 await _stop.CancelAsync().ConfigureAwait(false);
                 break;
-            case "stop-unused":
+            case "stop-measured":
                 // the caller's own connection may not have been seen closing yet: it asks again (TASK-0301)
-                bool unused;
+                bool measuring;
+                bool stop;
                 lock (_gate)
                 {
-                    unused = _connections.Count is 0 && _pending.Count is 0;
+                    measuring = _measuring;
+                    stop = measuring && Alone();
                 }
 
-                await connection.AnswerBeforeClosingAsync(new JsonObject { ["ok"] = unused }).ConfigureAwait(false);
-                if (unused)
+                // before the answer, which waits for the caller: nobody may begin to use the server meanwhile. The
+                // broker closes only once its control lines are answered
+                if (stop)
                 {
                     await _stop.CancelAsync().ConfigureAwait(false);
                 }
 
+                await connection
+                    .AnswerBeforeClosingAsync(new JsonObject { ["ok"] = stop, ["measuring"] = measuring })
+                    .ConfigureAwait(false);
                 break;
             case "restart":
+                // the user's: whoever restarts a server wants it to run
+                UsedBy(null);
                 // answered first: a restart closes every connection, this one too
                 await connection.AnswerBeforeClosingAsync(new JsonObject { ["ok"] = true }).ConfigureAwait(false);
                 if (server is not null)
@@ -500,6 +568,7 @@ public sealed class SharedServerHost : IDisposable
             var question = parameters?["id"]?.ToJsonString() ?? "";
             if (parameters?["open"]?.GetValue<bool>() is true)
             {
+                UsedBy(connection);
                 _questions.Open(connection, question);
             }
             else
@@ -565,6 +634,7 @@ public sealed class SharedServerHost : IDisposable
             return Held(await ForwardAsync(connection, message).ConfigureAwait(false), held);
         }
 
+        UsedBy(connection);
         _questions.CallStarted();
         try
         {
@@ -1032,6 +1102,7 @@ public sealed class SharedServerHost : IDisposable
                 ServerStartedAt = _server?.StartedAt,
                 LastCallAt = _lastCallRecorded,
                 LoadedAt = _server is null ? null : _loadedAt,
+                Measuring = _measuring,
                 Clients = _connections.Count,
                 Calls = _calls,
                 Loads = _loadCount,
@@ -1130,6 +1201,9 @@ public sealed class SharedServerHost : IDisposable
         private int _closed;
 
         public NamedPipeServerStream Pipe { get; } = pipe;
+
+        /// <summary>Whether it does harness's own work: see <see cref="SharedServerMessages.OwnWork"/>.</summary>
+        public bool OwnWork { get; set; }
 
         public async Task SendAsync(JsonObject message)
         {

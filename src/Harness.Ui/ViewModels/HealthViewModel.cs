@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Harness.Ui.Api;
+using Harness.Ui.Highlighting;
 using Harness.Ui.Services;
 
 namespace Harness.Ui.ViewModels;
@@ -632,6 +633,9 @@ public sealed class FixPreviewDialog(string head, string diff) : DialogViewModel
 {
     public string Head { get; } = head;
     public string Diff { get; } = diff;
+
+    /// <summary>The change in the colours of a diff: its code may be of any language.</summary>
+    public CodeText Code { get; } = CodeText.Of(diff, "diff");
     public static string Note =>
         "Only this file changes; its other lines and comments stay. To undo, remove the table again.";
 

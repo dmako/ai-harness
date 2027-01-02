@@ -1,0 +1,14 @@
+«c -- the newest items»
+«c /* a block»
+«c    comment */»
+«w CREATE» «w TABLE» «w IF» «w NOT» «w EXISTS» «k "order items"» (
+  id «w bigint» «w PRIMARY» «w KEY»,
+  «k [name]» «w nvarchar»(«n 100») «w NOT» «w NULL» «w DEFAULT» «s 'it''s'»,
+  «k `price`» «w decimal»(«n 10», «n 2»)
+);
+«w select» i.id, count(*) «w as» total, i.order
+«w from» dbo.items i
+«w Left» «w Join» orders o «w ON» o.id = i.order_id
+«w WHERE» i.name «w LIKE» N«s '%a»
+«s b%'» «w AND» i.price >= «n 1.5» «w AND» o.user = «k @user» «w AND» tags = «w ARRAY»[«n 1», «n 2»]
+«w GROUP» «w BY» «n 1» «w ORDER» «w BY» total «w DESC» «w LIMIT» «n 10»;

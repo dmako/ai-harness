@@ -52,7 +52,7 @@
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:GlanceLine">
                   <DockPanel Margin="0,3">
-                    <TextBlock DockPanel.Dock="Left" Text="{Binding Icon}" Width="22" />
+                    <c:Icon DockPanel.Dock="Left" Kind="{Binding Icon}" Margin="0,1,6,0" VerticalAlignment="Top" />
                     <c:AppLink DockPanel.Dock="Right" Classes="link small" Href="{Binding Href}" Content="details →" AutomationProperties.Name="details →" IsVisible="{Binding HasHref}" Margin="8,0,0,0" />
                     <TextBlock TextWrapping="Wrap">
                       <Run Text="{Binding Text, Mode=OneWay}" /><Run Text=" " /><Run Classes="muted" Text="{Binding More, Mode=OneWay}" />

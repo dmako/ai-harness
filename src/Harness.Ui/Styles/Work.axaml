@@ -6,10 +6,20 @@
   <Style Selector="Grid.task-metadata">
     <Setter Property="Grid.Column" Value="1" />
   </Style>
-  <Style Selector=":is(views|WorkView).compact Grid.task-metadata">
+  <Style Selector=":is(views|WorkView).compact Grid.task-metadata, :is(views|WorkspaceTasksView).compact Grid.task-metadata">
     <Setter Property="Grid.Column" Value="0" />
     <Setter Property="Grid.Row" Value="1" />
     <Setter Property="Grid.ColumnSpan" Value="2" />
+  </Style>
+  <!-- a workspace's Tasks: the project's tag left of the row, above it when narrow -->
+  <Style Selector="Button.rowproject">
+    <Setter Property="DockPanel.Dock" Value="Left" />
+    <Setter Property="Width" Value="150" />
+    <Setter Property="Margin" Value="0,0,8,0" />
+  </Style>
+  <Style Selector=":is(views|WorkspaceTasksView).compact Button.rowproject">
+    <Setter Property="DockPanel.Dock" Value="Top" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
   </Style>
   <Style Selector="Border.trow">
     <Setter Property="Padding" Value="4,4" />

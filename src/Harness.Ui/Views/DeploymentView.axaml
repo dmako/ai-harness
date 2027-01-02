@@ -3,6 +3,7 @@
              xmlns:vm="using:Harness.Ui.ViewModels"
              xmlns:views="using:Harness.Ui.Views"
              xmlns:c="using:Harness.Ui.Controls"
+             xmlns:code="using:Harness.Ui.Highlighting"
              x:Class="Harness.Ui.Views.DeploymentView"
              x:DataType="vm:DeploymentSection">
   <!-- what a repository deploys: what to show (a chart and its environment, an application, a folder of manifests, or the
@@ -34,7 +35,7 @@
           <StackPanel Margin="0,0,14,14">
             <ItemsControl Name="Yaml" ItemsSource="{Binding Yaml}">
               <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="x:String"><SelectableTextBlock Classes="mono small" Text="{Binding}" /></DataTemplate>
+                <DataTemplate x:DataType="code:CodeText"><c:CodeView Classes="mono small" Code="{Binding}" /></DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
             <Button Name="MoreYaml" Classes="ghost small" HorizontalAlignment="Left" Content="{Binding MoreYamlLabel}" AutomationProperties.Name="{Binding MoreYamlLabel}"

@@ -39,8 +39,10 @@ flowchart TD
 server and token. `ScmProviderRegistry` holds the providers and connects
 through the one of a connection's kind. A client offers:
 
-- `TestConnectionAsync`: the server's version and the token's user, or a
-  categorised failure; it never throws for a failed check;
+- `TestConnectionAsync`: the server's version, the token's user, what the
+  token's scopes allow (`ScmTokenAccess`) and when it expires
+  (`ScmTokenExpiry`), or a categorised failure; it never throws for a failed
+  check (see [Token check](#token-check));
 - projects: list (search, visibility) and get one;
 - merge requests: list by state (opened, merged, closed), details, comments,
   a general comment, a comment on one diff line (path, line, `new` or `old`
@@ -130,6 +132,109 @@ like any other equal match, so it is never chosen silently.
 A result without a match carries the reason (the remote's host and path and the
 SCMs configured), so callers can tell the user what to change.
 
+## Token check
+
+A connection test also says what the token is good for. `ScmTokenAccess` holds
+a verdict (`Yes`, `No`, `NotVerified`) for reading and for writing, the missing
+scopes by name and the sentence every front end shows (`Summary`): **Read only**
+or **Read and write**. A token that cannot read what agents need fails the test
+as `forbidden`; a read-only one passes. It is about scopes only, so a passed
+test adds that the user's role in a project can still limit what works
+(`RoleNote`). `ScmTokenExpiry` is an instant or `Never`; unknown is null.
+
+The test never creates or changes anything on the server. How each provider
+finds out:
+
+- **GitLab**: `GET /personal_access_tokens/self` answers a token with any scope
+  its `scopes` and `expires_at` (midnight UTC as that day starts). It is also
+  asked when `GET /version` or `/user` is refused with 403, so the missing
+  scope can be named. A fine-grained token (`granular`) and a token whose
+  details GitLab refuses are not verified, never a failure.
+- **Forgejo**: a call that lacks a scope is refused with 403 "token does not
+  have at least one of required scope(s): …". Reading asks for one item of
+  `/repos/search` and `/repos/issues/search`. Writing sends an empty object to
+  `POST /repos/-/-/pulls` and `/repos/-/-/issues`: `-` is not a valid user
+  name and a reserved repository name, so that repository cannot exist, and the router checks
+  the scope (the `/repos` group's middleware) before it looks the repository up
+  (the inner group's), so the answer is 403 without the scope and 404 with it.
+  Read in `routers/api/v1/api.go` of Forgejo 7 and 11 to 17 (17.0.2 included);
+  on other servers (Gitea, an older Forgejo) a 404 counts as not verified. Forgejo's
+  tokens have no expiry date (17.0.2).
+- **GitHub**: the scopes are not looked at. The answers to a token with an
+  expiry date carry `github-authentication-token-expiration`
+  (`2027-03-01 09:30:00 UTC`, or an offset instead of `UTC`); without the
+  header the expiry is unknown.
+
+`ScmProviders.TestAsync` and `ScmDoctor.TestAllAsync` keep the expiry a test
+found with `IScmConfiguration.RecordExpiryAsync`, which stores it only while the
+SCM of that name still has the tested type, URL and token. So every test of a
+saved SCM (harness ui, `harness scm test`, doctor) refreshes it, and `harness scm
+add` and `set` and harness ui's form test what they saved. A test that cannot
+tell the expiry leaves the stored one.
+
+## Creating a token
+
+`IScmProvider.NewToken(endpoint, level)` says how the user creates a token for
+`ScmTokenLevel` `ReadOnly` or `ReadWrite`: `ScmNewToken` holds the link to the
+server's form with everything filled in, the plain token page, the scopes and a
+note; null (GitHub) means there is no such link. It is the only place that
+builds these links, for harness ui and the command line alike. They are built
+from the normalised base URL (http or https, its path kept, no user name) by
+`ScmNewToken.Address`, which percent-encodes the values, and never see a token.
+
+- **GitLab** (documented): `/-/user_settings/personal_access_tokens` with
+  `name`, `description` and `scopes` (`read_api,self_rotate` or `api`).
+  `self_rotate` (17.9) lets a token renew only itself. The token check never
+  asks for it.
+- **Forgejo 15 and later** (not documented; `NewAccessTokenGetForm` and
+  `access_token_edit.tmpl` of 17.0.2): `/user/settings/applications/tokens/new`
+  with `name`, `resource=all` and one `scope` per scope. The version is not asked
+  for, since a server may refuse it without a token. So the scopes and the plain
+  page `/user/settings/applications` are always shown too, for Forgejo before 15
+  and Gitea, which have no such form.
+
+`harness scm add` without a token fails as before and adds these lines to the
+message; `set` writes them to standard error, so `--json` output stays as it is.
+
+## Renewing a token
+
+`ScmRenewals` (Cli) renews a stored GitLab token for `harness scm renew` and
+harness ui's Renew. `IScmProvider.Renewer(connection)` gives the provider's
+`IScmTokenRenewer`; null (Forgejo, GitHub) means that it cannot. It is not part of
+`IScmClient` or `IScmConfiguration`, which is what the MCP tools work with, so
+nothing an agent calls can reach it. Doctor only names the command.
+
+GitLab's `POST /personal_access_tokens/self/rotate` (`rotate_service.rb`) revokes
+the old token and creates the new one in one transaction: a refusal leaves the
+old one valid. It needs `api`, or `self_rotate` from 17.9, takes `expires_at` (at
+most 365 days ahead, 400 behind a feature flag, less by an administrator's
+setting) and answers the new token once. A rotation asked for with a token that
+was already rotated makes GitLab revoke the whole family, the new token included
+(`auth_finders.rb`), so the order is strict (`ScmConfigurationFile.ReplaceTokenAsync`):
+
+1. Take `scm.toml.lock` and keep it to the end. Another writer gives up after
+   10 s with nothing changed.
+2. Read the file again: the token must still be the one the renewal started with,
+   so the second of two renewals stops here.
+3. `GET /personal_access_tokens/self`: scopes, expiry, not fine-grained. This
+   request has no such effect, whatever the token.
+4. Prove that the new token can be saved: encrypt and decrypt a probe, and write
+   the file as it is through the same steps.
+5. Send the POST once. From here on nothing is cancelled.
+6. Save the new token, twice at most; reading it back decides whether it is saved.
+
+`ScmHttpClient.PostOnceAsync` sends step 5: no retry after 429, no redirect
+(`DirectHandler`), and content that fails when anything below sends it again. Only
+a JSON answer with a client error, or a 429, counts as a refusal. Everything else
+after the first byte was sent (a timeout, a lost connection, a 5xx, a proxy's page,
+an answer without a token) has `ScmException.OutcomeUnknown`, and its message never
+quotes the answer. `ScmRenewal.State` tells the ends apart: `Renewed`, `Refused`
+(nothing changed) and `TokenLost` (the user needs a new token; with the token page).
+
+A renewal goes on when the page or the command that asked for it is gone. harness
+ui waits for it before it exits (`ScmRenewals.SettledAsync`), and `harness ui
+--stop` waits for the lock before it kills a server that does not stop.
+
 ## Machine configuration
 
 SCM connections are machine-wide: `IScmConfiguration` (in Harness.Scm) lists,
@@ -138,7 +243,12 @@ finds, adds, updates and removes them, and `ScmConfigurationFile`
 `scm.toml` beside the global `config.toml`, one `[scm.<name>]` table per SCM
 with `type`, `url`, optional `aliases` (an array of strings) and
 `token_protected` (the token encrypted) or `token_env`. A file without
-`aliases` reads as before.
+`aliases` reads as before. `token_expires` (a date, a UTC time or `never`) is
+the token's expiry as the last test found it; a missing or unreadable one is
+unknown. It is dropped when the token, its variable, the type or the URL
+changes. Beside `token_env`, `token_expires_for` holds half of a SHA-256 of the
+token it was read for, and the date shows only while the variable holds that
+token; beside a plain `token` it is ignored.
 `ScmEntryRules` validates
 names (1-64 letters, digits, `-`, `_`, `.`; unique ignoring case), types,
 base URLs, aliases (each a host name or an http(s)/ssh base URL without query,
@@ -247,7 +357,8 @@ path (`api/v4/projects/group%2Fsub%2Frepo`), a merge request by its iid.
 
 | Operation | GitLab call |
 | --- | --- |
-| Test connection | `GET /version` (a missing API is `wrong_server`), then `GET /user` |
+| Test connection | `GET /version` (a missing API is `wrong_server`), `GET /user`, `GET /personal_access_tokens/self` |
+| Renew token | `GET /personal_access_tokens/self`, then `POST /personal_access_tokens/self/rotate` with `expires_at` ([once](#renewing-a-token)) |
 | Projects | `GET /projects?membership=true&visibility=&search=`, paged |
 | Merge requests | `GET /projects/:id/merge_requests?state=opened\|merged\|closed`, paged |
 | Details | `GET .../merge_requests/:iid` and `.../approvals` (left unknown when the token cannot read it) |
@@ -267,7 +378,7 @@ by Gitea) with the token in `Authorization: token <t>`. A project is
 
 | Operation | Forgejo call |
 | --- | --- |
-| Test connection | `GET /version` (a missing API is `wrong_server`, which is what a GitLab URL answers), then `GET /user` |
+| Test connection | `GET /version` (a missing API is `wrong_server`, which is what a GitLab URL answers), `GET /user`, then the scopes (see [Token check](#token-check)) |
 | Projects | `GET /repos/search?q=&private=true`, paged by `page`/`limit`; without a search also `GET /user/repos`, merged by id |
 | Merge requests | `GET /repos/{o}/{r}/pulls?state=open\|closed`, paged |
 | Details | `GET .../pulls/{i}` and `.../pulls/{i}/reviews` |
@@ -314,7 +425,7 @@ number.
 
 | Operation | GitHub call |
 | --- | --- |
-| Test connection | `GET /meta` (an answer without GitHub's metadata, or a 404, is `wrong_server`), then `GET /user` |
+| Test connection | `GET /meta` (an answer without GitHub's metadata, or a 404, is `wrong_server`), then `GET /user`, whose headers may name the expiry |
 | Projects | `GET /user/repos?visibility=all&affiliation=owner,collaborator,organization_member`; with a search `GET /search/repositories?q=<search> in:name`; both paged by `per_page`/`page` and `Link` |
 | Merge requests | `GET /repos/{o}/{r}/pulls?state=open\|closed&sort=updated`, paged |
 | Details | `GET .../pulls/{n}` and `.../pulls/{n}/reviews` |
@@ -413,7 +524,25 @@ them as `aliases` (an array) to `POST /api/scm` and `/api/scm/{name}/edit`,
 where the store validates them like the CLI, and a refusal is shown in the
 dialog. `ScmProviders` (Cli) holds the provider registry
 and the connection test the UI, `harness scm test` and doctor share, with a
-15 s request timeout so a dead server does not hold a page.
+15 s request timeout so a dead server does not hold a page. An entry's `expiry`
+(state, date, days left, `warn` from 14 days before, and the text) comes from
+the file; a test's `access`, `note` and `expiry` from the server. After a save
+the page tests the connection, which stores its token's expiry.
+
+`renew_until` is the default date of Renew, null where Renew is not offered (only
+a stored GitLab token with an expiry date has it). `POST /api/scm/{name}/renew`
+(`expires_at`) answers `state` (`renewed`, `refused` or `token_lost`), `message`
+and `page`, never a token. The dialog asks for the date, then has the user confirm
+that the old token stops working everywhere. A refusal stays in the dialog for
+another date; any other end closes it, so that it cannot be sent again.
+
+For GitLab and Forgejo the dialog asks what agents may do and offers Create
+token. It reads the links of both levels from `GET /api/scm/new-token?type=&url=`
+when the type or URL changes, before the click, because a browser opens a new tab
+only straight from one, and offers them only while the form still has that type
+and URL. `Links.Open` opens them through the same launcher as other links. A
+pasted token is tested at once (one being typed is not), and when its scopes do
+not cover the chosen level, Create token is offered again below the result.
 
 A project's Agents › Tools & providers page has an SCM card under Used here,
 loaded on its own from `GET /api/projects/{id}/scm?days=N`: the resolution
@@ -435,7 +564,8 @@ configured is `info`), `scm keys` when a token is stored in the file (a token
 still unencrypted warns; a missing key folder fails; a key folder others can
 open warns; each with its fix), `scm:<name>` per SCM (its token present and
 decryptable, its connection
-test passing, else the failure kind and hint) and `scm project` (the
+test passing, else the failure kind and hint; with what the token allows and
+its expiry date, stored or just read, warning from 14 days before it) and `scm project` (the
 resolution, and for a match one `GetProjectAsync` with that SCM's token;
 unmatched remotes warn with the reason, no remote is `info`). SCMs are tested
 in parallel through `ScmProviders` with its 15 s timeout; `doctor --all` tests

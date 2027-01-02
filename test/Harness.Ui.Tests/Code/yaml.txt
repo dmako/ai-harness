@@ -1,0 +1,27 @@
+«w %YAML 1.2»
+«w ---»
+«c # a comment»
+«k name»: build «c # with a comment»
+«k "quoted key"»: «s 'it''s # text'»
+«k on»: [push, {«k branches»: main, «k "depth"»: «n 2»}]
+«k url»: http://example.org/#anchor
+«k version»: «n 1.5»
+«k enabled»: «w true»
+«k base»: «w &base» «w !!map»
+  «k <<»: «w *other»
+«k steps»:
+  - «k run»: «w |»
+«s       echo "hello": world»
+
+«s       # not a comment»
+«s       if: x»
+    «k name»: after
+  - «w >-»
+«s     folded: text»
+  - plain
+«k script»: «w |2-»
+«s     deeper»
+«s   text»
+«k end»: «s "over»
+«s   two # lines"»
+«k empty»:

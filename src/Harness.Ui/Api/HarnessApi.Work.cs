@@ -127,6 +127,28 @@ public sealed partial class HarnessApi
             token
         );
 
+    public Task DeferTaskAsync(string projectId, string taskId, string reason, CancellationToken token) =>
+        PostAsync(
+            Project(projectId, $"tasks/{Uri.EscapeDataString(taskId)}/defer"),
+            new TaskDeferral { Reason = reason },
+            UiJsonContext.Default.TaskDeferral,
+            token
+        );
+
+    /// <summary>Brings a deferred task back; the status it has now (ready, or backlog while it waits).</summary>
+    public async Task<string> ResumeTaskAsync(string projectId, string taskId, CancellationToken token)
+    {
+        var answer = await PostAsync(
+            Project(projectId, $"tasks/{Uri.EscapeDataString(taskId)}/resume"),
+            Nothing,
+            UiJsonContext.Default.DictionaryStringString,
+            token
+        );
+        return answer.TryGetProperty("task", out var task) && task.TryGetProperty("status", out var status)
+            ? status.GetString() ?? ""
+            : "";
+    }
+
     public Task MoveTaskAsync(string projectId, string taskId, string blueprint, CancellationToken token) =>
         PostAsync(
             Project(projectId, $"tasks/{Uri.EscapeDataString(taskId)}/blueprint"),

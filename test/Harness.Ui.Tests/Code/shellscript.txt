@@ -1,0 +1,21 @@
+«c #!/bin/bash»
+«w set» «k -euo» pipefail  «c # strict»
+«k NAME»=«s "it is »«k ${1:-none}»«s , »«k $USER»«s  and »$(date «s "+%Y"» | tr «k -d» «s ')'»)«s "» «k COUNT»=«n 3»
+«w if» [ «s "»«k $NAME»«s "» = «s 'x'» ]; «w then» echo done; «w fi»
+«w for» f «w in» *.txt; «w do» cat «s "»«k $f»«s "» | grep «k -v» in; «w done»
+cat <<«s EOF» > out.txt
+«s Hello $NAME # no comment»
+«s   EOF»
+«s EOF»
+cat <<«s 'A'» <<-«s "B"»
+«s one»
+«s A»
+«s two»
+«s 	B»
+git commit «k -m» «s "»$(cat <<«s 'EOF'»
+«s it's "quoted" text»
+«s EOF»
+)«s "» «k --no-verify»
+echo $((«n 1» << «n 2»)) it\'s a#b «s 'two»
+«s lines'» «s $'a\'b'» <<< word
+«w export» «k PATH»+=:/bin

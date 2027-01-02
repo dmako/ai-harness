@@ -17,15 +17,19 @@ internal static class StorageFiles
     /// content. Windows refuses that while anyone has the file open, whatever they share, so it is tried again until
     /// the reader is done. The temporary file is gone either way.
     /// </summary>
-    internal static void Replace(string temporary, string path)
+    /// <param name="wait">What to do between two tries instead of a short sleep; for tests.</param>
+    internal static void Replace(string temporary, string path, Action? wait = null)
     {
         try
         {
-            _ = WhileHeld(() =>
-            {
-                File.Move(temporary, path, overwrite: true);
-                return true;
-            });
+            _ = WhileHeld(
+                () =>
+                {
+                    File.Move(temporary, path, overwrite: true);
+                    return true;
+                },
+                wait
+            );
         }
         catch
         {
@@ -44,7 +48,27 @@ internal static class StorageFiles
     /// <inheritdoc cref="ReadText(string, Encoding)"/>
     internal static byte[] ReadBytes(string path) => WhileHeld(() => File.ReadAllBytes(path));
 
-    private static T WhileHeld<T>(Func<T> use)
+    /// <summary>
+    /// Holds a lock file until disposed, so that one process at a time reads, changes and replaces what it guards.
+    /// </summary>
+    internal static FileStream Hold(string path)
+    {
+        CreateDirectory(Path.GetDirectoryName(path)!);
+        var options = new FileStreamOptions
+        {
+            Mode = FileMode.OpenOrCreate,
+            Access = FileAccess.ReadWrite,
+            Share = FileShare.None,
+        };
+        if (!OperatingSystem.IsWindows())
+        {
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        }
+
+        return WhileHeld(() => new FileStream(path, options));
+    }
+
+    private static T WhileHeld<T>(Func<T> use, Action? wait = null)
     {
         var attempt = 0;
         while (true)
@@ -59,7 +83,14 @@ internal static class StorageFiles
                     && ++attempt < Tries
                 )
             {
-                Thread.Sleep(Pause);
+                if (wait is null)
+                {
+                    Thread.Sleep(Pause);
+                }
+                else
+                {
+                    wait();
+                }
             }
         }
     }

@@ -296,12 +296,36 @@
             "cache_write_tokens": {
               "type": "integer"
             },
+            "cache_write_1h_tokens": {
+              "type": "integer",
+              "description": "the part of cache_write_tokens written for one hour, which costs more"
+            },
             "reasoning_tokens": {
               "type": "integer"
             },
             "cost_usd": {
               "type": "number",
-              "description": "API-equivalent price in US dollars at harness's price table"
+              "description": "API-equivalent price in US dollars at harness's price table; an estimate when cost_estimates is given"
+            },
+            "cost_estimates": {
+              "type": "array",
+              "description": "models in cost_usd without a price of their own, each with the entry whose price it took",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "model": {
+                    "type": "string"
+                  },
+                  "priced_as": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "model",
+                  "priced_as"
+                ],
+                "additionalProperties": false
+              }
             },
             "active_ms": {
               "type": "integer"
