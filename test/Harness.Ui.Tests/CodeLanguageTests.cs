@@ -272,6 +272,8 @@ public sealed class CodeLanguageTests
     )]
     [InlineData("gitcommit", "pick 1a2b3c4 is the subject", "«k pick 1a2b3c4 is the subject»")]
     [InlineData("make", "a: b\n\tif [ \"$x\" ]; then \\\n\tfi", "«k a»: b\n\tif [ «s \"»«k $x»«s \"» ]; then \\\n\tfi")]
+    // a command that holds = or : sets no variable and starts no rule
+    [InlineData("make", "\tCC=gcc ./configure --prefix=/usr", "\tCC=gcc ./configure «k --prefix»=/usr")]
     [InlineData("docker", "RUN cat <<A\nFROM\nA\nFROM a", "«w RUN» cat <<«s A»\n«s FROM»\n«s A»\n«w FROM» a")]
     [InlineData("rust", "'😀' 'b", "«s '😀'» «k 'b»")]
     public void SmallCases(string name, string code, string marked) => Mark(name, Plain(code)).Should().Be(marked);

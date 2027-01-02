@@ -260,13 +260,14 @@ internal sealed class MakeLanguage : ContinuingLanguage
     protected override bool ReadOwn(ref CodeLine line, ref CodeState? state)
     {
         var recipe = line.Text is ['\t', ..];
-        if (AtStart(ref line, state))
+        if (AtStart(ref line, state) && TryReadLineStart(ref line, recipe))
         {
-            Continue(ref line);
-            if (!recipe && TryReadDefinition(ref line))
-            {
-                return true;
-            }
+            return true;
+        }
+        // what only a command has goes first: its - is no option
+        if (recipe && TryReadCommandMark(ref line, ref state))
+        {
+            return true;
         }
         switch (line.Current)
         {
@@ -277,30 +278,65 @@ internal sealed class MakeLanguage : ContinuingLanguage
                 line.Take(2);
                 return true;
             case '$':
-                if (!TryReadVariable(ref line))
-                {
-                    line.Take(1);
-                }
+                ReadDollar(ref line);
                 return true;
-            case '"' or '\'' when recipe:
-                state = _strings[line.Current is '"' ? 0 : 1].Open(ref line, state);
-                return true;
-            // make's own marks before a command
-            case '@' or '-' or '+' when recipe && line.Position == line.Indent:
-                line.Take(1, TokenKind.Keyword);
-                return true;
-            case '-' when line.AfterBlank && !char.IsWhiteSpace(line.Peek(1)) && line.Peek(1) is not '\0':
-                line.Take(line.Count(c => IsWord(c) || c is '-'), TokenKind.Key);
-                return true;
-            case var c when IsWord(c) || c is '-' or '.':
-                // a directive starts its line
-                var length = line.Count(c => IsWord(c) || c is '-' or '.');
-                var keyword = !recipe && line.Previous is '\0' && IsKeyword(line.Rest[..length].TrimStart('-'));
-                line.Take(length, keyword ? TokenKind.Keyword : TokenKind.Text);
+            case var c when IsNamePart(c):
+                ReadOptionOrName(ref line, recipe);
                 return true;
             default:
                 return false;
         }
+    }
+
+    /// <summary>
+    /// Keeps a continued line's next one a part of it, and reads what only stands at a line's start; false, having
+    /// taken nothing, when the line sets no variable and starts no rule.
+    /// </summary>
+    private bool TryReadLineStart(ref CodeLine line, bool recipe)
+    {
+        Continue(ref line);
+        return !recipe && TryReadDefinition(ref line);
+    }
+
+    /// <summary>A quote of the shell, or one of make's own marks before a command.</summary>
+    private bool TryReadCommandMark(ref CodeLine line, ref CodeState? state)
+    {
+        switch (line.Current)
+        {
+            case '"' or '\'':
+                state = _strings[line.Current is '"' ? 0 : 1].Open(ref line, state);
+                return true;
+            case '@' or '-' or '+' when line.Position == line.Indent:
+                line.Take(1, TokenKind.Keyword);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>A variable, or a dollar that starts none.</summary>
+    private static void ReadDollar(ref CodeLine line)
+    {
+        if (!TryReadVariable(ref line))
+        {
+            line.Take(1);
+        }
+    }
+
+    private static bool IsNamePart(char c) => IsWord(c) || c is '-' or '.';
+
+    /// <summary>A command's option, or a name or a word; a directive, which starts its line, is a keyword.</summary>
+    private void ReadOptionOrName(ref CodeLine line, bool recipe)
+    {
+        // an option is a - with a blank before it and something after it
+        if (line.Current is '-' && line.AfterBlank && !char.IsWhiteSpace(line.Peek(1)) && line.Peek(1) is not '\0')
+        {
+            line.Take(line.Count(static c => IsWord(c) || c is '-'), TokenKind.Key);
+            return;
+        }
+        var length = line.Count(IsNamePart);
+        var keyword = !recipe && line.Previous is '\0' && IsKeyword(line.Rest[..length].TrimStart('-'));
+        line.Take(length, keyword ? TokenKind.Keyword : TokenKind.Text);
     }
 
     /// <summary>The name of a variable that is set, or the targets of a rule.</summary>
@@ -345,7 +381,7 @@ internal sealed class MakeLanguage : ContinuingLanguage
         var length = 2;
         if (next is '(' or '{')
         {
-            length += line.Count(c => IsWord(c) || c is '-' or '.', 2);
+            length += line.Count(IsNamePart, 2);
             length += line.Peek(length) is ')' or '}' ? 1 : 0;
         }
         line.Take(length, TokenKind.Key);
