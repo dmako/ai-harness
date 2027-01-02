@@ -10,7 +10,6 @@ the executables; managed bundle extraction is not part of this deployment.
 ## Reflection-free boundaries
 
 - System.CommandLine binds CLI options and arguments through typed actions.
-  Spectre.Console is used only for interactive terminal rendering.
 - `HarnessJson` resolves generated assembly-local `ProjectJsonContext` metadata.
   Explicit `JsonObjectMap` objects preserve wire naming policies while ordinary
   dictionary keys remain data. Iterator-backed sequences are written directly.
