@@ -221,6 +221,8 @@ public sealed class CodeLanguageTests
     [InlineData("yaml", "- - a: |\n     b\n    c: 1", "- - «k a»: «w |»\n«s      b»\n    «k c»: «n 1»")]
     [InlineData("yaml", "a: |\nb: >\n\n c\n#d", "«k a»: «w |»\n«k b»: «w >»\n\n«s  c»\n«c #d»")]
     [InlineData("yaml", "don't: it's # c", "«k don't»: it's «c # c»")]
+    // in brackets an anchor or alias ends where a value does
+    [InlineData("yaml", "[*a, {k: &b}]", "[«w *a», {«k k»: «w &b»}]")]
     [InlineData("shellscript", "a <<X\n$(\nX\nb", "a <<«s X»\n«s $(»\n«s X»\nb")]
     [InlineData(
         "shellscript",

@@ -106,66 +106,109 @@ internal sealed class YamlLanguage : CodeLanguage
         var key = flow || line.Position == 0;
         // the indentation a block scalar's text must go beyond
         var parent = -1;
-        if (!flow && line.Position == 0)
-        {
-            if (line.Current is '%')
-            {
-                line.TakeRest(TokenKind.Keyword);
-            }
-            else if ((line.StartsWith("---") || line.StartsWith("...")) && IsEnd(line.Peek(3)))
-            {
-                line.Take(3, TokenKind.Keyword);
-            }
-        }
+        ReadDocumentMark(ref line, flow);
         while (true)
         {
             line.TakeBlanks();
+            if (TryReadLast(ref line, ref state, flow, parent))
+            {
+                return state;
+            }
             var column = line.Position;
             switch (line.Current)
             {
-                case '\0' when line.AtEnd:
-                    return state;
-                case '#' when line.AfterBlank:
-                    line.TakeRest(TokenKind.Comment);
-                    return state;
                 case '-' or '?' when !flow && key && IsEnd(line.Peek(1)):
                     parent = column;
                     line.Take(1);
                     break;
                 case '&' or '*' or '!':
-                    line.Take(
-                        1 + line.Count(c => !IsEnd(c) && !(flow && c is ',' or ']' or '}'), 1),
-                        TokenKind.Keyword
-                    );
+                    ReadNodeProperty(ref line, flow);
                     break;
-                case '"' or '\'':
-                    var before = state;
-                    ReadKeyOrString(ref line, ref state, line.Current is '"' ? Double : Single, key ? ":" : "");
-                    if (!key || !ReferenceEquals(before, state) || line.Next is not ':')
-                    {
-                        return state;
-                    }
-                    TakeColon(ref line);
-                    (key, parent) = (flow, column);
-                    break;
-                case '|' or '>' when !flow && TryReadBlockHeader(ref line, ref state, parent):
-                    return state;
-                case '[' or '{':
-                    _flow.Open(ref line, ref state);
-                    return state;
-                case ',' or ']' or '}' when flow:
-                    line.Take(1);
-                    return state;
                 default:
-                    if (!ReadPlain(ref line, key, flow))
+                    if (!TryReadKey(ref line, ref state, key, flow))
                     {
                         return state;
                     }
-                    TakeColon(ref line);
                     (key, parent) = (flow, column);
                     break;
             }
         }
+    }
+
+    /// <summary>A directive, or the mark that starts or ends a document: only at the start of a line of block YAML.</summary>
+    private static void ReadDocumentMark(ref CodeLine line, bool flow)
+    {
+        if (flow || line.Position != 0)
+        {
+            return;
+        }
+        if (line.Current is '%')
+        {
+            line.TakeRest(TokenKind.Keyword);
+        }
+        else if ((line.StartsWith("---") || line.StartsWith("...")) && IsEnd(line.Peek(3)))
+        {
+            line.Take(3, TokenKind.Keyword);
+        }
+    }
+
+    /// <summary>
+    /// Reads what no key can follow on the line: its end, a comment, a block scalar's header or a bracket. False,
+    /// having taken nothing, when the position has none of these.
+    /// </summary>
+    private bool TryReadLast(ref CodeLine line, ref CodeState? state, bool flow, int parent)
+    {
+        switch (line.Current)
+        {
+            case '\0' when line.AtEnd:
+                return true;
+            case '#' when line.AfterBlank:
+                line.TakeRest(TokenKind.Comment);
+                return true;
+            case '|' or '>' when !flow:
+                return TryReadBlockHeader(ref line, ref state, parent);
+            case '[' or '{':
+                _flow.Open(ref line, ref state);
+                return true;
+            case ',' or ']' or '}' when flow:
+                line.Take(1);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>An anchor, alias or tag: up to a blank or, in brackets, to what ends a value.</summary>
+    private static void ReadNodeProperty(ref CodeLine line, bool flow)
+    {
+        var length = flow
+            ? line.Count(static c => !IsEnd(c) && c is not (',' or ']' or '}'), 1)
+            : line.Count(static c => !IsEnd(c), 1);
+        line.Take(1 + length, TokenKind.Keyword);
+    }
+
+    /// <summary>
+    /// Reads a quoted or plain scalar. True for a key, its colon taken too; false for a value, which ends what this
+    /// state covers.
+    /// </summary>
+    private bool TryReadKey(ref CodeLine line, ref CodeState? state, bool key, bool flow)
+    {
+        if (line.Current is '"' or '\'')
+        {
+            var before = state;
+            ReadKeyOrString(ref line, ref state, line.Current is '"' ? Double : Single, key ? ":" : "");
+            // a string that goes on to the next line is no key
+            if (!key || !ReferenceEquals(before, state) || line.Next is not ':')
+            {
+                return false;
+            }
+        }
+        else if (!ReadPlain(ref line, key, flow))
+        {
+            return false;
+        }
+        TakeColon(ref line);
+        return true;
     }
 
     private static bool IsEnd(char c) => c is '\0' || char.IsWhiteSpace(c);
