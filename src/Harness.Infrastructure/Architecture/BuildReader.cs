@@ -19,6 +19,9 @@ public sealed partial class BuildReader(AnalysisRepository repository, Ecosystem
     [GeneratedRegex("\"([^\"]+)\"", EcosystemReader.RxOptions, 1000)]
     private static partial Regex GoImport { get; }
 
+    [GeneratedRegex("/v[0-9]+$", EcosystemReader.RxOptions, 1000)]
+    private static partial Regex GoMajorVersion { get; }
+
     public ProjectBuild? Read()
     {
         var readers = new[]
@@ -259,7 +262,11 @@ public sealed partial class BuildReader(AnalysisRepository repository, Ecosystem
         {
             if (!Units.TryGetValue(dir, out var unit))
             {
-                unit = new() { Name = dir is "." ? Path.GetFileName(Name) : dir, Path = dir };
+                unit = new()
+                {
+                    Name = dir is "." ? Path.GetFileName(GoMajorVersion.Replace(Name, "")) : dir,
+                    Path = dir,
+                };
                 Units.Add(dir, unit);
                 External.Add(dir, new(StringComparer.Ordinal));
             }
@@ -294,7 +301,18 @@ public sealed partial class BuildReader(AnalysisRepository repository, Ecosystem
             "go",
             "package",
             [],
-            module.Units.Values.OrderBy(unit => unit.Path, WorkspaceNameComparer.Instance).ToArray()
+            module
+                .Units.Values.Select(unit =>
+                    // the root library is what other modules import, so only they can tell that it is unused
+                    unit is { Path: ".", Kind: "library" }
+                        ? unit with
+                        {
+                            Package = Empty(module.Name),
+                        }
+                        : unit
+                )
+                .OrderBy(unit => unit.Path, WorkspaceNameComparer.Instance)
+                .ToArray()
         )
         {
             Extra = module.Internals,
@@ -308,8 +326,8 @@ public sealed partial class BuildReader(AnalysisRepository repository, Ecosystem
         Path.GetExtension(file) is ".go"
         && !file.EndsWith("_test.go", StringComparison.Ordinal)
         && !nested.Any(prefix => file.StartsWith(prefix, StringComparison.Ordinal))
-        && !Directory(file)
-            .Split('/')
+        && !file.Split('/')
+            .SkipLast(1)
             .Any(part =>
                 part is "vendor" or "testdata"
                 || part.StartsWith('.', StringComparison.Ordinal)
@@ -322,11 +340,19 @@ public sealed partial class BuildReader(AnalysisRepository repository, Ecosystem
         var dir = Directory(file);
         var unit = module.UnitFor(dir);
         var block = false;
+        var comment = false;
         var package = "";
         var lines = AnalysisRepository.Lines(repository.Read(file));
         for (var index = 0; index < lines.Length; index++)
         {
             var line = lines[index].Trim();
+            if (comment || line.StartsWith("/*", StringComparison.Ordinal))
+            {
+                // a package's documentation often shows a program, with its own package clause and imports
+                var end = line.IndexOf("*/", StringComparison.Ordinal);
+                comment = end < 0;
+                line = comment ? "" : line[(end + 2)..].TrimStart();
+            }
             if (package.Length is 0 && line.StartsWith("package ", StringComparison.Ordinal))
             {
                 package = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).ElementAtOrDefault(1) ?? "";
