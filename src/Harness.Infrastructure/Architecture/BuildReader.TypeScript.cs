@@ -87,9 +87,13 @@ public sealed partial class BuildReader
                 : new(StringComparer.Ordinal),
             Aliases()
         );
-        foreach (var file in code)
+        var importing = code.Select(file => (File: file, Unit: TsUnitOf(units, file)))
+            .Where(item => item.Unit is not null && (!TsTest(item.File) || item.Unit.Build.Kind is "test"))
+            .ToArray();
+        repository.ReadAll(importing.Select(item => item.File));
+        foreach (var (file, unit) in importing)
         {
-            ReadImports(graph, file);
+            ReadImports(graph, unit!, file);
         }
         foreach (var unit in units)
         {
@@ -195,14 +199,8 @@ public sealed partial class BuildReader
     }
 
     /// <summary>Records the references and npm packages a code file's imports add to its unit.</summary>
-    private void ReadImports(TsGraph graph, string file)
+    private void ReadImports(TsGraph graph, TsUnit from, string file)
     {
-        var from = TsUnitOf(graph.Units, file);
-        if (from is null || TsTest(file) && from.Build.Kind is not "test")
-        {
-            return;
-        }
-
         var lines = AnalysisRepository.Lines(repository.Read(file));
         for (var index = 0; index < lines.Length; index++)
         {

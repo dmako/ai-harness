@@ -139,6 +139,32 @@ public sealed class ManifestReaderTests
     }
 
     [Fact]
+    public void FilesReadSideBySideAreKeptOnceWithTheirNotesInTheOrderAsked()
+    {
+        var files = Enumerable.Range(0, 200).Select(i => $"src/{i % 20}/{i}.ts").ToArray();
+        using var tree = new ReaderTree(files.ToDictionary(file => file, file => "// " + file));
+        string[] bad = ["src/0/40.ts", "src/3/3.ts", "src/1/101.ts"];
+        foreach (var file in bad)
+        {
+            File.WriteAllBytes(Path.Combine(tree.Root, file), [0xff]);
+        }
+        var repository = tree.Repository();
+        repository.Read(bad[2]).Should().BeEmpty("it is read before the others");
+
+        repository.ReadAll(bad.Concat(files).Concat(["missing.ts", "../outside.ts"]));
+        var reads = repository.PhysicalReads;
+
+        reads.Should().Be(files.Length);
+        files.Except(bad).Should().AllSatisfy(file => repository.Read(file).Should().Be("// " + file));
+        repository.Read("missing.ts").Should().BeEmpty();
+        repository.PhysicalReads.Should().Be(reads);
+        repository
+            .Notes.Select(note => note.Split(':')[0])
+            .Should()
+            .Equal(bad[2], bad[0], bad[1], "missing.ts", "../outside.ts");
+    }
+
+    [Fact]
     public void UnixAnalysisLinksCannotEscapeAndMalformedOrOversizedFilesRemainPartialEvidence()
     {
         if (OperatingSystem.IsWindows())
@@ -160,6 +186,13 @@ public sealed class ManifestReaderTests
         repository.Read("invalid.cs").Should().BeEmpty();
         repository.Read("oversized.cs").Should().BeEmpty();
         repository.Notes.Should().HaveCount(3);
+
+        // read side by side, where a listing of the folder tells which files are links
+        var together = tree.Repository();
+        together.ReadAll(["inside.cs", "link.cs", "escape.cs", "invalid.cs", "oversized.cs"]);
+        together.Read("link.cs").Should().Be("public class Inside {}");
+        together.Read("escape.cs").Should().BeEmpty();
+        together.Notes.Should().Equal(repository.Notes);
     }
 }
 
