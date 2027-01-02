@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using Harness.Cli;
 using Harness.Infrastructure.Architecture.Measuring;
 using Harness.Infrastructure.Configuration;
+using Harness.Infrastructure.Processes;
 using Harness.Infrastructure.Processes.Shared;
 
 RedirectedStreams.UseUtf8();

@@ -22,7 +22,7 @@ public sealed class CliProcessTests
             RedirectStandardError = true,
             CreateNoWindow = true,
         };
-        start.ArgumentList.Add(Binary());
+        start.ArgumentList.Add(Binary("Harness.Cli", "harness.dll"));
         start.ArgumentList.Add("version");
         start.ArgumentList.Add("--json");
         using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start CLI.");
@@ -83,6 +83,136 @@ public sealed class CliProcessTests
         (await RunAsync(fixture, "abcdefghů→šž\n", add)).Output.Should().Contain("****ů→šž");
     }
 
+    /// <summary>
+    /// The same for harness-collect and harness-share (ARCH-0139): they print paths and what they were given, and
+    /// have no JSON output. The console they get is their own, so this fails whatever the test run's console is.
+    /// </summary>
+    [Theory]
+    [InlineData("Collect")]
+    [InlineData("Share")]
+    public async Task CompanionRedirectedOutputAndErrorAreUtf8(string project)
+    {
+        const string Text = "šipka → žluťoučký kůň 🎉";
+        var root = Directory.CreateTempSubdirectory("harness-streams-").FullName;
+        try
+        {
+            var release = Directory.CreateDirectory(Path.Combine(root, Text)).FullName;
+            await File.WriteAllTextAsync(
+                Path.Combine(release, "harness-v1-linux-amd64.tar.gz"),
+                "bytes",
+                TestContext.Current.CancellationToken
+            );
+            var empty = Directory.CreateDirectory(Path.Combine(root, "empty " + Text)).FullName;
+
+            // serves until stopped: read up to the end of its announcement
+            (await AnnouncementAsync(project, root, "--dir", release, "--addr", "127.0.0.1:0"))
+                .Should()
+                .Contain(release);
+
+            var unknown = await CompanionAsync(project, root, "--" + Text);
+            unknown.Code.Should().Be(1, unknown.Error);
+            unknown.Error.Should().Contain("unknown option: " + Text);
+
+            // a path it cannot use: harness-share finds no release there, harness-collect finds a file
+            var unusable = project is "Share" ? empty : Path.Combine(release, "harness-v1-linux-amd64.tar.gz");
+            var failed = await CompanionAsync(project, root, "--dir", unusable);
+            failed.Code.Should().Be(1, failed.Error);
+            failed.Error.Should().StartWith("harness-").And.Contain(unusable);
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    private static async Task<string> AnnouncementAsync(string project, string directory, params string[] args)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(60));
+        using var process = StartCompanion(project, directory, args);
+        try
+        {
+            using var bytes = new MemoryStream();
+            var buffer = new byte[4096];
+            // the marker is ASCII, so it is found whatever encoding the rest has
+            while (!Encoding.Latin1.GetString(bytes.ToArray()).Contains("Ctrl-C.", StringComparison.Ordinal))
+            {
+                var read = await process.StandardOutput.BaseStream.ReadAsync(buffer, timeout.Token);
+                read.Should()
+                    .BePositive(
+                        "it must announce itself: {0}",
+                        read is 0 ? await process.StandardError.ReadToEndAsync(timeout.Token) : ""
+                    );
+                await bytes.WriteAsync(buffer.AsMemory(0, read), token);
+            }
+
+            bytes.Position = 0;
+            return await ReadAsync(bytes, token);
+        }
+        finally
+        {
+            await StopAsync(process);
+        }
+    }
+
+    private static async Task<(int Code, string Error)> CompanionAsync(
+        string project,
+        string directory,
+        params string[] args
+    )
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var process = StartCompanion(project, directory, args);
+        try
+        {
+            var output = ReadAsync(process.StandardOutput.BaseStream, token);
+            var error = ReadAsync(process.StandardError.BaseStream, token);
+            await process.WaitForExitAsync(token).WaitAsync(TimeSpan.FromSeconds(60), token);
+            await output;
+            return (process.ExitCode, await error);
+        }
+        finally
+        {
+            await StopAsync(process);
+        }
+    }
+
+    [SuppressMessage(
+        "Security",
+        "S4036:Searching OS commands in PATH is security-sensitive",
+        Justification = "Tests intentionally exercise installed dotnet without a command shell."
+    )]
+    private static Process StartCompanion(string project, string directory, string[] args)
+    {
+        var start = new ProcessStartInfo("dotnet")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WorkingDirectory = directory,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        start.ArgumentList.Add(
+            Binary("Harness." + project, project is "Share" ? "harness-share.dll" : "harness-collect.dll")
+        );
+        foreach (var argument in args)
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        return Process.Start(start) ?? throw new InvalidOperationException("Could not start " + project + ".");
+    }
+
+    private static async Task StopAsync(Process process)
+    {
+        if (!process.HasExited)
+        {
+            process.Kill(entireProcessTree: true);
+            await process.WaitForExitAsync(CancellationToken.None);
+        }
+    }
+
     /// <summary>Runs the built harness with every stream a pipe; what it wrote must be strict UTF-8 without a BOM.</summary>
     [SuppressMessage(
         "Security",
@@ -106,7 +236,7 @@ public sealed class CliProcessTests
             RedirectStandardError = true,
         };
         start.Environment["HARNESS_CONFIG_DIR"] = fixture.Global;
-        start.ArgumentList.Add(Binary());
+        start.ArgumentList.Add(Binary("Harness.Cli", "harness.dll"));
         foreach (var argument in args)
         {
             start.ArgumentList.Add(argument);
@@ -142,7 +272,7 @@ public sealed class CliProcessTests
         return text;
     }
 
-    private static string Binary()
+    private static string Binary(string project, string assembly)
     {
 #if DEBUG
         const string Configuration = "Debug";
@@ -152,11 +282,11 @@ public sealed class CliProcessTests
         return Path.Combine(
             ProviderFixture.RepositoryRoot,
             "src",
-            "Harness.Cli",
+            project,
             "bin",
             Configuration,
             TestDirectory.TargetFramework,
-            "harness.dll"
+            assembly
         );
     }
 }

@@ -1,15 +1,15 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 
-namespace Harness.Cli;
+namespace Harness.Infrastructure.Processes;
 
 /// <summary>
 /// Standard input, output and error as UTF-8 without a byte order mark where they are a file or a pipe. By default
 /// .NET uses the console's code page for these too, and on Windows (852, 437) it has no arrow or emoji. Setting
-/// <see cref="Console.OutputEncoding"/> instead would change the code page of the console harness shares with its
+/// <see cref="Console.OutputEncoding"/> instead would change the code page of the console a program shares with its
 /// shell, and it would stay changed; a stream that is the console keeps the console's encoding.
 /// </summary>
-internal static class RedirectedStreams
+public static class RedirectedStreams
 {
     [SuppressMessage(
         "Reliability",
