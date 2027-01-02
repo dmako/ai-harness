@@ -4,6 +4,7 @@ using Harness.Infrastructure.Architecture.Measuring;
 using Harness.Infrastructure.Configuration;
 using Harness.Infrastructure.Processes.Shared;
 
+RedirectedStreams.UseUtf8();
 try
 {
     // This harness can start the brokers of shared provider servers.

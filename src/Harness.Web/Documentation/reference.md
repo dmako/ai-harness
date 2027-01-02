@@ -2069,6 +2069,14 @@ unchanged, so a change to them applies to your next action.
   `harness doctor` in the repository shows the right ID; `harness projects
   forget <the other id>` removes the extra one (the real one registers
   itself again at the next sync anyway).
+- **Garbled letters from harness in PowerShell:** harness writes UTF-8 to a
+  file or a pipe. PowerShell reads a program's piped output with the
+  console's code page, so set
+  `[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)` (in your
+  profile, to keep it) before piping, for example to `ConvertFrom-Json`.
+  Windows PowerShell 5.1 needs it for `>` too, and
+  `$OutputEncoding = [Text.UTF8Encoding]::new($false)` for text piped into
+  harness.
 - **Slow or empty C# answers:** an empty answer's `note` says when no symbol
   has the name. The first question after an edit or a load is slow, because
   the server loads and compiles the solution again (10 to 20 s on a solution
