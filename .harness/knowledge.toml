@@ -1789,7 +1789,7 @@ shared_at = "2026-12-15T15:58:19.659369200Z"
 id = "mem_984bd700c47e91f9"
 type = "decision"
 scope = "project"
-content = "Use `System.CommandLine` instead of `Spectre.Console.Cli` for the CLI so trimming and Native AOT are supported; `Spectre.Console` can remain for terminal rendering."
+content = "Use `System.CommandLine` instead of `Spectre.Console.Cli` for the CLI so trimming and Native AOT are supported; `Spectre.Console` is not used either: the CLI writes plain text and terminal control codes itself."
 source_ref = "TASK-0034; user instruction 2026-10-22: replace Spectre.Console.Cli with System.CommandLine for AOT/trimming."
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-19T23:44:51.626260000Z"
@@ -2383,7 +2383,7 @@ shared_at = "2026-11-19T22:56:20.955356400Z"
 id = "mem_cebfbb1337ed16b3"
 type = "decision"
 scope = "project"
-content = "Use direct `Microsoft.Data.Sqlite` SQL, Tomlyn, YamlDotNet, the MCP SDK, `System.CommandLine` and Spectre.Console rendering with the ASP.NET shared framework, external Git, `Channels` and generated `System.Text.Json` metadata; publish trimmed Native AOT executables."
+content = "Use direct `Microsoft.Data.Sqlite` SQL, Tomlyn, YamlDotNet, the MCP SDK and `System.CommandLine` with the ASP.NET shared framework, external Git, `Channels` and generated `System.Text.Json` metadata; publish trimmed Native AOT executables."
 source_ref = "TASK-0035; doc/architecture/README.md; doc/testing.md"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-19T23:46:04.583158800Z"
@@ -2477,6 +2477,15 @@ content = ".NET 11 Native AOT binaries export `DotNetRuntimeContractDescriptor` 
 source_ref = "TASK-0118; verify_aot.py; release.yml"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-12-15T17:12:33.369812600Z"
+
+[[memory]]
+id = "mem_d825560c10c76016"
+type = "decision"
+scope = "path:src/Harness.Infrastructure/Processes/Shared"
+content = "Whose a shared provider server is, its broker knows, not the process that started it: a server the background measurer started (--measuring) is the measurer's until someone else calls a tool, opens a question or restarts it. Harness's own work (syncs, the measurer) must begin its connections with notifications/harness/own-work, or it takes the mark away. A marked broker left alone stops after 5 minutes."
+source_ref = "TASK-0348, commit d4610d5, doc/architecture/side-effects.md"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2027-01-02T10:01:11.166212500Z"
 
 [[memory]]
 id = "mem_d841a0ce5630e5a1"
@@ -2657,6 +2666,15 @@ content = "Browser tests share one headless Edge per run (`SharedBrowser`, start
 source_ref = "TASK-0079"
 shared_by = "human:david.makovsky@gmail.com"
 shared_at = "2026-11-19T23:38:36.279329700Z"
+
+[[memory]]
+id = "mem_e852c40777bd267e"
+type = "warning"
+scope = "path:src/Harness.Infrastructure/Processes/RedirectedStreams.cs"
+content = "harness, harness-collect and harness-share write UTF-8 without a BOM to a redirected stdout or stderr and read redirected stdin as UTF-8, whatever the console's code page. Code that starts them and reads a pipe must set StandardOutputEncoding and StandardErrorEncoding to UTF-8: .NET's default is the console's code page."
+source_ref = "ARCH-0139, commit f17e9d0"
+shared_by = "human:david.makovsky@gmail.com"
+shared_at = "2027-01-02T10:14:37.596755600Z"
 
 [[memory]]
 id = "mem_ea0d122fc023aa95"
