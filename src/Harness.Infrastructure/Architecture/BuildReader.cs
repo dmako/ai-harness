@@ -280,7 +280,9 @@ public sealed partial class BuildReader(AnalysisRepository repository, Ecosystem
             .Files.Where(file => file != "go.mod" && Path.GetFileName(file) is "go.mod")
             .Select(file => Directory(file) + "/")
             .ToArray();
-        foreach (var file in repository.Files.Where(file => GoSource(file, nested)))
+        var sources = repository.Files.Where(file => GoSource(file, nested)).ToArray();
+        repository.ReadAll(sources);
+        foreach (var file in sources)
         {
             ReadGoFile(module, file);
         }

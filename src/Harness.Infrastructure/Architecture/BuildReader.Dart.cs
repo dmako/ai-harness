@@ -90,7 +90,9 @@ public sealed partial class BuildReader
     {
         var graph = DartGraphOf(DartPackages());
         Dictionary<string, IReadOnlyList<DartDirective>> directives = new(StringComparer.Ordinal);
-        foreach (var file in graph.Files.Keys.Where(file => !DartGenerated(file)))
+        var sources = graph.Files.Keys.Where(file => !DartGenerated(file)).ToArray();
+        repository.ReadAll(sources);
+        foreach (var file in sources)
         {
             directives.Add(file, DartDirective.Read(repository.Read(file)));
         }

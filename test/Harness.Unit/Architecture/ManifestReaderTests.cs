@@ -164,6 +164,38 @@ public sealed class ManifestReaderTests
             .Equal(bad[2], bad[0], bad[1], "missing.ts", "../outside.ts");
     }
 
+    [Theory]
+    [InlineData("go")]
+    [InlineData("dart")]
+    public void GoAndDartBuildsReadTheirFilesSideBySide(string language)
+    {
+        var go = language is "go";
+        var code = Enumerable.Range(0, 100).Select(i => $"lib/p{i % 5}/f{i:00}.{language}").ToArray();
+        var files = code.ToDictionary(file => file, file => "");
+        for (var i = 0; i < code.Length; i++)
+        {
+            files[code[i]] = go
+                ? $"package p{i % 5}\n\nimport \"example.com/shop/lib/p{(i + 1) % 5}\"\n"
+                : $"import '../p{(i + 1) % 5}/f{(i + 1) % 100:00}.dart';\n";
+        }
+        files[go ? "go.mod" : "pubspec.yaml"] = go ? "module example.com/shop\n" : "name: shop\n";
+        using var tree = new ReaderTree(files);
+        File.WriteAllBytes(Path.Combine(tree.Root, code[7]), [0xff]);
+        var repository = tree.Repository();
+
+        var build = new BuildReader(repository, new(repository)).Read()!;
+
+        build.Language.Should().Be(language);
+        build
+            .Projects.Select(unit => unit.Path + " > " + string.Join(", ", unit.References))
+            .Should()
+            .Equal(Enumerable.Range(0, 5).Select(i => $"lib/p{i} > lib/p{(i + 1) % 5}"));
+        repository.PhysicalReads.Should().Be(files.Count);
+        repository.Notes.Should().ContainSingle().Which.Should().StartWith(code[7] + ": ");
+        // read one by one, each file is asked whether it is a link; side by side, its folder's listing tells
+        repository.DiskProbes.Should().BeLessThan(code.Length / 2);
+    }
+
     [Fact]
     public void UnixAnalysisLinksCannotEscapeAndMalformedOrOversizedFilesRemainPartialEvidence()
     {
