@@ -234,7 +234,16 @@ public sealed class CompanionTests
         release.Extra.Should().HaveCount(2);
         release.Builds.Single(b => b.OS is "windows").SHA256.Should().Be("abc123");
         release.Builds.Single(b => b.OS is "linux").SHA256.Should().HaveLength(64);
+        // a newer folder without archives is passed over
+        var other = Directory.CreateDirectory(Path.Combine(temp.Path, "notes"));
+        other.LastWriteTimeUtc = Directory.GetLastWriteTimeUtc(releaseDir).AddHours(1);
         ShareApplication.Latest(temp.Path).Should().Be(releaseDir);
+        Directory.CreateDirectory(Path.Combine(other.FullName, "empty"));
+        FluentActions
+            .Invoking(() => ShareApplication.Latest(other.FullName))
+            .Should()
+            .Throw<InvalidDataException>()
+            .WithMessage("no release under*");
         await using var app = ShareApplication.Create(release, "127.0.0.1:0");
         await app.StartAsync(Token);
         using var client = new HttpClient { BaseAddress = new Uri(UiHost.Address(app)) };

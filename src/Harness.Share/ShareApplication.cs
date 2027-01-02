@@ -101,7 +101,7 @@ public static partial class ShareApplication
             Load(path);
             return true;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
         {
             return false;
         }
