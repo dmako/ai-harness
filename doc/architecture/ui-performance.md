@@ -242,7 +242,7 @@ one plain string and gives its layout a text source with the colours. There is n
 pieces of one colour with only blanks between them are one run.
 
 Longest gap between two frames, AOT bundle, Chrome headless, 1280 × 1500, five runs each (dragging: two) on the
-development machine; "before" is the same text without colours (aadfa81):
+development machine; "before" is the same text without colours (2ceb284):
 
 | Step | Before | After |
 | --- | ---: | ---: |

@@ -73,7 +73,7 @@ which answers all its members. The digest is compared, not a list of changes:
   level.
 
 **Cost.** Replayed over the last 150 commits of this repository before
-c12e7af, of which 123 change C#: a commit has the callers of 118 types counted
+95b107e, of which 123 change C#: a commit has the callers of 118 types counted
 again at the median, 228 at the 90th percentile and 286 at most, of 415 types
 with members. The types of the changed files themselves, asked before too, are
 21, 105 and 673. (Counted with today's members for the older commits too.) The
